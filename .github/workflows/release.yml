@@ -1,6 +1,7 @@
 # Tagged releases: verify the version, build the APK and the Mac app, then
-# publish a draft GitHub Release. A release is a tag `vX.Y.Z`
-# (docs/CONTRIBUTING.md, "Versions and releases").
+# publish a draft GitHub Release carrying both installable artifacts — the
+# Android .apk and a drag-and-drop macOS .dmg — plus SHA256SUMS.txt. A release
+# is a tag `vX.Y.Z` (docs/CONTRIBUTING.md, "Versions and releases").
 name: Release
 
 on:
@@ -200,6 +201,10 @@ jobs:
         with:
           ref: ${{ needs.verify.outputs.tag }}
 
+      - name: The DMG script's self-test
+        working-directory: macos
+        run: bash scripts/dmg_test.sh
+
       - name: Build the release bundle
         working-directory: macos
         run: |
@@ -207,27 +212,65 @@ jobs:
           if [ -n "$SIGN_IDENTITY" ]; then
             export CONTIGUA_SIGN_IDENTITY="$SIGN_IDENTITY"
           else
-            echo "::warning::CONTIGUA_SIGN_IDENTITY is not set: the app is ad-hoc signed and macOS will not keep its Local Network grant"
+            echo "::warning::CONTIGUA_SIGN_IDENTITY is not set: the app is ad-hoc signed, macOS will ask for Open Anyway and will not keep its Local Network grant across updates (docs/TRY-IT.md, Download and local signing)"
           fi
           ./scripts/bundle.sh build/release/Contigua.app --variant release --with-files
+          # The release image must carry Finder files and "Open on Phone".
+          for ext in Files Share; do
+            if [ ! -d "build/release/Contigua.app/Contents/PlugIns/$ext.appex" ]; then
+              echo "::error::build/release/Contigua.app has no $ext.appex"
+              exit 1
+            fi
+          done
 
-      # Notarization plugs in here once a Developer ID certificate is available:
-      #   ditto -c -k --keepParent build/release/Contigua.app unsigned.zip
-      #   xcrun notarytool submit unsigned.zip --keychain-profile contigua \
-      #     --key-id "$APPLE_KEY_ID" --issuer "$APPLE_ISSUER" --wait
-      #   xcrun stapler staple build/release/Contigua.app
-      # then zip the stapled bundle. Without it, Gatekeeper blocks the download.
-      - name: Archive the bundle
+      # Drop-in hook for a Developer ID Application certificate. Nothing here
+      # runs today: no certificate is in the repository's secrets, so the app
+      # ships ad-hoc signed and the first launch asks for Open Anyway. To turn
+      # it on, add the Developer ID certificate (base64 p12, imported into a
+      # temporary keychain) plus APPLE_KEY_ID and APPLE_ISSUER, uncomment the
+      # step, and keep the notarization secret on the .dmg in "Package the DMG".
+      #
+      # - name: Sign and notarize with a Developer ID
+      #   if: env.DEVELOPER_ID != ''
+      #   env:
+      #     DEVELOPER_ID: ${{ secrets.CONTIGUA_DEVELOPER_ID }}
+      #     APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+      #     APPLE_ISSUER: ${{ secrets.APPLE_ISSUER }}
+      #   run: |
+      #     set -euo pipefail
+      #     app=macos/build/release/Contigua.app
+      #     codesign --force --options runtime --timestamp \
+      #       --sign "$DEVELOPER_ID" --preserve-metadata=entitlements \
+      #       "$app/Contents/MacOS/ContiguaShim" \
+      #       "$app/Contents/Helpers/contigua-mcp" \
+      #       "$app"/Contents/PlugIns/*.appex
+      #     codesign --force --options runtime --timestamp \
+      #       --sign "$DEVELOPER_ID" --preserve-metadata=entitlements "$app"
+      #     ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Contigua-app.zip"
+      #     xcrun notarytool submit "$RUNNER_TEMP/Contigua-app.zip" \
+      #       --key-id "$APPLE_KEY_ID" --issuer "$APPLE_ISSUER" --wait
+      #     xcrun stapler staple "$app"
+
+      - name: Package the DMG
+        working-directory: macos
+        env:
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_ISSUER: ${{ secrets.APPLE_ISSUER }}
         run: |
           set -euo pipefail
-          mkdir -p dist
-          ditto -c -k --keepParent macos/build/release/Contigua.app \
-            "dist/contigua-$VERSION-macos.zip"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          bash scripts/dmg.sh "$GITHUB_WORKSPACE/dist/Contigua-$VERSION.dmg" \
+            --app build/release/Contigua.app --skip-build
+          # The other half of the Developer ID hook: notarize and staple the
+          # image too, so a download needs no Open Anyway.
+          #   xcrun notarytool submit "$GITHUB_WORKSPACE/dist/Contigua-$VERSION.dmg" \
+          #     --key-id "$APPLE_KEY_ID" --issuer "$APPLE_ISSUER" --wait
+          #   xcrun stapler staple "$GITHUB_WORKSPACE/dist/Contigua-$VERSION.dmg"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-app
-          path: dist/*.zip
+          name: macos-dmg
+          path: dist/Contigua-*.dmg
           if-no-files-found: error
           retention-days: 7
 
@@ -252,7 +295,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum -- *.apk *.zip > SHA256SUMS.txt
+          sha256sum -- *.apk *.dmg > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Notes from CHANGELOG
@@ -269,6 +312,20 @@ jobs:
             echo "::error::CHANGELOG.md has no body under '## $VERSION'"
             exit 1
           fi
+          # The download page is where a person lands, so the first-launch
+          # steps are repeated there.
+          {
+            echo
+            echo "## Install"
+            echo
+            echo "- **Android:** \`contigua-$VERSION.apk\`."
+            echo "- **Mac:** open \`Contigua-$VERSION.dmg\`, drag Contigua to Applications,"
+            echo "  then allow it once in System Settings › Privacy & Security › Open Anyway."
+            echo "  The image is ad-hoc signed and not notarized;"
+            echo "  [Download and local signing](https://github.com/marcoslor/contigua/blob/main/docs/TRY-IT.md#download-and-local-signing)"
+            echo "  covers the five-second local re-sign that keeps the Local Network permission."
+            echo "- Verify with \`SHA256SUMS.txt\` (\`shasum -a 256 -c SHA256SUMS.txt\`)."
+          } >> release-notes.md
           cat release-notes.md
 
       - name: Create the draft release
@@ -282,4 +339,4 @@ jobs:
             --prerelease \
             --title "$TAG" \
             --notes-file release-notes.md \
-            dist/*.apk dist/*.zip dist/SHA256SUMS.txt
+            dist/*.apk dist/*.dmg dist/SHA256SUMS.txt

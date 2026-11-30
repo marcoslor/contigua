@@ -1,0 +1,52 @@
+# A drag-and-drop macOS DMG from every macOS change on main, and on demand:
+# the same image a tagged release attaches, so a tester can try the app without
+# a tag. The build is ad-hoc signed unless CONTIGUA_SIGN_IDENTITY is set.
+name: macOS DMG
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['macos/**', 'VERSION', '.github/workflows/macos-dmg.yml']
+concurrency:
+  group: macos-dmg-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  dmg:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      SIGN_IDENTITY: ${{ secrets.CONTIGUA_SIGN_IDENTITY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The DMG script's self-test
+        run: bash macos/scripts/dmg_test.sh
+
+      - name: Build the release bundle
+        working-directory: macos
+        run: |
+          set -euo pipefail
+          if [ -n "$SIGN_IDENTITY" ]; then
+            export CONTIGUA_SIGN_IDENTITY="$SIGN_IDENTITY"
+          else
+            echo "::warning::CONTIGUA_SIGN_IDENTITY is not set: the app is ad-hoc signed, macOS will ask for Open Anyway and will not keep its Local Network grant across updates (docs/TRY-IT.md, Download and local signing)"
+          fi
+          ./scripts/bundle.sh build/release/Contigua.app --variant release --with-files
+
+      - name: Package the DMG
+        working-directory: macos
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < ../VERSION)"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          bash scripts/dmg.sh "$GITHUB_WORKSPACE/dist/Contigua-$version.dmg" \
+            --app build/release/Contigua.app --skip-build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: dist/Contigua-*.dmg
+          if-no-files-found: error
+          retention-days: 7

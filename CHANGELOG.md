@@ -5,6 +5,10 @@ The version follows [SemVer](https://semver.org/), 0.x, and lives in `VERSION`.
 
 ## 0.2.0 (unreleased)
 
+### Downloads
+
+- Both halves ship as files on the [Releases](https://github.com/marcoslor/contigua/releases) page: the signed Android `.apk` and a drag-and-drop `Contigua-<VERSION>.dmg` for the Mac, with `SHA256SUMS.txt`. The Mac app is ad-hoc signed, so the first launch needs **Open Anyway** and keeps its Local Network permission only after the five-second local re-sign; both are in [docs/TRY-IT.md](docs/TRY-IT.md#download-and-local-signing).
+
 ### Agents
 
 - An MCP server in the Mac app lets an AI agent see and drive phone app windows: open apps, read the screen's UI tree, tap, type, swipe and take screenshots. It is off until you switch it on in Settings › Automation.
