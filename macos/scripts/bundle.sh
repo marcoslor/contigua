@@ -270,12 +270,25 @@ plutil -insert PDBuildVariant -string "$VARIANT" "$APP/Contents/Info.plist"
 # per-source dependency files it only uses to decide whether to re-run.
 if [ -x "$APPINTENTS_TOOL" ]; then
     CONST_LIST="$(find .build/out/Intermediates.noindex/Contigua.build -path "*/Release/*" \
-        -name "Contigua.SwiftFileList" 2>/dev/null | head -1)"
-    CONST_DIR="$(dirname "${CONST_LIST:-.}")"
+        -name "Contigua.SwiftFileList" 2>/dev/null | head -1 || true)"
     CONST_VALUES="$(mktemp -t contigua-constvals)"
-    trap 'rm -f "$CONST_VALUES"' EXIT
+    CONST_SOURCES=""
+    trap 'rm -f "$CONST_VALUES" ${CONST_SOURCES:+"$CONST_SOURCES"}' EXIT
     if [ -f "$CONST_LIST" ]; then
+        CONST_DIR="$(dirname "$CONST_LIST")"
         find "$CONST_DIR" -maxdepth 1 -name "*.swiftconstvalues" > "$CONST_VALUES"
+        SRC_LIST="$CONST_LIST"
+    elif [ -d "$(dirname "$BIN")/Contigua.build" ]; then
+        # Native SwiftPM build layout (Swift 6.3 / Xcode 26): const-values live
+        # under <bin-path>/Contigua.build alongside the object files.
+        find "$(dirname "$BIN")/Contigua.build" -name "*.swiftconstvalues" > "$CONST_VALUES"
+        CONST_SOURCES="$(mktemp -t contigua-sources)"
+        find "$PWD/Sources/Contigua" -name "*.swift" | sort > "$CONST_SOURCES"
+        SRC_LIST="$CONST_SOURCES"
+    else
+        SRC_LIST=""
+    fi
+    if [ -n "$SRC_LIST" ] && [ -s "$CONST_VALUES" ]; then
         "$APPINTENTS_TOOL" \
             --toolchain-dir "$APPINTENTS_TOOLCHAIN" \
             --module-name Contigua \
@@ -287,13 +300,13 @@ if [ -x "$APPINTENTS_TOOL" ]; then
             --output "$APP/Contents/Resources" \
             --target-triple "$(uname -m)-apple-macos26.0" \
             --binary-file "$APP/Contents/MacOS/Contigua" \
-            --source-file-list "$CONST_LIST" \
+            --source-file-list "$SRC_LIST" \
             --swift-const-vals-list "$CONST_VALUES" \
             --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
     else
-        echo "bundle.sh: warning: no Release SwiftFileList under .build; App Intents metadata not extracted" >&2
+        echo "bundle.sh: warning: no Release swiftconstvalues under .build; App Intents metadata not extracted" >&2
     fi
-    rm -f "$CONST_VALUES"
+    rm -f "$CONST_VALUES" ${CONST_SOURCES:+"$CONST_SOURCES"}
     trap - EXIT
 fi
 
