@@ -77,12 +77,21 @@ codesign --force --sign - "$APP" >/dev/null 2>&1 \
     && pass "the test bundle is ad-hoc signed" || fail "codesign of the test bundle"
 
 set +e
-out="$(bash scripts/dmg.sh "$DMG" --app "$APP" --skip-build 2>&1)"
+out="$(bash scripts/dmg.sh "$DMG" --app "$APP" --skip-build --no-layout 2>&1)"
 code=$?
 set -e
 [ "$code" = 0 ] && pass "dmg.sh builds an image" || fail "dmg.sh exit $code: $out"
 [ -f "$DMG" ] && pass "the image exists" || fail "no image at $DMG"
 expect_contains "$out" "created $DMG" "dmg.sh prints the output path"
+
+# Verify the CoreGraphics DMG background generator produces a valid PNG.
+BG_OUT="$TMP/bg.png"
+if swift scripts/dmg-bg.swift "$BG_OUT" --with-instructions >/dev/null 2>&1 \
+    && [ -s "$BG_OUT" ] && file "$BG_OUT" | grep -q "PNG image data"; then
+    pass "dmg-bg.swift renders the @2x PNG background"
+else
+    fail "dmg-bg.swift failed to render a valid PNG"
+fi
 
 mkdir -p "$MNT"
 set +e
@@ -122,7 +131,7 @@ fi
 # --no-readme: the same bundle without the note (a notarized build's shape).
 set +e
 out="$(bash scripts/dmg.sh "$TMP/Contigua-plain.dmg" --app "$APP" --skip-build \
-    --no-readme 2>&1)"
+    --no-readme --no-layout 2>&1)"
 code=$?
 set -e
 [ "$code" = 0 ] && pass "--no-readme builds an image" || fail "--no-readme exit $code: $out"

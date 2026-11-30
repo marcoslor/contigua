@@ -6,7 +6,7 @@
 # "Download and local signing").
 #
 #   ./scripts/dmg.sh [OUTPUT_DMG] [--app PATH] [--with-files | --without-files]
-#                    [--skip-build] [--readme | --no-readme]
+#                    [--skip-build] [--readme | --no-readme] [--no-layout]
 #
 # OUTPUT_DMG defaults to build/Contigua-<VERSION>.dmg, with VERSION read from the
 # repo root. Without --app the bundle is built first, with
@@ -15,6 +15,8 @@
 # bundle and never builds it. --skip-build packages the default stage as it is.
 # The note is written for ad-hoc builds; --readme forces it and --no-readme
 # drops it, e.g. for a Developer ID build that is notarized before it ships.
+# --no-layout skips the Finder icon/background layout pass (useful for fast
+# headless tests).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -29,6 +31,7 @@ SAW_WITH=0
 SAW_WITHOUT=0
 SKIP_BUILD=0
 README_MODE="auto" # auto | always | never
+APPLY_LAYOUT=1
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -38,6 +41,7 @@ while [ $# -gt 0 ]; do
         --skip-build) SKIP_BUILD=1; shift ;;
         --readme) README_MODE="always"; shift ;;
         --no-readme) README_MODE="never"; shift ;;
+        --no-layout) APPLY_LAYOUT=0; shift ;;
         -h|--help) usage; exit 0 ;;
         -*) echo "dmg.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
         *) OUT_DMG="$1"; shift ;;
@@ -80,7 +84,17 @@ case "$README_MODE" in
 esac
 
 STAGE="$(mktemp -d -t contigua-dmg)"
-trap 'rm -rf "$STAGE"' EXIT
+RW_DMG=""
+ATTACHED_DEV=""
+cleanup() {
+    set +e
+    if [ -n "$ATTACHED_DEV" ]; then
+        hdiutil detach "$ATTACHED_DEV" -force >/dev/null 2>&1 || true
+    fi
+    [ -n "$RW_DMG" ] && rm -f "$RW_DMG"
+    rm -rf "$STAGE"
+}
+trap cleanup EXIT
 
 # ditto keeps the bundle's signature, symlinks and extended attributes intact.
 ditto "$APP_PATH" "$STAGE/Contigua.app"
@@ -124,6 +138,85 @@ NOTE
 fi
 
 mkdir -p "$(dirname "$OUT_DMG")"
-hdiutil create -volname "Contigua $APP_VERSION" -srcfolder "$STAGE" \
-    -ov -format UDZO "$OUT_DMG" >/dev/null
+VOL_NAME="Contigua $APP_VERSION"
+
+if [ "$APPLY_LAYOUT" = 1 ]; then
+    # Generate the hidden @2x background image with built-in Swift/CoreGraphics.
+    BG_ARGS=()
+    [ "$WRITE_README" = 1 ] && BG_ARGS+=(--with-instructions)
+    if swift scripts/dmg-bg.swift "$STAGE/.background/background.png" ${BG_ARGS[@]+"${BG_ARGS[@]}"} >/dev/null 2>&1; then
+        chflags hidden "$STAGE/.background" 2>/dev/null || true
+    fi
+
+    # Build a temporary read-write image, apply Finder icon layout + background,
+    # then convert to a compressed read-only UDZO image. If Finder cannot run
+    # (e.g. a headless SSH session without Aqua), fall back cleanly to the plain
+    # image rather than failing the release build.
+    RW_DMG="$STAGE.rw.dmg"
+    hdiutil create -volname "$VOL_NAME" -srcfolder "$STAGE" \
+        -ov -format UDRW "$RW_DMG" >/dev/null
+
+    ATTACH_OUT="$(hdiutil attach -readwrite -noverify -noautoopen "$RW_DMG" 2>/dev/null || true)"
+    ATTACHED_DEV="$(printf '%s\n' "$ATTACH_OUT" | awk '/^\/dev\// { print $1; exit }')"
+    MOUNT_DIR="$(printf '%s\n' "$ATTACH_OUT" | awk -F'\t' '/\/Volumes\// { print $NF; exit }')"
+
+    if [ -n "$MOUNT_DIR" ] && [ -d "$MOUNT_DIR" ]; then
+        WIN_H=300
+        APP_Y=142
+        if [ "$WRITE_README" = 1 ]; then
+            WIN_H=428
+            APP_Y=130
+        fi
+        WIN_BOTTOM=$((180 + WIN_H))
+        HAS_BG=0
+        [ -f "$MOUNT_DIR/.background/background.png" ] && HAS_BG=1
+        VOL_DISK="$(basename "$MOUNT_DIR")"
+
+        # Set Finder window geometry, icon positions, and background picture.
+        if ! osascript <<OSA >/dev/null 2>&1
+tell application "Finder"
+    tell disk "$VOL_DISK"
+        open
+        set current view of container window to icon view
+        set toolbar visible of container window to false
+        set statusbar visible of container window to false
+        set the bounds of container window to {200, 180, 760, $WIN_BOTTOM}
+        set viewOptions to the icon view options of container window
+        set arrangement of viewOptions to not arranged
+        set icon size of viewOptions to 92
+        set text size of viewOptions to 13
+        if $HAS_BG is 1 then
+            set background picture of viewOptions to file ".background:background.png"
+        end if
+        set position of item "Contigua.app" of container window to {155, $APP_Y}
+        set position of item "Applications" of container window to {405, $APP_Y}
+        if $WRITE_README is 1 then
+            set position of item "INSTRUCTIONS.txt" of container window to {280, 312}
+        end if
+        close
+        open
+        update without registering applications
+        delay 1
+        close
+    end tell
+end tell
+OSA
+        then
+            echo "warning: Finder layout skipped (no GUI session); packaging plain DMG" >&2
+        fi
+        sync
+        sleep 1
+        hdiutil detach "$ATTACHED_DEV" >/dev/null 2>&1 || hdiutil detach "$ATTACHED_DEV" -force >/dev/null 2>&1 || true
+        ATTACHED_DEV=""
+        rm -f "$OUT_DMG"
+        hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$OUT_DMG" >/dev/null
+    else
+        echo "warning: could not mount read-write image for layout; packaging plain DMG" >&2
+        hdiutil create -volname "$VOL_NAME" -srcfolder "$STAGE" \
+            -ov -format UDZO "$OUT_DMG" >/dev/null
+    fi
+else
+    hdiutil create -volname "$VOL_NAME" -srcfolder "$STAGE" \
+        -ov -format UDZO "$OUT_DMG" >/dev/null
+fi
 echo "created $OUT_DMG ($(du -h "$OUT_DMG" | cut -f1 | tr -d ' '))"
