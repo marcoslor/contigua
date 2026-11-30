@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Rules a script can see
@@ -28,7 +28,7 @@ jobs:
     env:
       GITLEAKS_VERSION: 8.21.2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Secret scan of the new commits
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Shell and Python syntax (tools are Python 3.9 stdlib)
         run: |
           git ls-files -z '*.sh' | xargs -0 -n1 bash -n
@@ -64,6 +64,10 @@ jobs:
       - name: Tool unit tests
         run: |
           python3 -m unittest discover -s tools/fakephone -p 'test_*.py'
+          python3 -m unittest discover -s tools/mcp-eval -p 'test_*.py'
+          python3 scripts/check-docs.py --fail-on-clarifications
+          python3 -m unittest scripts/test_check_docs.py
+          python3 scripts/test_supply_chain.py
           for t in tools/test_phone_install_check.py tools/pdpathfault/test_*.py \
                    tools/stream-bench/test_*.py tools/emulator/test_poc_wait.py \
                    macos/scripts/test_stats_summary.py; do

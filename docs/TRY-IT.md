@@ -199,6 +199,12 @@ brew install python@3.12 ffmpeg            # only for the optional steps 8 to 10
 adb version || brew install --cask android-platform-tools
 ```
 
+Or the pinned non-Xcode set in one command: `brew install mise`, then
+`mise install`, which reads `mise.toml` (JDK 17, Python 3.12, `just`,
+`gitleaks`). Xcode and the Android SDK are still installed as below; point
+`JAVA_HOME` at mise's JDK (`mise where java`) where this guide uses
+`brew --prefix openjdk@17`.
+
 Then the Android SDK. The scripts look for it in `~/Library/Android/sdk`
 (that is also where Android Studio puts it). Android Studio is the easy way:
 install it, open it once, and in SDK Manager tick "Android SDK Platform 36",

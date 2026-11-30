@@ -7,6 +7,7 @@ The rules every change follows are in [AGENTS.md](../AGENTS.md). This page is th
 - Android: JDK 17 and the Android SDK (platform 36, build-tools 36.0.0).
 - Mac: Swift 6.4 with the macOS 27 SDK, deployment target macOS 26.
 - Allowed dependencies: Android = Shizuku, androidx core/activity/lifecycle, Compose + Material 3 (BOM), `play-services-code-scanner`; macOS = system frameworks plus the Apple SwiftPM packages in `macos/Package.swift` (swift-nio, swift-nio-ssl, swift-certificates, swift-asn1; swift-collections arrives with swift-nio and `Package.resolved` keeps it at 1.1.4); tools = Python 3.9 standard library plus ffmpeg and dns-sd.
+- Non-Xcode dev tools: `mise.toml` pins JDK 17 (`temurin-17`), Python 3.12, `just` and `gitleaks` (the version CI scans with), and `mise install` sets them up in one command. Xcode and the Android SDK stay platform-managed.
 
 ## Test tiers, cheapest first
 
@@ -27,7 +28,7 @@ A check runs in the cheapest tier that can see the defect.
 
 E2E runs one check at a time; `all` is a rare final gate. On a developer's Mac, e2e runs quiet: never `PD_E2E_VISIBLE=1` or the real pointer.
 
-Tier 0 is `scripts/check-rules.sh`, proved by `scripts/test-check-rules.sh`. Besides the Swift, privacy, key and shortcut rules it checks, on the lines a change adds:
+Tier 0 is `scripts/check-rules.sh`, proved by `scripts/test-check-rules.sh`. `scripts/test_supply_chain.py` proves `mise.toml` and 40-hex SHA workflow pins; `just tools-test` and CI run it. Besides the Swift, privacy, key and shortcut rules it checks, on the lines a change adds:
 
 - **R-TEST-2:** a Mac test opens defaults and profiles only through `macos/Tests/ContiguaTests/TestDefaultsSupport.swift` (`makeIsolatedDefaults`, `makeIsolatedSuite`, `makeIsolatedProfile`; `IsolatedDefaults` outside an XCTestCase). A direct `UserDefaults(suiteName:)` or `Profile(name:)` writes `~/Library/Preferences/<suite>.plist`, and `removePersistentDomain` does not take it away: cfprefsd writes the emptied domain back after the test process exits. A line that never opens defaults (a profile read only for its name) says so with `// defaults-cleaned: <reason>`.
 - **R-SPEC-1:** a `[PREFIX-N]` tag in a test or e2e check (Mac and Android tests, `macos/scripts/*e2e*.sh`, `tools/emulator/*.sh`) is a requirement row `| PREFIX-N |` in `docs/specs/*.md`, `CONVENTIONS.md` included.

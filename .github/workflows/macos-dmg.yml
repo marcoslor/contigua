@@ -19,7 +19,7 @@ jobs:
     env:
       SIGN_IDENTITY: ${{ secrets.CONTIGUA_SIGN_IDENTITY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: The DMG script's self-test
         run: bash macos/scripts/dmg_test.sh
@@ -44,7 +44,7 @@ jobs:
           bash scripts/dmg.sh "$GITHUB_WORKSPACE/dist/Contigua-$version.dmg" \
             --app build/release/Contigua.app --skip-build
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos-dmg
           path: dist/Contigua-*.dmg
