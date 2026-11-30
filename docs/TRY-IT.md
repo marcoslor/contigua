@@ -1,11 +1,13 @@
 # Try Contigua: Android apps in Mac windows, phone locked
 
-This guide builds both halves from source and gets you to a first window. There
-are no binaries yet. You need a Mac, an Android phone on the same Wi-Fi, and
-about an hour for the first build.
+This guide gets you to a first window two ways: from the downloads on the
+Releases page (a minute, no Xcode), or by building both halves from source.
+Either way you need a Mac, an Android phone on the same Wi-Fi, and for a first
+build from source about an hour.
 
 The steps, in order:
 
+0. Download and local signing (the prebuilt app; skip to step 1 to build)
 1. Prerequisites
 2. Clone
 3. Build and install the phone app
@@ -19,11 +21,148 @@ The steps, in order:
 
 Then: troubleshooting and known limitations.
 
+## Download and local signing
+
+Every [release](https://github.com/marcoslor/contigua/releases) carries both
+halves, so you can try Contigua without building anything:
+
+| File | What it is |
+| --- | --- |
+| `contigua-<VERSION>.apk` | The Android app, signed by the maintainer. |
+| `Contigua-<VERSION>.dmg` | The Mac app, ad-hoc signed. Opening it and re-signing it locally need no Xcode and no source checkout. |
+| `SHA256SUMS.txt` | `shasum -a 256 -c SHA256SUMS.txt` checks both downloads. |
+
+Take the downloads, then continue at step 4 (start Shizuku) on the phone and
+step 6 (pair) on the Mac, after the two first-launch steps here. Everything from
+step 1 to step 10 is the build-from-source route instead.
+
+### The phone
+
+```bash
+adb install -r contigua-<VERSION>.apk
+```
+
+Or copy the `.apk` to the phone and open it, allowing the install when Android
+asks. Then start Shizuku (step 4) and finish the onboarding.
+
+### The Mac: first launch
+
+1. Open `Contigua-<VERSION>.dmg` and drag `Contigua.app` onto the
+   `Applications` link beside it.
+2. Launch it from `/Applications`, not from the disk image: a copy run from the
+   image is read-only and lives in a random place, so macOS cannot keep its
+   permissions.
+3. macOS blocks the first launch. The image is ad-hoc signed, not notarized by
+   an Apple Developer ID (that needs a US$99-a-year certificate;
+   [buy me a coffee](https://buymeacoffee.com/marcoslor) goes toward it), so
+   Gatekeeper treats the app as unidentified until you allow it once:
+   - **System Settings → Privacy & Security**, scroll down to **Security**,
+     press **Open Anyway** for Contigua and authenticate; or
+   - in Terminal:
+
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/Contigua.app
+     ```
+
+   Step 1 matters here: a quarantined app run from any other folder is
+   translocated to a temporary read-only path, where its permissions cannot
+   stick.
+4. Finder files and "Open on Phone" each need their one-time switch in
+   **System Settings → General → Login Items & Extensions** (the app says so
+   when one is off).
+
+### What works without signing
+
+Verified on macOS 27.3 (`BuildVersion 26C5047e`) with `csrutil status: enabled`
+(#305), from an ad-hoc signed build that was moved to `/Applications` and
+unquarantined:
+
+| Behaviour | Ad-hoc DMG (the download) | Local re-sign (below) | Developer ID + notarization |
+| --- | --- | --- | --- |
+| The app launches | Yes, after **Open Anyway** or `xattr` | Yes | Yes, no prompt |
+| Finder: phone files (`Files.appex` and its App Group) | Works, after the one-time **Login Items & Extensions** switch | Works | Works |
+| Share extension ("Open on Phone") | Works, after its one-time switch under **Login Items & Extensions → Sharing** | Works | Works |
+| Dock, Launchpad and Spotlight entries for phone apps | Works with a single `/Applications` copy (`Spotlight.swift:105` covers a second copy in a higher-provenance place) | Works | Works |
+| **Local Network** permission (#132) | **Prompts on first connect, re-prompts on update.** macOS shows the normal Local Network prompt on a clean install (verified SIP-on), so pairing and connecting work out of the box. Because an ad-hoc signature's Designated Requirement is only a `cdhash`, System Settings refuses manual `+` addition ("Missing designated requirement in app rule match executable") and each update asks again | **Persists across updates:** the certificate gives a stable Designated Requirement | Persists across updates |
+| **Control Center controls** (in progress) and **Phone as Mac camera** (#124) | **No.** Controls are opt-in and did not appear ad-hoc; Camera extensions require a Developer ID | **No** (Camera requires Developer ID; Controls are opt-in/WIP) | Camera needs Developer ID + Apple entitlement; Controls WIP |
+
+So the download covers the core app, Finder files, Share and Spotlight; the
+five-second local re-sign adds persistent Local Network access across updates;
+and an Apple Developer ID will remove the **Open Anyway** prompt and unlock
+Developer ID–gated extensions like Phone as Mac camera.
+
+### Local re-sign, about five seconds, no Xcode
+
+macOS keeps the Local Network permission only for an app whose signature it can
+name. The blocks below sign the downloaded app with a certificate you make on
+your own Mac: no Xcode, no source, and each nested piece keeps its embedded
+entitlements (`app-sandbox`, `application-groups`), which is what makes a
+download behave like a local build.
+
+The first block makes the certificate, once per Mac. The `LEGACY_FLAG` line is
+what makes it work on both OpenSSL 3 (Homebrew), where the p12 needs `-legacy`,
+and stock macOS's LibreSSL, which has no `-legacy` option at all:
+
+```bash
+cat > /tmp/contigua-cert.cfg <<'CFG'
+[req]
+distinguished_name=dn
+x509_extensions=ext
+prompt=no
+[dn]
+CN=Contigua Local Signing
+[ext]
+basicConstraints=critical,CA:false
+keyUsage=critical,digitalSignature
+extendedKeyUsage=critical,codeSigning
+CFG
+cd /tmp
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config contigua-cert.cfg \
+  -keyout contigua.key -out contigua.pem
+LEGACY_FLAG=""
+openssl version | grep -q '^OpenSSL 3' && LEGACY_FLAG="-legacy"
+openssl pkcs12 -export $LEGACY_FLAG -inkey contigua.key -in contigua.pem \
+  -out contigua.p12 -passout pass:contigua
+security import contigua.p12 -k ~/Library/Keychains/login.keychain-db \
+  -P contigua -T /usr/bin/codesign
+security add-trusted-cert -r trustRoot -p codeSign \
+  -k ~/Library/Keychains/login.keychain-db contigua.pem
+rm contigua.key contigua.p12 contigua-cert.cfg
+cd -
+```
+
+The second block re-signs the installed app inside out, nested code first:
+`ContiguaShim`, the MCP helper, every extension, then the app itself. Only
+built-in tools are used, and it takes about a second:
+
+```bash
+IDENTITY="Contigua Local Signing"
+APP=/Applications/Contigua.app
+codesign --force --sign "$IDENTITY" --preserve-metadata=entitlements \
+  "$APP/Contents/MacOS/ContiguaShim"
+codesign --force --sign "$IDENTITY" --preserve-metadata=entitlements \
+  "$APP/Contents/Helpers/contigua-mcp"
+for appex in "$APP"/Contents/PlugIns/*.appex; do
+  codesign --force --sign "$IDENTITY" --preserve-metadata=entitlements "$appex"
+done
+codesign --force --sign "$IDENTITY" --preserve-metadata=entitlements "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
+```
+
+`codesign -d -r- /Applications/Contigua.app` now prints
+`certificate leaf = H"..."` in its Designated Requirement instead of
+`cdhash H"..."`, which is what lets the Local Network switch (step 5, Local
+Network) keep the grant. Re-sign after every update: the download replaces the
+whole app. Building from source with `CONTIGUA_SIGN_IDENTITY` set (step 5) does
+the same thing in one step.
+
 ## 1. Prerequisites
 
 What you need to have before you start. The versions come from
 `android/app/build.gradle.kts`, `macos/Package.swift` and
-`docs/CONTRIBUTING.md`.
+`docs/CONTRIBUTING.md`. Taking the download instead of building skips Xcode,
+the JDK, the Android SDK and Python: it needs macOS, Shizuku on the phone, and
+`adb` (or the phone's own browser).
 
 | Need | Version | Why |
 | --- | --- | --- |
@@ -38,7 +177,8 @@ What you need to have before you start. The versions come from
 
 You do not need:
 
-- An Apple Developer ID or a paid Apple account. You sign the app with a
+- An Apple Developer ID or a paid Apple account. The download is ad-hoc signed
+  and works after one **Open Anyway**; a build from source is signed with a
   certificate you make on your own Mac (step 5).
 - Root on the phone. The phone side runs inside Shizuku, which you start
   without root (step 4). A rooted phone works too.
@@ -204,7 +344,9 @@ CFG
 cd /tmp
 openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config contigua-cert.cfg \
   -keyout contigua.key -out contigua.pem
-openssl pkcs12 -export -legacy -inkey contigua.key -in contigua.pem \
+LEGACY_FLAG=""
+openssl version | grep -q '^OpenSSL 3' && LEGACY_FLAG="-legacy"
+openssl pkcs12 -export $LEGACY_FLAG -inkey contigua.key -in contigua.pem \
   -out contigua.p12 -passout pass:contigua
 security import contigua.p12 -k ~/Library/Keychains/login.keychain-db \
   -P contigua -T /usr/bin/codesign
@@ -217,7 +359,9 @@ cd -
 `security find-identity -v -p codesigning` now lists "Contigua Local
 Signing". The certificate lives in your login keychain and is valid for ten
 years; nothing leaves your Mac. The first build asks whether `codesign` may
-use the key: choose **Always Allow**.
+use the key: choose **Always Allow**. The same certificate signs a downloaded
+app; for that, see [Download and local signing](#download-and-local-signing),
+which also explains the `LEGACY_FLAG` line above.
 
 ### Build and install
 
@@ -255,15 +399,16 @@ the installed app is fine.
 - **Gatekeeper.** The scripts build the app on your Mac and sign it there.
   Nothing in them downloads the bundle or sets a quarantine mark on it, so you
   open it with `open` or a double-click and macOS shows no "unidentified
-  developer" prompt. If you copy the built app to another Mac through a
-  download, that Mac may quarantine it; that is outside this guide.
+  developer" prompt. An app downloaded from Releases is another matter:
+  [Download and local signing](#download-and-local-signing) covers that.
 - **Local Network.** The app finds phones with Bonjour (`_contigua._tcp`) and
   connects to them on your network, which needs Local Network access. On first
   pairing macOS should ask; allow it. If pairing says "Couldn't reach" while
   the phone is listed under Nearby, open System Settings, Privacy & Security,
-  Local Network and turn Contigua on. That switch only holds for an app built
-  with `CONTIGUA_SIGN_IDENTITY` set (above). The app does not yet name this
-  cause itself (#132).
+  Local Network and turn Contigua on. That switch only holds for an app signed
+  with a certificate (built with `CONTIGUA_SIGN_IDENTITY` set above, or
+  re-signed locally as in [Download and local signing](#download-and-local-signing)).
+  The app does not yet name this cause itself (#132).
 - **Login Items & Extensions.** The Share extension ("Open on Phone") and the
   Finder files extension need a one-time switch in System Settings, General,
   Login Items & Extensions. The app tells you when the files one is off ("Turn
@@ -533,6 +678,12 @@ the VM, with the reason.
   cannot show).
 - **"Contigua needs Local Network access" on the Mac.** System Settings,
   Privacy & Security, Local Network, switch Contigua on.
+- **macOS will not open a downloaded Contigua ("Apple could not verify" or
+  "damaged").** That is Gatekeeper on an ad-hoc signed copy. Move it to
+  `/Applications` and allow it once: **Open Anyway** in System Settings,
+  Privacy & Security, or `xattr -dr com.apple.quarantine
+  /Applications/Contigua.app`. [Download and local signing](#download-and-local-signing)
+  has the details, including the re-sign that keeps the Local Network switch.
 - **Finder says "This copy of Contigua was built without Finder files".** The
   app was built without the files extension. Run `./scripts/install.sh` (not
   `--without-files`) and switch Contigua on in Login Items & Extensions.

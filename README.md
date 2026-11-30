@@ -8,12 +8,14 @@ in your pocket.
 > **Alpha: expect rough edges.**
 >
 > - **Android:** the signed APK is on the [Releases](https://github.com/marcoslor/contigua/releases) page.
-> - **Mac:** there is no public build yet. A Mac app that others can download
->   needs an Apple Developer certificate (US$99 a year). Until then, build the Mac app
->   yourself and sign it with a free local certificate. Two commands, in
->   [docs/TRY-IT.md](docs/TRY-IT.md).
+> - **Mac:** the same page carries a drag-and-drop `Contigua-<VERSION>.dmg`. It
+>   is ad-hoc signed, not notarized — that needs an Apple Developer certificate
+>   (US$99 a year) — so macOS asks for **Open Anyway** on the first launch, and
+>   five seconds of local re-signing keeps the Local Network permission across
+>   updates. Neither needs Xcode, and building from source works too.
+>   [Download and local signing](docs/TRY-IT.md#download-and-local-signing).
 >
-> Want a ready-made Mac download sooner?
+> Want Apple notarization sooner?
 > [Buy me a coffee](https://buymeacoffee.com/marcoslor): it goes toward the certificate.
 
 ![Phone apps and the phone's own screen as Mac windows](docs/images/desktop.jpg)
@@ -50,15 +52,17 @@ limits: [docs/FEATURES.md](docs/FEATURES.md).
 - Android 14 or later, with [Shizuku](https://shizuku.rikka.app/) running. No
   root. App windows need a phone that gives them a display group of their own
   (docs/FEATURES.md).
-- macOS 26 or later, with Xcode.
+- macOS 26 or later. The `.dmg` on Releases needs no Xcode, and neither does
+  re-signing it locally; building from source needs Xcode with Swift 6.4 and the
+  macOS 27 SDK ([docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)).
 - The Mac and the phone on the same network.
 
 Tested on Android 16 (an emulator and a Samsung phone) and macOS 26 and later.
 
 ## Get started
 
-[docs/TRY-IT.md](docs/TRY-IT.md) walks through installing the phone app, building and signing
-the Mac app, and pairing.
+[docs/TRY-IT.md](docs/TRY-IT.md) walks through installing the phone app and
+downloading or building the Mac app, signing it, and pairing.
 
 ## Docs
 
