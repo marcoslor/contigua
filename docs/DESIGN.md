@@ -261,7 +261,7 @@ using the phone with fingers.
 - Pair page: `OutlinedButton` **Scan QR code** with `ic_qr_code_scanner`; `CircularProgressIndicator` 24.dp + "Waiting for your Mac…" `bodyMedium onSurfaceVariant`.
 
 ### Home
-- `LargeTopAppBar(title = "Contigua")` + `exitUntilCollapsedScrollBehavior`; overflow is empty in v0 (no action).
+- `LargeTopAppBar(title = "Contigua")` + `exitUntilCollapsedScrollBehavior`; the top bar's overflow (`ic_more_vert`, "More options") holds one `DropdownMenuItem`, "Export diagnostics" (PHONE-25).
 - Status `ElevatedCard(shape = extraLarge)`, padding 20.dp, Row: icon 40.dp · Column(`titleLarge` title, `bodyMedium` subtitle). Colors via `CardDefaults.elevatedCardColors(containerColor = …)`:
 
 | State | Container / content | Icon |
@@ -307,7 +307,7 @@ grid ≤ 56 pt icons (generated initial tile when the phone has none), one-line 
 **Mac — Settings:** exactly two tabs (General, Devices) · General has exactly 3 controls · Forget is red.
 **Mac — Menu bar:** status line first · items in the order listed · icon changes with connection state.
 **Android — Onboarding:** progress bar at top advances per step · no swipe between pages · one primary button per page · Shizuku row shows current state text + matching button · Scan QR is outlined.
-**Android — Home:** large title collapses on scroll · status card color matches the table for each state · "Keep Contigua running", "Allow connections" and "Allow new pairings" switches · Paired Macs rows with last connected · extended FAB "Pair new Mac" · content not under status/nav bars.
+**Android — Home:** large title collapses on scroll · status card color matches the table for each state · "Keep Contigua running", "Allow connections" and "Allow new pairings" switches · Paired Macs rows with last connected · a top-bar overflow with "Export diagnostics" · extended FAB "Pair new Mac" · content not under status/nav bars.
 **Android — Pairing prompt:** heads-up notification with code + Allow/Deny · in-app dialog code in large monospace, grouped 3+3.
 **Android — Phone launcher:** only a docked search bar and the icon grid; columns increase on wider displays.
 **Copy (all):** sentence case · no "virtual display/stream/HMAC/port" outside Connect manually · max one helper line per element.

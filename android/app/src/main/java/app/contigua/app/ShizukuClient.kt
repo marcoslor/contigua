@@ -91,6 +91,9 @@ object ShizukuClient {
         send(ShellEvent.BinderDead)
     }
 
+    /** The binding machine's state token, for Export diagnostics (PHONE-25). */
+    fun stateToken(): String = machine.state.describe().diagnosticsToken()
+
     /** The bound service, or null. */
     fun current(): IDeckService? = service
 
@@ -227,6 +230,8 @@ object ShizukuClient {
         if (leavesRouting(from, machine.state)) routeGeneration.incrementAndGet()
         // Closed state/reason tokens only: no text, no names, no device data.
         Log.i(TAG, "shell binding: ${from.describe()} --${event.describe()}--> ${machine.state.describe()}") // log-ok: closed tokens
+        DiagnosticsLog.record("shell", from.describe().diagnosticsToken(), event.describe().diagnosticsToken(),
+            machine.state.describe().diagnosticsToken())
         publishFailure()
         for (action in actions) perform(action)
     }

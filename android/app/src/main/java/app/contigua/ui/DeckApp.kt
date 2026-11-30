@@ -54,6 +54,7 @@ fun DeckApp(deck: DeckViewModel) {
             onUndoForget = deck::undoForget,
             onForgetAll = deck::forgetAllMacs,
             onPairNew = scanQr,
+            onExportDiagnostics = deck::exportDiagnostics,
             snackbarHostState = snackbarHostState,
         )
     } else {

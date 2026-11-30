@@ -119,6 +119,10 @@ final class ConnectionController {
     /// The automation server (docs/design/mcp.md); off unless the profile's
     /// setting says otherwise.
     @ObservationIgnored let mcp = MCPAutomation()
+    /// Export Diagnostics… (SET-WIN-11): the last link steps, closed tokens
+    /// only, and when this process started counting them.
+    @ObservationIgnored var diagnosticsRing = DiagnosticsRingBuffer()
+    @ObservationIgnored let diagnosticsEpoch = ProcessInfo.processInfo.systemUptime
     let audio = AudioEngine()
     private let discovery = Discovery()
     private var audioStarted = false
@@ -2833,6 +2837,7 @@ final class ConnectionController {
             let toState = step.to.token
             Log.app.notice("link: \(fromState, privacy: .public) --\(eventTag, privacy: .public)--> \(toState, privacy: .public)")
         }
+        if let step = result.transition { recordDiagnostics(step, current: result.affectsCurrent) }
         guard result.affectsCurrent else { return }
         if case .pairing = link, qr == nil { sheet = .code }
         if isPairing {

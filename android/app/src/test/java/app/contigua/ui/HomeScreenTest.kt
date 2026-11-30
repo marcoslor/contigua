@@ -3,6 +3,8 @@ package app.contigua.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,7 +32,7 @@ class HomeScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun shoot(state: DeckUiState) {
+    private fun shoot(state: DeckUiState, onExportDiagnostics: () -> Unit = {}) {
         compose.setContent {
             ContiguaTheme(darkTheme = false, dynamicColor = false) {
                 Surface(modifier = Modifier, color = MaterialTheme.colorScheme.background) {
@@ -45,6 +47,7 @@ class HomeScreenTest {
                         onUndoForget = {},
                         onForgetAll = {},
                         onPairNew = {},
+                        onExportDiagnostics = onExportDiagnostics,
                         relativeTime = { "5 minutes ago" },
                     )
                 }
@@ -158,6 +161,24 @@ class HomeScreenTest {
         // The Mac's per-phone switch is the only one (docs/design/notify.md).
         shoot(state(enabled = true))
         compose.onNodeWithText("Share notifications and Now Playing").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the overflow offers export diagnostics and keeps three switches`() {
+        // [PHONE-25] One item behind the top bar's overflow; the home's
+        // switches stay the three of PHONE-5.
+        var exports = 0
+        shoot(state(enabled = true), onExportDiagnostics = { exports++ })
+        compose.onNodeWithText("Export diagnostics").assertDoesNotExist()
+        compose.onNodeWithContentDescription("More options").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Export diagnostics").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(1, exports)
+        compose.onNodeWithText("Export diagnostics").assertDoesNotExist()
+        val switches = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState))
+            .fetchSemanticsNodes().size
+        assertEquals(3, switches)
     }
 
     @Test

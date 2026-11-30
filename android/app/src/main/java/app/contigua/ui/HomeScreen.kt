@@ -88,6 +88,8 @@ fun HomeScreen(
     onUndoForget: (PairedMacUi) -> Unit,
     onForgetAll: () -> Unit,
     onPairNew: () -> Unit,
+    /** PHONE-25: the top bar's overflow saves and shares the redacted report. */
+    onExportDiagnostics: () -> Unit = {},
     relativeTime: (Long) -> String = { DateUtils.getRelativeTimeSpanString(it).toString() },
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
@@ -96,12 +98,37 @@ fun HomeScreen(
     val scrolled = scrollBehavior.state.collapsedFraction > 0f
     val horizontal = if (LocalConfiguration.current.screenWidthDp >= 600) 24.dp else 16.dp
     var forgetAllOpen by remember { mutableStateOf(false) }
+    var overflowOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
+                actions = {
+                    // PHONE-25: support actions live behind the overflow, so the
+                    // home keeps exactly its three switches (PHONE-5).
+                    Box {
+                        IconButton(
+                            onClick = { overflowOpen = true },
+                            modifier = Modifier.testTag("home_overflow"),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_more_vert),
+                                contentDescription = stringResource(R.string.home_more_actions),
+                            )
+                        }
+                        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.diagnostics_export)) },
+                                onClick = {
+                                    overflowOpen = false
+                                    onExportDiagnostics()
+                                },
+                            )
+                        }
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },

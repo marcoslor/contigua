@@ -155,6 +155,7 @@ class DeckForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         DeckState.serviceRunning = true
+        DiagnosticsLog.record("service", "stopped", "create", "running")
         createChannels()
         DeckState.enabled = Prefs.isEnabled(this)
         DeckState.paired = Prefs.paired(this)
@@ -193,12 +194,15 @@ class DeckForegroundService : Service() {
      * deck keeps serving; with it off this is the stop the switch promises.
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!Prefs.isEnabled(this)) stopServing()
+        val keep = Prefs.isEnabled(this)
+        DiagnosticsLog.record("service", "running", "task_removed", if (keep) "running" else "stopping")
+        if (!keep) stopServing()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         DeckState.serviceRunning = false
+        DiagnosticsLog.record("service", "running", "destroy", "stopped")
         ShizukuClient.removeListener(clientListener)
         // Stop listening before the process keeps a binder nobody serves: with
         // the deck off, nothing may be bound (PHONE-7).
@@ -331,7 +335,12 @@ class DeckForegroundService : Service() {
     }
 
     private fun updateShizukuState() {
+        val wasRunning = DeckState.shizukuRunning
         DeckState.shizukuRunning = ShizukuClient.hasBinder()
+        if (wasRunning != DeckState.shizukuRunning) {
+            DiagnosticsLog.record("shizuku", if (wasRunning) "running" else "not_running", "probe",
+                if (DeckState.shizukuRunning) "running" else "not_running")
+        }
         // Shizuku keeps the grant across a restart of its server, so a check it
         // cannot answer (no binder, not attached yet) is not a denial: keep the
         // last answer instead of asking the person to allow Contigua again.
@@ -371,6 +380,9 @@ class DeckForegroundService : Service() {
             Prefs.touchLastConnected(this, clientId, System.currentTimeMillis())
             DeckState.paired = Prefs.paired(this)
         }
+        // Counts and states only: never the Mac's name or id (PHONE-25).
+        DiagnosticsLog.record("session", if (DeckState.connectedMac != null) "live" else "idle", "changed",
+            if (connected) "live" else "idle", "windows:$windows")
         DeckState.connectedMac = if (connected) macName else null
         DeckState.connectedClientId = if (connected) clientId else null
         // A live session is the way out of the version card (R-8/D-4).

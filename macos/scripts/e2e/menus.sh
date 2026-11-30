@@ -28,7 +28,7 @@ import json, re, sys
 APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Show Touches",
              "Live Text", "Framed", "Compact", "Immersive", "Hide Controls", "Density",
              "Turn Off Phone Screen", "Do Not Disturb", "Ring Phone", "Install APK…",
-             "Back", "Home", "Recents"]
+             "Back", "Home", "Recents", "Export Diagnostics…"]
 # SwiftUI items often have no target at all (nil action target); an item the
 # app installed with AppKit carries one of the app's own classes.
 SYSTEM_OWNERS = {"MenuItemCallback", "SwiftUIMenu", "NSMenu", "NSWindow", "NSApplication",
@@ -55,7 +55,8 @@ WANT = {
     # reads "New Window" with no app window key (MENU-2), so it is checked by
     # its shape here and by name in the multiwin check.
     "File": ["Add Phone…", "—", "New … Window", "—", "Close", "Close All"],
-    "Help": [],
+    # Help's one item is the diagnostics export (MENU-1, SET-WIN-11).
+    "Help": ["Export Diagnostics…"],
 }
 for title, want in WANT.items():
     menu = next((i for i in root["items"] if i["title"] == title), None)
