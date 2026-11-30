@@ -135,7 +135,7 @@ jobs:
             echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/contigua-release.jks"
             export CONTIGUA_KEYSTORE="$RUNNER_TEMP/contigua-release.jks"
           fi
-          ./gradlew -q --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleRelease
+          ./gradlew -q --no-daemon :core:test :app:lintDebug :app:testDebugUnitTest :app:assembleRelease
 
       - name: Verify the signature
         if: env.KEYSTORE_B64 != ''
