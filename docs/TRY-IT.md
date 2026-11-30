@@ -84,10 +84,12 @@ unquarantined:
 | Share extension ("Open on Phone") | Works, after its one-time switch under **Login Items & Extensions → Sharing** | Works | Works |
 | Dock, Launchpad and Spotlight entries for phone apps | Works with a single `/Applications` copy (`Spotlight.swift:105` covers a second copy in a higher-provenance place) | Works | Works |
 | **Local Network** permission that survives an update (#132) | **No.** An ad-hoc signature's Designated Requirement is only a `cdhash`, so System Settings refuses to add the app ("Missing designated requirement in app rule match executable") and an update loses the grant | **Yes:** the certificate gives a real Designated Requirement | Yes |
+| **Control Center controls** (in progress) and **Phone as Mac camera** (#124) | **No.** Controls are opt-in and did not appear ad-hoc; Camera extensions require a Developer ID | **No** (Camera requires Developer ID; Controls are opt-in/WIP) | Camera needs Developer ID + Apple entitlement; Controls WIP |
 
-So the download does everything except hold its Local Network permission across
-an update, and the local re-sign fixes that one. A Developer ID adds only
-"no Open Anyway prompt" on top.
+So the download covers the core app, Finder files, Share and Spotlight; the
+five-second local re-sign adds persistent Local Network access across updates;
+and an Apple Developer ID will remove the **Open Anyway** prompt and unlock
+Developer ID–gated extensions like Phone as Mac camera.
 
 ### Local re-sign, about five seconds, no Xcode
 
