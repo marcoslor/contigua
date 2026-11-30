@@ -24,6 +24,11 @@ A check runs in the cheapest tier that can see the defect.
 
 E2E runs one check at a time; `all` is a rare final gate. On a developer's Mac, e2e runs quiet: never `PD_E2E_VISIBLE=1` or the real pointer.
 
+Tier 0 is `scripts/check-rules.sh`, proved by `scripts/test-check-rules.sh`. Besides the Swift, privacy, key and shortcut rules it checks, on the lines a change adds:
+
+- **R-TEST-2:** a Mac test opens defaults and profiles only through `macos/Tests/ContiguaTests/TestDefaultsSupport.swift` (`makeIsolatedDefaults`, `makeIsolatedSuite`, `makeIsolatedProfile`; `IsolatedDefaults` outside an XCTestCase). A direct `UserDefaults(suiteName:)` or `Profile(name:)` writes `~/Library/Preferences/<suite>.plist`, and `removePersistentDomain` does not take it away: cfprefsd writes the emptied domain back after the test process exits. A line that never opens defaults (a profile read only for its name) says so with `// defaults-cleaned: <reason>`.
+- **R-SPEC-1:** a `[PREFIX-N]` tag in a test or e2e check (Mac and Android tests, `macos/scripts/*e2e*.sh`, `tools/emulator/*.sh`) is a requirement row `| PREFIX-N |` in `docs/specs/*.md`, `CONVENTIONS.md` included.
+
 ## Test rules
 
 - **A reported bug gets a test first:** a check that fails on the current code and passes with the fix, with both runs in the report.
@@ -33,6 +38,14 @@ E2E runs one check at a time; `all` is a rare final gate. On a developer's Mac, 
 - **The maintainer signs off** any change to a product default, an NFR limit or a check's strictness, and any new suppression. A check you believe is wrong changes in its own commit, with the measured reason.
 - A test that waits has its own bound (a test timeout or a bounded await).
 - The fake phone has no real encoder and skips the shell server, so picture and server-path bugs need the emulator.
+
+## Keeping the Mac clean
+
+Tests, e2e runs and agents leave state behind; nothing here may touch the person's own Contigua.
+
+- `scripts/install-hooks.sh` installs a git pre-commit hook for the checkout and all its worktrees. It runs `scripts/check-rules.sh --base HEAD` and blocks a failing commit, then prints a reminder, never a block, when the Mac holds more than 15 worktrees or 50 leaked test plists.
+- `scripts/gc-machine.sh` removes what was left: clean worktrees and local branches merged into `main` with no open pull request, leaked test plists, test profile folders (`Contigua-<label>-<8 hex>`), old test-defaults and e2e temp folders, old `.agent/` scratch (`--days N`, default 7), test app registrations, and stale worktree entries. It also reports ghost display profiles. It runs as a dry run unless you pass `--apply`, and it removes only what its allow-list names (see the script's header). The person's app, profile folder and defaults, harness profiles, `~/.t3/worktrees`, dirty worktrees, unmerged branches and open-PR branches always stay. `scripts/test-gc-machine.sh` proves it against a fake home.
+- Agents editing through Claude Code get `scripts/check-rules.sh` findings for the file they just changed (`.claude/settings.json` runs `scripts/claude-hook-check-rules.sh` after each edit).
 
 ## Done means every surface
 

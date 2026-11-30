@@ -39,18 +39,15 @@ final class DiscoveryCoalesceTests: XCTestCase {
 }
 
 final class RememberedPhonesTests: XCTestCase {
-    private let suite = "app.contigua.tests.remembered"
     private var defaults: UserDefaults!
     private var directory: URL!
 
     override func setUpWithError() throws {
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        defaults = makeIsolatedDefaults("remembered")
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("pd-tests-\(UUID().uuidString)")
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: directory)
         super.tearDown()
     }
@@ -122,8 +119,7 @@ final class RememberedPhonesTests: XCTestCase {
     }
 
     func testProfilesDoNotShareMemory() {
-        let other = UserDefaults(suiteName: suite + ".other")!
-        defer { other.removePersistentDomain(forName: suite + ".other") }
+        let other = makeIsolatedDefaults("remembered-other")
         RememberedPhones(defaults: defaults).remember(phone)
         XCTAssertTrue(RememberedPhones(defaults: other).all.isEmpty)
     }

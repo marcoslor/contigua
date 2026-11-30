@@ -19,7 +19,7 @@ final class HandoffFlowTests: XCTestCase {
         // The window set's menu pass reads NSApp; a filtered run of this class
         // is the first thing that creates a window, so create the app first.
         _ = NSApplication.shared
-        profile = Profile(name: "unit-handoff-\(UUID().uuidString.prefix(8).lowercased())")!
+        profile = TestDefaults.profile(prefix: "unit-handoff")!
         controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         controller.connectTimeout = 0.4
         controller.pairingTimeout = 30
@@ -37,8 +37,7 @@ final class HandoffFlowTests: XCTestCase {
     override func tearDown() async throws {
         controller.shutdown()
         server.stop()
-        if let suite = profile.defaultsSuiteName { profile.defaults.removePersistentDomain(forName: suite) }
-        try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+        TestDefaults.remove(profile)
     }
 
     private func spin(until condition: () -> Bool, timeout: TimeInterval = 5) -> Bool {

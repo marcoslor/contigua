@@ -344,9 +344,7 @@ final class ClipboardSyncTests: XCTestCase {
     }
 
     func testIsEnabledIsOffUntilThePersonTurnsItOn() {
-        let defaults = UserDefaults(suiteName: "app.contigua.mac.clipboard-sync-tests")!
-        defaults.removePersistentDomain(forName: "app.contigua.mac.clipboard-sync-tests")
-        defer { defaults.removePersistentDomain(forName: "app.contigua.mac.clipboard-sync-tests") }
+        let defaults = makeIsolatedDefaults("clipboard-sync")
         // A fresh profile shares no clipboard text or image (AGENTS.md).
         XCTAssertFalse(ClipboardSync.isEnabled(in: defaults))
         defaults.set(true, forKey: ClipboardSync.enabledKey)

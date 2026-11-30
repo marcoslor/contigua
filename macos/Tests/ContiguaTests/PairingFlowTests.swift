@@ -17,7 +17,7 @@ final class PairingFlowTests: XCTestCase {
         // The window set's menu pass reads NSApp; a filtered run of this class
         // is the first thing that creates a window, so create the app first.
         _ = NSApplication.shared
-        profile = Profile(name: "unit-pairing-\(UUID().uuidString.prefix(8).lowercased())")!
+        profile = TestDefaults.profile(prefix: "unit-pairing")!
         controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         // One attempt may take 0.4 s; the person gets 30 s.
         controller.connectTimeout = 0.4
@@ -30,8 +30,7 @@ final class PairingFlowTests: XCTestCase {
     override func tearDown() async throws {
         controller.shutdown()
         server.stop()
-        if let suite = profile.defaultsSuiteName { profile.defaults.removePersistentDomain(forName: suite) }
-        try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+        TestDefaults.remove(profile)
     }
 
     private func spin(until condition: () -> Bool, timeout: TimeInterval = 5) -> Bool {

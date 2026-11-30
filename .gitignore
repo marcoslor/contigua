@@ -25,3 +25,6 @@ __pycache__/
 # Signing keys never belong here
 *.jks
 *.keystore
+
+# JVM crash logs
+hs_err_pid*.log

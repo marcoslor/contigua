@@ -16,7 +16,7 @@ final class NoStreamTests: XCTestCase {
     private var received: [JSONMessage] = []
 
     override func setUp() async throws {
-        profile = Profile(name: "unit-nostream-\(UUID().uuidString.prefix(8).lowercased())")!
+        profile = TestDefaults.profile(prefix: "unit-nostream")!
         controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         controller.connectTimeout = 0.4
         controller.pairingTimeout = 30
@@ -34,8 +34,7 @@ final class NoStreamTests: XCTestCase {
     override func tearDown() async throws {
         controller.shutdown()
         server.stop()
-        if let suite = profile.defaultsSuiteName { profile.defaults.removePersistentDomain(forName: suite) }
-        try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+        TestDefaults.remove(profile)
     }
 
     private func spin(_ seconds: TimeInterval) {

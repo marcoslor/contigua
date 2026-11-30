@@ -211,9 +211,7 @@ final class HoverInputTests: XCTestCase {
     // MARK: Mac UI over the video
 
     private func makeManager() -> WindowManager {
-        let name = "app.contigua.tests.hover.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("hover")
         // These tests exercise Compact's title bar; the Framed margin test sets
         // its own style.
         defaults.set(WindowStyle.compact.rawValue,

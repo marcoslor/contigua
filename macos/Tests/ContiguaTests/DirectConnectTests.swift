@@ -6,17 +6,10 @@ import XCTest
 @testable import Contigua
 
 final class DirectConnectTests: XCTestCase {
-    private let suiteName = "app.contigua.tests.directconnect"
     private var defaults: UserDefaults!
 
     override func setUpWithError() throws {
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
-        super.tearDown()
+        defaults = makeIsolatedDefaults("directconnect")
     }
 
     private func store() -> CachedDeviceStore { CachedDeviceStore(defaults: defaults) }

@@ -50,8 +50,7 @@ final class SettingsPlacementTests: XCTestCase {
     }
 
     func testASavedOriginIsStoredPerProfileAndASillyValueIsNoOrigin() {
-        let suite = UserDefaults(suiteName: "app.contigua.mac.settings-placement-tests")!
-        suite.removePersistentDomain(forName: "app.contigua.mac.settings-placement-tests")
+        let suite = makeIsolatedDefaults("settings-placement")
         XCTAssertNil(SettingsPlacement.saved(in: suite))
         SettingsPlacement.save(CGPoint(x: 123.5, y: -44), in: suite)
         XCTAssertEqual(SettingsPlacement.saved(in: suite), CGPoint(x: 123.5, y: -44))
@@ -59,6 +58,5 @@ final class SettingsPlacementTests: XCTestCase {
         XCTAssertNil(SettingsPlacement.saved(in: suite))
         suite.set("", forKey: SettingsPlacement.originKey)
         XCTAssertNil(SettingsPlacement.saved(in: suite))
-        suite.removePersistentDomain(forName: "app.contigua.mac.settings-placement-tests")
     }
 }

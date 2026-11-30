@@ -16,7 +16,7 @@ final class FrontAppFlowTests: XCTestCase {
 
     override func setUp() async throws {
         _ = NSApplication.shared
-        profile = Profile(name: "unit-front-\(UUID().uuidString.prefix(8).lowercased())")!
+        profile = TestDefaults.profile(prefix: "unit-front")!
         controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         controller.connectTimeout = 0.4
         controller.pairingTimeout = 30
@@ -34,8 +34,7 @@ final class FrontAppFlowTests: XCTestCase {
     override func tearDown() async throws {
         controller.shutdown()
         server.stop()
-        if let suite = profile.defaultsSuiteName { profile.defaults.removePersistentDomain(forName: suite) }
-        try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+        TestDefaults.remove(profile)
     }
 
     private func spin(until condition: () -> Bool, timeout: TimeInterval = 5) -> Bool {

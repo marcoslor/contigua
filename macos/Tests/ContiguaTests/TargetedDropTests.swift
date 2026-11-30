@@ -34,9 +34,7 @@ private final class RecordingDropChannel: @unchecked Sendable, DropChannel {
 @MainActor
 final class TargetedDropTests: XCTestCase {
     private func makeManager() -> WindowManager {
-        let name = "app.contigua.tests.targeted.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("targeted")
         let session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1), knownDeviceId: nil,
                               clientId: "test-client")
         return WindowManager(session: session, defaults: defaults)

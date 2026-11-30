@@ -649,12 +649,11 @@ final class UITreeTests: XCTestCase {
     @MainActor
     func testAClosedConnectionsLabelsAreDropped_MCP86() throws {
         _ = NSApplication.shared
-        let profile = try XCTUnwrap(Profile(name: "unit-labels-\(UUID().uuidString.prefix(8).lowercased())"))
+        let profile = try XCTUnwrap(TestDefaults.profile(prefix: "unit-labels"))
         let controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         defer {
             controller.shutdown()
-            if let suite = profile.defaultsSuiteName { profile.defaults.removePersistentDomain(forName: suite) }
-            try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+            TestDefaults.remove(profile)
         }
         let gone = MCPClientID(1)
         let staying = MCPClientID(2)

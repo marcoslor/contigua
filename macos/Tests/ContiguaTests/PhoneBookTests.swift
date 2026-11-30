@@ -233,10 +233,9 @@ final class PhoneBookTests: XCTestCase {
     }
 
     func testTheCurrentPhoneIsTheRememberedActiveOne() {
-        let profile = Profile(name: "unit-phonebook-\(UUID().uuidString.prefix(8).lowercased())")!
+        let profile = TestDefaults.profile(prefix: "unit-phonebook")!
         defer {
-            if let suite = profile.defaultsSuiteName { profile.defaults.removePersistentDomain(forName: suite) }
-            try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+            TestDefaults.remove(profile)
         }
         let remembered = RememberedPhones(profile: profile)
         remembered.remember(a)

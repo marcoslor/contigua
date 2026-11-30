@@ -210,7 +210,7 @@ final class MCPToolHostTests: XCTestCase {
     @MainActor
     private func offlineController() -> (ConnectionController, Profile) {
         _ = NSApplication.shared
-        let profile = Profile(name: "unit-mcpopen-\(UUID().uuidString.prefix(8).lowercased())")!
+        let profile = TestDefaults.profile(prefix: "unit-mcpopen")!
         let controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         return (controller, profile)
     }
@@ -218,8 +218,7 @@ final class MCPToolHostTests: XCTestCase {
     @MainActor
     private func dispose(_ controller: ConnectionController, _ profile: Profile) {
         controller.shutdown()
-        if let suite = profile.defaultsSuiteName { profile.defaults.removePersistentDomain(forName: suite) }
-        try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+        TestDefaults.remove(profile)
     }
 
     private func code(_ result: MCPToolResult) -> MCPErrorCode? {
@@ -1177,7 +1176,7 @@ final class TypeTextFixture {
     init() throws {
         // A window's open edits the main menu: the app object must exist.
         _ = NSApplication.shared
-        profile = Profile(name: "unit-typetext-\(UUID().uuidString.prefix(8).lowercased())")!
+        profile = TestDefaults.profile(prefix: "unit-typetext")!
         controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         controller.connectTimeout = 0.4
         controller.pairingTimeout = 30
@@ -1305,8 +1304,7 @@ final class TypeTextFixture {
     func close() {
         controller.shutdown()
         server.stop()
-        if let suite = profile.defaultsSuiteName { profile.defaults.removePersistentDomain(forName: suite) }
-        try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+        TestDefaults.remove(profile)
     }
 
     /// Polls while yielding the main actor, so the controller's own main-actor

@@ -9,18 +9,11 @@ import XCTest
 
 @MainActor
 final class SettingsSidebarTests: XCTestCase {
-    private var suite = ""
     private var defaults: UserDefaults!
 
     override func setUp() {
         super.setUp()
-        suite = "settings-sidebar-test-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
-        super.tearDown()
+        defaults = makeIsolatedDefaults("settings-sidebar")
     }
 
     /// Three fixture phones, with the strings the sidebar builds for them
@@ -184,7 +177,7 @@ final class SettingsSidebarTests: XCTestCase {
 
     func testAnotherProfileHasItsOwnSelection() {
         SettingsSelectionStore.write(.phone("a"), to: defaults)
-        let other = UserDefaults(suiteName: "settings-sidebar-test-other-\(UUID().uuidString)")!
+        let other = makeIsolatedDefaults("settings-sidebar-other")
         XCTAssertNil(SettingsSelectionStore.read(from: other))
     }
 

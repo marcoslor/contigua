@@ -127,9 +127,7 @@ final class PictureStateTests: XCTestCase {
 @MainActor
 final class StallOverlayTests: XCTestCase {
     private func makeManager() -> WindowManager {
-        let name = "app.contigua.tests.stalloverlay.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("stalloverlay")
         defaults.set(WindowStyle.compact.rawValue,
                      forKey: WindowStyleStore.key(forPackage: "com.example.app"))
         let session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1), knownDeviceId: nil,

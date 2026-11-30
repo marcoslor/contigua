@@ -34,9 +34,7 @@ final class HideControlsMenuTests: XCTestCase {
     }
 
     func testTheStoredValueRoundTripsIncludingAlwaysVisible() {
-        let name = "app.contigua.tests.reveal.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("reveal")
         XCTAssertEqual(RevealDelay.stored(in: defaults), .short)
         defaults.set(RevealDelay.alwaysVisible.rawValue, forKey: RevealDelay.key)
         XCTAssertEqual(RevealDelay.stored(in: defaults), .alwaysVisible)

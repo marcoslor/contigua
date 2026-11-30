@@ -45,9 +45,26 @@ UX_TABLE='# Contigua — UX spec
 ## Copy rules
 '
 
+# The spec rows that check-rules.sh reads for R-SPEC-1 (docs/specs/*.md): the
+# IDs the fixtures below tag their checks with, two of them on one line as in
+# a real spec, and a convention row.
+SPEC_DECK='# Deck
+
+| ID | Requirement | Test |
+| --- | --- | --- |
+| DECK-1 | one | e2e |
+| DECK-2 | two | e2e || DECK-3 | three | e2e |
+| `DECK-5` | five | K2 |
+'
+SPEC_MIRROR='| MIRROR-2 | cover | e2e |
+| MIRROR-13 | bar | e2e |
+'
+SPEC_CONV='| CONV-MAC-10 | the status item | applies |
+'
+
 new_repo() {
     REPO="$WORK/$1"
-    mkdir -p "$REPO/docs" "$REPO/$SRC" "$REPO/$TESTS" "$REPO/macos/scripts" \
+    mkdir -p "$REPO/docs/specs" "$REPO/$SRC" "$REPO/$TESTS" "$REPO/macos/scripts" \
         "$REPO/tools/emulator" "$REPO/$KT_TEST" "$REPO/$KT_MAIN"
     cd "$REPO" || exit 1
     git init -q -b main
@@ -55,6 +72,9 @@ new_repo() {
     git config user.email test@example.invalid
     git config commit.gpgsign false
     printf '%s\n' "$UX_TABLE" > docs/UX.md
+    printf '%s' "$SPEC_DECK" > docs/specs/deck.md
+    printf '%s' "$SPEC_MIRROR" > docs/specs/phone-mirror.md
+    printf '%s' "$SPEC_CONV" > docs/specs/CONVENTIONS.md
     printf 'let base = 1\n' > "$SRC/Base.swift"
     printf 'let baseTest = 1\n' > "$TESTS/BaseTests.swift"
     printf 'class BaseTest\n' > "$KT_TEST/BaseTest.kt"
@@ -197,6 +217,110 @@ printf 'class W {\n    @Test fun a() = runTest {\n        delay(50)\n    }\n}\n'
 run_check
 silent "delay() inside runTest is virtual time" "$KT_TEST/Waits.kt" R-TEST-1
 exit_is "runTest-only file passes" 0
+
+# --- R-TEST-2: test defaults and profiles only through the helper -----------
+
+new_repo test2
+printf 'let d = UserDefaults(suiteName: "x.\\(UUID().uuidString)")!\n' >> "$TESTS/BaseTests.swift"
+run_check
+expect "R-TEST-2 flags a direct UserDefaults suite in a test" "$TESTS/BaseTests.swift" R-TEST-2 1
+
+new_repo test2profile
+printf 'let p = Profile(name: "unit-x-1234abcd")!\n' >> "$TESTS/BaseTests.swift"
+run_check
+expect "R-TEST-2 flags a direct Profile in a test" "$TESTS/BaseTests.swift" R-TEST-2 1
+
+new_repo test2init
+printf 'let d = UserDefaults.init(suiteName: "x")\n' >> "$TESTS/BaseTests.swift"
+run_check
+expect "R-TEST-2 flags UserDefaults.init(suiteName:)" "$TESTS/BaseTests.swift" R-TEST-2 1
+
+new_repo test2ok
+printf 'let p = Profile(name: "e2e")! // defaults-cleaned: only its folder name is read\n' \
+    >> "$TESTS/BaseTests.swift"
+run_check
+silent "R-TEST-2 allowed with // defaults-cleaned: reason" "$TESTS/BaseTests.swift" R-TEST-2
+exit_is "defaults-cleaned change passes" 0
+
+new_repo test2helper
+printf 'return (UserDefaults(suiteName: domain)!, domain)\n' > "$TESTS/TestDefaultsSupport.swift"
+run_check
+silent "TestDefaultsSupport.swift itself may open suites" "$TESTS/TestDefaultsSupport.swift" R-TEST-2
+exit_is "helper-only change passes" 0
+
+new_repo test2comment
+printf '// never UserDefaults(suiteName: x) here: use makeIsolatedDefaults\n' >> "$TESTS/BaseTests.swift"
+run_check
+silent "a comment that names UserDefaults(suiteName:) is not code" "$TESTS/BaseTests.swift" R-TEST-2
+
+new_repo test2source
+printf 'let d = UserDefaults(suiteName: suite)!\n' >> "$SRC/Base.swift"
+run_check
+silent "R-TEST-2 is for tests: app code may open its suite" "$SRC/Base.swift" R-TEST-2
+
+new_repo test2legacy
+printf 'let p = Profile(name: "e2e")!\n' >> "$TESTS/BaseTests.swift"
+git add -A
+git commit -qm legacy
+printf 'let other = 2\n' >> "$TESTS/BaseTests.swift"
+run_check
+silent "a legacy Profile line is not flagged after an unrelated edit" "$TESTS/BaseTests.swift" R-TEST-2
+
+# --- R-SPEC-1: a test's [ID] tag names a spec row ----------------------------
+
+new_repo spec1
+printf '/// [DECK-9] a row nobody wrote\nfunc testX() {}\n' >> "$TESTS/BaseTests.swift"
+run_check
+expect "R-SPEC-1 flags a Swift test tag with no spec row" "$TESTS/BaseTests.swift" R-SPEC-1 1
+expect_at "R-SPEC-1 names the missing ID" "R-SPEC-1 \\[DECK-9\\]" 1
+
+new_repo spec1ok
+printf '/// [DECK-1] the row exists\n' >> "$TESTS/BaseTests.swift"
+run_check
+silent "a tag whose row exists passes" "$TESTS/BaseTests.swift" R-SPEC-1
+exit_is "existing-row tag passes" 0
+
+new_repo spec1joined
+printf '/// [DECK-3] its row shares a line with DECK-2\n/// [DECK-5] its ID cell is code-formatted\n' \
+    >> "$TESTS/BaseTests.swift"
+run_check
+silent "rows on a shared line or in backticks count" "$TESTS/BaseTests.swift" R-SPEC-1
+
+new_repo spec1list
+printf '/// [DECK-1, DECK-7] one of two is missing\n' >> "$TESTS/BaseTests.swift"
+run_check
+expect_at "R-SPEC-1 checks every ID in a list" "R-SPEC-1 \\[DECK-7\\]" 1
+
+new_repo spec1conv
+printf '/// [CONV-MAC-10] a convention row\n' >> "$TESTS/BaseTests.swift"
+run_check
+silent "a convention ID in CONVENTIONS.md passes" "$TESTS/BaseTests.swift" R-SPEC-1
+exit_is "convention tag passes" 0
+
+new_repo spec1convbad
+printf '/// [CONV-MAC-99] no such convention\n' >> "$TESTS/BaseTests.swift"
+run_check
+expect "R-SPEC-1 flags an unknown convention ID" "$TESTS/BaseTests.swift" R-SPEC-1 1
+
+new_repo spec1e2e
+printf 'ok "[MIRROR-99] a check with no row"\n' >> macos/scripts/check-e2e.sh
+run_check
+expect "R-SPEC-1 flags an e2e check tag with no row" macos/scripts/check-e2e.sh R-SPEC-1 1
+
+new_repo spec1kt
+printf '// [DECK-42] missing\nclass T\n' > "$KT_TEST/SpecTest.kt"
+run_check
+expect "R-SPEC-1 flags a Kotlin test tag with no row" "$KT_TEST/SpecTest.kt" R-SPEC-1 1
+
+new_repo spec1emu
+printf 'echo "[DECK-42] missing"\n' >> tools/emulator/flow.sh
+run_check
+expect "R-SPEC-1 flags an emulator flow tag with no row" tools/emulator/flow.sh R-SPEC-1 1
+
+new_repo spec1source
+printf '// [DECK-42] app code may name anything\n' >> "$SRC/Base.swift"
+run_check
+silent "R-SPEC-1 is for tests and e2e checks only" "$SRC/Base.swift" R-SPEC-1
 
 # --- R-KEY-1: shortcuts must be in the docs/UX.md table ---------------------
 

@@ -7,9 +7,7 @@ import XCTest
 final class PhoneScreenOverlayTests: XCTestCase {
 
     private func makeDefaults() -> UserDefaults {
-        let name = "app.contigua.tests.phonescreen.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("phonescreen")
         return defaults
     }
 

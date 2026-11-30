@@ -14,17 +14,7 @@ final class HonestSettingsTests: XCTestCase {
     private var profile: Profile!
 
     override func setUp() async throws {
-        let suffix = UUID().uuidString.lowercased().prefix(8)
-        profile = Profile(name: "honest-test-\(suffix)")
-        XCTAssertNotNil(profile)
-    }
-
-    override func tearDown() async throws {
-        if let profile {
-            profile.defaults.removePersistentDomain(forName: profile.defaultsSuiteName!)
-            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            try? FileManager.default.removeItem(at: base.appendingPathComponent(profile.supportDirectoryName))
-        }
+        profile = try makeIsolatedProfile(prefix: "honest-test")
     }
 
     private var sources: URL {

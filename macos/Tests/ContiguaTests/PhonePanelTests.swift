@@ -15,20 +15,13 @@ import XCTest
 @MainActor
 final class PhonePanelTests: XCTestCase {
     private var profile: Profile!
-    private var support: URL!
     private var controller: ConnectionController!
     private var window: NSWindow?
     private var hosting: NSHostingView<PhonePanelView>?
 
     override func setUp() async throws {
-        let suffix = UUID().uuidString.lowercased().prefix(8)
-        guard let profile = Profile(name: "panel-test-\(suffix)") else {
-            XCTFail("bad test profile name")
-            return
-        }
+        let profile = try makeIsolatedProfile(prefix: "panel-test")
         self.profile = profile
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        support = base.appendingPathComponent(profile.supportDirectoryName, isDirectory: true)
         controller = ConnectionController(options: LaunchOptions(), profile: profile)
     }
 
@@ -36,8 +29,6 @@ final class PhonePanelTests: XCTestCase {
         window?.orderOut(nil)
         window = nil
         hosting = nil
-        profile?.defaults.removePersistentDomain(forName: profile.defaultsSuiteName!)
-        if let support { try? FileManager.default.removeItem(at: support) }
     }
 
     private var sources: URL {

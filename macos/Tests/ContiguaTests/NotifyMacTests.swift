@@ -298,9 +298,7 @@ final class NotifyMacTests: XCTestCase {
     // MARK: click setting (ROADMAP D2)
 
     func testClickSettingDefaultsToOpenOnMacAndIsStoredPerPhone() {
-        let suite = "notify-click-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeIsolatedDefaults("notify-click-tests")
         XCTAssertEqual(NotifyClickTarget.stored(deviceId: "phone-1", defaults: defaults), .mac,
                        "no stored value opens on the Mac")
         defaults.set(NotifyClickTarget.phone.rawValue, forKey: NotifyClickTarget.key(deviceId: "phone-1"))
@@ -592,9 +590,7 @@ final class NotifyMacTests: XCTestCase {
     }
 
     func testMutedSetIsPerPhoneAndSorted() {
-        let suite = "notify-mute-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeIsolatedDefaults("notify-mute-tests")
         XCTAssertTrue(NotifyMute.muted(deviceId: "p1", defaults: defaults).isEmpty)
         NotifyMute.setMuted(true, pkg: "com.b", deviceId: "p1", defaults: defaults)
         NotifyMute.setMuted(true, pkg: "com.a", deviceId: "p1", defaults: defaults)
