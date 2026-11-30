@@ -40,6 +40,13 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
+      - name: Cache Robolectric runtime jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('android/app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
       # --continue: one run reports every failing task, not only the first.
       - name: Build, unit tests, lint and release build
         working-directory: android

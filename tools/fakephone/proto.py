@@ -666,20 +666,22 @@ class TlsServerSession(object):
         self._conn.sendall(data)
 
     def shutdown(self, how):
-        try:
-            self._conn.shutdown()
-        except (self._osl.Error, OSError):
-            pass
+        if self._raw.fileno() >= 0:
+            try:
+                self._conn.shutdown()
+            except (self._osl.Error, OSError):
+                pass
         try:
             self._raw.shutdown(how)
         except OSError:
             pass
 
     def close(self):
-        try:
-            self._conn.shutdown()
-        except (self._osl.Error, OSError):
-            pass
+        if self._raw.fileno() >= 0:
+            try:
+                self._conn.shutdown()
+            except (self._osl.Error, OSError):
+                pass
         try:
             self._raw.close()
         except (self._osl.Error, OSError):

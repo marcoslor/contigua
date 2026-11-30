@@ -58,8 +58,8 @@ class Transport(object):
         self.closed = True
         for action in (lambda: self.plain.shutdown(1),
                        lambda: self.plain.shutdown(0),
-                       lambda: self.plain.close(),
-                       lambda: self.sock.close()):
+                       lambda: self.sock.close(),
+                       lambda: self.plain.close()):
             try:
                 action()
             except OSError:
