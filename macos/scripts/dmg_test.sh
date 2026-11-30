@@ -104,15 +104,17 @@ if [ "$ATTACHED" = 1 ]; then
     target="$(readlink "$MNT/Applications" 2>/dev/null || true)"
     [ "$target" = "/Applications" ] && pass "the link points at /Applications" \
         || fail "the link points at '$target', want /Applications"
-    note="$MNT/First Launch & Signing.txt"
+    note="$MNT/INSTRUCTIONS.txt"
     if [ -f "$note" ]; then
-        pass "an ad-hoc build carries the first-launch note"
+        pass "an ad-hoc build carries INSTRUCTIONS.txt"
         text="$(cat "$note")"
-        expect_contains "$text" "com.apple.quarantine" "the note names the quarantine step"
+        expect_contains "$text" "com.apple.quarantine" "INSTRUCTIONS.txt names the quarantine step"
+        expect_contains "$text" "Open Anyway" "INSTRUCTIONS.txt names Open Anyway"
+        expect_contains "$text" "Local Network" "INSTRUCTIONS.txt names Local Network"
         expect_contains "$text" "docs/TRY-IT.md#download-and-local-signing" \
-            "the note links the local re-sign"
+            "INSTRUCTIONS.txt links the local re-sign"
     else
-        fail "no First Launch & Signing.txt for an ad-hoc build"
+        fail "no INSTRUCTIONS.txt for an ad-hoc build"
     fi
     detach
 fi
@@ -131,8 +133,8 @@ code=$?
 set -e
 if [ "$code" = 0 ]; then
     ATTACHED=1
-    [ -f "$MNT/First Launch & Signing.txt" ] \
-        && fail "--no-readme still wrote the note" || pass "--no-readme omits the note"
+    [ -f "$MNT/INSTRUCTIONS.txt" ] \
+        && fail "--no-readme still wrote INSTRUCTIONS.txt" || pass "--no-readme omits INSTRUCTIONS.txt"
     [ -d "$MNT/Contigua.app" ] && pass "--no-readme still carries the app" \
         || fail "no Contigua.app in the --no-readme image"
     detach

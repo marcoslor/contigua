@@ -87,30 +87,39 @@ ditto "$APP_PATH" "$STAGE/Contigua.app"
 ln -s /Applications "$STAGE/Applications"
 
 if [ "$WRITE_README" = 1 ]; then
-    cat > "$STAGE/First Launch & Signing.txt" <<NOTE
-Contigua $APP_VERSION
-=====================
+    cat > "$STAGE/INSTRUCTIONS.txt" <<NOTE
+Contigua $APP_VERSION — Quick Install
+=====================================
 
-1. Drag Contigua.app onto the Applications folder (the link beside it).
-   Launch it from /Applications, never from this disk image: macOS would run a
-   read-only copy from a random place and could not keep its permissions.
+1. INSTALL
+   Drag Contigua.app into the Applications folder beside it.
+   Always open Contigua from /Applications (never from inside this disk image).
 
-2. First launch: macOS blocks an app it has not seen before, because this build
-   is ad-hoc signed, not notarized by an Apple Developer ID. After moving it to
-   /Applications, either
-     - open System Settings > Privacy & Security, scroll down to Security and
-       press "Open Anyway" for Contigua (then authenticate), or
-     - in Terminal:
-         xattr -dr com.apple.quarantine /Applications/Contigua.app
+2. FIRST LAUNCH (macOS security prompt)
+   Contigua is an open-source alpha and is not yet signed with a paid Apple
+   Developer ID, so macOS blocks the first launch ("Apple could not verify").
 
-3. Optional, about five seconds, no Xcode: re-sign the app with a local
-   certificate so the Mac remembers its Local Network permission across
-   updates. The commands are in
-   https://github.com/marcoslor/contigua/blob/main/docs/TRY-IT.md#download-and-local-signing
+   Option A — System Settings (no Terminal):
+     a. Double-click Contigua in Applications once, then click Done.
+     b. Open System Settings > Privacy & Security, scroll to Security,
+        and click "Open Anyway" next to Contigua.
 
-Everything local stays local: no accounts, no tracking, nothing leaves your
-network. Finder files and "Open on Phone" each need a one-time switch in
-System Settings > General > Login Items & Extensions.
+   Option B — Terminal (one command):
+     xattr -dr com.apple.quarantine /Applications/Contigua.app
+
+3. ALLOW LOCAL NETWORK
+   When Contigua searches for your phone on Wi-Fi, click Allow on the macOS
+   Local Network prompt.
+
+GOOD TO KNOW
+------------
+- Finder files & "Open on Phone" Share menu: enable Contigua once in
+  System Settings > General > Login Items & Extensions.
+- Updates: because this build is ad-hoc signed, macOS asks for Local Network
+  permission again after each update. To make it stick across updates
+  (optional, ~5 seconds, no Xcode), see:
+  https://github.com/marcoslor/contigua/blob/main/docs/TRY-IT.md#download-and-local-signing
+- Privacy: everything stays on your local Wi-Fi — no accounts, no tracking.
 NOTE
 fi
 
