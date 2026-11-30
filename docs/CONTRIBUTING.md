@@ -18,7 +18,7 @@ A check runs in the cheapest tier that can see the defect.
 | 0 | Rules a script can see | `scripts/check-rules.sh --base $(git merge-base HEAD main)` |
 | 0 | Debt ratchets (rule counts, uncited spec rows, quarantined tests) | `scripts/check-ratchets.sh --base $(git merge-base HEAD main)` |
 | 0 | Diff-scoped formatting and AST lint | `scripts/check-format.sh --base $(git merge-base HEAD main)` |
-| 1 | K1, Android unit tests | `cd android && ./gradlew -q :app:assembleDebug :app:testDebugUnitTest` |
+| 1 | K1, Android unit tests (`:core:test` alone is the pure JVM part, in seconds) | `cd android && ./gradlew -q :core:test :app:assembleDebug :app:testDebugUnitTest` |
 | 1 | K2, Mac unit tests | `cd macos && swift build && swift test` |
 | 1 | The MCP behavioral eval, offline | `python3 -m unittest discover -s tools/mcp-eval -p 'test_*.py'` |
 | 2 | Mac e2e against the fake phone | `cd macos && PD_E2E_PORT=<port> PD_E2E_PROFILE=<profile> ./scripts/check-e2e.sh <check>` |

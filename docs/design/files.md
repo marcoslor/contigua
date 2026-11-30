@@ -459,7 +459,7 @@ Rules:
 
 ## 6. Slices (4–7 steps, smallest first)
 
-Each slice ends with the checks it touches: K1 = `cd android && ./gradlew -q :app:assembleDebug
+Each slice ends with the checks it touches: K1 = `cd android && ./gradlew -q :core:test :app:assembleDebug
 :app:testDebugUnitTest`, K2 = `cd macos && swift build && swift test`, plus the named e2e checks.
 The e2e checks are **new checks in `macos/scripts/e2e/files*.sh`** (run by `check-e2e.sh`), one at a time against
 `tools/fakephone` (never `all`). fakephone grows a fake `/sdcard`: `--fs-root DIR`

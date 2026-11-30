@@ -224,17 +224,33 @@ defined once in docs/PROTOCOL.md (framing, message tables, pairing rules).
 ## Repo layout
 
 ```
-android/                 Gradle project, single :app module (app.contigua)
+android/                 Gradle project: :core (pure Kotlin/JVM) and :app
+  core/src/main/java/app/contigua/
+                         no Android SDK on the classpath: an android.* import
+                         does not compile
+    proto/               Frame codec (mirrors docs/PROTOCOL.md)
+    e2ee/                DER certs, key/identity pins, pairing code v2,
+                         TlsExporter (RFC 8446 math)
+    server/              Server, Session, SendQueue, PathHub, the Platform.kt
+                         interfaces and the pure rules and state machines
+                         (RateControl, ResizePlan, DropReceiver, Fs*, UiTree,
+                         AudioFollow, watchdogs, ...)
+    app/                 pure app rules the session shares (QrPairing,
+                         PairingCode, MediaArt, NotifyEvents, ShellBinding,
+                         DeckStartup)
+  core/src/test/         pure JVM unit tests (:core:test) + the C4 harness
+  core/src/testFixtures/ SessionFixture, FakePlatform (shared with app tests)
   app/src/main/java/app/contigua/
     app/                 MainActivity, PairingPrompt, NsdAdvertiser,
                          ShizukuClient, PdNotificationListener, prefs, share
     server/              (runs in the shell process) DeckService (AIDL),
-                         Server, Session, WindowStream (VD + MediaCodec
-                         encoder), AudioCapture + AudioFollow, AndroidInjector,
-                         AndroidLauncher, Power/PanelPower, DisplayProbe,
-                         ShellLanding (+ DropReceiver, ShareTrampoline),
-                         ApkInstaller, ShellClipboard, Hidden, ResizePlan
-    proto/               Frame codec (mirrors docs/PROTOCOL.md)
+                         WindowStream (VD + MediaCodec encoder), AudioCapture,
+                         AndroidInjector, AndroidLauncher, Power/PanelPower,
+                         DisplayProbe, ShellLanding (+ ShareTrampoline),
+                         ShellPackages, ShellClipboard, Hidden,
+                         and the platform side of each :core seam
+                         (AndroidScreenState, AndroidEncoderReport,
+                         AndroidTlsExporter, TcpKeepalive, TcpNotSentLowat)
   app/src/test/          Robolectric/device-state unit tests + screenshot tests
 macos/                   SwiftPM package (macOS 26+) → Contigua.app
   Sources/Contigua/    App/Profile, Discovery/DirectConnect, Session +

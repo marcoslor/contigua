@@ -89,7 +89,7 @@ The home is one status machine (`mapStatus`, `android/app/src/main/java/app/cont
 
 ### The shell service binding (PHONE-20)
 
-`android/app/src/main/java/app/contigua/app/ShellBinding.kt` is the one state
+`android/core/src/main/java/app/contigua/app/ShellBinding.kt` is the one state
 machine for the app's binding to the shell user service; `ShizukuClient` performs
 its actions and keeps no binding flags of its own. A round is at most 3 binds
 (5 s timeout each, 1 s then 2 s backoff); a round that fails, or a lost binder,
@@ -176,7 +176,7 @@ Ignored events, stated so nobody builds them: a second Retry while the service i
 
 ### The boot/update start decision (PHONE-7)
 
-`android/app/src/main/java/app/contigua/app/DeckStartup.kt` is the one state
+`android/core/src/main/java/app/contigua/app/DeckStartup.kt` is the one state
 machine for the receiver's decision; `BootReceiver`'s `StartupRun` performs its
 actions and keeps no flags of its own. The wait is 5 s: the person's binder was
 0.4 s late, and a `goAsync` result has about 10 s, so the start keeps the other
@@ -203,7 +203,7 @@ caller of `onServiceReady`.
 
 ### The stream heartbeat (PHONE-21)
 
-`android/app/src/main/java/app/contigua/server/IdleFrameWatchdog.kt` is the one
+`android/core/src/main/java/app/contigua/server/IdleFrameWatchdog.kt` is the one
 state machine for a live stream's silence; `WindowStream`'s drain thread feeds it
 its clock and performs its actions, and keeps no idle flag of its own. A still
 screen sends one `window.still` a second; a paused or covered stream sends

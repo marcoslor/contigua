@@ -352,7 +352,7 @@ above (Conscrypt ships BoringSSL, the same engine that hit 3.5 Gbit/s on the Mac
 ## 8. Phase-2 steps (ordered, 13, each with its own check)
 
 K1 = `cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew -q
-:app:assembleDebug :app:testDebugUnitTest`; K2 = `cd macos && swift build &&
+:core:test :app:assembleDebug :app:testDebugUnitTest`; K2 = `cd macos && swift build &&
 swift test`; e2e = `PD_E2E_PORT=... ./scripts/check-e2e.sh <check>`.
 
 1. **DER cert builder (Kotlin, JVM-testable)** + tests: minimal self-signed

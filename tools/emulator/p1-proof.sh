@@ -210,7 +210,7 @@ if [ "$MODE" = check ]; then
              "$ROOT/tools/fakephone/proto.py" "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"; do
         [ -f "$f" ] || cfail "missing $f"
     done
-    stale="$(find "$ROOT/android/app/src/main" -type f -newer \
+    stale="$(find "$ROOT/android/app/src/main" "$ROOT/android/core/src/main" -type f -newer \
         "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk" -print -quit 2>/dev/null)"
     [ -z "$stale" ] || cfail "the APK is older than $stale (rebuild :app:assembleDebug)"
     "$PYTHON" "$HERE/poc.py" --help >/dev/null 2>&1 || cfail "poc.py --help"

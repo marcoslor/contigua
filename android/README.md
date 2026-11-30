@@ -1,7 +1,8 @@
 # Contigua — Android app
 
 The phone side of Contigua: run Android apps in native, resizable Mac windows
-while the phone stays **locked**. Single Gradle `:app` module, `app.contigua`.
+while the phone stays **locked**. Two Gradle modules: `:core`, pure Kotlin/JVM,
+and `:app`, the Android app (`app.contigua`), which depends on it.
 
 The wire contract is `docs/PROTOCOL.md`; the design is `docs/ARCHITECTURE.md`.
 Where this code and the docs disagree, the docs win (or the doc gets a proposal).
@@ -9,23 +10,35 @@ Where this code and the docs disagree, the docs win (or the doc gets a proposal)
 ## Layout
 
 ```
+core/src/main/java/app/contigua/     pure Kotlin/JVM: no Android SDK on its classpath
+  proto/     frame codec + minimal JSON + hex/HMAC
+  e2ee/      certificate DER, key and identity pins, pairing code v2, the
+             TLS exporter's RFC 8446 math
+  server/    Server, Session, SendQueue, the path hub, the interfaces in
+             Platform.kt and the pure rules and state machines behind them
+             (rate control, resize, no-frame and idle watchdogs, drops, files,
+             UI tree, ...)
+  app/       the pure app rules the session shares: QrPairing, PairingCode,
+             MediaArt, NotifyEvents, ShellBinding, DeckStartup, ...
+core/src/testFixtures/  SessionFixture + FakePlatform, shared with :app's tests
 app/src/main/java/app/contigua/
-  proto/     frame codec + minimal JSON + hex/HMAC (pure Kotlin, no Android)
-  server/    the shell process: DeckService (AIDL), Server, Session, WindowStream,
-             InputInjector, AppLauncher, Power, AndroidPower/PanelPower/DisplayProbe,
-             WindowDevice/AndroidWindowDevice/CompanionAssociation, Watchdog,
-             AndroidWindowObserver, Hidden, ShellContext +
-             the platform interfaces Session depends on
+  server/    the shell process: DeckService (AIDL), WindowStream,
+             AndroidInjector, AndroidLauncher, AndroidPower/PanelPower/DisplayProbe,
+             AndroidWindowDevice, Watchdog, AndroidWindowObserver, Hidden,
+             ShellContext, and the platform side of each :core seam
+             (AndroidScreenState, AndroidEncoderReport, TcpKeepalive, ...)
+  e2ee/      PhoneIdentity, AndroidTlsExporter
   app/       MainActivity (Compose host), DeckForegroundService, BootReceiver,
-             NsdAdvertiser, ShizukuClient, Prefs, DeckState, QrPairing (pure)
+             NsdAdvertiser, ShizukuClient, Prefs, DeckState
+  drop/      the share trampoline and its staging
   ui/        Compose UI: theme/, DeckViewModel + DeckUiState (pure mapping),
              Onboarding/Home/PairingDialog screens, QrScan
-  launcher/  LauncherActivity + LauncherScreen (phone-mode home)
 ```
 
-The session core (`Session`, `Server`, `SendQueue`, the interfaces in
-`Platform.kt`) has **no Android imports**, which is what makes the JVM tests and
-the C4 harness possible. The UI is Jetpack Compose + Material 3; all copy and
+The session core lives in `:core`, which has **no Android SDK** on its
+classpath: an `android.*` import there does not compile. That is what makes the
+fast JVM tests and the C4 harness possible; `DeckService` wires the platform's
+side of each seam. The UI is Jetpack Compose + Material 3; all copy and
 visual values come from `docs/UX.md` and `docs/DESIGN.md`.
 
 ## Build
@@ -33,7 +46,7 @@ visual values come from `docs/UX.md` and `docs/DESIGN.md`.
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17
 export ANDROID_HOME=$HOME/Library/Android/sdk
-./gradlew :app:assembleDebug :app:testDebugUnitTest
+./gradlew :core:test :app:assembleDebug :app:testDebugUnitTest
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -197,8 +210,12 @@ previous clip text is restored shortly after.
 ## Tests
 
 ```bash
-./gradlew :app:testDebugUnitTest
+./gradlew :core:test                 # pure JVM: protocol, pairing, session, server
+./gradlew :app:testDebugUnitTest     # Robolectric, platform classes, screenshots
 ```
+
+`:core:test` holds every test of the pure code below; `:app` keeps the tests
+of the Android classes and the Robolectric and screenshot tests.
 
 - `proto/` — frame round-trips, big-endian floats, 8 MiB limit, JSON parser
   (nesting, escapes, surrogate pairs, numbers).
@@ -230,7 +247,7 @@ open and record), as CI's `interop` job does. By hand:
 
 ```bash
 ffmpeg -f lavfi -i testsrc2=size=640x480:rate=30 -t 3 -c:v libx264 -bf 0 -f h264 /tmp/c4.h264
-./gradlew :app:c4Harness -Pc4args="--h264 /tmp/c4.h264"   # prints PORT=<n>
+./gradlew :core:c4Harness -Pc4args="--h264 /tmp/c4.h264"   # prints PORT=<n>
 python3 tools/fakephone/deckctl.py --host 127.0.0.1 --port <n> --pair apps
 python3 tools/fakephone/deckctl.py --host 127.0.0.1 --port <n> --pair \
     open com.android.settings --w 640 --h 480 --seconds 2 --out /tmp/a.h264

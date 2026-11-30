@@ -74,7 +74,7 @@ Clipboard sync is one small machine (`ClipboardSync`, `macOS/Sources/Contigua/Cl
 | Running | session end / disconnect | Off; the poll stops; an unfinished phone image is discarded |
 | any | a `clip.set` before `start` | ignored (no pasteboard write, no hash) |
 
-The phone's half is one gate of its own (`ClipGate`, `android/app/src/main/java/app/contigua/server/ClipSync.kt`), fed only by `clip.enable` on a ready session:
+The phone's half is one gate of its own (`ClipGate`, `android/core/src/main/java/app/contigua/server/ClipSync.kt`), fed only by `clip.enable` on a ready session:
 
 | State | Event | Result |
 |---|---|---|
@@ -87,7 +87,7 @@ The phone's half is one gate of its own (`ClipGate`, `android/app/src/main/java/
 | any | a `clip.enable` with no boolean | refused (`bad_request`); the state stays |
 | any | session end | Off; the next session starts Off |
 
-Reading is a second, small machine on the phone. `ClipReader` (`android/app/src/main/java/app/contigua/server/ClipReader.kt`) is one pure function of the process uid and whether the helper is ready:
+Reading is a second, small machine on the phone. `ClipReader` (`android/core/src/main/java/app/contigua/server/ClipReader.kt`) is one pure function of the process uid and whether the helper is ready:
 
 | Reader | When | Result |
 |---|---|---|
