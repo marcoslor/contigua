@@ -20,6 +20,17 @@ final class StreamWindow: NSWindow {
         if customZoom?() == true { return }
         super.zoom(sender)
     }
+
+    /// AppKit's titlebar pass can put the standard buttons back in its own
+    /// slot; the chrome re-places them where it owns them (WIN-11). Where
+    /// AppKit owns them (Compact, full screen) nothing is touched: asking
+    /// AppKit for another pass from here would never settle.
+    override func layoutIfNeeded() {
+        super.layoutIfNeeded()
+        guard let chrome = (windowController as? StreamWindowController)?.chrome,
+              !chrome.lightsManagedByAppKit else { return }
+        chrome.placeTrafficLights()
+    }
 }
 
 class StreamWindowController: NSWindowController, NSWindowDelegate {
@@ -1568,6 +1579,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         // The key window changed: its values replace whatever the last stream
         // window left, whole.
         performMenuKey(.streamBecameKey(menuValues))
+        // Becoming key re-runs AppKit's titlebar layout.
+        chrome.placeTrafficLights()
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -1579,6 +1592,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         // every stream-only item is off and disabled until one is.
         performMenuKey(.streamResigned(stream: stream))
         videoView.windowResignedKey()
+        chrome.placeTrafficLights()
     }
 
     // MARK: View menu

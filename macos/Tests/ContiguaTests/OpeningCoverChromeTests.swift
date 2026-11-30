@@ -1,7 +1,8 @@
 // WIN-11's opening cover in the chrome: while the cover is up the window wears
-// one sheet from its top edge — no style bar or frame, the traffic lights and
-// our controls on the bar's row — and the windowed chrome (Compact's mirror
-// or Framed's material) waits for the first frame. The stored style never
+// one sheet from its top edge — no style bar or frame and none of our
+// controls, only the traffic lights at the style's own insets — and the
+// windowed chrome (Compact's mirror or Framed's material) waits for the first
+// frame. The stored style never
 // changes; the stall overlay (WIN-39) still spans the whole window.
 
 import AppKit
@@ -69,28 +70,70 @@ final class OpeningCoverChromeTests: XCTestCase {
                        "the stream keeps its framed area")
     }
 
-    /// The cover's controls are the bar's row in either style: the lights at
-    /// the window's top-left and our controls at the right, never a floating
-    /// pill in the picture.
-    func testTheCoverPutsTheControlsOnTheBarRow() throws {
+    /// WIN-11: the cover has no bar, so our controls wait for the first frame
+    /// in every style; only the lights stay. Framed's lights sit at its own
+    /// 12 pt insets, so the first frame moves nothing; Immersive's at the
+    /// bar's 7 pt, so a loading window can still be closed.
+    func testTheCoverHidesOurControlsAndKeepsTheLightsOnTheStylesRow() throws {
         let actions: [HeaderAction] = [.back {}, .home {}, .recents {}]
-        let (window, chrome) = makeChrome(actions: actions)
+        for (style, inset) in [(WindowStyle.framed, FramedChrome.lightInset),
+                               (.immersive, ChromeBar.trafficLightInset)] {
+            let (window, chrome) = makeChrome(style: style, actions: actions)
+            defer { window.close() }
+            chrome.placeTrafficLights()
+            XCTAssertTrue(chrome.actionsHiddenForTesting, "\(style): no action capsules under the cover")
+            XCTAssertTrue(chrome.liveTextButton.isHidden, "\(style): no Live Text button under the cover")
+            XCTAssertTrue(chrome.liveTextCapsuleHiddenForTesting, "\(style): no Live Text capsule")
+
+            let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+            XCTAssertFalse(close.isHidden, "\(style): the lights stay on the cover")
+            let light = close.convert(close.bounds, to: nil)
+            XCTAssertEqual(light.minX, inset, accuracy: 0.5, "\(style): the lights' left inset")
+            XCTAssertEqual(window.frame.height - light.maxY, inset, accuracy: 0.5, "\(style): their top inset")
+        }
+    }
+
+    /// WIN-11, MIRROR-2: Framed's lights are at 12 pt under the cover and stay
+    /// there when the first frame brings the bar back, with the controls.
+    func testTheFirstFrameBringsTheControlsBackAndLeavesFramedsLightsWhereTheyWere() throws {
+        let (window, chrome) = makeChrome(actions: [.back {}, .home {}, .recents {}])
         defer { window.close() }
         chrome.placeTrafficLights()
-
-        let liveText = chrome.liveTextButton.frame
-        XCTAssertFalse(chrome.liveTextButton.isHidden)
-        let barRightEnd = chrome.bounds.width - HeaderBar.rightInset - HeaderBar.liveTextSide
-        XCTAssertEqual(liveText.minX, barRightEnd, accuracy: 0.5,
-                       "Live Text stays at the bar's right end")
-
         let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
-        let light = close.convert(close.bounds, to: nil)
-        XCTAssertEqual(light.midX, ChromeBar.trafficLightInset + ChromeBar.trafficLightButtonSide / 2,
-                       accuracy: 0.5, "the lights sit on the cover's top row")
-        XCTAssertEqual(window.frame.height - light.midY,
-                       ChromeBar.trafficLightInset + ChromeBar.trafficLightButtonSide / 2,
-                       accuracy: 0.5)
+        let underCover = close.convert(close.bounds, to: nil)
+        XCTAssertEqual(underCover.minX, FramedChrome.lightInset, accuracy: 0.5)
+        XCTAssertEqual(window.frame.height - underCover.maxY, FramedChrome.lightInset, accuracy: 0.5)
+
+        chrome.openingCover.show(nil, icon: nil)
+        let live = close.convert(close.bounds, to: nil)
+        XCTAssertEqual(live.minX, underCover.minX, accuracy: 0.01, "the first frame does not move the lights")
+        XCTAssertEqual(live.minY, underCover.minY, accuracy: 0.01, "nor up or down")
+        XCTAssertFalse(chrome.actionsHiddenForTesting, "the action capsules come with the first frame")
+        XCTAssertFalse(chrome.liveTextButton.isHidden, "and the Live Text button")
+        XCTAssertFalse(chrome.liveTextCapsuleHiddenForTesting)
+        XCTAssertEqual(chrome.liveTextButton.frame.minX,
+                       chrome.bounds.width - FramedChrome.controlsRightInset - HeaderBar.liveTextSide,
+                       accuracy: 0.5, "Live Text at Framed's right inset")
+    }
+
+    /// WIN-11: Compact's controls ride AppKit's title bar; the accessory stays
+    /// hidden under the cover and comes with the first frame.
+    func testCompactsTitlebarControlsWaitForTheFirstFrame() throws {
+        let (window, chrome) = makeChrome(style: .compact, actions: [.back {}, .home {}, .recents {}],
+                                          coverUp: false)
+        defer { window.close() }
+        chrome.lightsManagedByAppKit = true
+        chrome.openingCover.show(openingDisplay(), icon: nil)
+        XCTAssertTrue(chrome.titlebarControls.isHidden, "the title-bar accessory waits for the first frame")
+        XCTAssertTrue(chrome.actionsHiddenForTesting)
+        XCTAssertTrue(chrome.liveTextButton.isHidden)
+        XCTAssertTrue(chrome.liveTextCapsuleHiddenForTesting)
+
+        chrome.openingCover.show(nil, icon: nil)
+        XCTAssertFalse(chrome.titlebarControls.isHidden, "the first frame brings the accessory back")
+        XCTAssertFalse(chrome.actionsHiddenForTesting)
+        XCTAssertFalse(chrome.liveTextButton.isHidden)
+        XCTAssertFalse(chrome.liveTextCapsuleHiddenForTesting)
     }
 
     /// WIN-39 is unchanged: the stall overlay still spans the window, with its
@@ -110,5 +153,81 @@ final class OpeningCoverChromeTests: XCTestCase {
         XCTAssertEqual(chrome.openingCover.frame, chrome.bounds)
         XCTAssertEqual(chrome.stallOverlay.frame, chrome.bounds)
         XCTAssertEqual(chrome.barHeight, 0, "the cover's one sheet leaves no style band")
+    }
+}
+
+/// WIN-11: AppKit's titlebar re-runs its layout (key or resign, hover, a
+/// layout pass) and puts the standard buttons back in its own slot. Where our
+/// chrome owns the lights it puts them back; where AppKit owns them (Compact,
+/// full screen) it never writes their frames.
+@MainActor
+final class TrafficLightLockTests: XCTestCase {
+    private func makeManager(_ style: WindowStyle) -> WindowManager {
+        let name = "app.contigua.tests.lights.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        defaults.set(style.rawValue, forKey: WindowStyleStore.key(forPackage: "com.example.app"))
+        let session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1), knownDeviceId: nil,
+                              clientId: "test-client", pinStore: PhonePinStoreV2())
+        return WindowManager(session: session, defaults: defaults)
+    }
+
+    private func open(_ style: WindowStyle, manager: WindowManager) throws -> (AppWindowController, NSWindow) {
+        let controller = AppWindowController(stream: 1, pkg: "com.example.app", activity: nil,
+                                             label: "Example", manager: manager)
+        let window = try XCTUnwrap(controller.window)
+        window.orderFront(nil)
+        controller.noteFirstFrame()
+        controller.chrome.layoutChrome()
+        controller.chrome.placeTrafficLights()
+        return (controller, window)
+    }
+
+    /// AppKit's default slot for a light: what it puts back on its own pass.
+    private func appKitSlot(_ light: NSButton, in window: NSWindow) -> NSRect {
+        let slot = NSRect(x: 7, y: window.frame.height - 16 - ChromeBar.trafficLightButtonSide / 2,
+                          width: light.frame.width, height: light.frame.height)
+        return light.superview?.convert(slot, from: nil) ?? slot
+    }
+
+    func testFramedLightsStayAtTheirInsetAfterAppKitPutsThemBack() throws {
+        let manager = makeManager(.framed)
+        let (controller, window) = try open(.framed, manager: manager)
+        defer { window.close() }
+        XCTAssertEqual(controller.chrome.style, .framed)
+        XCTAssertFalse(controller.chrome.lightsManagedByAppKit)
+        XCTAssertTrue(window is StreamWindow)
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            let light = try XCTUnwrap(window.standardWindowButton(kind))
+            light.frame = appKitSlot(light, in: window)
+            window.layoutIfNeeded()
+            let frame = light.convert(light.bounds, to: nil)
+            XCTAssertEqual(window.frame.height - frame.maxY, FramedChrome.lightInset, accuracy: 0.5,
+                           "\(kind): back on Framed's 12 pt line, not AppKit's slot")
+        }
+        let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+        XCTAssertEqual(close.convert(close.bounds, to: nil).minX, FramedChrome.lightInset, accuracy: 0.5)
+
+        // A key change re-runs AppKit's titlebar layout: the lights hold.
+        close.frame = appKitSlot(close, in: window)
+        controller.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
+        XCTAssertEqual(window.frame.height - close.convert(close.bounds, to: nil).maxY,
+                       FramedChrome.lightInset, accuracy: 0.5)
+    }
+
+    func testCompactLeavesTheLightsToAppKit() throws {
+        let manager = makeManager(.compact)
+        let (controller, window) = try open(.compact, manager: manager)
+        defer { window.close() }
+        XCTAssertTrue(controller.chrome.lightsManagedByAppKit)
+        let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+        let moved = close.frame.offsetBy(dx: 3, dy: -2)
+        close.frame = moved
+        controller.chrome.placeTrafficLights()
+        XCTAssertEqual(close.frame, moved, "the chrome never writes AppKit's lights")
+        window.layoutIfNeeded()
+        let frame = close.convert(close.bounds, to: nil)
+        XCTAssertNotEqual(window.frame.height - frame.maxY, FramedChrome.lightInset, accuracy: 0.5,
+                          "Compact's lights are never put on Framed's line")
     }
 }

@@ -222,7 +222,12 @@ using the phone with fingers.
   mirrors them 7 pt in from the right, centred on the lights' line. The
   Immersive pill and the covers' top row use these numbers; Compact's title
   bar is AppKit's own, at the system's height. Framed's taller bar is 38 pt with the same 14 pt lights 12 pt in from the
-  left and top, and our controls 12 pt in from the right.
+  left and top, and our controls 12 pt in from the right. Under the opening
+  cover a Framed window's lights already sit at 12 pt, so the first frame
+  moves nothing, and the bar's controls are hidden until that frame in every
+  style. Where our chrome places the lights (Framed, Immersive) it puts them
+  back after any AppKit titlebar pass; Compact's and full screen's are
+  AppKit's.
 
 ### Menu bar
 - `NSStatusItem.variableLength` with `MenuBarPanel`/`MenuBarContent`: AppKit's own status item (SwiftUI's `MenuBarExtra` could not close on a second click), opening a Control Center-style panel, not a menu (a `Slider` inside a menu-style extra became a "Phone volume" stepper submenu that opened and closed under the pointer). Icon: the button's template image — Connected `apps.iphone` · Reconnecting swaps two frames of that image · Offline `iphone.slash`; the AI agent's dot is drawn into a slot the image reserves in both states.

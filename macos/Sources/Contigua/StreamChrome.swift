@@ -298,6 +298,7 @@ final class StreamChromeView: NSView {
     /// (WIN-33). Nothing is drawn again from a released chrome.
     func releaseGraphics() {
         released = true
+        stopObservingTrafficLights()
         if let window, let index = window.titlebarAccessoryViewControllers.firstIndex(of: titlebarControls) {
             window.removeTitlebarAccessoryViewController(at: index)
         }
@@ -413,6 +414,10 @@ final class StreamChromeView: NSView {
     /// tests (nil for a row with no actions).
     var actionsFrameForTesting: NSRect? { actions.actions.isEmpty ? nil : actions.frame }
     var liveTextFrameForTesting: NSRect { liveTextCapsule.frame }
+    /// The action capsules' and the Live Text capsule's hidden flags, for the
+    /// cover tests (WIN-11).
+    var actionsHiddenForTesting: Bool { actions.isHidden }
+    var liveTextCapsuleHiddenForTesting: Bool { liveTextCapsule.isHidden }
 
     /// The pill's own rect in the stream's coordinates, top-left origin
     /// (DwellPill's feeding geometry): the pill sits `pillInset` in from the
@@ -771,7 +776,9 @@ final class StreamChromeView: NSView {
         if let window, !window.titlebarAccessoryViewControllers.contains(titlebarControls) {
             window.addTitlebarAccessoryViewController(titlebarControls)
         }
-        titlebarControls.isHidden = !titlebarHosted
+        // The opening cover is one sheet with no bar (WIN-11): our controls
+        // wait for the first frame in every style; only the lights stay.
+        titlebarControls.isHidden = !titlebarHosted || openingCover.isShowing
         if titlebarHosted {
             // Compact: the native title bar carries the row, `rightInset` in
             // from its right end and centred on its line; the band's title
@@ -780,7 +787,9 @@ final class StreamChromeView: NSView {
             let height = titlebarHeight
             let width = (HeaderBar.row(actions.actions, rightEdge: 0)?.width ?? 0) + HeaderBar.rightInset
             titlebarRow.frame = NSRect(x: 0, y: 0, width: width, height: height)
-            if let row = HeaderBar.row(actions.actions, rightEdge: width) {
+            if openingCover.isShowing {
+                hideControlRow()
+            } else if let row = HeaderBar.row(actions.actions, rightEdge: width) {
                 actions.isHidden = actionCount == 0
                 liveTextButton.isHidden = false
                 liveTextCapsule.isHidden = false
@@ -799,6 +808,14 @@ final class StreamChromeView: NSView {
         // of ours there; View ▸ Live Text and the Navigate menu still reach
         // every control.
         if isFullScreen {
+            hideControlRow()
+            liveTextStatus.isHidden = !liveTextActive
+            layoutLiveTextStatus()
+            layoutPanelStatus()
+            return
+        }
+        if openingCover.isShowing {
+            // Framed and Immersive under the cover: no bar row yet (WIN-11).
             hideControlRow()
             liveTextStatus.isHidden = !liveTextActive
             layoutLiveTextStatus()
@@ -966,6 +983,7 @@ final class StreamChromeView: NSView {
         super.viewDidMoveToWindow()
         applyMaterial()
         layoutControls()
+        observeTrafficLights()
     }
 
     /// The capsules' material: the band's tone in Compact's title bar, where
@@ -1127,7 +1145,7 @@ final class StreamChromeView: NSView {
     /// coordinates and converted. With the system's title bar (Compact, full
     /// screen) they are AppKit's: shown, and laid out where AppKit puts them.
     func placeTrafficLights() {
-        guard let window else { return }
+        guard let window, !placingTrafficLights else { return }
         if lightsManagedByAppKit {
             for light in trafficLights {
                 light.isHidden = false
@@ -1136,18 +1154,24 @@ final class StreamChromeView: NSView {
             trafficLights.first?.superview?.needsLayout = true
             return
         }
+        // Our own writes post frame changes too: the observer stays out.
+        placingTrafficLights = true
+        defer { placingTrafficLights = false }
         let height = window.frame.height
         for (i, type) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() {
             guard let light = window.standardWindowButton(type) else { continue }
             guard let superview = light.superview else { continue }
-            if barHeight > 0 {
+            // Framed keeps its 12 pt lights under the opening cover, so the
+            // first frame moves nothing (WIN-11).
+            let framedLights = framedGeometry || (openingCover.isShowing && !isFullScreen && style == .framed)
+            if barHeight > 0 || framedLights {
                 light.isHidden = false
                 light.alphaValue = 1
-                let inset = framedGeometry ? FramedChrome.lightInset : ChromeBar.trafficLightInset
+                let inset = framedLights ? FramedChrome.lightInset : ChromeBar.trafficLightInset
                 let frame = NSRect(x: inset + CGFloat(i) * ChromeBar.trafficLightSpacing,
                                    y: height - inset - ChromeBar.trafficLightButtonSide,
                                    width: ChromeBar.trafficLightButtonSide, height: ChromeBar.trafficLightButtonSide)
-                light.frame = superview.convert(frame, from: nil)
+                setFrame(superview.convert(frame, from: nil), of: light)
             } else if immersiveChrome {
                 // The pill's row: 8 pt in from its edge, 14x14 centred on the
                 // pill's centre line; out of sight while the chrome is hidden.
@@ -1158,17 +1182,62 @@ final class StreamChromeView: NSView {
                                    y: height - DwellChrome.pillInset - DwellChrome.pillHeight / 2
                                        - ChromeBar.trafficLightButtonSide / 2,
                                    width: ChromeBar.trafficLightButtonSide, height: ChromeBar.trafficLightButtonSide)
-                light.frame = superview.convert(frame, from: nil)
+                setFrame(superview.convert(frame, from: nil), of: light)
             } else {
-                // The opening cover's one sheet: the lights ride its top row.
+                // Immersive's opening cover: the lights stay on its top row at
+                // the bar's 7 pt, so a loading window can still be closed.
                 light.isHidden = false
                 light.alphaValue = 1
                 let frame = NSRect(x: ChromeBar.trafficLightInset + CGFloat(i) * ChromeBar.trafficLightSpacing,
                                    y: height - ChromeBar.trafficLightInset - ChromeBar.trafficLightButtonSide,
                                    width: ChromeBar.trafficLightButtonSide, height: ChromeBar.trafficLightButtonSide)
-                light.frame = superview.convert(frame, from: nil)
+                setFrame(superview.convert(frame, from: nil), of: light)
             }
         }
+    }
+
+    /// Writes a light's frame only when it is off its slot, so a re-assert
+    /// after AppKit's titlebar pass does not post a change of its own.
+    private func setFrame(_ frame: NSRect, of light: NSButton) {
+        let current = light.frame
+        guard abs(current.minX - frame.minX) > 0.25 || abs(current.minY - frame.minY) > 0.25
+            || abs(current.width - frame.width) > 0.25 || abs(current.height - frame.height) > 0.25 else { return }
+        light.frame = frame
+    }
+
+    /// True while `placeTrafficLights` writes the lights' frames.
+    private var placingTrafficLights = false
+
+    /// The frame-change observers on the window's three standard buttons.
+    private var lightObservers: [NSObjectProtocol] = []
+
+    /// AppKit's titlebar re-runs its layout (key or resign, hover, a layout
+    /// pass) and puts the standard buttons back in its own slot, ~16 pt from
+    /// the top: where our chrome places the lights, each move is undone.
+    private func observeTrafficLights() {
+        stopObservingTrafficLights()
+        guard !released else { return }
+        for light in trafficLights {
+            light.postsFrameChangedNotifications = true
+            let token = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: light, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.lightsManagedByAppKit, !self.placingTrafficLights else { return }
+                    self.placeTrafficLights()
+                }
+            }
+            lightObservers.append(token)
+        }
+    }
+
+    private func stopObservingTrafficLights() {
+        lightObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        lightObservers.removeAll()
+    }
+
+    deinit {
+        lightObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     private var trafficLights: [NSButton] {
