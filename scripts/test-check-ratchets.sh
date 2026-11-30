@@ -193,6 +193,12 @@ run_check
 exit_is "fails on a new @Ignore without an issue id" 1
 has "flags the @Ignore" "R-SKIP-1"
 
+new_repo skipcore
+printf '@Ignore\nfun flaky() {}\n' > "$CORE_TEST/CoreTest.kt"
+run_check
+exit_is "fails on a new @Ignore without an issue id in a core test" 1
+has "flags the core @Ignore" "R-SKIP-1"
+
 new_repo untracked
 printf 'func flaky() throws {\n    try XCTSkip("waiting")\n}\n' > "$TESTS/NewTests.swift"
 run_check
