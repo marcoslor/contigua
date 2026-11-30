@@ -4,6 +4,7 @@
     "R-KEY-1": 0,
     "R-KEY-2": 0,
     "R-PRIV-1": 54,
+    "R-SPEC-1": 0,
     "R-SUPP-1": 18,
     "R-SWIFT-1": 0,
     "R-SWIFT-2": 0,
@@ -11,7 +12,8 @@
     "R-SWIFT-4": 17,
     "R-SWIFT-5": 2,
     "R-TEST-1": 43,
-    "total": 220
+    "R-TEST-2": 18,
+    "total": 238
   },
   "spec_coverage": {
     "max_uncited_rows": 177
