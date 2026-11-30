@@ -131,9 +131,8 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
 
 ### App windows
 - `NSWindow` styleMask `[.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]`, `titlebarAppearsTransparent = true`, `titleVisibility = .hidden` (the title = app
-  name still names the window in the Window menu and Mission Control). An empty, non-customizable `.unified` `NSToolbar` (no items) only sizes the title area like a
-  standard toolbar window, so the traffic lights sit where Finder's do (centre 26 pt from the left and the top). New windows cascade 28 pt from the top-left of the main screen (never centred over the Deck) and
-  restore their saved frame per app.
+  name still names the window in the Window menu and Mission Control). There is no `NSToolbar`: the chrome is ours — a 28 pt stream bar/pill (Framed's bar is 38 pt, Compact uses AppKit's title bar) — and the traffic lights sit at the style's inset where our chrome places them (7 pt in the Immersive pill, 12 pt in Framed's bar; BarGeometry); Compact and full screen leave them to AppKit. New windows cascade 28 pt from the top-left of the main screen (never centred over the Deck) and
+  restore their saved frame per app from the `streamFrames` store (`WindowManager`), not `setFrameAutosaveName`.
 - **The content fills the window.** The window's content view (`StreamChromeView`, plain AppKit) fills it under a clear, hidden titlebar, and the style paints the bar or frame over the stream. The video view fills the style's stream rect, so the window's frame is the stream plus the style's chrome. The virtual display is that stream area × backing scale, exactly:
   rounded down to the phone's encoder alignment (2 px on the person's phone) inside its reported limits, and the phone fits nothing coarser (ISS-39; a phone that sends no
   `device.encoder` keeps the old multiple of 16 clamped to 320–2560). Such a frame is the view's own pixels and is drawn 1:1 (`Letterbox` `.oneToOne`). A settled frame more than

@@ -103,4 +103,4 @@ The full 26-transition table is `DockAppsTests.testEveryOriginTransition`; the r
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] None.
+- None.

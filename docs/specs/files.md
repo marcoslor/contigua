@@ -197,5 +197,4 @@ Ignored events, stated so nobody builds them: a working-set identifier as a watc
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] settings.md's settings inventory does not list "Show phone files in Finder" (nor the other General/Input switches), so the one place that claims to bind every setting is incomplete. Recommended: add the row to that inventory in a follow-up (it is specs-1's file, not this epic's), with its store `files.showInFinder`, default off, and "no" in the panel column.
 - [NEEDS CLARIFICATION] The watch cap is 64 folders on the Mac with a ten-minute TTL, while the phone's own inotify guard is 256 and the design still calls the number unmeasured (design/files.md "Open questions"). Recommended: keep 64 (the folder poll is the safety net) and record the measured cost in the design doc when someone measures it.

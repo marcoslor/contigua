@@ -357,4 +357,3 @@ One machine per phone service (`server/WindowDevice.kt`), keyed by the streams t
 ## Open questions
 
 - [NEEDS CLARIFICATION] Should an app window remember its size and position per package (CONV-MAC-12) or per app **and** phone? Today the key is `app.<pkg>`, so two phones share one frame. Recommended: keep one frame per package until several phones can be connected at once.
-- [NEEDS CLARIFICATION] DESIGN.md still describes a 52 pt hidden header band and a `.unified` toolbar, and `setFrameAutosaveName`; the code has a 28 pt bar, no toolbar and its own `streamFrames` store. Recommended: code wins; the design doc is corrected (the spec records the code).

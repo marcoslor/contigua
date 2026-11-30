@@ -213,5 +213,5 @@ Ignored events, stated so nobody builds them: Esc with an empty query (no window
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] The design doc says the Deck's minimum is 560×420 and its rail letters are 9 pt on a 12 pt pitch; the code says 640×420 and 20 pt targets. Recommended: code wins (the 20 pt target is the person's accessibility floor), and the design doc is corrected.
+- None.
 - Answered 2026-11-10: with two phones the Deck's title is the phone menu (DECK-30), so it now names every remembered phone.
