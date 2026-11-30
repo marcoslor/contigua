@@ -256,9 +256,12 @@ dark background, a 2 pt accent line sweeping under the window's top edge
 <phone>**.
 
 The cover is the whole picture area in every style: one sheet from the top of
-the content (in Compact, under the system's title bar), with the traffic lights
-and our controls on the top row. Framed's frame — its material and rim — and
-Immersive's pill arrive with the first frame; the stored style does not change.
+the content (in Compact, under the system's title bar), with only the traffic
+lights on the top row, where the style puts them (Framed's 12 pt, Immersive's
+7 pt, AppKit's own in Compact), so the first frame never moves them. Our bar
+controls — the window's actions and Live Text — are hidden until the first
+frame. Framed's frame — its material and rim — and Immersive's pill arrive
+with the first frame; the stored style does not change.
 
 - 0–5 s: the icon, the line and the title.
 - 5–20 s: the same, plus **Taking longer than usual** and **Cancel**. Cancel
