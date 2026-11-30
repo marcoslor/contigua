@@ -78,12 +78,22 @@ reply) is far outside them.
 macos/scripts/nfr.sh
 ```
 
-It runs the NFR K2 tests (`NFRTestLimits`, `BarContrastTests`,
-`BarTitleTests`, `SettingsLayoutTests`, `LayoutTests`, `HangingPeerTests`,
-`HonestSettingsTests`, `IconReferenceTests`, `ControlsRealPathTests`) and the
-host e2e check `nfr`, one after the other through the machine-wide heavy lock
-(never beside a second heavy step). On a UI or protocol change, run it before
-asking for review.
+It runs the NFR K2 tests (`BarContrastTests`, `BandToneTests`,
+`BarTitleLayoutTests`, `FramedTitleViewTests`, `SettingsLayoutTests`,
+`LayoutTests`, `FrameWatchdogTests`, `ResizeCoalescerTests`, `WindowMemoryTests`,
+`HangingPeerTests`, `HonestSettingsTests`, `IconReferenceTests`,
+`ControlsRealPathTests`) and the host e2e check `nfr`, one after the other
+through the machine-wide heavy lock (never beside a second heavy step). On a UI
+or protocol change, run it before asking for review.
+
+Every name in that list is an `XCTestCase` class in
+`macos/Tests/ContiguaTests/`. `swift test --filter` runs zero tests and still
+exits 0 for a token that names none, so a stale name made this gate look green
+while a whole suite never ran. `nfr.sh` therefore refuses a token that names no
+class before it builds (`--check-filter` runs only that check), and the K2 step
+fails when a token runs no test case. `macos/scripts/test_nfr_filter.sh` checks
+both, and that this list and `K2_FILTER` still agree. `NFRTestLimits` is the
+helper struct in `Tests/ContiguaTests/NFRTestLimits.swift`, not a test class.
 
 `nfr.sh` uses `PD_E2E_PORT` (47980) and `PD_E2E_PROFILE` (nfr1), like the
 single-check command above. A red run names the limit and the measured value;
