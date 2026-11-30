@@ -16,6 +16,7 @@
 // phone's controls only.
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 // MARK: - The machine
@@ -310,7 +311,7 @@ final class MenuBarController: NSObject {
 
     /// One link change: the pulse machine takes it (logging its transition),
     /// then the image is drawn in the frame the machine chose.
-    private func updateIcon(link: Link, dot: Bool) {
+    private func updateIcon(link: ContiguaCore.Link, dot: Bool) {
         runPulse(pulse.handle(.pulses(Self.pulses(link))), event: .pulses, before: pulse.state)
         renderIcon(link: link, dot: dot)
     }
@@ -354,7 +355,7 @@ final class MenuBarController: NSObject {
         }
     }
 
-    private func renderIcon(link: Link, dot: Bool) {
+    private func renderIcon(link: ContiguaCore.Link, dot: Bool) {
         let button = statusItem.button
         button?.image = MenuBarGlyph.image(link: link, dot: dot, dimmed: pulse.isDim)
         // The dot's meaning is part of the drawing now, so the item's label
@@ -364,7 +365,7 @@ final class MenuBarController: NSObject {
 
     private static let pulseInterval: TimeInterval = 0.55
 
-    private static func pulses(_ link: Link) -> Bool {
+    private static func pulses(_ link: ContiguaCore.Link) -> Bool {
         if case .reconnecting = link { return true }
         return false
     }

@@ -1,5 +1,6 @@
 // wait (docs/design/mcp.md, MCP-96, MCP-97, MCP-111; plan T11).
 
+import ContiguaCore
 import Foundation
 
 extension MCPToolHost {

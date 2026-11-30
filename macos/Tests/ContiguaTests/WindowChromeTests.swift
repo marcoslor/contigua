@@ -6,6 +6,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 /// AppKit's own frame for a 900×600 stream in a standard titled window: the
 /// stream plus the system's title bar, whatever its height is on this macOS.

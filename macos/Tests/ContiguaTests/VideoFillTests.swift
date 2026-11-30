@@ -7,6 +7,7 @@
 import AVFoundation
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class VideoFillTests: XCTestCase {
     private let wide = CGSize(width: 1792, height: 1200)

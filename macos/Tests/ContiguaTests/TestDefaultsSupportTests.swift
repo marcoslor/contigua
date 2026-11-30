@@ -7,6 +7,7 @@
 import Foundation
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class TestDefaultsSupportTests: XCTestCase {
     private let fm = FileManager.default

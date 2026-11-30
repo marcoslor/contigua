@@ -3,6 +3,7 @@
 // Back / Home / Recents are small icons at the bar's right end in either style.
 
 import AppKit
+import ContiguaCore
 
 final class PhoneWindowController: StreamWindowController {
     /// The phone's screen as it is turned now; the window's aspect follows it.

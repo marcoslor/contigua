@@ -10,6 +10,7 @@
 // never trusted blindly: the handshake challenge names the phone, so a cached
 // address that now answers with a different device id is dropped.
 
+import ContiguaCore
 import Foundation
 import Network
 

@@ -11,6 +11,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 @MainActor
 final class PhonePanelTests: XCTestCase {

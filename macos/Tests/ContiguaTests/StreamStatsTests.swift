@@ -4,6 +4,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class StreamStatsTests: XCTestCase {
     // MARK: ClockOffsetEstimator (item 1)

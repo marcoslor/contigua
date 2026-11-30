@@ -5,6 +5,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class DockShimAckTests: XCTestCase {
     private let t0 = Date(timeIntervalSinceReferenceDate: 1_000)

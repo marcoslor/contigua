@@ -4,6 +4,7 @@
 import Foundation
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class FilesBundleSupportTests: XCTestCase {
     private let info: [String: Any] = [filesGroupInfoKey: "group.app.contigua.mac.files"]

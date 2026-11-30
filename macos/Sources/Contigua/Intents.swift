@@ -5,6 +5,7 @@
 // defaults to the connected one, and throws a one-sentence LocalizedError.
 
 import AppIntents
+import ContiguaCore
 import Foundation
 
 /// A paired phone, so Shortcuts can say which one an action is for.

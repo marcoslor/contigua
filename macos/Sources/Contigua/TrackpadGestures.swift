@@ -23,6 +23,7 @@
 // Pure logic: events in, TOUCH events out.
 
 import AppKit
+import ContiguaCore
 
 struct TrackpadGestures {
     /// Where a gesture happens: the video's rectangle in view points.

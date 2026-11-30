@@ -6,6 +6,7 @@
 import CoreSpotlight
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class ProfileTests: XCTestCase {
     // MARK: Default profile is unchanged

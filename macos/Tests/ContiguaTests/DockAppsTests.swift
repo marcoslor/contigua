@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class DockAppsTests: XCTestCase {
     private var folder: URL!

@@ -4,6 +4,7 @@
 // initial on a colour that depends only on the package name, so an app looks
 // the same every time.
 
+import ContiguaCore
 import SwiftUI
 
 /// The adaptive icon layers a phone sent (`icon` message, docs/PROTOCOL.md):

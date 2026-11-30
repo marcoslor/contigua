@@ -3,6 +3,7 @@
 // Settings show, and the configuration snippet a person pastes into an MCP
 // client. Off by default; while off no socket exists.
 
+import ContiguaCore
 import Foundation
 import Observation
 

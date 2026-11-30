@@ -16,6 +16,7 @@
 //   §7.5 math on it. Keylog lines are secrets: memory-only, pairing sessions
 //   only, never written or logged (architect's condition).
 
+import ContiguaCore
 import CryptoKit
 import Foundation
 import NIO

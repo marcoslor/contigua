@@ -5,6 +5,7 @@
 // immediately.
 
 import AppKit
+import ContiguaCore
 
 final class InputMapper {
     enum Command {

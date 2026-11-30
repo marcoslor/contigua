@@ -6,6 +6,7 @@
 // speaker is silenced by the submix routing, never by stream volume).
 
 import AVFoundation
+import ContiguaCore
 import Foundation
 
 /// Audio payloads from the session, delivered on the session queue.

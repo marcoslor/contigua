@@ -1,6 +1,7 @@
 import AVFoundation
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class AudioEngineTests: XCTestCase {
     func testPrebufferStartsAtTheInitialTarget() {

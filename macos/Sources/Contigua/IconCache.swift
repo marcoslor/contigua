@@ -10,6 +10,7 @@
 // upscales them.
 
 import AppKit
+import ContiguaCore
 import ImageIO
 import UniformTypeIdentifiers
 

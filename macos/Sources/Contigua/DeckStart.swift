@@ -8,6 +8,7 @@
 // draws it, as the grid has since the 10-21 zoom regression (DECK-4).
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 /// [DECK-26] One section of the start page. Order is the reading order: the

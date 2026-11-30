@@ -7,6 +7,7 @@
 // an `MCPTools+<Family>.swift` extension. Every throw becomes one closed code
 // (MCPToolError, MCP-6).
 
+import ContiguaCore
 import Foundation
 
 @MainActor

@@ -2,6 +2,7 @@
 // states of it, chosen by what this Mac remembers (docs/design/mac-redesign.md §2–3).
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 extension Color {

@@ -1,6 +1,7 @@
 // The menu bar item and the app's menu commands (docs/design/mac-redesign.md §3.8, §5).
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 /// The status item's own drawing. AppKit centres an image and applies the menu
@@ -18,14 +19,14 @@ enum MenuBarGlyph {
     /// dims this frame with the rest of the menu bar.
     static let dimFraction: CGFloat = 0.45
 
-    static func symbol(for link: Link) -> String {
+    static func symbol(for link: ContiguaCore.Link) -> String {
         switch link {
         case .offline: "iphone.slash"
         case .idle, .connecting, .online, .reconnecting, .needsPairing, .pairing: "apps.iphone"
         }
     }
 
-    static func image(link: Link, dot: Bool, dimmed: Bool = false) -> NSImage {
+    static func image(link: ContiguaCore.Link, dot: Bool, dimmed: Bool = false) -> NSImage {
         let glyph = glyph(for: link)
         let layout = layout(link: link, dot: dot)
         let fraction = dimmed ? dimFraction : 1
@@ -43,7 +44,7 @@ enum MenuBarGlyph {
     }
 
     /// The glyph itself, at the menu bar's standard symbol metrics.
-    static func glyph(for link: Link) -> NSImage {
+    static func glyph(for link: ContiguaCore.Link) -> NSImage {
         NSImage(systemSymbolName: symbol(for: link), accessibilityDescription: "Contigua")?
             .withSymbolConfiguration(configuration)
             ?? NSImage(size: NSSize(width: 14, height: 16))
@@ -52,7 +53,7 @@ enum MenuBarGlyph {
     /// One layout for both frames: the image's size, the glyph's box and, when
     /// the dot shows, its slot. The slot is reserved in both states, so an
     /// agent connecting never widens the image or moves the glyph (PANEL-25).
-    static func layout(link: Link, dot: Bool) -> MenuBarGlyphLayout {
+    static func layout(link: ContiguaCore.Link, dot: Bool) -> MenuBarGlyphLayout {
         let glyph = glyph(for: link)
         let size = NSSize(width: glyph.size.width + dotGap + dotDiameter,
                           height: glyph.size.height)

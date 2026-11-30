@@ -5,6 +5,7 @@
 // frame (the open bound, 10 s), then settles and reads the tree. Nothing an
 // MCP call asks for is queued for a phone that is not online (MCP-42).
 
+import ContiguaCore
 import Foundation
 
 extension MCPToolHost {

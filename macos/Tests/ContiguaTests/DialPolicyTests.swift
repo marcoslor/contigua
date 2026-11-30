@@ -4,6 +4,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class DialPolicyTests: XCTestCase {
     func testProfilesUsedByTheHarnessNeverDialDiscoveredPhones() {

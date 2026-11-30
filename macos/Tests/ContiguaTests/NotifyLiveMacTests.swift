@@ -1,6 +1,7 @@
 import UserNotifications
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 // Notification images and Android 16 Live Updates (docs/design/notify.md,
 // "Part 2b design"): the store's in-place updates and one-per-second rule, the

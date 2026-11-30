@@ -2,6 +2,7 @@
 // one per task on the phone: WIN-25).
 
 import AppKit
+import ContiguaCore
 
 final class AppWindowController: StreamWindowController {
     let pkg: String

@@ -7,6 +7,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class ResizeCoalescerTests: XCTestCase {
     private let a = ResizeRequest(w: 1600, h: 1200, dpi: 240)

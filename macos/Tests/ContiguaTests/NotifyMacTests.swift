@@ -2,6 +2,7 @@ import MediaPlayer
 import UserNotifications
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 // The notification/now-playing mappings (docs/design/notify.md): what the phone
 // sent becomes a macOS banner and a Now Playing entry; the recording hooks carry

@@ -3,6 +3,7 @@
 // which phone a request goes to.
 
 import AppKit
+import ContiguaCore
 
 /// One link to open, optionally on a named phone.
 struct OpenLinkRequest: Equatable {

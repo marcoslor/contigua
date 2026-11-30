@@ -10,6 +10,7 @@
 // frames for an id it does not know (cancelled, or a phone that ran ahead) are
 // dropped, like every other stream.
 
+import ContiguaCore
 import CryptoKit
 import Foundation
 

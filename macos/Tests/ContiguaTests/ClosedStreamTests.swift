@@ -8,6 +8,7 @@
 import CryptoKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class ClosedStreamTests: XCTestCase {
     func testTheCloseIsTheLastMessageForItsStream() {

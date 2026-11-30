@@ -12,6 +12,7 @@
 // are part of the category hash but are never logged.
 
 import AppKit
+import ContiguaCore
 import Foundation
 import UserNotifications
 

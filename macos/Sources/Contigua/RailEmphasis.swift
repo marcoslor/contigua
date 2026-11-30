@@ -9,6 +9,7 @@
 // transition, never a per-tile timer; the model owns the one clock and the one
 // linger timer.
 
+import ContiguaCore
 import SwiftUI
 
 /// DECK-32's one small machine: no emphasis, a press's, or a click's linger.

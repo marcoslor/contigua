@@ -2,6 +2,7 @@
 // app entry. The connection logic lives in ConnectionController.
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 // MARK: - Launch options (see macos/README.md)

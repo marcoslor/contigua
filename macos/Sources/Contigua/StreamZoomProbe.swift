@@ -17,6 +17,7 @@
 // each one is the phone re-rendering its display at a new size.
 
 import AppKit
+import ContiguaCore
 import QuartzCore
 
 @MainActor

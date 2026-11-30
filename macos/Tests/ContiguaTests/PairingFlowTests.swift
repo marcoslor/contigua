@@ -5,6 +5,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 @MainActor
 final class PairingFlowTests: XCTestCase {

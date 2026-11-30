@@ -402,7 +402,7 @@ if [ "$WITH_CONTROLS" = 1 ]; then
     # Compile to objects first so the const-values files exist: the extension's
     # control actions are App Intents, and the system learns them only from
     # Resources/Metadata.appintents (the same processor the app uses).
-    CONTROLS_SRC=("$PWD/Extensions/Controls/Controls.swift" "$PWD/Sources/Contigua/ControlsCore.swift")
+    CONTROLS_SRC=("$PWD/Extensions/Controls/Controls.swift" "$PWD/Sources/ContiguaCore/ControlsCore.swift")
     CONTROLS_OBJ="$(mktemp -d -t contigua-controls)"
     (
         cd "$CONTROLS_OBJ"
@@ -443,7 +443,7 @@ fi
 # AppWindows.swift is the window-menu rule the shim renders (WIN-26), shared with
 # the host so the two cannot disagree.
 swiftc -O -module-name ContiguaShim -target "$(uname -m)-apple-macos26.0" -swift-version 5 \
-    Shim/main.swift Sources/Contigua/DockMessages.swift Sources/Contigua/AppWindows.swift \
+    Shim/main.swift Sources/ContiguaCore/DockMessages.swift Sources/ContiguaCore/AppWindows.swift \
     -o "$APP/Contents/MacOS/ContiguaShim"
 
 # MCP stdio shim (docs/design/mcp.md): MCP clients launch this, and it relays to

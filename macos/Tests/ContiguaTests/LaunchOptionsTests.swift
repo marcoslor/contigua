@@ -1,5 +1,6 @@
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class LaunchOptionsTests: XCTestCase {
 

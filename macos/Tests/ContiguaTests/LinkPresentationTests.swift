@@ -4,6 +4,7 @@
 import Observation
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 @MainActor
 final class LinkPresentationTests: XCTestCase {

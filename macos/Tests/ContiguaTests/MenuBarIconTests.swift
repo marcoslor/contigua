@@ -4,6 +4,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class MenuBarIconTests: XCTestCase {
     private let phone = PhoneRef(id: "phone-a", name: "Test Phone", model: "Pixel 9")

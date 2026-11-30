@@ -5,6 +5,7 @@
 // their completion like the APK installer, and stops when the person asks.
 
 import AppKit
+import ContiguaCore
 import CryptoKit
 import Foundation
 
@@ -95,16 +96,6 @@ enum DropPreparation {
         default: return "application/octet-stream"
         }
     }
-}
-
-/// The wire's caps (docs/PROTOCOL.md "Drop Mac → phone").
-enum DropLimits {
-    static let maxBytes = 200 * 1024 * 1024
-    static var maxMegabytes: Int { maxBytes / (1024 * 1024) }
-    /// Tests shorten the cap instead of writing a 200 MB file.
-    static var testCap: Int?
-    /// The cap checks read this, so a test's small file can be "too large".
-    static var current: Int { testCap ?? maxBytes }
 }
 
 /// What the sender needs from a session — the wire is a detail here.

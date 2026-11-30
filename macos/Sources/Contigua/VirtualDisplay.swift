@@ -10,6 +10,7 @@
 // pointer rarely goes.
 
 import AppKit
+import ContiguaCore
 import CoreGraphics
 
 /// Where the display and the windows go; pure maths, unit-tested.

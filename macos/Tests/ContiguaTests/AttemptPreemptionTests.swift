@@ -6,6 +6,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class AttemptPreemptionTests: XCTestCase {
     private let unfinished: [SessionState] = [.idle, .connecting, .handshaking]

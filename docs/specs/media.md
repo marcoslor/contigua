@@ -90,7 +90,7 @@ Audio is a second, small machine (the phone's `AudioFollow` and the Mac's `Audio
 | any | a frame with no config | ignored until a config arrives |
 | any | a codec the Mac cannot decode | silence for that packet, counted; transport stays up |
 
-The Mac's output itself is one machine (`AudioOutputMachine`, `macos/Sources/Contigua/AudioOutputMachine.swift`), run on the audio queue: it decides every engine and player call, and every playing episode has its own generation. Log: `audio output: <from> --<event>--> <to>`.
+The Mac's output itself is one machine (`AudioOutputMachine`, `macos/Sources/ContiguaCore/AudioOutputMachine.swift`), run on the audio queue: it decides every engine and player call, and every playing episode has its own generation. Log: `audio output: <from> --<event>--> <to>`.
 
 | Phase | Event | Result |
 |---|---|---|

@@ -3,6 +3,7 @@
 // sidebar, so there is no Devices tab any more.
 
 import AppKit
+import ContiguaCore
 import ServiceManagement
 import SwiftUI
 

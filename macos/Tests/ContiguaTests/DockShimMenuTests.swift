@@ -14,6 +14,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class DockShimMenuTests: XCTestCase {
     private var folder: URL!

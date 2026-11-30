@@ -11,6 +11,7 @@
 // controller reports `needsSwitch` and offers the pane's deep link.
 
 import AppKit
+import ContiguaCore
 @preconcurrency import FileProvider
 import Foundation
 import Observation

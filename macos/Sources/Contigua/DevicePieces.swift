@@ -3,6 +3,7 @@
 // the phones are sidebar entries and their page is `PhoneSettingsPage`.
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 /// What a `--preview devices-…` run stages for the screenshot phones: they have

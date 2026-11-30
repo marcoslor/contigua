@@ -7,6 +7,7 @@
 // actions.
 
 import AppKit
+import ContiguaCore
 import CoreImage
 import CoreVideo
 

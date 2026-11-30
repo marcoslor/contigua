@@ -7,6 +7,7 @@ import Foundation
 import Security
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class BundleSigningTests: XCTestCase {
     // MARK: Classifier

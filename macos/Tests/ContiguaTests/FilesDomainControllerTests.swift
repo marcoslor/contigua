@@ -5,6 +5,7 @@
 import Foundation
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 @MainActor
 private final class FakeDomainManager: FilesDomainManaging {

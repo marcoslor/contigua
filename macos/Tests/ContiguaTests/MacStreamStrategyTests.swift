@@ -6,6 +6,7 @@ import AVFoundation
 import Darwin
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class MacStreamStrategyTests: XCTestCase {
     // MARK: Reading the keys

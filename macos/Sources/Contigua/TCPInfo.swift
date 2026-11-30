@@ -4,29 +4,11 @@
 // hole. `TCP_CONNECTION_INFO` is a getsockopt on the NIO channel, read here on
 // a timer so the 5 s stats line never waits on the channel's event loop.
 
+import ContiguaCore
 import Darwin
 import Foundation
 import NIOCore
 import NIOPosix
-
-/// The receiver's TCP state that matters for a hole: smoothed RTT, its
-/// variance and the cumulative bytes that arrived after a missing segment.
-struct TCPConnectionInfo: Equatable, Sendable {
-    var srttMs: Int
-    var rttvar: Int
-    var rxOutOfOrderBytes: UInt64
-
-    init(srttMs: Int, rttvar: Int, rxOutOfOrderBytes: UInt64) {
-        self.srttMs = srttMs
-        self.rttvar = rttvar
-        self.rxOutOfOrderBytes = rxOutOfOrderBytes
-    }
-
-    init(raw: tcp_connection_info) {
-        self.init(srttMs: Int(raw.tcpi_srtt), rttvar: Int(raw.tcpi_rttvar),
-                  rxOutOfOrderBytes: raw.tcpi_rxoutoforderbytes)
-    }
-}
 
 /// One session path's reader. It samples every 2 s in a task: a failed read
 /// (a closed socket, a refused option) is no measurement, never a crash and

@@ -5,6 +5,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class RailAccentTests: XCTestCase {
     private func apps(_ labels: [String]) -> [AppInfo] {

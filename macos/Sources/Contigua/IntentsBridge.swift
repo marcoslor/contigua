@@ -3,6 +3,7 @@
 // checks cover exactly what Shortcuts runs. Everything is main-actor: the
 // controller owns the windows and the session.
 
+import ContiguaCore
 import Foundation
 
 @MainActor

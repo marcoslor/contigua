@@ -2,6 +2,7 @@
 // and the manual address (docs/design/mac-redesign.md §3.4–3.5).
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 /// "123456" as "123 456": the grouping both screens use, so the eye can match them.

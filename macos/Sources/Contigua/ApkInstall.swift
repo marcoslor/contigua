@@ -2,6 +2,7 @@
 // streams them to the phone in APK_DATA frames and turns the reply into a sentence.
 
 import AppKit
+import ContiguaCore
 import CryptoKit
 import Foundation
 
