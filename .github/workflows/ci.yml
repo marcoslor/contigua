@@ -73,8 +73,8 @@ jobs:
       # for the clip) and runs test_tree_keys.sh itself.
       - name: Script self-tests
         run: |
-          for t in scripts/test-check-rules.sh tools/emulator/lib-test.sh \
-                   tools/emulator/preflight-test.sh macos/scripts/install_test.sh \
-                   tools/fakephone/test_selfcheck.sh; do
+          for t in scripts/test-check-rules.sh scripts/test-gc-machine.sh \
+                   tools/emulator/lib-test.sh tools/emulator/preflight-test.sh \
+                   macos/scripts/install_test.sh tools/fakephone/test_selfcheck.sh; do
             echo "::group::$t"; bash "$t"; echo "::endgroup::"
           done
