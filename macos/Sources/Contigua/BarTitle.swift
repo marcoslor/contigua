@@ -1,11 +1,12 @@
-// The Framed bar's centred name (WIN-68): the app's name, or the phone's in
+// The bar's centred name (WIN-68): the app's name, or the phone's in
 // the Phone Mirror, on the bar's line. Everything here is pure: the view
 // (WindowChrome's FramedChromeView) reads the same layout the tests pin.
 
 import AppKit
 
-/// The title's numbers and its pure layout. The title is one line, centred
-/// on the bar's line, 8 pt clear of the lights and the right-hand row.
+/// The title's numbers and its pure layout. The title is one line on the
+/// bar's line, centred in the space between the lights and the right-hand
+/// row, 8 pt clear of both.
 enum BarTitle {
     static let pointSize: CGFloat = 13
     static let weight: NSFont.Weight = .semibold
@@ -98,10 +99,11 @@ enum BarTitle {
         if textWidth(text) > available, available < minimumTruncatedWidth { return nil }
         let width = min(textWidth(text), available)
         let height = ceil(font().ascender - font().descender + font().leading)
-        // Centred on the bar's own line (the window's centre) while the room
-        // allows it; clamped into the space the controls leave otherwise.
-        let x = min(max(windowWidth / 2 - width / 2, lightsEnd + sideGap),
-                    rightRowStart - sideGap - width)
+        // Centred in the empty space between the lights and the right-hand
+        // row (equal clearance from both), not on the window's centre: a row
+        // wider than the lights would otherwise push the name against it (#299).
+        let left = lightsEnd + sideGap
+        let x = left + (available - width) / 2
         return NSRect(x: x, y: boundsHeight - barHeight + (barHeight - height) / 2,
                       width: width, height: height)
     }
