@@ -4,8 +4,10 @@ import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.net.ssl.SSLSockets
+import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
@@ -20,19 +22,49 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocket
 
 /**
- * The Shizuku user-service entry point. Runs as shell (UID 2000), owns the TCP
+ * The Shizuku user-service entry point. Run as shell (UID 2000) it owns the TCP
  * server and the virtual displays, and talks to the app process over AIDL for
  * the pairing prompt and session state.
+ *
+ * Shizuku started as root runs it as UID 0 instead, which owns no package, so
+ * the platform refuses its virtual device and its clipboard (issue #287). In
+ * that process it is only a shim: it serves nothing, holds no keys, and
+ * [routeShell] starts one UID-2000 child ([ShellServiceMain], through `su`)
+ * whose own DeckService serves and is handed to the app.
+ *
+ * [allowedCallerUid] is set in that child: its binder reaches the app through
+ * a provider rather than through Shizuku, so it answers the app's UID only.
  */
-class DeckService(private val appContext: Context?) :
+class DeckService internal constructor(
+    private val appContext: Context?,
+    private val processUid: () -> Int = { android.os.Process.myUid() },
+    private val allowedCallerUid: Int? = null,
+    private val shellChildFactory: ((Context?, (String) -> Unit) -> ShellChildPort)? = null,
+    private val exit: (Int) -> Unit = { code -> System.exit(code) },
+) :
     IDeckService.Stub(),
     PairingStore,
     DeviceSource,
     DeckCallback,
     ClipImageHost {
 
-    /** Shizuku may construct the service either with a Context or with nothing. */
+    /** Shizuku constructs the service with a Context (reflection: keep this signature). */
+    constructor(appContext: Context?) : this(appContext, { android.os.Process.myUid() })
+
+    /** Shizuku may construct the service with nothing. */
     constructor() : this(null)
+
+    /** Who this process is, decided by its UID on every call (never cached). */
+    private enum class Mode { SERVE, SHIM, WRONG_UID }
+
+    private fun mode(): Mode = when (processUid()) {
+        SHELL_UID -> Mode.SERVE
+        0 -> Mode.SHIM
+        else -> Mode.WRONG_UID
+    }
+
+    private val shellChildLock = Any()
+    @Volatile private var shellChild: ShellChildPort? = null
 
     @Volatile private var callback: IDeckCallback? = null
 
@@ -127,8 +159,38 @@ class DeckService(private val appContext: Context?) :
      */
     internal val uiTreeSource = UiTreeSourceOwner(::log)
 
+    /**
+     * Only [allowedCallerUid] may call this service's methods, when it is set
+     * (the UID-2000 child). A service that does not serve (the root shim, a
+     * wrong UID) answers only [SHIM_CALLS]. Binder's own transactions (ping,
+     * interface) pass.
+     */
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        if (code in IBinder.FIRST_CALL_TRANSACTION..IBinder.LAST_CALL_TRANSACTION &&
+            code !in SHIM_CALLS && mode() != Mode.SERVE
+        ) {
+            log("call refused: shim code=$code")
+            throw SecurityException("service in shim mode")
+        }
+        val allowed = allowedCallerUid
+        if (allowed != null && code in IBinder.FIRST_CALL_TRANSACTION..IBinder.LAST_CALL_TRANSACTION) {
+            if (Binder.getCallingUid() != allowed) {
+                log("caller refused: uid mismatch code=$code")
+                throw SecurityException("unauthorized caller")
+            }
+        }
+        return super.onTransact(code, data, reply, flags)
+    }
+
     override fun destroy() {
         log("destroy")
+        shellChild?.let { child -> runCatching { child.stopSync() } }
+        shutdownForExit()
+        exit(0)
+    }
+
+    /** Everything [destroy] does but the exit; the UID-2000 child runs it at its stdin's EOF. */
+    internal fun shutdownForExit() {
         appBinder?.let { runCatching { it.unlinkToDeath(appDeath, 0) } }
         appBinder = null
         runCatching { power?.shutdown() }
@@ -136,11 +198,47 @@ class DeckService(private val appContext: Context?) :
         runCatching { uiTreeSource.disconnect() }
         staging.close()
         clipBridge.close()
-        System.exit(0)
+    }
+
+    /**
+     * Where the app's session must be served (issue #287): here at UID 2000,
+     * or, at UID 0, by this shim's UID-2000 child, whose binder the child
+     * hands to the app's provider under [nonce]. Returns a [RouteResult] code.
+     */
+    override fun routeShell(nonce: String?): Int = when (mode()) {
+        Mode.SERVE -> RouteResult.SELF
+        Mode.WRONG_UID -> {
+            log("routeShell refused: uid=${processUid()}")
+            RouteResult.WRONG_UID
+        }
+        // Only the app's own 128-bit hex nonce goes on to the child's stdin.
+        Mode.SHIM -> if (nonce == null || nonce.length != NONCE_HEX_CHARS || !NONCE_HEX.matches(nonce)) {
+            RouteResult.NOT_ADOPTED
+        } else {
+            val child = synchronized(shellChildLock) {
+                shellChild ?: (shellChildFactory?.invoke(appContext, ::log) ?: ShellChild(appContext, ::log))
+                    .also { shellChild = it }
+            }
+            val result = child.route(nonce)
+            log("routeShell: ${RouteResult.describe(result)} child=${child.stateLabel()}")
+            result
+        }
     }
 
     @Synchronized
     override fun startServer(): Int {
+        when (mode()) {
+            Mode.SERVE -> Unit
+            // The shim serves nothing: its child does (issue #287).
+            Mode.SHIM -> {
+                log("startServer refused: uid=0")
+                return -1
+            }
+            Mode.WRONG_UID -> {
+                log("startServer refused: uid=${processUid()}")
+                return -1
+            }
+        }
         server?.let { return it.port }
         val base = appContext ?: run {
             log("startServer: no context in service process")
@@ -291,6 +389,7 @@ class DeckService(private val appContext: Context?) :
     }
 
     override fun setCallback(cb: IDeckCallback?) {
+        if (mode() != Mode.SERVE) return
         val previous = appBinder
         callback = cb
         appBinder = null
@@ -315,6 +414,8 @@ class DeckService(private val appContext: Context?) :
      * arrived with; a push with no usable identity is the app being gone.
      */
     override fun setPairedClients(json: String) {
+        // The shim never holds the identity or the paired Macs.
+        if (mode() != Mode.SERVE) return
         val obj = runCatching { Json.parseObject(json) }.getOrNull() ?: return
         Json.str(obj["deviceId"])?.let { if (it.isNotEmpty()) deviceId = it }
         Json.str(obj["deviceName"])?.let { if (it.isNotEmpty()) deviceName = it }
@@ -387,6 +488,13 @@ class DeckService(private val appContext: Context?) :
     }
 
     override fun status(): String {
+        when (mode()) {
+            Mode.SERVE -> Unit
+            Mode.SHIM -> return "uid=${processUid()} pid=${android.os.Process.myPid()} mode=shim " +
+                "child=${shellChild?.stateLabel() ?: "none"} ctx=${appContext != null}"
+            Mode.WRONG_UID -> return "uid=${processUid()} pid=${android.os.Process.myPid()} mode=wrong_uid " +
+                "ctx=${appContext != null}"
+        }
         val srv = server
         return "uid=${android.system.Os.getuid()} pid=${android.system.Os.getpid()} " +
             "port=${srv?.port ?: -1} clients=${servedClients().size} " +
@@ -410,6 +518,7 @@ class DeckService(private val appContext: Context?) :
      * also drops sessions the new values refuse.
      */
     override fun setGates(allowConnections: Boolean, allowPairings: Boolean) {
+        if (mode() != Mode.SERVE) return
         gates = GateSettings(allowConnections, allowPairings)
         log("gates: connections=$allowConnections pairings=$allowPairings")
         server?.applyGates()
@@ -599,5 +708,20 @@ class DeckService(private val appContext: Context?) :
 
     private companion object {
         const val TAG = "ContiguaSvc"
+
+        /**
+         * The calls a service that does not serve answers, as the generated
+         * stub numbers them (`FIRST_CALL_TRANSACTION` + the AIDL id):
+         * `routeShell` (19), `status` (6) and Shizuku's `destroy` (16777114).
+         */
+        val SHIM_CALLS = setOf(
+            IBinder.FIRST_CALL_TRANSACTION + 19,
+            IBinder.FIRST_CALL_TRANSACTION + 6,
+            IBinder.FIRST_CALL_TRANSACTION + 16_777_114,
+        )
+
+        /** [app.contigua.app.ShellAdoption]'s nonce: 16 bytes as hex. */
+        const val NONCE_HEX_CHARS = 32
+        val NONCE_HEX = Regex("[0-9a-fA-F]{32}")
     }
 }

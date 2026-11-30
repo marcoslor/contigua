@@ -202,7 +202,11 @@ Material 3, edge-to-edge, dynamic color, light/dark.
      **Shizuku isn't installed** with **Get Shizuku** when the app is absent. When
      Shizuku runs but its shell service keeps timing out the card says
      **Shizuku isn't answering** · "Contigua can't reach Shizuku. Try again
-     restarts Contigua's connection." with **Try again**. While
+     restarts Contigua's connection." with **Try again**. When Shizuku was
+     started with root and Contigua could not switch to the shell user, it says
+     **Shizuku is running as root** · "Contigua couldn't switch to the shell
+     user. Start Shizuku with Wireless debugging instead." with **Open
+     Shizuku**. While
      a pairing prompt waits and this phone's notifications are off the card says
      **Notifications are off** · "Allow notifications so your Mac can ask to pair."
      with **Allow** (the runtime permission). With the background switch off the

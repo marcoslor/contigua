@@ -149,6 +149,50 @@ class UiStateTest {
     }
 
     @Test
+    fun `a root shizuku that cannot reach the shell user needs attention with open shizuku`() {
+        // Issue #287: the card names root Shizuku and its fix instead of
+        // "Couldn't start".
+        val status = mapStatus(readyInput.copy(port = 0, shellRootFailed = true))
+        assertEquals(
+            DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.SHIZUKU_ROOT_FAILED),
+            status,
+        )
+    }
+
+    @Test
+    fun `a root shizuku failure outranks a notification grant and a pairing prompt`() {
+        val status = mapStatus(
+            readyInput.copy(port = 0, shellRootFailed = true, notifyNoAccess = true, pairNotifyMissing = true),
+        )
+        assertEquals(AttentionKind.SHIZUKU_ROOT_FAILED, status.attention)
+        assertEquals(
+            AttentionKind.SHIZUKU_ROOT_FAILED,
+            mapStatus(readyInput.copy(shellRootFailed = true, connectedMac = "Studio Mac")).attention,
+        )
+    }
+
+    @Test
+    fun `a broken shizuku and connections off outrank a root shizuku failure`() {
+        assertEquals(
+            AttentionKind.CONNECTIONS_OFF,
+            mapStatus(readyInput.copy(allowConnections = false, shellRootFailed = true)).attention,
+        )
+        assertEquals(
+            AttentionKind.SHIZUKU_NOT_RUNNING,
+            mapStatus(readyInput.copy(shizukuRunning = false, shellRootFailed = true)).attention,
+        )
+        assertEquals(
+            AttentionKind.SHIZUKU_PERMISSION,
+            mapStatus(readyInput.copy(shizukuGranted = false, shellRootFailed = true)).attention,
+        )
+        // A bind round that times out is named first: it is the earlier failure.
+        assertEquals(
+            AttentionKind.SHELL_NOT_ANSWERING,
+            mapStatus(readyInput.copy(shellNotAnswering = true, shellRootFailed = true)).attention,
+        )
+    }
+
+    @Test
     fun `shizuku row follows installed, running, granted order`() {
         assertEquals(ShizukuUiState.NOT_INSTALLED, shizukuUiState(installed = false, running = false, granted = false))
         assertEquals(ShizukuUiState.NOT_RUNNING, shizukuUiState(installed = true, running = false, granted = false))

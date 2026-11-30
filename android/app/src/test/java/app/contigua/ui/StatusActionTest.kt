@@ -104,6 +104,23 @@ class StatusActionTest {
     }
 
     /**
+     * Issue #287: the root-Shizuku card's fix is in Shizuku itself. Its action
+     * opens Shizuku (here not installed, so it says so) and never restarts
+     * the service or the connection.
+     */
+    @Test
+    fun `the root shizuku card opens shizuku`() {
+        val vm = DeckViewModel(ctx)
+        shadowOf(ctx).clearStartedServices()
+
+        vm.runStatusAction(AttentionKind.SHIZUKU_ROOT_FAILED)
+
+        assertEquals(ctx.getString(app.contigua.R.string.shizuku_missing), vm.snackbar.value)
+        assertNull("nothing else may open", shadowOf(ctx).nextStartedActivity)
+        assertNull("the service must not restart", shadowOf(ctx).nextStartedService)
+    }
+
+    /**
      * The Shizuku-not-running card's action has to fit the phone: with the
      * package absent, opening it cannot work and the store is the fix
      * (misses.md M6).

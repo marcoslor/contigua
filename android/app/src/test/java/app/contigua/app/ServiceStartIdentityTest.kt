@@ -125,5 +125,6 @@ class ServiceStartIdentityTest {
         override fun openNotification(id: String?, displayId: Int, intent: PendingIntent?) {}
         override fun openStaged(name: String?): ParcelFileDescriptor? = null
         override fun clipImageDone(id: String?, ok: Boolean) {}
+        override fun routeShell(nonce: String?): Int = app.contigua.server.RouteResult.SELF
     }
 }

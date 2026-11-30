@@ -183,6 +183,7 @@ class DeckViewModel(
                     versionSentence = DeckState.versionSentence,
                     shellNotAnswering =
                         running && DeckState.shellFailure?.token == ShellFailure.BIND_TIMEOUT,
+                    shellRootFailed = running && DeckState.shellFailure?.isRootDropFailure() == true,
                 ),
             ),
         )
@@ -304,6 +305,8 @@ class DeckViewModel(
             AttentionKind.SHIZUKU_NOT_RUNNING ->
                 if (_state.value.shizuku == ShizukuUiState.NOT_INSTALLED) getShizuku() else openShizuku()
             AttentionKind.SHIZUKU_PERMISSION -> allowShizuku()
+            // Issue #287: the fix is in Shizuku (start it with Wireless debugging).
+            AttentionKind.SHIZUKU_ROOT_FAILED -> openShizuku()
             // The Mac asked to share notifications but the listener grant is
             // missing: the one screen that can grant it.
             AttentionKind.NOTIFY_ACCESS -> runCatching {

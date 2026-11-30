@@ -8,7 +8,7 @@ import org.junit.Test
  * Every (state, event) pair of the shell binding, with the actions each one
  * returns (docs/specs/phone-app.md PHONE-20/PHONE-23). The pairs the machine
  * must ignore are in the same table: an ignored event changes nothing and does
- * nothing.
+ * nothing. Issue #287 put Routing between a bind and Ready.
  */
 class ShellBindingTest {
 
@@ -22,6 +22,7 @@ class ShellBindingTest {
         when (action) {
             ShellAction.CheckPermission -> "check"
             ShellAction.BindService -> "bind"
+            ShellAction.RouteShell -> "route"
             is ShellAction.ArmTimeout -> "timeout(${action.ms})"
             ShellAction.CancelTimers -> "cancel"
             ShellAction.ProbeBinder -> "probe"
@@ -35,6 +36,9 @@ class ShellBindingTest {
 
     private val bound = ShellEvent.BindFailed(ShellFailure(ShellFailure.BIND_FAILED, "SecurityException"))
 
+    /** A route refusal another try may cure (the table's RouteFailed). */
+    private val notAdopted = ShellEvent.RouteFailed(ShellFailure(ShellFailure.SHELL_NOT_ADOPTED))
+
     /**
      * A machine parked in each state. Built by transitions only: a state that
      * no path reaches would be a state the app can never be in.
@@ -46,7 +50,13 @@ class ShellBindingTest {
             "NeedsPermission" -> m.transition(ShellEvent.BinderReceived)
             "Binding" -> m.drive(ShellEvent.BinderReceived, ShellEvent.PermissionGranted)
             "WaitingRetry" -> m.drive(ShellEvent.BinderReceived, ShellEvent.PermissionGranted, bound)
-            "Ready" -> m.drive(ShellEvent.BinderReceived, ShellEvent.PermissionGranted, ShellEvent.BindSucceeded)
+            "Routing" -> m.drive(ShellEvent.BinderReceived, ShellEvent.PermissionGranted, ShellEvent.BindSucceeded)
+            "Ready" -> m.drive(
+                ShellEvent.BinderReceived,
+                ShellEvent.PermissionGranted,
+                ShellEvent.BindSucceeded,
+                ShellEvent.RouteSucceeded,
+            )
             "Failed" -> m.drive(
                 ShellEvent.BinderReceived,
                 ShellEvent.PermissionGranted,
@@ -61,7 +71,7 @@ class ShellBindingTest {
         return m
     }
 
-    private val states = listOf("NoBinder", "NeedsPermission", "Binding", "WaitingRetry", "Ready", "Failed")
+    private val states = listOf("NoBinder", "NeedsPermission", "Binding", "Routing", "WaitingRetry", "Ready", "Failed")
 
     private val events = listOf(
         ShellEvent.Started,
@@ -77,6 +87,8 @@ class ShellBindingTest {
         ShellEvent.RetryRequested,
         ShellEvent.RestartRequested,
         ShellEvent.RetryTick,
+        ShellEvent.RouteSucceeded,
+        notAdopted,
     )
 
     /** The whole table: state --event--> state + actions. */
@@ -95,6 +107,8 @@ class ShellBindingTest {
             "RetryRequested" to ("Failed(binder_dead)" to "cancel,fail(binder_dead),wait(10000)"),
             "RestartRequested" to ("NoBinder" to ""),
             "RetryTick" to ("NoBinder" to "probe"),
+            "RouteSucceeded" to ("NoBinder" to ""),
+            "RouteFailed" to ("NoBinder" to ""),
         ),
         "NeedsPermission" to mapOf(
             "Started" to ("NeedsPermission" to ""),
@@ -110,6 +124,8 @@ class ShellBindingTest {
             "RetryRequested" to ("NeedsPermission" to "check"),
             "RestartRequested" to ("NeedsPermission" to ""),
             "RetryTick" to ("NeedsPermission" to ""),
+            "RouteSucceeded" to ("NeedsPermission" to ""),
+            "RouteFailed" to ("NeedsPermission" to ""),
         ),
         "Binding" to mapOf(
             "Started" to ("Binding(1)" to ""),
@@ -117,7 +133,7 @@ class ShellBindingTest {
             "BinderDead" to ("NoBinder" to "cancel,probe"),
             "PermissionGranted" to ("Binding(1)" to ""),
             "PermissionDenied" to ("NeedsPermission" to "cancel"),
-            "BindSucceeded" to ("Ready" to "cancel,ready"),
+            "BindSucceeded" to ("Routing(1)" to "cancel,route,timeout(20000)"),
             "BindFailed" to ("WaitingRetry(1, bind_failed/SecurityException)" to "cancel,wait(1000)"),
             "BindTimedOut" to ("WaitingRetry(1, bind_timeout)" to "cancel,wait(1000)"),
             "BinderAbsent" to ("Binding(1)" to ""),
@@ -125,6 +141,25 @@ class ShellBindingTest {
             "RetryRequested" to ("Binding(1)" to ""),
             "RestartRequested" to ("Binding(1)" to ""),
             "RetryTick" to ("Binding(1)" to ""),
+            "RouteSucceeded" to ("Binding(1)" to ""),
+            "RouteFailed" to ("Binding(1)" to ""),
+        ),
+        "Routing" to mapOf(
+            "Started" to ("Routing(1)" to ""),
+            "BinderReceived" to ("Routing(1)" to ""),
+            "BinderDead" to ("NoBinder" to "cancel,probe"),
+            "PermissionGranted" to ("Routing(1)" to ""),
+            "PermissionDenied" to ("NeedsPermission" to "cancel"),
+            "BindSucceeded" to ("Routing(1)" to ""),
+            "BindFailed" to ("Routing(1)" to ""),
+            "BindTimedOut" to ("WaitingRetry(1, shell_route_timeout)" to "cancel,wait(1000)"),
+            "BinderAbsent" to ("Routing(1)" to ""),
+            "ServiceDied" to ("WaitingRetry(1, service_died)" to "cancel,wait(1000)"),
+            "RetryRequested" to ("Routing(1)" to "cancel,route,timeout(20000)"),
+            "RestartRequested" to ("Routing(1)" to ""),
+            "RetryTick" to ("Routing(1)" to ""),
+            "RouteSucceeded" to ("Ready" to "cancel,ready"),
+            "RouteFailed" to ("WaitingRetry(1, shell_not_adopted)" to "cancel,wait(1000)"),
         ),
         "WaitingRetry" to mapOf(
             "Started" to ("WaitingRetry(1, bind_failed/SecurityException)" to ""),
@@ -132,7 +167,7 @@ class ShellBindingTest {
             "BinderDead" to ("NoBinder" to "cancel,probe"),
             "PermissionGranted" to ("WaitingRetry(1, bind_failed/SecurityException)" to ""),
             "PermissionDenied" to ("NeedsPermission" to "cancel"),
-            "BindSucceeded" to ("Ready" to "cancel,ready"),
+            "BindSucceeded" to ("Routing(1)" to "cancel,route,timeout(20000)"),
             "BindFailed" to ("WaitingRetry(1, bind_failed/SecurityException)" to ""),
             "BindTimedOut" to ("WaitingRetry(1, bind_failed/SecurityException)" to ""),
             "BinderAbsent" to ("WaitingRetry(1, bind_failed/SecurityException)" to ""),
@@ -140,6 +175,8 @@ class ShellBindingTest {
             "RetryRequested" to ("Binding(1)" to "cancel,bind,timeout(5000)"),
             "RestartRequested" to ("WaitingRetry(1, bind_failed/SecurityException)" to ""),
             "RetryTick" to ("Binding(2)" to "bind,timeout(5000)"),
+            "RouteSucceeded" to ("WaitingRetry(1, bind_failed/SecurityException)" to ""),
+            "RouteFailed" to ("WaitingRetry(1, bind_failed/SecurityException)" to ""),
         ),
         "Ready" to mapOf(
             "Started" to ("Ready" to ""),
@@ -155,6 +192,8 @@ class ShellBindingTest {
             "RetryRequested" to ("Ready" to ""),
             "RestartRequested" to ("Ready" to ""),
             "RetryTick" to ("Ready" to ""),
+            "RouteSucceeded" to ("Ready" to ""),
+            "RouteFailed" to ("Ready" to ""),
         ),
         "Failed" to mapOf(
             "Started" to ("Failed(bind_timeout)" to ""),
@@ -162,7 +201,7 @@ class ShellBindingTest {
             "BinderDead" to ("NoBinder" to "cancel,probe"),
             "PermissionGranted" to ("Failed(bind_timeout)" to ""),
             "PermissionDenied" to ("Failed(bind_timeout)" to ""),
-            "BindSucceeded" to ("Ready" to "cancel,ready"),
+            "BindSucceeded" to ("Routing(1)" to "cancel,route,timeout(20000)"),
             "BindFailed" to ("Failed(bind_timeout)" to ""),
             "BindTimedOut" to ("Failed(bind_timeout)" to ""),
             "BinderAbsent" to ("Failed(bind_timeout)" to "wait(30000)"),
@@ -170,6 +209,8 @@ class ShellBindingTest {
             "RetryRequested" to ("Binding(1)" to "cancel,bind,timeout(5000)"),
             "RestartRequested" to ("Failed(bind_timeout)" to "restart(bind_timeout,tap),wait(60000)"),
             "RetryTick" to ("Failed(bind_timeout)" to "probe"),
+            "RouteSucceeded" to ("Failed(bind_timeout)" to ""),
+            "RouteFailed" to ("Failed(bind_timeout)" to ""),
         ),
     )
 
@@ -230,9 +271,10 @@ class ShellBindingTest {
             m.transition(ShellEvent.PermissionGranted).sig(),
         )
         assertEquals(
-            "cancel,ready",
+            "cancel,route,timeout(20000)",
             m.transition(ShellEvent.BindSucceeded).sig(),
         )
+        assertEquals("cancel,ready", m.transition(ShellEvent.RouteSucceeded).sig())
         assertEquals("Ready", m.state.describe())
     }
 
@@ -243,7 +285,8 @@ class ShellBindingTest {
         assertEquals("WaitingRetry(0, service_died)", m.state.describe())
         assertEquals("bind,timeout(5000)", m.transition(ShellEvent.RetryTick).sig())
         assertEquals("Binding(1)", m.state.describe())
-        assertEquals("cancel,ready", m.transition(ShellEvent.BindSucceeded).sig())
+        assertEquals("cancel,route,timeout(20000)", m.transition(ShellEvent.BindSucceeded).sig())
+        assertEquals("cancel,ready", m.transition(ShellEvent.RouteSucceeded).sig())
         assertEquals("Ready", m.state.describe())
     }
 
@@ -295,13 +338,18 @@ class ShellBindingTest {
     fun `a bind that connects after its timeout is accepted as ready`() {
         // ISS-100: the service cold-starts past the 5 s timeout, so the connect
         // lands while the machine waits to retry ...
+        // Issue #287: the connect is routed first, then Ready.
         val waiting = parked("WaitingRetry")
-        assertEquals("cancel,ready", waiting.transition(ShellEvent.BindSucceeded).sig())
+        assertEquals("cancel,route,timeout(20000)", waiting.transition(ShellEvent.BindSucceeded).sig())
+        assertEquals("Routing(1)", waiting.state.describe())
+        assertEquals("cancel,ready", waiting.transition(ShellEvent.RouteSucceeded).sig())
         assertEquals("Ready", waiting.state.describe())
 
         // ... or after the whole round already gave up.
         val failed = parked("Failed")
-        assertEquals("cancel,ready", failed.transition(ShellEvent.BindSucceeded).sig())
+        assertEquals("cancel,route,timeout(20000)", failed.transition(ShellEvent.BindSucceeded).sig())
+        assertEquals("Routing(1)", failed.state.describe())
+        assertEquals("cancel,ready", failed.transition(ShellEvent.RouteSucceeded).sig())
         assertEquals("Ready", failed.state.describe())
     }
 
@@ -369,5 +417,215 @@ class ShellBindingTest {
         // A tap is consent: the restart itself is not bounded by the episode
         // flag, but it must not loop by itself afterwards.
         assertEquals("probe", m.transition(ShellEvent.RetryTick).sig())
+    }
+
+    // ---- issue #287: Routing ------------------------------------------
+
+    @Test
+    fun `a bound service is routed before it is ready`() {
+        val m = machine()
+        m.drive(ShellEvent.BinderReceived, ShellEvent.PermissionGranted)
+        assertEquals("cancel,route,timeout(20000)", m.transition(ShellEvent.BindSucceeded).sig())
+        assertEquals("Routing(1)", m.state.describe())
+        assertEquals("cancel,ready", m.transition(ShellEvent.RouteSucceeded).sig())
+        assertEquals("Ready", m.state.describe())
+    }
+
+    @Test
+    fun `a root shizuku that cannot switch users fails at once and keeps the slow ladder`() {
+        for (token in listOf(
+            ShellFailure.SHELL_NO_SU,
+            ShellFailure.SHELL_SU_REFUSED,
+            ShellFailure.SHELL_WRONG_UID,
+        )) {
+            val m = parked("Routing")
+            assertEquals(
+                token,
+                "cancel,fail($token),wait(10000)",
+                m.transition(ShellEvent.RouteFailed(ShellFailure(token))).sig(),
+            )
+            assertEquals(token, "Failed($token)", m.state.describe())
+            assertTrue(token, (m.state as ShellState.Failed).reason.isRootDropFailure())
+            // The ladder keeps probing with no tap, and the next binder routes again.
+            assertEquals(token, "probe", m.transition(ShellEvent.RetryTick).sig())
+            assertEquals(token, "wait(30000)", m.transition(ShellEvent.BinderAbsent).sig())
+            m.transition(ShellEvent.RetryTick)
+            assertEquals(token, "check", m.transition(ShellEvent.BinderReceived).sig())
+            m.transition(ShellEvent.PermissionGranted)
+            assertEquals(token, "cancel,route,timeout(20000)", m.transition(ShellEvent.BindSucceeded).sig())
+        }
+    }
+
+    @Test
+    fun `a permanent root drop on a later ladder step resumes that step`() {
+        val m = parked("Failed")
+        // Failed at step 1; a probe finds the binder and binds the live shim.
+        m.drive(ShellEvent.RetryTick, ShellEvent.BinderReceived, ShellEvent.PermissionGranted, ShellEvent.BindSucceeded)
+        assertEquals("Routing(1)", m.state.describe())
+        assertEquals(
+            "cancel,fail(shell_su_refused),wait(30000)",
+            m.transition(ShellEvent.RouteFailed(ShellFailure(ShellFailure.SHELL_SU_REFUSED))).sig(),
+        )
+    }
+
+    @Test
+    fun `a route that is not adopted retries within the round`() {
+        val m = parked("Routing")
+        assertEquals("cancel,wait(1000)", m.transition(notAdopted).sig())
+        assertEquals("WaitingRetry(1, shell_not_adopted)", m.state.describe())
+        assertEquals("bind,timeout(5000)", m.transition(ShellEvent.RetryTick).sig())
+        assertEquals("cancel,route,timeout(20000)", m.transition(ShellEvent.BindSucceeded).sig())
+        assertEquals("Routing(2)", m.state.describe())
+        assertEquals("cancel,wait(2000)", m.transition(notAdopted).sig())
+        m.drive(ShellEvent.RetryTick, ShellEvent.BindSucceeded)
+        assertEquals("Routing(3)", m.state.describe())
+        assertEquals("cancel,fail(shell_not_adopted),wait(10000)", m.transition(notAdopted).sig())
+        assertEquals("Failed(shell_not_adopted)", m.state.describe())
+        assertTrue((m.state as ShellState.Failed).reason.isRootDropFailure())
+    }
+
+    @Test
+    fun `a route that times out is a failed try with its own token`() {
+        val m = parked("Routing")
+        assertEquals("cancel,wait(1000)", m.transition(ShellEvent.BindTimedOut).sig())
+        assertEquals("WaitingRetry(1, shell_route_timeout)", m.state.describe())
+        val timedOut = parked("Routing")
+        assertEquals(
+            "cancel,wait(1000)",
+            timedOut.transition(ShellEvent.RouteFailed(ShellFailure(ShellFailure.SHELL_ROUTE_TIMEOUT))).sig(),
+        )
+        assertEquals("WaitingRetry(1, shell_route_timeout)", timedOut.state.describe())
+    }
+
+    @Test
+    fun `a route and a bind share the round's three tries`() {
+        val m = machine()
+        m.drive(ShellEvent.BinderReceived, ShellEvent.PermissionGranted, bound, ShellEvent.RetryTick, bound)
+        m.transition(ShellEvent.RetryTick)
+        assertEquals("Binding(3)", m.state.describe())
+        m.transition(ShellEvent.BindSucceeded)
+        assertEquals("Routing(3)", m.state.describe())
+        assertEquals("cancel,fail(shell_not_adopted),wait(10000)", m.transition(notAdopted).sig())
+    }
+
+    @Test
+    fun `a shell child that dies while serving is routed again`() {
+        val m = parked("Ready")
+        // The child's binder died: one backoff, a bind that reuses the live
+        // shim, and a fresh route to a restarted child.
+        assertEquals("wait(1000)", m.transition(ShellEvent.ServiceDied).sig())
+        assertEquals("bind,timeout(5000)", m.transition(ShellEvent.RetryTick).sig())
+        assertEquals("cancel,route,timeout(20000)", m.transition(ShellEvent.BindSucceeded).sig())
+        assertEquals("cancel,ready", m.transition(ShellEvent.RouteSucceeded).sig())
+        assertEquals("Ready", m.state.describe())
+    }
+
+    @Test
+    fun `a retry while routing starts the route again with the full budget`() {
+        val m = machine()
+        m.drive(ShellEvent.BinderReceived, ShellEvent.PermissionGranted, bound, ShellEvent.RetryTick, ShellEvent.BindSucceeded)
+        assertEquals("Routing(2)", m.state.describe())
+        assertEquals("cancel,route,timeout(20000)", m.transition(ShellEvent.RetryRequested).sig())
+        assertEquals("Routing(1)", m.state.describe())
+    }
+
+    @Test
+    fun `a root drop card retried by a tap binds a fresh round`() {
+        val m = parked("Routing")
+        m.transition(ShellEvent.RouteFailed(ShellFailure(ShellFailure.SHELL_NO_SU)))
+        assertEquals("cancel,bind,timeout(5000)", m.transition(ShellEvent.RetryRequested).sig())
+        assertEquals("Binding(1)", m.state.describe())
+    }
+
+    @Test
+    fun `the route timeout is longer than the shim's own bound`() {
+        assertEquals(20_000L, ShellBinding.ROUTE_TIMEOUT_MS)
+        assertEquals(16_000L, app.contigua.server.SHELL_ROUTE_TIMEOUT_MS)
+        assertTrue(ShellBinding.ROUTE_TIMEOUT_MS > app.contigua.server.SHELL_ROUTE_TIMEOUT_MS)
+        // The nonce outlives the app's own wait, so a slow child is still accepted.
+        assertEquals(25_000L, ShellAdoption.TTL_MS)
+        assertTrue(ShellAdoption.TTL_MS > ShellBinding.ROUTE_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `PHONE-20 a route answer is used only while its route is current and Routing`() {
+        val routing = ShellState.Routing(1)
+        assertEquals(RouteLanding.ACCEPT, routeLanding(current = true, state = routing, binderAlive = true))
+        // A newer route or a loss bumped the generation.
+        assertEquals(RouteLanding.DROP, routeLanding(current = false, state = routing, binderAlive = true))
+        // The route timed out (BindTimedOut) or failed before the answer landed:
+        // the late answer must not make the binding Ready.
+        val later = listOf(
+            ShellState.WaitingRetry(1, ShellFailure(ShellFailure.SHELL_ROUTE_TIMEOUT)),
+            ShellState.Failed(ShellFailure(ShellFailure.SHELL_ROUTE_TIMEOUT)),
+            ShellState.NoBinder(),
+            ShellState.NeedsPermission(),
+            ShellState.Binding(2),
+            ShellState.Ready,
+        )
+        for (state in later) {
+            assertEquals(state.describe(), RouteLanding.DROP, routeLanding(current = true, state = state, binderAlive = true))
+            assertEquals(state.describe(), RouteLanding.DROP, routeLanding(current = true, state = state, binderAlive = false))
+        }
+    }
+
+    @Test
+    fun `PHONE-20 an adopted binder that died on its way is a service death`() {
+        assertEquals(RouteLanding.DIED, routeLanding(current = true, state = ShellState.Routing(2), binderAlive = false))
+        // The death in Routing is a try of the round, never Ready.
+        val m = parked("Routing")
+        assertEquals("Routing(1)", m.state.describe())
+        m.transition(ShellEvent.ServiceDied)
+        assertTrue(m.state.describe(), m.state is ShellState.WaitingRetry)
+        // A stale route is dropped before the binder is even looked at.
+        assertEquals(RouteLanding.DROP, routeLanding(current = false, state = ShellState.Routing(2), binderAlive = false))
+    }
+
+    @Test
+    fun `PHONE-20 every exit from Routing retires its route and nothing else does`() {
+        val routing = ShellState.Routing(1)
+        for (event in listOf(
+            ShellEvent.BindTimedOut,
+            ShellEvent.ServiceDied,
+            ShellEvent.BinderDead,
+            ShellEvent.PermissionDenied,
+            ShellEvent.RouteSucceeded,
+            ShellEvent.RouteFailed(ShellFailure(ShellFailure.SHELL_NOT_ADOPTED)),
+            ShellEvent.RouteFailed(ShellFailure(ShellFailure.SHELL_NO_SU)),
+        )) {
+            val m = parked("Routing")
+            m.transition(event)
+            assertTrue(event.describe(), leavesRouting(routing, m.state))
+        }
+        // A re-route stays in Routing: its own RouteShell bumps the generation.
+        val m = parked("Routing")
+        m.transition(ShellEvent.RetryRequested)
+        assertTrue(!leavesRouting(routing, m.state))
+        assertTrue(!leavesRouting(ShellState.Binding(1), routing))
+        assertTrue(!leavesRouting(ShellState.Ready, ShellState.WaitingRetry(0, ShellFailure(ShellFailure.SERVICE_DIED))))
+    }
+
+    @Test
+    fun `root drop tokens are closed and only they are root drop failures`() {
+        assertEquals("shell_no_su", ShellFailure.SHELL_NO_SU)
+        assertEquals("shell_su_refused", ShellFailure.SHELL_SU_REFUSED)
+        assertEquals("shell_wrong_uid", ShellFailure.SHELL_WRONG_UID)
+        assertEquals("shell_not_adopted", ShellFailure.SHELL_NOT_ADOPTED)
+        assertEquals("shell_route_timeout", ShellFailure.SHELL_ROUTE_TIMEOUT)
+        for (token in listOf("shell_no_su", "shell_su_refused", "shell_wrong_uid", "shell_not_adopted", "shell_route_timeout")) {
+            assertTrue(token, ShellFailure(token).isRootDropFailure())
+        }
+        for (token in listOf("bind_timeout", "binder_dead", "permission_denied", "service_died", "bind_failed")) {
+            assertTrue(token, !ShellFailure(token).isRootDropFailure())
+        }
+        assertTrue(ShellFailure(ShellFailure.SHELL_SU_REFUSED).isPermanentRootDrop())
+        assertTrue(!ShellFailure(ShellFailure.SHELL_NOT_ADOPTED).isPermanentRootDrop())
+        assertTrue(!ShellFailure(ShellFailure.SHELL_ROUTE_TIMEOUT).isPermanentRootDrop())
+        assertEquals("RouteSucceeded", ShellEvent.RouteSucceeded.describe())
+        assertEquals(
+            "RouteFailed(shell_su_refused)",
+            ShellEvent.RouteFailed(ShellFailure(ShellFailure.SHELL_SU_REFUSED)).describe(),
+        )
+        assertEquals("Routing(2)", ShellState.Routing(2).describe())
     }
 }

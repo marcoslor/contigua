@@ -8,12 +8,16 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.os.RemoteException
 import android.util.Log
 import app.contigua.BuildConfig
 import app.contigua.IDeckService
 import app.contigua.server.DeckService
+import app.contigua.server.RouteResult
 import rikka.shizuku.Shizuku
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The app process's single binding to the shell user service, driven by the
@@ -27,6 +31,12 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * Shizuku's bookkeeping is unhappy with repeated bind/unbind churn, so every
  * bind goes through the machine's bounded round.
+ *
+ * Issue #287: the service Shizuku binds ([shimService]) is asked where the
+ * session is served before it is Ready. At UID 2000 it is the service; a root
+ * Shizuku's service hands over its UID-2000 child, whose binder arrives through
+ * [ShellAdoptProvider] and becomes [service]. A live shim is reused for the
+ * next route instead of binding again.
  */
 object ShizukuClient {
 
@@ -37,7 +47,35 @@ object ShizukuClient {
     private var context: Context? = null
     private var listening = false
 
+    /** The service Shizuku bound: the one that serves, or a root shim. */
+    @Volatile private var shimService: IDeckService? = null
+
+    /** The service that serves: the bound one itself, or the shim's shell child. */
     @Volatile private var service: IDeckService? = null
+
+    /** The adopted child's binder while it serves; its death is watched. */
+    @Volatile private var activeChildBinder: IBinder? = null
+
+    /** Bumped by every route, every loss and every exit from Routing, so a late route answer is dropped. */
+    private val routeGeneration = AtomicInteger(0)
+
+    /** One route at a time, off the main thread: `routeShell` blocks for seconds. */
+    private val routeExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "contigua-route").apply { isDaemon = true }
+    }
+
+    private val childDeath = object : IBinder.DeathRecipient {
+        override fun binderDied() = Unit
+
+        override fun binderDied(who: IBinder) {
+            main.post {
+                if (who !== activeChildBinder) return@post
+                Log.i(TAG, "shell child binder died") // log-ok: closed tokens
+                lost()
+                send(ShellEvent.ServiceDied)
+            }
+        }
+    }
     private val pending = CopyOnWriteArrayList<(IDeckService?) -> Unit>()
     private val listeners = CopyOnWriteArrayList<(IDeckService?) -> Unit>()
 
@@ -46,6 +84,9 @@ object ShizukuClient {
 
     private val binderReceived = Shizuku.OnBinderReceivedListener { send(ShellEvent.BinderReceived) }
     private val binderDead = Shizuku.OnBinderDeadListener {
+        // A server that comes back (root to adb, say) runs a new user
+        // service: the old shim is never routed again.
+        shimService = null
         lost()
         send(ShellEvent.BinderDead)
     }
@@ -119,6 +160,7 @@ object ShizukuClient {
         machine = ShellBinding()
         publishFailure()
         lost()
+        shimService = null
         context = null
     }
 
@@ -138,14 +180,14 @@ object ShizukuClient {
                 send(ShellEvent.RetryRequested)
             is ShellState.NoBinder ->
                 if (hasBinder()) send(ShellEvent.BinderReceived)
-            is ShellState.Binding, ShellState.Ready -> Unit
+            is ShellState.Binding, is ShellState.Routing, ShellState.Ready -> Unit
         }
         // The machine is the answer. A state that cannot bind now (no binder,
         // permission missing, the round is over) cannot answer these callers
         // later either, so they hear "no" instead of waiting for nothing.
         when (machine.state) {
             is ShellState.NoBinder, is ShellState.NeedsPermission, is ShellState.Failed -> failPending()
-            is ShellState.Binding, is ShellState.WaitingRetry, ShellState.Ready -> Unit
+            is ShellState.Binding, is ShellState.Routing, is ShellState.WaitingRetry, ShellState.Ready -> Unit
         }
     }
 
@@ -157,9 +199,17 @@ object ShizukuClient {
      */
     fun retry() {
         if (!listening) return
-        when (machine.state) {
+        when (val state = machine.state) {
+            // A root Shizuku that could not reach the shell user is not cured
+            // by a new pid: route again instead (issue #287).
             is ShellState.Failed ->
-                send(if (hasBinder()) ShellEvent.RestartRequested else ShellEvent.RetryRequested)
+                send(
+                    when {
+                        state.reason.isRootDropFailure() -> ShellEvent.RetryRequested
+                        hasBinder() -> ShellEvent.RestartRequested
+                        else -> ShellEvent.RetryRequested
+                    },
+                )
             else -> send(ShellEvent.RetryRequested)
         }
     }
@@ -173,6 +223,8 @@ object ShizukuClient {
         }
         val from = machine.state
         val actions = machine.transition(event)
+        // A timeout, a death or a failure ended the route: its answer is late.
+        if (leavesRouting(from, machine.state)) routeGeneration.incrementAndGet()
         // Closed state/reason tokens only: no text, no names, no device data.
         Log.i(TAG, "shell binding: ${from.describe()} --${event.describe()}--> ${machine.state.describe()}") // log-ok: closed tokens
         publishFailure()
@@ -183,6 +235,7 @@ object ShizukuClient {
         when (action) {
             ShellAction.CheckPermission -> send(permissionEvent())
             ShellAction.BindService -> bind()
+            ShellAction.RouteShell -> route()
             ShellAction.ProbeBinder -> probeBinder()
             is ShellAction.ArmTimeout -> {
                 main.removeCallbacks(bindTimeout)
@@ -260,6 +313,17 @@ object ShizukuClient {
     }
 
     private fun bind() {
+        // A shim that is still alive is the same service: route it again
+        // instead of churning Shizuku's bind (a shell child died, issue #287).
+        val shim = shimService
+        if (shim != null && runCatching { shim.asBinder().isBinderAlive }.getOrDefault(false)) {
+            // Posted, not sent: the rest of this transition's actions (the
+            // bind timeout) must run first, or they would replace the route's
+            // timeout that BindSucceeded arms.
+            main.post { if (shimService === shim) send(ShellEvent.BindSucceeded) }
+            return
+        }
+        shimService = null
         val ctx = context ?: run {
             send(ShellEvent.BindFailed(ShellFailure(ShellFailure.BIND_FAILED, "NoContext")))
             return
@@ -276,13 +340,15 @@ object ShizukuClient {
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 main.post {
-                    service = IDeckService.Stub.asInterface(binder)
+                    // Not serving yet: Routing decides who serves.
+                    shimService = IDeckService.Stub.asInterface(binder)
                     send(ShellEvent.BindSucceeded)
                 }
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 main.post {
+                    shimService = null
                     lost()
                     send(ShellEvent.ServiceDied)
                 }
@@ -293,6 +359,103 @@ object ShizukuClient {
         } catch (e: Throwable) {
             send(ShellEvent.BindFailed(ShellFailure(ShellFailure.BIND_FAILED, e.javaClass.simpleName)))
         }
+    }
+
+    /**
+     * `routeShell` on the bound service, off the main thread (issue #287). The
+     * nonce lives only in this process, the call and the shim's stdin pipe;
+     * it is never logged. A generation bumped by a newer route or a loss drops
+     * this answer.
+     */
+    private fun route() {
+        val generation = routeGeneration.incrementAndGet()
+        routeExecutor.execute {
+            if (routeGeneration.get() != generation) return@execute
+            val shim = shimService ?: run {
+                main.post { if (routeGeneration.get() == generation) send(ShellEvent.ServiceDied) }
+                return@execute
+            }
+            val nonce = ShellAdoption.Default.begin()
+            val rc = try {
+                shim.routeShell(nonce)
+            } catch (e: RemoteException) {
+                ShellAdoption.Default.cancel(nonce)
+                Log.i(TAG, "shell route: call failed ${e.javaClass.simpleName}") // log-ok: class only
+                main.post {
+                    if (routeGeneration.get() != generation) return@post
+                    shimService = null
+                    send(ShellEvent.ServiceDied)
+                }
+                return@execute
+            } catch (e: RuntimeException) {
+                ShellAdoption.Default.cancel(nonce)
+                Log.i(TAG, "shell route: refused ${e.javaClass.simpleName}") // log-ok: class only
+                routeFailed(generation, ShellFailure(ShellFailure.SHELL_NOT_ADOPTED, e.javaClass.simpleName))
+                return@execute
+            }
+            Log.i(TAG, "shell route: ${RouteResult.describe(rc)}") // log-ok: closed tokens
+            when (rc) {
+                RouteResult.SELF -> {
+                    ShellAdoption.Default.cancel(nonce)
+                    main.post {
+                        val landing = routeLanding(routeGeneration.get() == generation, machine.state, binderAlive = true)
+                        if (landing != RouteLanding.ACCEPT) return@post
+                        service = shim
+                        send(ShellEvent.RouteSucceeded)
+                    }
+                }
+                RouteResult.ADOPTED -> adopt(nonce, generation)
+                else -> {
+                    ShellAdoption.Default.cancel(nonce)
+                    routeFailed(generation, ShellFailure(routeFailureToken(rc)))
+                }
+            }
+        }
+    }
+
+    /** The child's binder, once, under this route's nonce; it must be a DeckService. */
+    private fun adopt(nonce: String, generation: Int) {
+        val binder = ShellAdoption.Default.takeAdopted(nonce)
+        val usable = binder != null &&
+            runCatching { binder.interfaceDescriptor == IDeckService.DESCRIPTOR }.getOrDefault(false) &&
+            runCatching { binder.linkToDeath(childDeath, 0) }.isSuccess
+        if (binder == null || !usable) {
+            routeFailed(generation, ShellFailure(ShellFailure.SHELL_NOT_ADOPTED))
+            return
+        }
+        main.post {
+            val alive = runCatching { binder.isBinderAlive }.getOrDefault(false)
+            when (routeLanding(routeGeneration.get() == generation, machine.state, alive)) {
+                RouteLanding.DROP -> {
+                    runCatching { binder.unlinkToDeath(childDeath, 0) }
+                    return@post
+                }
+                RouteLanding.DIED -> {
+                    runCatching { binder.unlinkToDeath(childDeath, 0) }
+                    Log.i(TAG, "shell route: adopted binder dead") // log-ok: closed tokens
+                    send(ShellEvent.ServiceDied)
+                    return@post
+                }
+                RouteLanding.ACCEPT -> Unit
+            }
+            activeChildBinder = binder
+            service = IDeckService.Stub.asInterface(binder)
+            send(ShellEvent.RouteSucceeded)
+        }
+    }
+
+    private fun routeFailed(generation: Int, failure: ShellFailure) {
+        main.post { if (routeGeneration.get() == generation) send(ShellEvent.RouteFailed(failure)) }
+    }
+
+    private fun routeFailureToken(rc: Int): String = when (rc) {
+        RouteResult.NO_SU -> ShellFailure.SHELL_NO_SU
+        RouteResult.SU_REFUSED -> ShellFailure.SHELL_SU_REFUSED
+        RouteResult.WRONG_UID -> ShellFailure.SHELL_WRONG_UID
+        RouteResult.TIMEOUT -> ShellFailure.SHELL_ROUTE_TIMEOUT
+        // NOT_ADOPTED, NO_APK and an answer this build does not know: worth
+        // another try in the round.
+        else -> ShellFailure.SHELL_NOT_ADOPTED
     }
 
     private fun onReady() {
@@ -322,6 +485,9 @@ object ShizukuClient {
 
     /** The binding is gone: answer the waiting callers and the UI. */
     private fun lost() {
+        activeChildBinder?.let { runCatching { it.unlinkToDeath(childDeath, 0) } }
+        activeChildBinder = null
+        routeGeneration.incrementAndGet()
         service = null
         failPending()
         for (listener in listeners.toList()) listener(null)

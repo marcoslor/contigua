@@ -380,6 +380,7 @@ private fun statusTitle(state: DeckUiState): String = when (state.status.state) 
         AttentionKind.PAIR_NOTIFY -> stringResource(R.string.status_pair_notify)
         AttentionKind.VERSION -> stringResource(R.string.status_version)
         AttentionKind.SHELL_NOT_ANSWERING -> stringResource(R.string.status_shell_not_answering)
+        AttentionKind.SHIZUKU_ROOT_FAILED -> stringResource(R.string.status_shizuku_root_failed)
         else -> stringResource(R.string.status_ready)
     }
 
@@ -419,6 +420,7 @@ private fun statusSubtitle(state: DeckUiState): String = when (state.status.stat
         AttentionKind.VERSION -> state.versionSentence
             ?: stringResource(R.string.status_version_body)
         AttentionKind.SHELL_NOT_ANSWERING -> stringResource(R.string.status_shell_not_answering_body)
+        AttentionKind.SHIZUKU_ROOT_FAILED -> stringResource(R.string.status_shizuku_root_failed_body)
         else -> ""
     }
 
@@ -463,6 +465,7 @@ private fun statusActionLabel(attention: AttentionKind, shizuku: ShizukuUiState)
     AttentionKind.PAIR_NOTIFY -> R.string.action_allow
     AttentionKind.VERSION -> 0
     AttentionKind.SHELL_NOT_ANSWERING -> R.string.action_try_again
+    AttentionKind.SHIZUKU_ROOT_FAILED -> R.string.action_open_shizuku
     AttentionKind.RETRY -> R.string.action_retry
     AttentionKind.NONE -> 0
 }

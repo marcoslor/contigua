@@ -23,6 +23,8 @@ enum class AttentionKind {
     VERSION,
     /** ISS-100: the shell binding keeps timing out while Shizuku itself answers. */
     SHELL_NOT_ANSWERING,
+    /** Issue #287: Shizuku runs as root and Contigua could not switch to the shell user. */
+    SHIZUKU_ROOT_FAILED,
     RETRY,
 }
 
@@ -50,6 +52,8 @@ data class StatusInput(
     val versionSentence: String? = null,
     /** ISS-100: the binder pings but every bind round times out. */
     val shellNotAnswering: Boolean = false,
+    /** Issue #287: root Shizuku's shell-user handoff failed (a root-drop token). */
+    val shellRootFailed: Boolean = false,
 )
 
 /**
@@ -66,6 +70,10 @@ fun mapStatus(input: StatusInput): DeckStatus = when {
     // names the helper instead of "Couldn't start" and Try again restarts it.
     input.shellNotAnswering ->
         DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.SHELL_NOT_ANSWERING)
+    // Issue #287: a root Shizuku that cannot reach the shell user cannot open
+    // windows; the card names the fix (start Shizuku another way).
+    input.shellRootFailed ->
+        DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.SHIZUKU_ROOT_FAILED)
     input.notifyNoAccess -> DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.NOTIFY_ACCESS)
     // A prompt the person cannot see anywhere but the foreground: the home
     // names the permission that would show it (PAIR-6, M8).

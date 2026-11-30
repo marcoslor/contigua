@@ -41,7 +41,7 @@ You do not need:
 - An Apple Developer ID or a paid Apple account. You sign the app with a
   certificate you make on your own Mac (step 5).
 - Root on the phone. The phone side runs inside Shizuku, which you start
-  without root (step 4).
+  without root (step 4). A rooted phone works too.
 - To unlock the phone. It stays locked while you use it.
 - Docker, a VM or an emulator, unless you choose the optional steps.
 
@@ -161,6 +161,14 @@ Shizuku that gates apps one by one (Shizuku 11 or later; the code treats an
 older server as "cannot be granted"), and the Shizuku permission for
 `app.contigua`. The dependency is Shizuku API 13.1.5. The server it starts
 runs at shell UID 2000.
+
+On a rooted phone you may start Shizuku with root instead. Its server then
+runs as UID 0, and Contigua's phone server switches itself to the shell user
+with `su`: it asks for UID 2000 in four ways (two root-manager forms, then
+two of AOSP's userdebug `su`) on each `su` it finds, without detecting which
+root manager you use. If that fails, the **Home** card says
+**Shizuku is running as root** (button **Open Shizuku**): start Shizuku with
+Wireless debugging or adb instead.
 
 Shizuku stops when the phone restarts. Start it again the same way. The
 **Home** card says **Shizuku not running** when that happens, and **Shizuku
@@ -515,6 +523,10 @@ the VM, with the reason.
   Shizuku's prompt.
 - **Phone card says "Shizuku isn't answering".** Tap **Try again**. If it
   persists, restart Shizuku.
+- **Phone card says "Shizuku is running as root".** Shizuku was started with
+  root and Contigua could not switch to the shell user through `su` (no `su`,
+  or the root manager refused UID 2000). Start Shizuku with Wireless debugging
+  or adb instead (step 4).
 - **The phone never asks to pair.** Turn on **Allow connections** (and **Allow
   new pairings**) on the phone's Home, and allow notifications: the pairing
   prompt is a notification ("Notifications are off" on the card means it
