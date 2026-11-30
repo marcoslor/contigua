@@ -58,6 +58,49 @@ final class BundleSigningTests: XCTestCase {
         XCTAssertEqual(BundleSigning.inspect(bundleURL: folder.appendingPathComponent("missing.app")), .unsigned)
     }
 
+    /// The live Security.framework path against a real bundle on disk: an
+    /// ad-hoc signed bundle reads as `.adHoc`, and stripping its signature
+    /// reads as `.unsigned`.
+    // [SET-WIN-10]
+    func testTheInspectorReadsARealAdHocAndUnsignedBundle() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pd-signing-live-\(UUID().uuidString)", isDirectory: true)
+        let app = root.appendingPathComponent("Probe.app", isDirectory: true)
+        let macosDir = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macosDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+        <key>CFBundleExecutable</key><string>Probe</string>
+        <key>CFBundleIdentifier</key><string>app.contigua.mac.sigprobe</string>
+        <key>CFBundlePackageType</key><string>APPL</string>
+        </dict></plist>
+        """
+        try Data(plist.utf8).write(to: app.appendingPathComponent("Contents/Info.plist"))
+        let bin = macosDir.appendingPathComponent("Probe")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: bin)
+
+        func runCodesign(_ args: [String]) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+            process.arguments = args
+            process.standardOutput = Pipe()
+            process.standardError = Pipe()
+            try process.run()
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, 0, "codesign \(args.joined(separator: " "))")
+        }
+
+        try runCodesign(["--force", "--sign", "-", app.path])
+        XCTAssertEqual(BundleSigning.inspect(bundleURL: app), .adHoc)
+
+        try runCodesign(["--remove-signature", bin.path])
+        XCTAssertEqual(BundleSigning.inspect(bundleURL: app), .unsigned)
+    }
+
     // MARK: Translocation and the guide
 
     // [FILES-4]
