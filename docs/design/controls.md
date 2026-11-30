@@ -1,6 +1,6 @@
 # Control Center controls (ROADMAP v0.2 #4)
 
-> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/controls.md](../specs/controls.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+> **Status: archived (historical design)** — the Control Center extension is unshipped (ROADMAP v0.2 #4); the phone-control behaviour it maps is specified in [docs/specs/controls.md](../specs/controls.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
 
 macOS 26 Control Center and the menu bar can carry four Contigua controls:
 **Phone Do Not Disturb** (toggle), **Ring Phone**, **Phone Ringer**
