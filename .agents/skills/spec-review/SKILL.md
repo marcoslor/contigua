@@ -12,7 +12,7 @@ This review tests the written requirements, not the code. A checked item means t
 - The spec under review, and its diff if it is a change.
 - `docs/specs/CONVENTIONS.md`, `docs/specs/README.md`, `AGENTS.md`, `docs/NFR.md`.
 - The surface's design docs that the spec links to, and docs/UX.md.
-- The current behaviour, where it exists: the code paths the spec names, plus the e2e checks that carry its IDs (`grep -n "\[<PREFIX>-" macos/scripts/check-e2e.sh`).
+- The current behaviour, where it exists: the code paths the spec names, plus the e2e checks that carry its IDs (`grep -rn "\[<PREFIX>-" macos/scripts/e2e/`).
 
 ## Checks
 

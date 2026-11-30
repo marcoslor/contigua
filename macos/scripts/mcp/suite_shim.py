@@ -8,7 +8,7 @@ listener that closes without replying, plus the `--help`/`-h`/unknown-argument
 paths that never connect.
 
 Prints one PASS/FAIL line per assertion and a final `DRIVER passed=` summary,
-the same shape check-e2e.sh's `check_mcp` already folds into ok/bad.
+the same shape `check_mcp` (macos/scripts/e2e/system.sh) already folds into ok/bad.
 """
 
 import argparse

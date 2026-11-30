@@ -244,8 +244,10 @@ macos/                   SwiftPM package (macOS 26+) → Contigua.app
                          NowPlaying, ClipboardSync, FileDrop, OpenLink,
                          ApkInstall, DockApps, Spotlight, HandoffWindow,
                          QRPairing/PairingSheets, pair keys (Identity)
-  Scripts/               bundle.sh, check-e2e.sh (fakephone-driven checks),
-                         install.sh, cgevent-input.swift (input driver)
+  Scripts/               bundle.sh, check-e2e.sh (entrypoint of the
+                         fakephone-driven checks, which live in e2e/: lib.sh
+                         + one module per surface), install.sh,
+                         cgevent-input.swift (input driver)
 tools/fakephone/         Python fake phone (protocol-complete) + deckctl
 tools/emulator/          boots the real server on a local emulator (uid 2000)
 docs/                    ARCHITECTURE, PROTOCOL, ROADMAP, TRY-IT, UX, design/

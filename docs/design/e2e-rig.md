@@ -3,7 +3,12 @@
 > **Status: archived (historical design)** — the rig's living rules are in [docs/CONTRIBUTING.md](../CONTRIBUTING.md) and the scripts; this page records why the rig is built the way it is (see [docs/MAP.md](../MAP.md)).
 
 `macos/scripts/check-e2e.sh` runs a test copy of the app quietly on the person's
-own Mac. Two things it touches outlive a run unless the rig removes them:
+own Mac. It is only the entrypoint: the harness (constants, launch, lifecycle,
+the shared app, waits, captures) is `macos/scripts/e2e/lib.sh`, the check names
+are `ALL_CHECKS` in `macos/scripts/e2e-checks.sh`, and each check is
+`check_<name>` in `macos/scripts/e2e/<surface>.sh`. Every module is sourced
+for every run and only defines functions and constants;
+`macos/scripts/test_e2e_structure.sh` checks that, with no build. Two things it touches outlive a run unless the rig removes them:
 display identities (macOS keeps a colour profile and a saved arrangement for
 every display it has ever seen) and app registrations (LaunchServices and
 PlugInKit remember every copy of the app, including its extensions). This page
@@ -45,7 +50,7 @@ run never reaches a clean-exit unregister, so the sweep runs at both ends:
 - `sweep_test_registrations` lives in
   `macos/scripts/sweep-test-registrations.sh`. `check-e2e.sh` calls it after
   taking the run's lock, before the build, and again from its exit path
-  (`finish`) while it still holds the lock. Any other runner calls the same
+  (`finish`, in `e2e/lib.sh`) while it still holds the lock. Any other runner calls the same
   script at its start and in its trap; the prototype shooter
   (`macos/scripts/proto-shoot.sh`, on the prototype branch today) does so when
   it lands on `main`.
