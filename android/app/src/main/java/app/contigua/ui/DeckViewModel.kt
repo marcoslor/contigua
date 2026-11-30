@@ -18,6 +18,7 @@ import app.contigua.R
 import app.contigua.app.BatteryExemption
 import app.contigua.app.DeckForegroundService
 import app.contigua.app.DeckState
+import app.contigua.app.DiagnosticsExport
 import app.contigua.app.KeepRunningAction
 import app.contigua.app.Prefs
 import app.contigua.app.QrPairing
@@ -374,6 +375,11 @@ class DeckViewModel(
      * [background], the push after the rotation, or the main thread would be
      * waiting on them (the ANR this fixes).
      */
+    /** PHONE-25: save the redacted report and open the share sheet. */
+    fun exportDiagnostics() {
+        DiagnosticsExport.share(getApplication(), _state.value)
+    }
+
     fun forgetAllMacs() {
         val ctx = getApplication<Application>()
         pendingForgets.values.forEach { handler.removeCallbacks(it) }

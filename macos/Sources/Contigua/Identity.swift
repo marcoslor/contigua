@@ -15,7 +15,7 @@ import Foundation
 import os
 
 enum Log {
-    private static let subsystem = "app.contigua.mac"
+    static let subsystem = "app.contigua.mac"
     static let app = Logger(subsystem: subsystem, category: "app")
     static let session = Logger(subsystem: subsystem, category: "session")
     static let video = Logger(subsystem: subsystem, category: "video")

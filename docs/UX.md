@@ -45,7 +45,7 @@ Find Apps · Framed / Compact / Immersive (⌥⌘F cycles) · Hide Controls › 
 125 %, 150 %, the current one checked; 125 % until the person picks another) · Density › (Default, the other percentages, Larger ⌘+, Smaller ⌘−, Actual Size ⌘0) · the
 system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · Turn Off Phone
 Screen · Do Not Disturb · Ring Phone / Stop Ringing · Install APK…. **Navigate** holds Back · Home · Recents, **Window** the
-standard items, the system's window group and Next Window ⌘`, and **Help** is empty (there is no help book). **File** is
+standard items, the system's window group and Next Window ⌘`, and **Help** holds only **Export Diagnostics…** (there is no help book). **File** is
 Add Phone… ⇧⌘N · **New <App> Window** ⌘N · Close ⌘W · Close All ⌥⌘W. The Dock icon's own menu (a right-click on it)
 offers **Find Apps** and **Phone Mirror**, with Phone Mirror disabled while the phone is away. The items that act on a stream
 window — Framed/Compact/Immersive, Hide Controls, Show Touches, Live Text, Density and Navigate's three — are off and disabled whenever
@@ -239,6 +239,10 @@ Material 3, edge-to-edge, dynamic color, light/dark.
      edge; no extra indent on the list rows.
    - "Paired Macs" list (name, last connected, Forget via swipe or overflow).
    - FAB or tonal button: **Pair new Mac** (QR scan).
+   - The top bar's overflow (**More options**) holds **Export diagnostics**: a
+     redacted text report (versions, health, counts and recent state
+     transitions; never names, Wi-Fi names, codes, paths or keys) handed to
+     the share sheet (PHONE-25).
    - Ongoing notification (channel **Connection status**): "Ready for your Mac"
      while listening, "Connected to *Mac name* · *N* windows" when a Mac is
      connected (singular for one window). No port numbers.

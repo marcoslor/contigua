@@ -11,6 +11,12 @@ final class WindowManager {
     /// created and destroyed on the main queue.
     private let lock = NSLock()
 
+    /// How many stream windows are open (Export Diagnostics…, SET-WIN-11).
+    var openWindowCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return streams.count
+    }
+
     var appsByPkg: [String: AppInfo] = [:]
     private(set) var icons: [String: NSImage] = [:]
     /// Streams whose first frame has reached this window (the opening cover's

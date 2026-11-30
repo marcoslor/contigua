@@ -459,11 +459,17 @@ struct AppCommands: Commands {
             .keyboardShortcut(KeyEquivalent("`"), modifiers: [.command])
             .disabled(!menu.nextWindowEnabled)
         }
-        // Help has no help book and the app has no public issue tracker, so the
-        // menu is empty rather than carrying a dead item (AGENTS "Honest
-        // settings"). SwiftUI's own sidebar command lands here too; there is no
-        // sidebar to toggle.
-        CommandGroup(replacing: .help) {}
+        // Help has no help book and the app has no public issue tracker, so its
+        // one item is Export Diagnostics… (MENU-1, SET-WIN-11), the app's only
+        // way to export a diagnostics report. SwiftUI's own sidebar command lands
+        // here too; there is no sidebar to toggle.
+        CommandGroup(replacing: .help) {
+            Button {
+                controller.exportDiagnostics()
+            } label: {
+                Label("Export Diagnostics…", systemImage: "doc.text.magnifyingglass")
+            }
+        }
     }
 
     private func show() {

@@ -324,7 +324,7 @@ toolbar item group:
   View items. The thing the app does not draw is handled without injection: AppKit's own *Enter Full Screen* is last
   in View, after a separator, and follows the key window itself — the Phone Mirror's `.fullScreenNone` disables it —
   just as in Apple's apps. `MenuCleanup` only *removes* what the frameworks add: AppKit's own *Send … Feedback to
-  Apple* item in Help (the design keeps Help empty), every separator in Help, and a separator that directly follows
+  Apple* item in Help (the design keeps only Export Diagnostics… there), every separator in Help, and a separator that directly follows
   another (SwiftUI emits one at a group's edge). It runs when the bar changes (debounced, so never on a menu SwiftUI is still
   building) and at once when a menu opens; it never removes a separator at a menu's edge and never adds, moves or
   retitles an item.
@@ -336,7 +336,7 @@ toolbar item group:
   Ringing · ── · Install APK…) ·
   *Navigate* (Back ⌘[ · Home ⇧⌘H · Recents ⌘↑ — no screen item) ·
   *Window* (Minimize ⌘M · Zoom · the system's window group · Bring All to Front · the window list) ·
-  *Help* (empty: there is no help book and no public issue tracker, so no dead item).
+  *Help* (Export Diagnostics… alone: there is no help book and no public issue tracker, so no dead item; the export is SET-WIN-11, reached only here).
 - **The Phone menu is the panel's controls**: it builds from the same `PhoneControlsState` and `PhoneControlsActions`
   the menu-bar panel and the Deck popover use, so one mapping decides what can work — *Phone Mirror*, *Open <App> on
   Mac*, *Turn Off Phone Screen*, *Ring Phone* and *Install APK…* are disabled while the phone is away, and *Turn Off

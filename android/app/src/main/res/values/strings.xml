@@ -103,6 +103,10 @@
     <string name="home_forget_all_body">Contigua will create a new identity for this phone and remove the companion device it uses for app windows. Every Mac must pair again.</string>
     <string name="home_forget_all_confirm">Forget All</string>
     <string name="cancel">Cancel</string>
+    <string name="home_more_actions">More options</string>
+    <string name="diagnostics_export">Export diagnostics</string>
+    <string name="diagnostics_share_title">Share diagnostics</string>
+    <string name="diagnostics_subject">Contigua phone diagnostics</string>
     <string name="home_pair_new">Pair new Mac</string>
     <string name="home_forgotten">Forgot %1$s.</string>
     <string name="undo">Undo</string>
