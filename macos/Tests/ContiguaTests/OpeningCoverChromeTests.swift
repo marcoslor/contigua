@@ -163,9 +163,7 @@ final class OpeningCoverChromeTests: XCTestCase {
 @MainActor
 final class TrafficLightLockTests: XCTestCase {
     private func makeManager(_ style: WindowStyle) -> WindowManager {
-        let name = "app.contigua.tests.lights.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("lights")
         defaults.set(style.rawValue, forKey: WindowStyleStore.key(forPackage: "com.example.app"))
         let session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1), knownDeviceId: nil,
                               clientId: "test-client", pinStore: PhonePinStoreV2())
