@@ -13,6 +13,11 @@ package app.contigua.app
  * ISS-100 added the slow probe schedule: a round that fails no longer ends the
  * binding, and a connect that lands after its timeout is still a connect.
  *
+ * Issue #287 added [ShellState.Routing]: a bound service is asked where the
+ * session is served (`routeShell`) before it is Ready. At UID 2000 it serves
+ * itself; a root (UID 0) service hands the app its UID-2000 child instead, and
+ * a root service that cannot switch users fails with a root-drop token.
+ *
  * Everything here is plain Kotlin so every transition is a JVM test.
  */
 
@@ -29,8 +34,60 @@ data class ShellFailure(val token: String, val exceptionClass: String? = null) {
         const val PERMISSION_DENIED = "permission_denied"
         const val SERVICE_DIED = "service_died"
         const val BIND_FAILED = "bind_failed"
+
+        /** Root Shizuku: no `su` could be started to reach the shell user. */
+        const val SHELL_NO_SU = "shell_no_su"
+
+        /** Root Shizuku: every `su` form refused to start the shell user. */
+        const val SHELL_SU_REFUSED = "shell_su_refused"
+
+        /** The service, or the child it started, is neither shell nor root. */
+        const val SHELL_WRONG_UID = "shell_wrong_uid"
+
+        /** Root Shizuku: the shell child ran, but its binder did not reach the app. */
+        const val SHELL_NOT_ADOPTED = "shell_not_adopted"
+
+        /** Root Shizuku: the route did not answer in time. */
+        const val SHELL_ROUTE_TIMEOUT = "shell_route_timeout"
+
+        /** The refusals that need no more tries: this Shizuku cannot switch users. */
+        private val PERMANENT_ROOT_DROP = setOf(SHELL_NO_SU, SHELL_SU_REFUSED, SHELL_WRONG_UID)
+
+        private val ROOT_DROP = PERMANENT_ROOT_DROP + setOf(SHELL_NOT_ADOPTED, SHELL_ROUTE_TIMEOUT)
     }
+
+    /** Root Shizuku could not hand the session to the shell user: the card says so. */
+    fun isRootDropFailure(): Boolean = token in ROOT_DROP
+
+    /** A root-drop refusal another try in this round cannot change. */
+    fun isPermanentRootDrop(): Boolean = token in PERMANENT_ROOT_DROP
 }
+
+/** What a route's answer does when it reaches the main thread (issue #287). */
+enum class RouteLanding {
+    /** Serve it: the route is current, the binding is Routing, the binder lives. */
+    ACCEPT,
+
+    /** A late answer: a newer route, a loss or a timeout already moved on. */
+    DROP,
+
+    /** The adopted binder died on its way: a service death, never Ready. */
+    DIED,
+}
+
+/**
+ * A route's answer is used only while it is the current route and the
+ * binding is still [ShellState.Routing]; anything later (a `BindTimedOut`, a
+ * newer route) drops it, so a late answer never makes a binding Ready.
+ */
+fun routeLanding(current: Boolean, state: ShellState, binderAlive: Boolean): RouteLanding = when {
+    !current || state !is ShellState.Routing -> RouteLanding.DROP
+    !binderAlive -> RouteLanding.DIED
+    else -> RouteLanding.ACCEPT
+}
+
+/** A transition out of Routing ends its route: the driver retires the route's answer. */
+fun leavesRouting(from: ShellState, to: ShellState): Boolean = from is ShellState.Routing && to !is ShellState.Routing
 
 /**
  * The binding's states. [Binding] and [WaitingRetry] carry the bounded tries;
@@ -49,6 +106,12 @@ sealed interface ShellState {
 
     /** A bind is in flight; [tries] counts the binds started in this round. */
     data class Binding(val tries: Int, val slowStep: Int = 0) : ShellState
+
+    /**
+     * Bound; `routeShell` asks where the session is served (issue #287).
+     * [tries] is the round's count, shared with the binds before it.
+     */
+    data class Routing(val tries: Int, val slowStep: Int = 0) : ShellState
 
     /** A bind failed; waiting out its backoff, then [tries] + 1 will start. */
     data class WaitingRetry(
@@ -71,6 +134,7 @@ sealed interface ShellState {
         is NoBinder -> "NoBinder"
         is NeedsPermission -> "NeedsPermission"
         is Binding -> "Binding($tries)"
+        is Routing -> "Routing($tries)"
         is WaitingRetry -> "WaitingRetry($tries, ${reason.describe()})"
         Ready -> "Ready"
         is Failed -> "Failed(${reason.describe()})"
@@ -93,6 +157,12 @@ sealed interface ShellEvent {
     data object BindTimedOut : ShellEvent
     data object ServiceDied : ShellEvent
 
+    /** `routeShell` answered: this service, or its shell child, serves. */
+    data object RouteSucceeded : ShellEvent
+
+    /** `routeShell` answered a refusal, or its binder did not reach the app. */
+    data class RouteFailed(val failure: ShellFailure) : ShellEvent
+
     /** The person tapped Try again, or a caller asked for the service now. */
     data object RetryRequested : ShellEvent
 
@@ -114,6 +184,8 @@ sealed interface ShellEvent {
             is BindFailed -> "BindFailed"
             BindTimedOut -> "BindTimedOut"
             ServiceDied -> "ServiceDied"
+            RouteSucceeded -> "RouteSucceeded"
+            is RouteFailed -> "RouteFailed"
             RetryRequested -> "RetryRequested"
             RestartRequested -> "RestartRequested"
             RetryTick -> "RetryTick"
@@ -128,6 +200,7 @@ sealed interface ShellEvent {
             ServiceDied -> ShellFailure.SERVICE_DIED
             BindTimedOut -> ShellFailure.BIND_TIMEOUT
             is BindFailed -> failure.describe()
+            is RouteFailed -> failure.describe()
             else -> null
         }
 
@@ -143,8 +216,11 @@ sealed interface ShellAction {
     /** Bind the user service. */
     data object BindService : ShellAction
 
-    /** Start the bind timeout. */
+    /** Start the bind (or route) timeout. */
     data class ArmTimeout(val ms: Long) : ShellAction
+
+    /** Ask the bound service where the session is served (`routeShell`). */
+    data object RouteShell : ShellAction
 
     data object CancelTimers : ShellAction
 
@@ -179,6 +255,7 @@ class ShellBinding(
     private val maxTries: Int = MAX_TRIES,
     private val bindTimeoutMs: Long = BIND_TIMEOUT_MS,
     private val backoffMs: (Int) -> Long = ::defaultBackoff,
+    private val routeTimeoutMs: Long = ROUTE_TIMEOUT_MS,
 ) {
     var state: ShellState = ShellState.NoBinder()
         private set
@@ -188,6 +265,7 @@ class ShellBinding(
             is ShellState.NoBinder -> noBinder(from, event)
             is ShellState.NeedsPermission -> needsPermission(from, event)
             is ShellState.Binding -> binding(from, event)
+            is ShellState.Routing -> routing(from, event)
             is ShellState.WaitingRetry -> waitingRetry(from, event)
             ShellState.Ready -> ready(event)
             is ShellState.Failed -> failed(from, event)
@@ -238,6 +316,8 @@ class ShellBinding(
         ShellEvent.BindTimedOut,
         ShellEvent.ServiceDied,
         ShellEvent.RestartRequested,
+        ShellEvent.RouteSucceeded,
+        is ShellEvent.RouteFailed,
         -> from to emptyList()
     }
 
@@ -263,6 +343,8 @@ class ShellBinding(
         ShellEvent.ServiceDied,
         ShellEvent.RestartRequested,
         ShellEvent.RetryTick,
+        ShellEvent.RouteSucceeded,
+        is ShellEvent.RouteFailed,
         -> from to emptyList()
     }
 
@@ -270,8 +352,7 @@ class ShellBinding(
         from: ShellState.Binding,
         event: ShellEvent,
     ): Pair<ShellState, List<ShellAction>> = when (event) {
-        ShellEvent.BindSucceeded ->
-            ShellState.Ready to listOf(ShellAction.CancelTimers, ShellAction.ReportReady)
+        ShellEvent.BindSucceeded -> route(from.tries, from.slowStep)
         is ShellEvent.BindFailed -> retryOrFail(from.tries, from.slowStep, event.failure)
         ShellEvent.BindTimedOut ->
             retryOrFail(from.tries, from.slowStep, ShellFailure(ShellFailure.BIND_TIMEOUT))
@@ -290,6 +371,50 @@ class ShellBinding(
         ShellEvent.RetryRequested,
         ShellEvent.RestartRequested,
         ShellEvent.RetryTick,
+        ShellEvent.RouteSucceeded,
+        is ShellEvent.RouteFailed,
+        -> from to emptyList()
+    }
+
+    private fun routing(
+        from: ShellState.Routing,
+        event: ShellEvent,
+    ): Pair<ShellState, List<ShellAction>> = when (event) {
+        ShellEvent.RouteSucceeded ->
+            ShellState.Ready to listOf(ShellAction.CancelTimers, ShellAction.ReportReady)
+        // A Shizuku that cannot switch users will not on the next try: the
+        // card shows at once and the slow ladder keeps probing behind it.
+        is ShellEvent.RouteFailed ->
+            if (event.failure.isPermanentRootDrop()) {
+                ShellState.Failed(event.failure, from.slowStep + 1) to
+                    listOf(
+                        ShellAction.CancelTimers,
+                        ShellAction.ReportFailure(event.failure),
+                        ShellAction.WaitThenRetry(slowDelay(from.slowStep + 1)),
+                    )
+            } else {
+                retryOrFail(from.tries, from.slowStep, event.failure)
+            }
+        ShellEvent.BindTimedOut ->
+            retryOrFail(from.tries, from.slowStep, ShellFailure(ShellFailure.SHELL_ROUTE_TIMEOUT))
+        ShellEvent.ServiceDied ->
+            retryOrFail(from.tries, from.slowStep, ShellFailure(ShellFailure.SERVICE_DIED))
+        ShellEvent.BinderDead ->
+            ShellState.NoBinder() to listOf(ShellAction.CancelTimers, ShellAction.ProbeBinder)
+        ShellEvent.PermissionDenied ->
+            ShellState.NeedsPermission(from.slowStep) to listOf(ShellAction.CancelTimers)
+        // An explicit ask routes again with the full budget; the bound
+        // service is still there.
+        ShellEvent.RetryRequested -> ShellState.Routing(1, from.slowStep) to
+            listOf(ShellAction.CancelTimers, ShellAction.RouteShell, ShellAction.ArmTimeout(routeTimeoutMs))
+        ShellEvent.Started,
+        ShellEvent.BinderReceived,
+        ShellEvent.BinderAbsent,
+        ShellEvent.PermissionGranted,
+        ShellEvent.BindSucceeded,
+        is ShellEvent.BindFailed,
+        ShellEvent.RestartRequested,
+        ShellEvent.RetryTick,
         -> from to emptyList()
     }
 
@@ -302,8 +427,7 @@ class ShellBinding(
                 listOf(ShellAction.BindService, ShellAction.ArmTimeout(bindTimeoutMs))
         // ISS-100: the connect that lost the race with the timeout is still the
         // service; dropping it was what restarted the slow cold start.
-        ShellEvent.BindSucceeded ->
-            ShellState.Ready to listOf(ShellAction.CancelTimers, ShellAction.ReportReady)
+        ShellEvent.BindSucceeded -> route(from.tries.coerceAtLeast(1), from.slowStep)
         ShellEvent.BinderDead ->
             ShellState.NoBinder() to listOf(ShellAction.CancelTimers, ShellAction.ProbeBinder)
         ShellEvent.PermissionDenied ->
@@ -320,6 +444,8 @@ class ShellBinding(
         ShellEvent.BindTimedOut,
         ShellEvent.ServiceDied,
         ShellEvent.RestartRequested,
+        ShellEvent.RouteSucceeded,
+        is ShellEvent.RouteFailed,
         -> from to emptyList()
     }
 
@@ -342,6 +468,8 @@ class ShellBinding(
         ShellEvent.RetryRequested,
         ShellEvent.RestartRequested,
         ShellEvent.RetryTick,
+        ShellEvent.RouteSucceeded,
+        is ShellEvent.RouteFailed,
         -> ShellState.Ready to emptyList()
     }
 
@@ -361,8 +489,7 @@ class ShellBinding(
             ShellState.NeedsPermission(from.slowStep) to listOf(ShellAction.CheckPermission)
         // ISS-100: the service that finally started after the round gave up is
         // the same service; accept it.
-        ShellEvent.BindSucceeded ->
-            ShellState.Ready to listOf(ShellAction.CancelTimers, ShellAction.ReportReady)
+        ShellEvent.BindSucceeded -> route(1, from.slowStep)
         ShellEvent.BinderDead ->
             ShellState.NoBinder() to listOf(ShellAction.CancelTimers, ShellAction.ProbeBinder)
         ShellEvent.RetryRequested ->
@@ -382,8 +509,15 @@ class ShellBinding(
         is ShellEvent.BindFailed,
         ShellEvent.BindTimedOut,
         ShellEvent.ServiceDied,
+        ShellEvent.RouteSucceeded,
+        is ShellEvent.RouteFailed,
         -> from to emptyList()
     }
+
+    /** Bound: ask where the session is served before it is Ready (issue #287). */
+    private fun route(tries: Int, slowStep: Int): Pair<ShellState, List<ShellAction>> =
+        ShellState.Routing(tries, slowStep) to
+            listOf(ShellAction.CancelTimers, ShellAction.RouteShell, ShellAction.ArmTimeout(routeTimeoutMs))
 
     /** The next try, or the end of this round and the next slow wait. */
     private fun retryOrFail(
@@ -409,6 +543,13 @@ class ShellBinding(
 
         /** A bind that has not connected in five seconds is a failed try. */
         const val BIND_TIMEOUT_MS = 5_000L
+
+        /**
+         * A route that has not answered in 20 s is a failed try: the root
+         * shim's own bound is 16 s to start its child (4.1 s cold on the API
+         * 36 emulator, 8 s at most) and hand it over.
+         */
+        const val ROUTE_TIMEOUT_MS = 20_000L
 
         /**
          * The slow ladder after a round failed or the binder went away: 10 s,

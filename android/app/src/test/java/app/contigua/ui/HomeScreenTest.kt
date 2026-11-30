@@ -61,6 +61,7 @@ class HomeScreenTest {
         shizukuInstalled: Boolean = true,
         shizukuRunning: Boolean = true,
         batteryExempt: Boolean = true,
+        shellRootFailed: Boolean = false,
     ) = DeckUiState(
         onboardingDone = true,
         enabled = enabled,
@@ -82,6 +83,7 @@ class HomeScreenTest {
                 allowConnections = allowConnections,
                 notifyNoAccess = notifyNoAccess,
                 pairNotifyMissing = pairNotifyMissing,
+                shellRootFailed = shellRootFailed,
             ),
         ),
     )
@@ -179,6 +181,18 @@ class HomeScreenTest {
         shoot(state(enabled = true, allowConnections = false))
         compose.onNodeWithText("Connections are off").fetchSemanticsNode()
         compose.onNodeWithText("Turn on").fetchSemanticsNode()
+    }
+
+    /** Issue #287: root Shizuku that cannot reach the shell user names its fix. */
+    @Test
+    fun `a root shizuku that cannot reach the shell user says so and opens shizuku`() {
+        shoot(state(enabled = true, shellRootFailed = true))
+        compose.onNodeWithText("Shizuku is running as root").fetchSemanticsNode()
+        compose.onNodeWithText(
+            "Contigua couldn't switch to the shell user. Start Shizuku with Wireless debugging instead.",
+        ).fetchSemanticsNode()
+        compose.onNodeWithText("Open Shizuku").fetchSemanticsNode()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
     }
 
     /**

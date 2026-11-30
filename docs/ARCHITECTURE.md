@@ -28,9 +28,20 @@ phone stays locked**. LAN only. Open source.
 ## The phone side: the app process and the shell server
 
 **Two processes, one job each.** Without root privileges, Shizuku runs our server
-code as UID 2000 (`com.android.shell`), the same uid as `adb shell`; with root
-privileges it runs as UID 0, which owns no package, so clipboard reads go through
-a helper started as UID 2000 (docs/design/sharein.md, SHARE-19). The app process
+code as UID 2000 (`com.android.shell`), the same uid as `adb shell`. With root
+privileges it runs it as UID 0, which owns no package, so the platform refuses
+the virtual device and the clipboard to it (issue #287). That `DeckService` is
+then only a shim: it serves nothing, holds no keys and answers only
+`routeShell`, `status` and `destroy`. When the app calls
+`routeShell(nonce)` it starts one UID-2000 child through `su` (`ShellChild`,
+`ShellServiceMain`: `app_process` from the same APK) and passes it the nonce
+over its stdin; the child builds the `DeckService` that serves and hands its
+binder to the app's `ShellAdoptProvider` (authority `<package>.shell`), which
+accepts it only from UID 2000 with that live nonce. The app then talks to the
+child, which answers the app's UID only; the child exits when the shim goes,
+and the shim restarts it if it dies (docs/specs/phone-app.md PHONE-20). The
+clipboard helper (docs/design/sharein.md, SHARE-19) stays as the UID-0 read
+path's guard, and a UID-2000 child never needs it. The app process
 (`app.contigua`) does everything a normal Android app can: UI, pairing prompt,
 the foreground service, the notification listener, NSD advertising, battery/lock
 relays. It cannot create virtual displays or read notifications at will — that is
@@ -41,8 +52,10 @@ The app binds the user service over Shizuku and talks to it over AIDL:
 - `IDeckService.aidl` (app → shell): growable transaction codes — `stopServer`,
   `setPairedClients`, `respondPairing`, `setBatteryState`, `setLockedState`,
   `shareFile`, `setNotifyShared`, `pushDeviceEvent`, `openStaged` (an fd for a staged
-  drop), `clipImageDone` (the app's answer to a clipboard image) (bumped per transaction;
-  see "Device lessons").
+  drop), `clipImageDone` (the app's answer to a clipboard image), `routeShell` (19:
+  where the session is served, SELF at UID 2000 or a UID-2000 child ADOPTED by a
+  root shim, else a closed refusal; a service built before it answers 0, SELF)
+  (bumped per transaction; see "Device lessons").
 - `IDeckCallback.aidl` (shell → app): `onPairingRequest`, `onPaired`,
   `onSessionChanged`, `onNotifySession`, `onMediaCommand`, `onClipImage` (a clipboard
   image's bytes for the app to set).

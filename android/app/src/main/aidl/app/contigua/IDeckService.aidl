@@ -8,6 +8,12 @@ import app.contigua.IDeckCallback;
  * The privileged half of Contigua, running inside the Shizuku user service as
  * shell (UID 2000). The app process owns all UI, persistence and NSD
  * advertising; this only owns the socket, the virtual displays and injection.
+ *
+ * When Shizuku was started as root the user service runs as UID 0 instead,
+ * which owns no package (issue #287). That service is then only a shim: the
+ * app calls routeShell first, the shim starts a UID-2000 child through `su`,
+ * and the child's own IDeckService reaches the app through ShellAdoptProvider.
+ * Every other method is then called on the child.
  */
 interface IDeckService {
 
@@ -112,4 +118,15 @@ interface IDeckService {
      * and answers false when no app is registered or none answers in 3 s.
      */
     void clipImageDone(String id, boolean ok) = 18;
+
+    /**
+     * Where the app's session is served (issue #287). Returns a RouteResult
+     * code: 0 (SELF) when this service runs as shell and serves itself; 1
+     * (ADOPTED) when this root service's UID-2000 child handed its binder to
+     * the app's ShellAdoptProvider under `nonce`, which the app generated for
+     * this call; 2-7 a closed refusal (no su, su refused, wrong uid, not
+     * adopted, timeout, no APK). The nonce is never logged. A service built
+     * before this method answers 0, which is right for one that runs as shell.
+     */
+    int routeShell(String nonce) = 19;
 }

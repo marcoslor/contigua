@@ -73,6 +73,8 @@
     <string name="status_error_body">Something stopped Contigua\'s connection.</string>
     <string name="status_shell_not_answering">Shizuku isn\'t answering</string>
     <string name="status_shell_not_answering_body">Contigua can\'t reach Shizuku. Try again restarts Contigua\'s connection.</string>
+    <string name="status_shizuku_root_failed">Shizuku is running as root</string>
+    <string name="status_shizuku_root_failed_body">Contigua couldn\'t switch to the shell user. Start Shizuku with Wireless debugging instead.</string>
     <string name="action_open_shizuku">Open Shizuku</string>
     <string name="action_allow">Allow</string>
     <string name="action_turn_on">Turn on</string>

@@ -170,6 +170,17 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
+        <!-- Root Shizuku (issue #287): the root shim's UID-2000 child hands its
+             binder to the app here. Only the shell user with the live nonce is
+             accepted (ShellAdoption); it serves no data. -->
+        <provider
+            android:name=".app.ShellAdoptProvider"
+            android:authorities="${applicationId}.shell"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <!-- Serves the copies a drop's SEND step puts in the app's share cache, and
              the clipboard image files (docs/design/dragdrop.md). Only the folders
              named in file_paths.xml are addressable, and the URI a receiver gets
