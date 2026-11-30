@@ -49,18 +49,89 @@ final class HonestSettingsTests: XCTestCase {
 
     /// The Settings row: the toggle carries the capability as its disabled
     /// condition, and the unsupported branch explains it without a restart.
+    /// The sentences live in the pure model (FilesBundleAvailability, FILES-4)
+    /// so every unavailable state is checked, not only the missing extension.
     func testTheFilesSwitchIsDisabledWithAReasonForABuildWithoutTheExtension() throws {
         let view = try source("FilesViews.swift")
         XCTAssertTrue(view.contains(".disabled(!controller.filesDomain.supported)"),
                       "the Finder-files toggle must be disabled when the build lacks the extension")
-        XCTAssertTrue(view.contains("This copy of Contigua was built without Finder files."),
-                      "the unsupported branch must say why")
-        let unsupported = try XCTUnwrap(view.range(of: "This copy of Contigua was built without Finder files."))
+        XCTAssertTrue(view.contains(".help(controller.filesDomain.availability.tooltip"),
+                      "the disabled toggle carries a help tag saying what macOS needs")
+        let note = try XCTUnwrap(view.range(of: "FilesUnavailableNote(availability: controller.filesDomain.availability)"),
+                                 "the unsupported branch must say why")
         let branchStart = try XCTUnwrap(view.range(of: "} else {", options: .backwards,
-                                        range: view.startIndex..<unsupported.lowerBound))
-        let branch = view[branchStart.upperBound..<view.index(unsupported.upperBound, offsetBy: 0)]
+                                        range: view.startIndex..<note.lowerBound))
+        let branch = view[branchStart.upperBound..<note.upperBound]
         XCTAssertFalse(branch.lowercased().contains("restart"),
                        "a missing build feature cannot be fixed by restarting")
+        XCTAssertTrue(view.contains("Text(BundleSigning.withGuide(availability.reason"),
+                      "the note shows the state's reason with the signing guide's link")
+        XCTAssertEqual(FilesBundleAvailability.missingExtension.reason,
+                       "This copy of Contigua was built without Finder files.")
+        for state in FilesBundleAvailability.allCases where state != .available {
+            let copy = (state.reason ?? "") + " " + (state.tooltip ?? "")
+            XCTAssertFalse(copy.lowercased().contains("restart"),
+                           "\(state): a build or signing state cannot be fixed by restarting")
+        }
+    }
+
+    /// [SET-WIN-10] [CONV-MAC-25] Settings ▸ General's signing section shows
+    /// every restricted feature, never hides one, keeps a switchable one as a
+    /// dimmed switch with its reason and help tag, and links the guide once.
+    func testTheSigningRestrictionsSectionIsHonest() throws {
+        let view = try source("SettingsViews.swift")
+        XCTAssertTrue(view.contains("SigningRestrictionsSection(capabilities: controller.signingCapabilities)"),
+                      "General shows the section")
+        XCTAssertTrue(view.contains("ForEach(SigningFeatureCapabilities.switchable"),
+                      "every switchable restricted feature has a row, available or not")
+        XCTAssertTrue(view.contains("Toggle(isOn: .constant(false))"))
+        XCTAssertTrue(view.contains(".disabled(true)"))
+        XCTAssertTrue(view.contains(".help(availability.tooltip"))
+        XCTAssertTrue(view.contains("BundleSigning.withGuide(capabilities.summary)"),
+                      "the section's sentence carries the guide while anything is restricted")
+        XCTAssertTrue(view.contains("capabilities.showsGuide"))
+        let files = try source("FilesViews.swift")
+        XCTAssertTrue(files.contains("SwiftUI.Link(BundleSigning.guideTitle, destination: BundleSigning.guideURL)"),
+                      "the Deck's guide is a native link to docs/TRY-IT.md")
+        XCTAssertTrue(files.contains(".accessibilityHint(BundleSigning.guideHelp)"))
+    }
+
+    /// [SET-WIN-10] [CONV-MAC-20] The section, the unavailable Finder note and
+    /// the Local Network advice render in Light and Dark. With
+    /// `CONTIGUA_CAPTURE_DIR` set the two General pages are written there as
+    /// PNGs for review (never into the repository).
+    func testTheRestrictedRowsRenderInLightAndDark() throws {
+        let controller = ConnectionController(options: LaunchOptions(), profile: profile)
+        controller.signingCapabilities = SigningFeatureCapabilities(signing: .adHoc, hasControlsExtension: false)
+        controller.filesDomain = FilesDomainController(profile: profile, availability: .translocated)
+        let capture = ProcessInfo.processInfo.environment["CONTIGUA_CAPTURE_DIR"].map {
+            URL(fileURLWithPath: $0, isDirectory: true)
+        }
+        if let capture {
+            try FileManager.default.createDirectory(at: capture, withIntermediateDirectories: true)
+        }
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            let page = GeneralSettings()
+                .environment(controller)
+                .frame(width: SettingsLayout.detailWidth, height: SettingsLayout.designHeight)
+            let hosting = NSHostingView(rootView: page)
+            hosting.appearance = NSAppearance(named: appearance)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsLayout.detailWidth, height: SettingsLayout.designHeight),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: appearance)
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            hosting.displayIfNeeded()
+            let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+            XCTAssertGreaterThan(bitmap.pixelsWide, 0, name)
+            XCTAssertGreaterThan(bitmap.pixelsHigh, 0, name)
+            if let capture, let png = bitmap.representation(using: .png, properties: [:]) {
+                try png.write(to: capture.appendingPathComponent("settings-\(name).png"))
+            }
+            window.close()
+        }
     }
 
     /// MCP is off by default; while off, Settings offers the switch and the

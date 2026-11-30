@@ -24,7 +24,9 @@ struct FilesFinderPromptLine: View {
 }
 
 /// Settings › General: the toggle, what it does, and the switch prompt with the
-/// deep link and a re-check for after the person flips it.
+/// deep link and a re-check for after the person flips it. A copy that can't
+/// serve Finder keeps the switch, dimmed and off, with its one reason, a help
+/// tag that says what macOS needs, and the guide to sign or build it (FILES-4).
 struct FilesFinderSettings: View {
     @Environment(ConnectionController.self) private var controller
 
@@ -34,14 +36,13 @@ struct FilesFinderSettings: View {
                 get: { controller.filesDomain.enabled },
                 set: { controller.filesDomain.setEnabled($0) }))
                 .disabled(!controller.filesDomain.supported)
+                .help(controller.filesDomain.availability.tooltip ?? "")
             if controller.filesDomain.supported {
                 Text("The phone's storage appears as a location in Finder: browse, open, copy in and out, rename and delete. Deleting there deletes on the phone right away (no Trash). The phone stays awake only while you browse.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                Text("This copy of Contigua was built without Finder files.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                FilesUnavailableNote(availability: controller.filesDomain.availability)
             }
             if controller.filesDomain.needsSwitch {
                 Text("Turn on Contigua in System Settings › Login Items & Extensions, then come back. Finder stays empty until then.")
@@ -58,5 +59,35 @@ struct FilesFinderSettings: View {
                     .foregroundStyle(.red)
             }
         }
+    }
+}
+
+/// The unavailable switch's reason with the guide as an inline link, under
+/// the switch (CONV-MAC-26); one line, so General still fits (SET-WIN-07).
+/// Takes the state as a value so a test can render each one.
+struct FilesUnavailableNote: View {
+    let availability: FilesBundleAvailability
+
+    var body: some View {
+        Text(BundleSigning.withGuide(availability.reason ?? ""))
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(availability.tooltip ?? "")
+    }
+}
+
+/// The one way out of a signing or build restriction, as a row of its own
+/// (the Deck's Local Network denial): the guide in docs/TRY-IT.md. A native
+/// link (hover, pressed and focus states are the system's) with a help tag
+/// and a VoiceOver hint naming where it goes.
+struct SigningGuideLink: View {
+    var font: Font = .subheadline
+
+    var body: some View {
+        SwiftUI.Link(BundleSigning.guideTitle, destination: BundleSigning.guideURL)
+            .font(font)
+            .help(BundleSigning.guideHelp)
+            .accessibilityHint(BundleSigning.guideHelp)
     }
 }
