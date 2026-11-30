@@ -14,7 +14,7 @@ Every requirement has a stable ID, `<SURFACE>-<n>` (for example `DECK-12`). IDs 
 
 Each requirement lists the checks that prove it:
 - K1/K2 test names;
-- e2e check names, whose `ok`/`bad` lines carry the ID in brackets, e.g. `ok "[DECK-12] ⌘F focuses the search field"`;
+- e2e check names (the checks live in `macos/scripts/e2e/<surface>.sh`), whose `ok`/`bad` lines carry the ID in brackets, e.g. `ok "[DECK-12] ⌘F focuses the search field"`;
 - emulator or VM proofs.
 
 A requirement with no proof is marked **untested**, and that is a visible gap, not a silent one.

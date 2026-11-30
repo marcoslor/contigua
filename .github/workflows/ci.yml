@@ -84,6 +84,7 @@ jobs:
           for t in scripts/test-check-rules.sh scripts/test-check-ratchets.sh \
                    scripts/test-check-format.sh scripts/test-gc-machine.sh \
                    tools/emulator/lib-test.sh tools/emulator/preflight-test.sh \
-                   macos/scripts/install_test.sh tools/fakephone/test_selfcheck.sh; do
+                   macos/scripts/install_test.sh macos/scripts/test_e2e_structure.sh \
+                   tools/fakephone/test_selfcheck.sh; do
             echo "::group::$t"; bash "$t"; echo "::endgroup::"
           done

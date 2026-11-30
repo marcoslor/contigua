@@ -28,6 +28,8 @@ A check runs in the cheapest tier that can see the defect.
 
 **What CI runs** on every pull request and push to `main` (`.github/workflows/`): tier 0 (`rules`), a secret scan of the new commits (`secrets`), and `tools`: a `bash -n` and Python 3.9 syntax pass over every tracked script, the tool unit tests (`tools/**/test_*.py`, `macos/scripts/test_stats_summary.py`) and the script self-tests (`scripts/test-check-rules.sh`, `scripts/test-gc-machine.sh`, `tools/emulator/*-test.sh`, `macos/scripts/install_test.sh`, `tools/fakephone/test_selfcheck.sh`). When `android/**`, `docs/PROTOCOL.md` or deckctl changes, `k1` runs K1 (the screenshots verify), `:app:lintDebug` and an unsigned `:app:assembleRelease`, and `interop` runs `tools/fakephone/test_c4_interop.sh`. A new tool test is added to `ci.yml` in the same commit. Every other tier runs on a developer's Mac.
 
+The tier 2 and 3 checks live in `macos/scripts/e2e/<surface>.sh` (`check_<name>`), on the harness in `macos/scripts/e2e/lib.sh`; `check-e2e.sh` is only the entrypoint and `e2e-checks.sh` the list of names. `bash macos/scripts/test_e2e_structure.sh` proves that layout without a build.
+
 E2E runs one check at a time; `all` is a rare final gate. On a developer's Mac, e2e runs quiet: never `PD_E2E_VISIBLE=1` or the real pointer.
 
 Tier 0 is `scripts/check-rules.sh`, proved by `scripts/test-check-rules.sh`. `scripts/test_supply_chain.py` proves `mise.toml` and 40-hex SHA workflow pins; `just tools-test` and CI run it. Besides the Swift, privacy, key and shortcut rules it checks, on the lines a change adds:
