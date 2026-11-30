@@ -17,6 +17,7 @@ trap 'rm -rf "$WORK"' EXIT
 SRC=macos/Sources/Contigua
 TESTS=macos/Tests/ContiguaTests
 KT_TEST=android/app/src/test/java/x
+CORE_TEST=android/core/src/test/java/x
 
 pass=0
 failed=0
@@ -63,7 +64,7 @@ SPEC='# Demo
 new_repo() {
     REPO="$WORK/$1"
     mkdir -p "$REPO/scripts" "$REPO/docs/specs" "$REPO/$SRC" "$REPO/$TESTS" \
-        "$REPO/$KT_TEST" "$REPO/macos/scripts" "$REPO/tools"
+        "$REPO/$KT_TEST" "$REPO/$CORE_TEST" "$REPO/macos/scripts" "$REPO/tools"
     cd "$REPO" || exit 1
     git init -q -b main
     git config user.name test
@@ -156,6 +157,12 @@ printf '| DEMO-3 | THE demo SHALL work again. | K2 `DemoTests.testAgain` |\n' \
 printf 'func testAgain() { _ = "DEMO-3" }\n' >> "$TESTS/DemoTests.swift"
 run_check
 exit_is "passes when a new spec row is cited in a test" 0
+
+new_repo speccitedcore
+printf '| DEMO-5 | THE core SHALL work. | K1 `CoreTest` |\n' >> docs/specs/demo.md
+printf 'class CoreTest { fun a() = "DEMO-5" }\n' > "$CORE_TEST/CoreTest.kt"
+run_check
+exit_is "a row cited only in a core Kotlin test is cited" 0
 
 new_repo specstruck
 printf '| ~~DEMO-4~~ | THE removed row SHALL not count. | — |\n' >> docs/specs/demo.md
