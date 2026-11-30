@@ -253,13 +253,22 @@ android/                 Gradle project: :core (pure Kotlin/JVM) and :app
                          AndroidTlsExporter, TcpKeepalive, TcpNotSentLowat)
   app/src/test/          Robolectric/device-state unit tests + screenshot tests
 macos/                   SwiftPM package (macOS 26+) → Contigua.app
-  Sources/Contigua/    App/Profile, Discovery/DirectConnect, Session +
-                         Protocol, WindowManager + AppWindow/StreamWindow +
-                         StreamChrome/WindowStyle, VideoLayerView, InputMapper
-                         + gestures, DeckViews, AudioEngine, NotifyCenter,
-                         NowPlaying, ClipboardSync, FileDrop, OpenLink,
-                         ApkInstall, DockApps, Spotlight, HandoffWindow,
-                         QRPairing/PairingSheets, pair keys (Identity)
+  Sources/ContiguaCore/  pure library, Foundation-level imports only (no
+                         AppKit, SwiftUI, media frameworks or NIO): Protocol
+                         codec, paths (PathsCore/PathsMachines/PathLayer),
+                         Link + DialPolicy, MCP core + UI tree, stream math
+                         (VideoGeometry, H264, StreamStats, PacedPresenter),
+                         input geometry, intents/controls/dock cores, Profile,
+                         pair keys (Identity)
+  Sources/Contigua/      the app (imports ContiguaCore): App, Discovery/
+                         DirectConnect, Session (NIO TLS), WindowManager +
+                         AppWindow/StreamWindow + StreamChrome/WindowStyle,
+                         VideoLayerView, InputMapper + gestures, DeckViews,
+                         AudioEngine, NotifyCenter, NowPlaying, ClipboardSync,
+                         FileDrop, OpenLink, ApkInstall, DockApps, Spotlight,
+                         HandoffWindow, QRPairing/PairingSheets, Files bridge
+  Tests/ContiguaCoreTests/  unit tests of the core alone (no app build)
+  Tests/ContiguaTests/   tests that need the app module
   Scripts/               bundle.sh, check-e2e.sh (entrypoint of the
                          fakephone-driven checks, which live in e2e/: lib.sh
                          + one module per surface), install.sh,
