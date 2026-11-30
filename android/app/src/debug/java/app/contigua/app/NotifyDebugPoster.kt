@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.annotation.RequiresApi
 
 /**
  * Debug builds only: posts test notifications on demand, so an emulator can
@@ -95,7 +96,11 @@ class NotifyDebugPoster : BroadcastReceiver() {
         if (kind == KIND_LIVE) startTicking(context, manager, id)
     }
 
-    /** A ProgressStyle with four equal segments: max 100, so the fraction is value/100. */
+    /**
+     * A ProgressStyle with four equal segments: max 100, so the fraction is value/100.
+     * API 36 only: both callers check `SDK_INT >= 36`, and lint holds them to it.
+     */
+    @RequiresApi(36)
     private fun progressStyle(value: Int): Notification.ProgressStyle =
         Notification.ProgressStyle()
             .setProgress(value.coerceIn(0, 100))

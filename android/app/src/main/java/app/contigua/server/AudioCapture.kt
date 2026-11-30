@@ -1,5 +1,6 @@
 package app.contigua.server
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -357,6 +358,11 @@ internal class AudioCapture(
             log("audio: bad min buffer $minBuf")
             return null
         }
+        // Shell-only path (uid 2000): the record is attributed to com.android.shell,
+        // whose grants AudioFlinger checks, not to this app's manifest (lint's
+        // MissingPermission). REMOTE_SUBMIX is a system-API source outside the
+        // public AudioSource IntDef (WrongConstant).
+        @SuppressLint("MissingPermission", "WrongConstant")
         val rec = try {
             // The record's attribution must be uid 2000 + com.android.shell (from
             // the ShellContext); our own package at the shell UID is rejected.
@@ -514,6 +520,10 @@ internal class AudioCapture(
             val rb = AudioRecord.Builder()
                 .setContext(ctx)
             PolicyAudio.recordSetAttributes.invoke(rb, PolicyAudio.attrsBuild.invoke(ab))
+            // Shell-only path (uid 2000): the permission is com.android.shell's,
+            // checked by AudioFlinger through the ShellContext attribution, not
+            // this app's manifest.
+            @SuppressLint("MissingPermission")
             val rec = rb
                 .setAudioFormat(
                     AudioFormat.Builder()

@@ -18,7 +18,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dropbox.differ.SimpleImageComparator
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import app.contigua.R
@@ -330,7 +332,7 @@ class ScreenshotTest {
             }
         }
         compose.mainClock.advanceTimeBy(1_200)
-        captureScreenRoboImage("src/test/screenshots/$name.png")
+        captureScreenRoboImage("src/test/screenshots/$name.png", roborazziOptions = VERIFY_OPTIONS)
     }
 
     private fun shootIcon(name: String, monochrome: Boolean) {
@@ -365,7 +367,7 @@ class ScreenshotTest {
             }
         }
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithTag(tag).captureRoboImage("src/test/screenshots/$name.png")
+        compose.onNodeWithTag(tag).captureRoboImage("src/test/screenshots/$name.png", roborazziOptions = VERIFY_OPTIONS)
     }
 
     private fun capture(name: String, dark: Boolean, content: @Composable () -> Unit) {
@@ -378,6 +380,18 @@ class ScreenshotTest {
             }
         }
         compose.mainClock.advanceTimeBy(1_200)
-        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
+        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png", roborazziOptions = VERIFY_OPTIONS)
+    }
+
+    companion object {
+        // Cross-OS Skia/FreeType rounding between macOS and Linux CI is at most
+        // 2/255 per channel (~0.008); allow up to 3/255 (0.012f) per pixel with
+        // zero pixel-count slack so any real visual change still fails.
+        private val VERIFY_OPTIONS = RoborazziOptions(
+            compareOptions = RoborazziOptions.CompareOptions(
+                changeThreshold = 0f,
+                imageComparator = SimpleImageComparator(maxDistance = 0.012f),
+            ),
+        )
     }
 }

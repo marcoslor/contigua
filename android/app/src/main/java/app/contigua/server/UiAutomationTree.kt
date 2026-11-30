@@ -1,6 +1,7 @@
 package app.contigua.server
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.annotation.SuppressLint
 import android.app.UiAutomation
 import android.content.Context
 import android.graphics.Rect
@@ -417,6 +418,9 @@ internal class UiAutomationTree(private val log: (String) -> Unit) : UiTreeSourc
     }
 
     /** Drops the connection so the next read makes a new one. */
+    // Shell-only path: the server runs at uid 2000, where hidden-API
+    // restrictions do not apply. Lint checks the target SDK, not the process.
+    @SuppressLint("SoonBlockedPrivateApi")
     private fun restart() {
         val current = synchronized(lock) { automation.also { automation = null } } ?: return
         runCatching { UiAutomation::class.java.getDeclaredMethod("disconnect").invoke(current) }
@@ -444,7 +448,10 @@ internal class UiAutomationTree(private val log: (String) -> Unit) : UiTreeSourc
     /**
      * Connects without disturbing the phone's own accessibility services: the
      * person's screen reader keeps running (the debug dump's flag).
+     * Shell-only path: the server runs at uid 2000, where hidden-API
+     * restrictions do not apply. Lint checks the target SDK, not the process.
      */
+    @SuppressLint("SoonBlockedPrivateApi")
     private fun connect(): UiAutomation {
         val context = systemContext()
             ?: throw IllegalStateException("no system context")

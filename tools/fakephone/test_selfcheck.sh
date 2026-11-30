@@ -17,7 +17,14 @@ PORT_FILE="$WORK/port"
 FH_PID=""
 BUSY_PID=""
 
-die() { echo "SELFCHECK FAIL: $*" >&2; exit 1; }
+die() {
+    echo "SELFCHECK FAIL: $*" >&2
+    if [ -s "${WORK:-}/fh.err" ]; then
+        echo "--- fakephone stderr (tail) ---" >&2
+        tail -n 40 "$WORK/fh.err" >&2
+    fi
+    exit 1
+}
 note() { echo "-- $*"; }
 
 cleanup() {
