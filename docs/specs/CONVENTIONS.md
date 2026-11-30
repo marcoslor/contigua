@@ -49,7 +49,7 @@ A line the product claims is proved by a check whose `ok` line names the ID. The
 | ID | Convention |
 |---|---|
 | CONV-AND-01 | Back, Home and Recents from the Mac map to the phone's own navigation. They behave the same way under gesture and 3-button navigation. |
-| CONV-AND-02 | Any phone-side UI follows the system theme. A notification that Contigua posts is dismissable and names what it does. |
+| CONV-AND-02 | Any phone-side UI follows the system theme. A notification that Contigua posts is dismissable and names what it does (exception: the `connectedDevice` foreground-service status notification is ongoing by Android's requirement, PHONE-6). |
 | CONV-AND-03 | Runtime permissions are asked for in context, with a reason. A denied permission disables only its feature, and the feature says why (honest settings). |
 | CONV-AND-04 | Nothing Contigua does changes a phone setting the person did not ask for, and every change it makes is undone when the session ends. The lock screen stays locked (product promise). |
 

@@ -284,7 +284,7 @@ One machine per phone service (`server/WindowDevice.kt`), keyed by the streams t
 |---|---|
 | CONV-MAC-01 | applies: WIN-15 (⌘F is meta+F in the app — the window is a stream window, whose keys belong to the phone; it has no search field) |
 | CONV-MAC-02 | applies: File ▸ Close ⌘W closes the key window (WIN-12), ⌥⌘W closes all, ⌘M minimises (WIN-18), ⌘Q quits, ⌘, opens Settings, ⌘H hides; the window takes none of them for another meaning |
-| CONV-MAC-03 | deviates, unapproved: Tab, ⇧Tab and Return are sent to the phone as keys rather than moving Mac focus, and Esc sends Back rather than closing anything (WIN-15), because the window's keys are the phone's — [NEEDS CLARIFICATION] whether the bar needs a keyboard route of its own (misses.md) |
+| CONV-MAC-03 | deviates, approved: Tab, ⇧Tab and Return are sent to the phone as keys rather than moving Mac focus, and Esc sends Back rather than closing anything (WIN-15), because the window's keys are the phone's; the bar has its own keyboard route via ⌃Tab (`BarFocus.swift`, `BarFocusTests`, MIRROR-13) |
 | CONV-MAC-04 | applies: the editing keys are forwarded to Android's focused field as meta keys (WIN-15) |
 | CONV-MAC-05 | applies: WIN-10 (⌘+/⌘−/⌘0 set the app's density; View ▸ Density names the same keys, MENU-4) |
 | CONV-MAC-06 | applies: every shortcut the window offers is in a menu (⌥⌘F, ⌘+/⌘−/⌘0, ⌘[, ⇧⌘H, ⌘↑, ⇧⌘T, ⌘N, ⌘` — MENU-8) or a help tag; full screen is the system's fn‑F/⌃⌘F (MENU-4); the phone's own keys are not the app's shortcuts |

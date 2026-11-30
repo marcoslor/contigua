@@ -21,5 +21,5 @@
 
 ## Read before you touch
 - Every surface, the files it owns and the checks that prove it: `docs/MAP.md`.
-- Mac code: `macos/AGENTS.md`. Any UI: `docs/UX.md` and `docs/DESIGN.md`.
+- Mac code: `macos/AGENTS.md`. Android code: `android/AGENTS.md`. Any UI: `docs/UX.md` and `docs/DESIGN.md`.
 - Tests, tiers, commands and what "done" covers: `docs/CONTRIBUTING.md`.

@@ -197,4 +197,4 @@ Ignored events, stated so nobody builds them: a working-set identifier as a watc
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] The watch cap is 64 folders on the Mac with a ten-minute TTL, while the phone's own inotify guard is 256 and the design still calls the number unmeasured (design/files.md "Open questions"). Recommended: keep 64 (the folder poll is the safety net) and record the measured cost in the design doc when someone measures it.
+None. (Settled: Mac watch cap is 64 folders with a 10-minute TTL backed by folder polling, while the phone keeps a 256 inotify guard; `files.showInFinder` is listed in `settings.md`.)

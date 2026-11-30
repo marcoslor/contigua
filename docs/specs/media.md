@@ -193,5 +193,4 @@ Ignored events: a retransmission of a unit already handed over (chunks are lossy
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] The phone's live "nothing is playing" state does not clear the system's Now Playing: `MediaMapping.nowPlayingInfo` returns nil only for a state with `receivedAt == 0` (which the wire never produces), so an empty `media.state` leaves a title-less entry until the session ends. Recommended: treat a state with no title/artist/album as a clear (text and artwork), which is what a person expects when the music stops.
-- [NEEDS CLARIFICATION] The transport commands stay enabled while the Mac has no current session, so a media key press with nothing playing sends `media.command` and the phone logs "media command play ignored: no session attached". Recommended: disable play/pause/next/previous while there is no current session, so a stray press does nothing on either side (the seek commands already follow `canSeek`).
+None. (Tracked follow-up bugs moved to #324: clearing Now Playing on empty live `media.state`, and disabling idle media transport commands when no session is attached.)

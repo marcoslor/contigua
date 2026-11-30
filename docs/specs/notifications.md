@@ -258,7 +258,7 @@ Ignored events, stated so nobody builds them: a post while sharing is off, a mut
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] The phone's `notify.state {on:false, reason:"no_access"}` is also what a phone answers while its own master switch is off; the Mac shows the same sentence for both. Recommended: leave one sentence ("Allow notification access on the phone.") — the phone's own home names the real cause, and the Mac must not guess.
-- [NEEDS CLARIFICATION] A banner for an ongoing notification the system did not promote is never forwarded by this surface (service chrome is skipped). Recommended: keep that for banners; `live.md` `LIVE-3` may accept an allowed app's card as a live item, which is not a banner.
 - [NEEDS CLARIFICATION] The Mac's banner is silent (`sound = nil`) while the phone's notification probably made a sound. Recommended: keep it silent (a second sound for one message is worse), and say so in UX.md's copy rules if the person agrees.
 - [NEEDS CLARIFICATION] With two phones, two banners of the same id cannot collide in practice (the id map is per phone) but the Mac's `requestIds` is keyed by the phone's id and the notification's id together. Recommended: keep the composed key and add a K2 test for two phones posting the same notification id.
+
+(Settled: `notify.state {on:false, reason:"no_access"}` keeps one sentence `"Allow notification access on the phone."` per `SET-DEV-09`; unpromoted ongoing notifications are skipped for banners and handled by `LIVE-3` per `NOTIFY-1`/`live.md`.)

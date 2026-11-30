@@ -218,8 +218,5 @@ The handoff window is a third, small machine (`HandoffWindowController`): Openin
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] **A `.webloc` on a window** — the Deck opens a dropped `.webloc` as a link, but a stream window saves it to the phone as a file (misses.md M1). Recommended: route it through the same `OpenLinkRequest.webloc` path on windows, so one gesture means one thing.
-- [NEEDS CLARIFICATION] **Image-refusal copy** — "Couldn't save the image from <phone>: checksum mismatch" is an internal phrase (and a write failure names the folder path). Recommended: "The image didn't arrive in one piece. Try sharing it again." and "Contigua couldn't save the image." (misses.md M3).
-- [NEEDS CLARIFICATION] **Which apps accept a pasted image, and with which key?** `TextView` handles `KEYCODE_PASTE` and Ctrl+V (AOSP, below), but messaging and mail apps may use Compose, a WebView or their own editor; the real-phone spike records, per app, whether the image lands and which key worked. Recommended: `KEYCODE_PASTE` first, Ctrl+V as the fallback only if the spike needs it.
-- [NEEDS CLARIFICATION] **Does a targeted SEND reach each app?** `setPackage` + `resolveActivity` decides the targeted share, but an app may declare SEND and still open its own picker or refuse the URI. The real-phone spike records, per app, whether the file arrives without a chooser. Recommended: keep the chooser as the fallback and never claim a targeted share the app did not show.
+None. (Tracked follow-up work moved to #325: routing `.webloc` dropped on stream windows through `OpenLinkRequest.webloc`, replacing internal image-refusal copy, and real-phone verification of pasted-image key handling and targeted `SEND` fallback.)
 

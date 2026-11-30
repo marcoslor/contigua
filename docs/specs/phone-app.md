@@ -326,5 +326,4 @@ This surface runs on one phone. Its own list counts **Macs**; the Mac-side surfa
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] **The ongoing notification is not dismissable** — CONV-AND-02 says a notification Contigua posts is dismissable; a foreground service's is ongoing by Android's requirement (misses.md M9). Recommended: keep it and record the deviation in CONVENTIONS.md, with the pairing and ring notifications as the dismissable ones.
-- [NEEDS CLARIFICATION] **A denied notification permission hides the pairing prompt** — with notifications denied and the app in the background, the notification is never posted and the in-app card is not on screen; the Mac waits 120 s and says nobody answered (CONV-AND-03; the same gap pairing.md records as M4, misses.md M8). Recommended: an "Allow notifications to pair" attention item on the home while a prompt is pending, and the Mac's sheet says "Open Contigua on your phone to allow it." after 20 s.
+None. (Settled: the `connectedDevice` foreground-service notification's non-dismissable Android requirement is recorded in `CONVENTIONS.md` `CONV-AND-02`; the denied-notification pairing prompt attention item and 20 s Mac sheet hint shipped in `PHONE-1`/`PHONE-2`/`PHONE-3`/`PHONE-11` and `PairingSheets.swift`.)
