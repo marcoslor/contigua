@@ -214,9 +214,11 @@ previous clip text is restored shortly after.
 - `app/` + `ui/` — the pure pieces: QR pairing URI parsing, pairing-code
   formatting, and the input → status-card / onboarding-step mappings.
 - `ui/ScreenshotTest` — Robolectric + Roborazzi screenshots at 412×915 dp, light
-  and dark, using the static seeded color scheme. Run with the record system
-  property set (the Gradle build sets `roborazzi.test.record=true`); PNGs land in
-  `app/src/test/screenshots/`.
+  and dark, using the static seeded color scheme. The tests verify against the
+  PNGs in `app/src/test/screenshots/`: a changed pixel fails, and the diff lands
+  in `app/build/outputs/roborazzi/*_compare.png`. After an intended UI change,
+  rewrite them with `-Proborazzi.record=true` and commit the PNGs;
+  `-Proborazzi.compare=true` writes the diffs without failing.
 
 ### C4 interop harness
 

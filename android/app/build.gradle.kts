@@ -107,9 +107,21 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// Screenshot tests record PNGs into app/src/test/screenshots (commit-ready).
+// Screenshot tests verify against the PNGs in app/src/test/screenshots: a changed
+// pixel fails the test (the diff lands in build/outputs/roborazzi).
+// -Proborazzi.record=true rewrites the PNGs (commit-ready);
+// -Proborazzi.compare=true writes the diffs without failing.
+val roborazziRecord = providers.gradleProperty("roborazzi.record").orNull == "true"
+val roborazziCompare = providers.gradleProperty("roborazzi.compare").orNull == "true"
 tasks.withType<Test>().configureEach {
-    systemProperty("roborazzi.test.record", "true")
+    systemProperty("roborazzi.test.record", roborazziRecord.toString())
+    systemProperty("roborazzi.test.compare", (roborazziCompare && !roborazziRecord).toString())
+    systemProperty("roborazzi.test.verify", (!roborazziRecord && !roborazziCompare).toString())
+    // The reference PNGs are an input: changing one reruns the tests.
+    inputs.dir("src/test/screenshots")
+        .withPropertyName("roborazziScreenshots")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    if (roborazziRecord || roborazziCompare) outputs.upToDateWhen { false }
     // A failure names its class, test and message in the log, so it survives
     // the report artifact's expiry. Set for both levels: CI runs Gradle with -q.
     testLogging {
