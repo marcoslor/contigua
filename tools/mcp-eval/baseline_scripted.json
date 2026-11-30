@@ -1,0 +1,175 @@
+{
+  "mode": "fake",
+  "model": "scripted",
+  "provider": "scripted",
+  "schema_version": 1,
+  "summary": {
+    "avg_tool_calls": 3.86,
+    "pass_rate": 1.0,
+    "passed": 7,
+    "total": 7,
+    "total_input_tokens": 4618,
+    "total_output_tokens": 417,
+    "total_tokens": 5035,
+    "total_tool_calls": 27,
+    "total_wall_ms": 279
+  },
+  "tasks": [
+    {
+      "error_codes": [],
+      "errors": [],
+      "final_answer": "Dark theme is on.",
+      "id": "settings_toggle",
+      "input_tokens": 410,
+      "output_tokens": 44,
+      "passed": true,
+      "reason": "Dark theme is on (check: true, desc On)",
+      "stopped": "done",
+      "title": "Switch a Settings toggle and prove the phone changed",
+      "token_source": "estimated",
+      "tool_calls": 3,
+      "total_tokens": 454,
+      "turns": 3,
+      "wall_ms": 41
+    },
+    {
+      "error_codes": [],
+      "errors": [],
+      "final_answer": "Searched for café — naïve résumé.",
+      "id": "unicode_search_type",
+      "input_tokens": 436,
+      "output_tokens": 51,
+      "passed": true,
+      "reason": "the results row and the field both read 'café — naïve résumé'",
+      "stopped": "done",
+      "title": "Type a unicode query and submit it",
+      "token_source": "estimated",
+      "tool_calls": 3,
+      "total_tokens": 487,
+      "turns": 3,
+      "wall_ms": 40
+    },
+    {
+      "error_codes": [
+        "covered"
+      ],
+      "errors": [
+        {
+          "code": "covered",
+          "expected": true,
+          "message": "e3 is covered by e4, so nothing was pressed. Close or move what covers it, then call ui_tree.",
+          "tool": "tap"
+        }
+      ],
+      "final_answer": "Dismissed the banner and checked out.",
+      "id": "recover_covered_control",
+      "input_tokens": 576,
+      "output_tokens": 55,
+      "passed": true,
+      "reason": "the banner is gone and Checkout placed the order",
+      "stopped": "done",
+      "title": "Dismiss an overlay that covers the button, then press it",
+      "token_source": "estimated",
+      "tool_calls": 4,
+      "total_tokens": 631,
+      "turns": 4,
+      "wall_ms": 41
+    },
+    {
+      "error_codes": [
+        "stale_ref"
+      ],
+      "errors": [
+        {
+          "code": "stale_ref",
+          "expected": true,
+          "message": "e3 now reads \"Monday 18°\", not \"Monday 12°\". Call ui_tree and use the ref it gives.",
+          "tool": "tap"
+        }
+      ],
+      "final_answer": "Re-read the tree and opened the relabelled Monday row.",
+      "id": "recover_stale_ref",
+      "input_tokens": 951,
+      "output_tokens": 68,
+      "passed": true,
+      "reason": "the relabelled row opened its detail after a fresh ui_tree",
+      "stopped": "done",
+      "title": "Recover from a screen that changed after the read",
+      "token_source": "estimated",
+      "tool_calls": 5,
+      "total_tokens": 1019,
+      "turns": 5,
+      "wall_ms": 39
+    },
+    {
+      "error_codes": [
+        "off_screen"
+      ],
+      "errors": [
+        {
+          "code": "off_screen",
+          "expected": true,
+          "message": "e23 is off screen: scroll it into view and read the tree again.",
+          "tool": "tap"
+        }
+      ],
+      "final_answer": "Opened Item 21.",
+      "id": "scroll_offscreen_item",
+      "input_tokens": 1638,
+      "output_tokens": 118,
+      "passed": true,
+      "reason": "Item 21 opened after the list was swiped into view",
+      "stopped": "done",
+      "title": "Reach an item below the fold and open it",
+      "token_source": "estimated",
+      "tool_calls": 7,
+      "total_tokens": 1756,
+      "turns": 7,
+      "wall_ms": 41
+    },
+    {
+      "error_codes": [
+        "ambiguous"
+      ],
+      "errors": [
+        {
+          "code": "ambiguous",
+          "expected": true,
+          "message": "Several apps match \"cal\". Pass one of these packages as app.",
+          "tool": "open_app"
+        }
+      ],
+      "final_answer": "Opened Calendar (com.example.calendar).",
+      "id": "disambiguate_app_open",
+      "input_tokens": 171,
+      "output_tokens": 30,
+      "passed": true,
+      "reason": "com.example.calendar opened and shows Today",
+      "stopped": "done",
+      "title": "Resolve an ambiguous app name to one package",
+      "token_source": "estimated",
+      "tool_calls": 2,
+      "total_tokens": 201,
+      "turns": 2,
+      "wall_ms": 38
+    },
+    {
+      "error_codes": [],
+      "errors": [],
+      "final_answer": "Read 'How Contigua works' and closed the window.",
+      "id": "send_link_and_close",
+      "input_tokens": 436,
+      "output_tokens": 51,
+      "passed": true,
+      "reason": "the heading was read and the window closed by this connection",
+      "stopped": "done",
+      "title": "Open a link, read its heading, close the window",
+      "token_source": "estimated",
+      "tool_calls": 3,
+      "total_tokens": 487,
+      "turns": 3,
+      "wall_ms": 39
+    }
+  ],
+  "timestamp": "2026-11-30T14:59:44+00:00"
+}
