@@ -22,6 +22,7 @@ tools-test:
     python3 scripts/check-docs.py
     python3 -m unittest scripts/test_check_docs.py
     python3 scripts/test_supply_chain.py
+    bash macos/scripts/test_nfr_filter.sh
     py="${PD_FAKE_TLS_PYTHON:-$(command -v python3.11 || command -v python3)}"; "$py" -m unittest discover -s tools/fakephone -p 'test_*.py'
     python3 tools/pdpathfault/test_close.py
     python3 tools/pdpathfault/test_script.py
