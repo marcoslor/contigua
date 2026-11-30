@@ -65,13 +65,6 @@ android {
         }
     }
 
-    lint {
-        // The reviewed shell-process code (server/) has three pre-existing
-        // NewApi findings that are out of this task's scope; they are recorded
-        // here so genuine new issues still fail the build.
-        baseline = file("lint-baseline.xml")
-    }
-
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
