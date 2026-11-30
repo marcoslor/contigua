@@ -65,8 +65,22 @@ BUILD_FLAGS=()
 APPINTENTS_TOOLCHAIN="${APPINTENTS_TOOLCHAIN:-$(xcode-select -p 2>/dev/null)/Toolchains/XcodeDefault.xctoolchain}"
 APPINTENTS_TOOL="$APPINTENTS_TOOLCHAIN/usr/bin/appintentsmetadataprocessor"
 APPINTENTS_PROTOCOLS="$PWD/scripts/appintents-protocols.json"
+CONST_GATHER_FLAGS=()
 if [ -x "$APPINTENTS_TOOL" ]; then
-    BUILD_FLAGS+=(-Xswiftc -emit-const-values -Xswiftc -const-gather-protocols-list -Xswiftc "$APPINTENTS_PROTOCOLS")
+    # Swift 6.4 accepts -const-gather-protocols-list on the driver; Swift 6.3
+    # (Xcode 26) only accepts it through -Xfrontend (or -const-gather-protocols-file).
+    if swiftc -help-hidden 2>/dev/null | grep -q -- '-const-gather-protocols-list'; then
+        CONST_GATHER_FLAGS=(-emit-const-values -const-gather-protocols-list "$APPINTENTS_PROTOCOLS")
+    elif swiftc -frontend -help 2>/dev/null | grep -q -- '-const-gather-protocols-list'; then
+        CONST_GATHER_FLAGS=(-emit-const-values -Xfrontend -const-gather-protocols-list -Xfrontend "$APPINTENTS_PROTOCOLS")
+    elif swiftc -frontend -help 2>/dev/null | grep -q -- '-const-gather-protocols-file'; then
+        CONST_GATHER_FLAGS=(-emit-const-values -Xfrontend -const-gather-protocols-file -Xfrontend "$APPINTENTS_PROTOCOLS")
+    else
+        CONST_GATHER_FLAGS=(-emit-const-values)
+    fi
+    for flag in "${CONST_GATHER_FLAGS[@]}"; do
+        BUILD_FLAGS+=(-Xswiftc "$flag")
+    done
 else
     echo "bundle.sh: warning: no appintentsmetadataprocessor in $APPINTENTS_TOOLCHAIN; the bundle will carry no App Intents metadata" >&2
 fi
@@ -381,7 +395,7 @@ if [ "$WITH_CONTROLS" = 1 ]; then
         cd "$CONTROLS_OBJ"
         swiftc -c -O -parse-as-library -application-extension -module-name Controls \
             -target "$(uname -m)-apple-macos26.0" -swift-version 5 \
-            -emit-const-values -const-gather-protocols-list "$APPINTENTS_PROTOCOLS" \
+            ${CONST_GATHER_FLAGS[@]+"${CONST_GATHER_FLAGS[@]}"} \
             ${CONTROLS_SRC[@]+"${CONTROLS_SRC[@]}"}
         swiftc -O -o "$CONTROLS_APPEX/Contents/MacOS/Controls" *.o
     )
