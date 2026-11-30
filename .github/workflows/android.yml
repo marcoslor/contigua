@@ -1,4 +1,4 @@
-# K1 and C4, when Android code or the wire changes.
+# K1 and C4, when Android code or the wire (docs/PROTOCOL.md, protocol/) changes.
 # k1: the debug build, unit tests (Roborazzi screenshots verify against
 #     android/app/src/test/screenshots), lint, and an unsigned release build,
 #     whose lintVital (e.g. BlockedPrivateApi) would otherwise first fail at
@@ -11,6 +11,7 @@ on:
     paths:
       - 'android/**'
       - 'docs/PROTOCOL.md'
+      - 'protocol/**'
       - 'tools/fakephone/deckctl.py'
       - 'tools/fakephone/proto.py'
       - 'tools/fakephone/test_c4_interop.sh'
@@ -20,6 +21,7 @@ on:
     paths:
       - 'android/**'
       - 'docs/PROTOCOL.md'
+      - 'protocol/**'
       - 'tools/fakephone/deckctl.py'
       - 'tools/fakephone/proto.py'
       - 'tools/fakephone/test_c4_interop.sh'

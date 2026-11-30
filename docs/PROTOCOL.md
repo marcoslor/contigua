@@ -3,6 +3,15 @@
 The single source of truth for Mac ⇄ phone traffic. Both sides MUST implement
 exactly this. Change it here first, then in code.
 
+`protocol/schema.json` is this document as data: frame types, limits, codecs,
+input actions, every JSON `t` with its direction and fields, and every closed
+code. `protocol/vectors/` is the shared golden corpus: exact frame bytes,
+frames a receiver must refuse, and canonical messages. K1
+(`ProtocolVectorsTest`), K2 (`ProtocolVectorsTests`) and the fake phone
+(`tools/fakephone/test_protocol_vectors.py`) check their code against both, so a
+wire change updates this document, then the schema and the vectors, then the
+three implementations.
+
 ## Transport
 
 - **LAN, and optionally a direct path.** The default transport is the LAN; a
@@ -1822,7 +1831,14 @@ foreground is our app, the launcher/home or SystemUI), `fs_not_found`,
 `fs_no_thumb` (the phone cannot make a thumbnail of that file: not an image or
 video, an unreadable or unsupported codec, or the answer did not fit 256 KiB)
 and `fs_busy` (more than 8 reads, or more than 3 thumbnail ids, in flight), `too_many_windows` (a `window.open` past
-the phone's `maxWindows`; no display is created).
+the phone's `maxWindows`; no display is created). The sections above define the
+rest: `mirror_unavailable` (`window.open` `mode: phone`), `cannot_adopt`
+(`window.adopt`), `bad_request` and `unsupported` (the device commands),
+`fs_exists`, `fs_too_large` and `fs_unknown` ("Phone files"). `internal` is the
+phone's answer when its handler for a request failed in a way no other code
+names: it carries the request's `stream` (or its `id` for an `fs.*` request,
+whose `fs.result` it may also be), nothing else changes, and the session stays
+up.
 The `ui.*` exchanges answer in their own reply with `ok: false` and a `code`, never with an
 `error` message: `ui.tree` `no_window`, `not_available`, `busy`, `no_display`, `no_a11y`,
 `failed`; `ui.settle` (**wire addition**) `no_window`, `no_display`, `not_available`,
