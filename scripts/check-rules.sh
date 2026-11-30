@@ -243,8 +243,15 @@ def spec_rows():
     return SPEC_ROWS[0]
 
 
+# The Android Kotlin sources: the app module and the pure JVM core (android/core).
+ANDROID_SRC = ("android/app/src/", "android/core/src/")
+# Their test code, the core's shared test fixtures included.
+ANDROID_TESTS = ("android/app/src/test/", "android/app/src/androidTest/",
+                 "android/core/src/test/", "android/core/src/testFixtures/")
+
+
 def is_test_or_e2e(path):
-    if path.startswith(("macos/Tests/", "android/app/src/test/", "android/app/src/androidTest/")):
+    if path.startswith(("macos/Tests/",) + ANDROID_TESTS):
         return True
     if is_emulator_script(path):
         return True
@@ -292,7 +299,7 @@ def virtual_lines(lines):
 
 
 def check_kotlin_tests(path, added, lines):
-    if not (path.startswith("android/app/src/test/") and path.endswith(".kt")):
+    if not (path.startswith(ANDROID_TESTS) and path.endswith(".kt")):
         return
     virtual = virtual_lines(lines)
     for n, text in sorted(added.items()):
@@ -371,7 +378,7 @@ def public_value(expr):
 def check_privacy(path, added):
     swift = path.endswith(".swift") and (path.startswith("macos/Sources/")
                                         or path.startswith("macos/Tests/"))
-    kotlin = path.endswith(".kt") and path.startswith("android/app/src/")
+    kotlin = path.endswith(".kt") and path.startswith(ANDROID_SRC)
     if not (swift or kotlin):
         return
     for n, text in sorted(added.items()):

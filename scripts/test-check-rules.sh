@@ -17,6 +17,9 @@ SRC=macos/Sources/Contigua
 TESTS=macos/Tests/ContiguaTests
 KT_TEST=android/app/src/test/java/x
 KT_MAIN=android/app/src/main/java/x
+CORE_TEST=android/core/src/test/java/x
+CORE_FIX=android/core/src/testFixtures/java/x
+CORE_MAIN=android/core/src/main/java/x
 
 pass=0
 failed=0
@@ -65,7 +68,8 @@ SPEC_CONV='| CONV-MAC-10 | the status item | applies |
 new_repo() {
     REPO="$WORK/$1"
     mkdir -p "$REPO/docs/specs" "$REPO/$SRC" "$REPO/$TESTS" "$REPO/macos/scripts" \
-        "$REPO/tools/emulator" "$REPO/$KT_TEST" "$REPO/$KT_MAIN"
+        "$REPO/tools/emulator" "$REPO/$KT_TEST" "$REPO/$KT_MAIN" \
+        "$REPO/$CORE_TEST" "$REPO/$CORE_FIX" "$REPO/$CORE_MAIN"
     cd "$REPO" || exit 1
     git init -q -b main
     git config user.name test
@@ -207,6 +211,16 @@ printf 'Thread.sleep(50)\n' > "$KT_TEST/Waits.kt"
 run_check
 expect "R-TEST-1 flags Thread.sleep in a Kotlin test" "$KT_TEST/Waits.kt" R-TEST-1 1
 
+new_repo test1core
+printf 'Thread.sleep(50)\n' > "$CORE_TEST/Waits.kt"
+run_check
+expect "R-TEST-1 flags Thread.sleep in a core Kotlin test" "$CORE_TEST/Waits.kt" R-TEST-1 1
+
+new_repo test1fixture
+printf 'Thread.sleep(50)\n' > "$CORE_FIX/Waits.kt"
+run_check
+expect "R-TEST-1 flags Thread.sleep in a core test fixture" "$CORE_FIX/Waits.kt" R-TEST-1 1
+
 new_repo test1delay
 printf 'fun w() = runBlocking {\n    delay(50)\n}\n' > "$KT_TEST/Waits.kt"
 run_check
@@ -312,6 +326,11 @@ printf '// [DECK-42] missing\nclass T\n' > "$KT_TEST/SpecTest.kt"
 run_check
 expect "R-SPEC-1 flags a Kotlin test tag with no row" "$KT_TEST/SpecTest.kt" R-SPEC-1 1
 
+new_repo spec1core
+printf '// [DECK-42] missing\nclass T\n' > "$CORE_TEST/SpecTest.kt"
+run_check
+expect "R-SPEC-1 flags a core Kotlin test tag with no row" "$CORE_TEST/SpecTest.kt" R-SPEC-1 1
+
 new_repo spec1emu
 printf 'echo "[DECK-42] missing"\n' >> tools/emulator/flow.sh
 run_check
@@ -388,6 +407,11 @@ new_repo privkt
 printf 'Log.d("PD", "playing $title")\n' > "$KT_MAIN/Log2.kt"
 run_check
 expect "R-PRIV-1 flags a Kotlin Log of title" "$KT_MAIN/Log2.kt" R-PRIV-1 1
+
+new_repo privcore
+printf 'Log.d("PD", "playing $title")\n' > "$CORE_MAIN/Log2.kt"
+run_check
+expect "R-PRIV-1 flags a core Kotlin log of title" "$CORE_MAIN/Log2.kt" R-PRIV-1 1
 
 new_repo privphone
 printf 'logger.info("connected to \(phone.name, privacy: .public)")\n' > "$SRC/Log2.swift"
