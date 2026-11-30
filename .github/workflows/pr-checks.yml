@@ -1,0 +1,101 @@
+# Advisory signals for a pull request: size and description hygiene.
+#
+# Read-only on purpose: nothing here needs a secret, so it is safe on fork PRs.
+# The only failure is a PR that changes code and leaves the description empty.
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  advisory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Size and description signals
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -uo pipefail
+
+          # The merge ref's history includes the base commit, so the diff is
+          # exact even when the branch moved after the PR was opened.
+          range="$BASE_SHA...HEAD"
+          if ! git rev-parse --verify --quiet "$BASE_SHA^{commit}" >/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" >/dev/null 2>&1 || true
+            range="$BASE_SHA..HEAD"
+          fi
+
+          lines="$(git diff --numstat "$range" | awk '{ added += $1; removed += $2 } END { print added + removed + 0 }')"
+          if [ "$lines" -le 50 ]; then size="XS"
+          elif [ "$lines" -le 200 ]; then size="S"
+          elif [ "$lines" -le 500 ]; then size="M"
+          elif [ "$lines" -le 1000 ]; then size="L"
+          else size="XL"
+          fi
+
+          body="$RUNNER_TEMP/pr-body.md"
+          printf '%s\n' "${PR_BODY:-}" > "$body"
+
+          if grep -Eqi '(fixes|closes|refs)[[:space:]]+#[0-9]+' "$body"; then
+            issue_link="yes"
+          else
+            issue_link="no"
+          fi
+
+          # The template's placeholder is guidance, not an answer: strip it
+          # before deciding whether the section was filled in.
+          awk '
+            /^##[[:space:]]+Spec rows touched/ { inside = 1; next }
+            inside && /^##[[:space:]]/ { exit }
+            inside { print }
+          ' "$body" > "$RUNNER_TEMP/spec-rows.txt"
+          if grep -vF 'IDs in `docs/specs/`, or "none".' "$RUNNER_TEMP/spec-rows.txt" | grep -q '[^[:space:]]'; then
+            spec_rows="yes"
+          else
+            spec_rows="no"
+          fi
+
+          boxes="$(grep -c '^[[:space:]]*-[[:space:]]\[[ xX]\]' "$body" || true)"
+          checked="$(grep -c '^[[:space:]]*-[[:space:]]\[[xX]\]' "$body" || true)"
+          if grep -q '^##[[:space:]]*Done means every surface' "$body" && [ "${boxes:-0}" -gt 0 ]; then
+            surfaces="$checked/$boxes checked"
+          else
+            surfaces="missing"
+          fi
+
+          {
+            echo "### PR size and description"
+            echo
+            echo "| Signal | Value |"
+            echo "| --- | --- |"
+            echo "| Diff | ${lines} lines (${size}) |"
+            echo "| Issue link | ${issue_link} |"
+            echo "| Spec rows touched | ${spec_rows} |"
+            echo "| Done means every surface | ${surfaces} |"
+            echo
+            echo "Advisory only. A code change with an empty description is the one failure."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # The single blocking rule: code changed, description left blank.
+          if [ -z "$(tr -d '[:space:]' < "$body")" ]; then
+            if git diff --name-only "$range" | grep -Eq '^(macos/Sources/|android/app/src/main/)'; then
+              echo "::error::This PR changes app code but has an empty description."
+              exit 1
+            fi
+          fi
+
+          echo "PR signals: ${lines} lines (${size}), issue ${issue_link}, spec rows ${spec_rows}, checklist ${surfaces}"
