@@ -5,6 +5,11 @@
 #
 #   scripts/check-rules.sh [--base REF] [--all]
 #
+# Rules: R-SWIFT-1..5 (macos/Sources), R-TEST-1 (wall-clock sleeps in tests),
+# R-TEST-2 (a test's defaults and profiles only through TestDefaultsSupport),
+# R-SPEC-1 (a [PREFIX-N] tag in a test or e2e file names a docs/specs row),
+# R-KEY-1/2, R-PRIV-1, R-SUPP-1, R-CHECK-1.
+#
 # Every finding prints `path:line: RULE-ID message`. REVIEW findings (R-SUPP-1,
 # R-CHECK-1) need the reviewer's sign-off and do not fail the check. Exit 1 on a
 # failure, 0 otherwise. Python 3.9 stdlib only; run from any directory in the
@@ -27,7 +32,7 @@ import sys
 
 REVIEW_RULES = {"R-SUPP-1", "R-CHECK-1"}
 RULE_ORDER = ["R-SWIFT-1", "R-SWIFT-2", "R-SWIFT-3", "R-SWIFT-4", "R-SWIFT-5",
-              "R-TEST-1", "R-KEY-1", "R-KEY-2", "R-PRIV-1", "R-SUPP-1", "R-CHECK-1"]
+              "R-TEST-1", "R-TEST-2", "R-SPEC-1", "R-KEY-1", "R-KEY-2", "R-PRIV-1", "R-SUPP-1", "R-CHECK-1"]
 TEXT_EXT = (".swift", ".kt", ".kts", ".java", ".sh", ".json", ".md", ".py")
 MISSING = object()
 
@@ -35,6 +40,7 @@ FINDINGS = []      # (path, line, rule, message)
 TEXT_CACHE = {}
 TABLE_CACHE = []   # one entry once loaded: None (no table) or a set of shortcuts
 KEYCONST = []      # one entry once loaded: name -> key code
+SPEC_ROWS = []     # one entry once loaded: the set of requirement IDs in docs/specs
 
 
 def die(message, code=2):
@@ -194,14 +200,71 @@ def check_swift_source(path, added):
 TEST_SLEEP = re.compile(r"\bsleep\(|\busleep\(|\bThread\.sleep\b|\bTask\.sleep\b")
 
 
+# A plain suite or profile writes ~/Library/Preferences/<suite>.plist, and
+# cfprefsd writes an emptied domain back after the test process exits: 56,833
+# leaked plists on one Mac. TestDefaultsSupport.swift keeps them in temp folders.
+TEST_DEFAULTS = re.compile(r"\bUserDefaults(?:\.init)?\(suiteName:|\bProfile\(name:")
+TEST_DEFAULTS_HELPER = "TestDefaultsSupport.swift"
+
+
 def check_swift_tests(path, added):
     if not (path.startswith("macos/Tests/") and path.endswith(".swift")):
         return
+    helper = os.path.basename(path) == TEST_DEFAULTS_HELPER
     for n, text in sorted(added.items()):
         code, comment = split_code(text)
         if TEST_SLEEP.search(code) and not escaped(comment, "real-time:"):
             add(path, n, "R-TEST-1",
                 "wall-clock sleep in a test (or // real-time: <reason>)")
+        if not helper and TEST_DEFAULTS.search(code) and not escaped(comment, "defaults-cleaned:"):
+            add(path, n, "R-TEST-2",
+                "a test opens defaults or a profile directly and leaves a plist in "
+                "~/Library/Preferences: use makeIsolatedDefaults/makeIsolatedProfile "
+                "(TestDefaultsSupport.swift) (or // defaults-cleaned: <reason>)")
+
+
+# --- R-SPEC-1: test tags name a spec row --------------------------------------
+
+SPEC_ID = r"[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-\d+"
+SPEC_TAG = re.compile(r"\[(" + SPEC_ID + r"(?:\s*,\s*" + SPEC_ID + r")*)\]")
+# A requirement row is a table cell holding only the ID: `| DECK-4 |`. Two rows
+# sometimes share a line (`... || DECK-4 |`), so the cell is found anywhere.
+SPEC_ROW = re.compile(r"\|\s*`?(" + SPEC_ID + r")`?\s*(?=\|)")
+
+
+def spec_rows():
+    if not SPEC_ROWS:
+        rows = set()
+        if os.path.isdir("docs/specs"):
+            for name in sorted(os.listdir("docs/specs")):
+                if name.endswith(".md"):
+                    rows.update(SPEC_ROW.findall(read_text(os.path.join("docs/specs", name)) or ""))
+        SPEC_ROWS.append(rows)
+    return SPEC_ROWS[0]
+
+
+def is_test_or_e2e(path):
+    if path.startswith(("macos/Tests/", "android/app/src/test/", "android/app/src/androidTest/")):
+        return True
+    if is_emulator_script(path):
+        return True
+    return path.startswith("macos/scripts/") and "e2e" in os.path.basename(path) \
+        and path.endswith(".sh")
+
+
+def check_spec_tags(path, added):
+    """A [PREFIX-N] tag in a test or e2e check names a requirement row in
+    docs/specs/*.md (CONVENTIONS.md included), so a typo or a removed row
+    cannot leave a check pointing at nothing."""
+    if not is_test_or_e2e(path):
+        return
+    for n, text in sorted(added.items()):
+        for m in SPEC_TAG.finditer(text):
+            for ident in re.split(r"\s*,\s*", m.group(1)):
+                if ident not in spec_rows():
+                    add(path, n, "R-SPEC-1",
+                        "[%s] is not a requirement row (| %s |) in docs/specs/*.md: "
+                        "add the row or fix the tag" % (ident, ident))
 
 
 def virtual_lines(lines):
@@ -669,6 +732,7 @@ def main():
         added = info["added"]
         check_swift_source(path, added)
         check_swift_tests(path, added)
+        check_spec_tags(path, added)
         check_kotlin_tests(path, added, lines)
         check_privacy(path, added)
         check_key_material(path, added)
