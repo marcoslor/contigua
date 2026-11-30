@@ -129,7 +129,7 @@ Transitions are logged as `episode: <from> --<event>--> <to> displays=<n>`.
 | CONV-AND-03 | n/a: no new permission. |
 | CONV-AND-04 | applies: CTRL-4 (a restore clears only what Contigua set) and CTRL-14 (app windows hold only their own displays, so the person's screen is never woken, held or slept by Contigua; phone-app.md PHONE-22). |
 | CONV-PD-01 | applies: CTRL-3 and the per-phone memory above. |
-| CONV-PD-02 | applies: CTRL-10 and the connection paragraph above. |
+| CONV-PD-02 | applies: CTRL-10 and the connection paragraph above; a copy that cannot offer the controls at all (built without `Controls.appex`, or signed ad hoc or not at all) says so in Settings ▸ General with a disabled switch, its reason and the signing guide link (settings.md SET-WIN-10). |
 | CONV-PD-03 | applies: CTRL-3 and CTRL-9: the Mac never claims a value the phone has not reported. |
 | CONV-PD-04 | applies: the volume slider keeps its drag/settle machine; its sends are Mac-side edges (CTRL-1). |
 | CONV-PD-05 | applies: transitions log closed tokens (states, events, reasons), never a value a person typed. |

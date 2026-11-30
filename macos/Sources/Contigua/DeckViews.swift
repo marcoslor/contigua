@@ -179,6 +179,13 @@ struct NearbyView: View {
                     Text("Open System Settings → Privacy & Security → Local Network.")
                         .font(.callout).foregroundStyle(.tertiary)
                     Button("Open Settings") { Banner.openLocalNetworkSettings() }.buttonStyle(.glass)
+                    if let advice = Banner.localNetworkSigningAdvice(for: controller.signingCapabilities.signing) {
+                        Text(advice)
+                            .font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(SigningFeatureCapabilities.localNetworkTooltip)
+                        SigningGuideLink(font: .callout)
+                    }
                 } else if showSearching {
                     ProgressView().controlSize(.small)
                     Text("Looking for phones on this network…").font(.body).foregroundStyle(.secondary)
@@ -306,6 +313,10 @@ struct BannerView: View {
                 Text(banner.text).font(.callout)
                 if let detail = banner.detail {
                     Text(detail).font(.caption).foregroundStyle(.secondary)
+                        .help(banner.showsSigningGuide ? SigningFeatureCapabilities.localNetworkTooltip : "")
+                }
+                if banner.showsSigningGuide {
+                    SigningGuideLink(font: .caption)
                 }
                 if let lastSeen = banner.lastSeen {
                     Text(LastSeen.line(lastSeen)).font(.caption).foregroundStyle(.secondary)

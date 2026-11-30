@@ -296,6 +296,36 @@ final class FilesDomainControllerTests: XCTestCase {
 
     // MARK: Bundle without the Files extension ("Fixes 10-20")
 
+    // [FILES-4] A copy that carries the extension but runs unsigned or
+    // translocated is the same honest off switch: nothing is added.
+    func testAnUnsignedOrTranslocatedCopyNeverAddsADomain() {
+        FilesDomainSetting.write(true, in: profile.defaults)
+        for availability in [FilesBundleAvailability.unsigned, .translocated, .missingExtension] {
+            let copy = FilesDomainController(
+                profile: profile, manager: manager, socketPath: "/tmp/pd-files-test.sock",
+                startBridge: { [unowned self] path in
+                    self.started.append(path)
+                    return "ok"
+                }, stopBridge: {}, openSettings: {}, availability: availability)
+            copy.start()
+            XCTAssertEqual(copy.availability, availability)
+            XCTAssertFalse(copy.supported, "\(availability)")
+            XCTAssertFalse(copy.enabled, "\(availability)")
+            copy.setEnabled(true)
+            XCTAssertFalse(copy.enabled, "\(availability)")
+            XCTAssertEqual(.off, copy.state)
+        }
+        XCTAssertTrue(manager.adds.isEmpty)
+        XCTAssertTrue(started.isEmpty)
+    }
+
+    // [FILES-4] The test-only `supported:` flag is the extension's presence.
+    func testTheSupportedFlagMapsToTheAvailability() {
+        XCTAssertEqual(FilesDomainController(profile: profile, supported: true).availability, .available)
+        XCTAssertEqual(FilesDomainController(profile: profile, supported: false).availability, .missingExtension)
+        XCTAssertTrue(FilesDomainController(profile: profile, availability: .available).supported)
+    }
+
     func testABundleWithoutTheExtensionNeverAddsADomain() {
         FilesDomainSetting.write(true, in: profile.defaults)
         let bare = FilesDomainController(

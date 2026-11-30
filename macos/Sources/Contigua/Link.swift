@@ -264,6 +264,9 @@ struct Banner: Equatable {
     /// [DECK-15] The offline banner's last line: when the phone was last
     /// reached. A value from the link machine, drawn through `LastSeen`.
     var lastSeen: Date? = nil
+    /// [DECK-16] The signing guide's link under the text (docs/TRY-IT.md),
+    /// for a state only a differently signed copy can fix.
+    var showsSigningGuide = false
 
     var actionTitle: String? {
         switch action {
@@ -272,6 +275,19 @@ struct Banner: Equatable {
         case .openSettings: return "Open Settings"
         case nil: return nil
         }
+    }
+}
+
+extension Banner {
+    /// The line a Local Network denial adds, above the guide, for a copy whose
+    /// signature macOS can't tie an approval to (ad hoc or unsigned): the
+    /// approval is lost on every update and System Settings refuses to add it
+    /// by hand, so the fix is a local signature. Nil for a certificate
+    /// signature, or when the caller doesn't know the signature.
+    static func localNetworkSigningAdvice(for signing: BundleSigningKind?) -> String? {
+        guard let signing, !signing.hasStableRequirement else { return nil }
+        let copy = signing == .unsigned ? "an unsigned copy" : "a copy signed ad hoc"
+        return "macOS doesn't keep this approval for \(copy). Sign Contigua locally (about 5 seconds) so it stays."
     }
 }
 
@@ -284,7 +300,12 @@ extension Link {
     /// show (its nickname, else its own name); every caller that can resolve
     /// nicknames passes it, tests use the default. `lastSeen` is the machine's
     /// stamp, and every offline banner carries it (DECK-15).
-    func banner(naming: (PhoneRef) -> String = \.name, lastSeen: Date? = nil) -> Banner? {
+    ///
+    /// `signing` is this copy's signature when the caller knows it: a copy
+    /// whose signature can't keep a Local Network approval says so on the
+    /// denial banner and links the signing guide (DECK-16, SET-WIN-10).
+    func banner(naming: (PhoneRef) -> String = \.name, lastSeen: Date? = nil,
+                signing: BundleSigningKind? = nil) -> Banner? {
         switch self {
         case .offline(let p, .unreachable):
             return Banner(text: "Can't reach \(naming(p)). Check that it's on the same Wi-Fi.", action: .tryNow,
@@ -307,8 +328,10 @@ extension Link {
             return Banner(text: "\(naming(p)) runs an incompatible version of Contigua.", action: nil,
                           lastSeen: lastSeen)
         case .offline(_, .localNetworkDenied):
+            let advice = Banner.localNetworkSigningAdvice(for: signing)
             return Banner(text: "Contigua needs Local Network access. Open System Settings → Privacy & Security → Local Network.",
-                          action: .openSettings, lastSeen: lastSeen)
+                          action: .openSettings, detail: advice, lastSeen: lastSeen,
+                          showsSigningGuide: advice != nil)
         case .needsPairing(let p):
             return Banner(text: "\(naming(p)) no longer trusts this Mac.", action: .pairAgain)
         case .pairing(_, .denied(let until)):

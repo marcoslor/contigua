@@ -281,8 +281,57 @@ struct GeneralSettings: View {
             }
             .pickerStyle(.menu)
             .onChange(of: revealDelay) { _, delay in controller.setRevealDelay(delay) }
+            SigningRestrictionsSection(capabilities: controller.signingCapabilities)
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Settings ▸ General: what this copy of Contigua can do (SET-WIN-10). Every
+/// feature macOS restricts by signature or build is shown, never hidden: a
+/// switchable one is a switch, off and dimmed neutral (CONV-MAC-25), with its
+/// reason under its title and a help tag saying what macOS needs; the
+/// signature and what it means for Local Network access is the section's
+/// sentence, with the one link to the signing guide while anything is
+/// restricted. Compact on purpose: General must fit 560 pt (SET-WIN-07).
+struct SigningRestrictionsSection: View {
+    let capabilities: SigningFeatureCapabilities
+
+    var body: some View {
+        Section {
+            ForEach(SigningFeatureCapabilities.switchable, id: \.self) { feature in
+                RestrictedFeatureRow(feature: feature, availability: capabilities.availability(of: feature))
+            }
+        } footer: {
+            Text(capabilities.showsGuide ? BundleSigning.withGuide(capabilities.summary)
+                                         : AttributedString(capabilities.summary))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(capabilities.availability(of: .localNetworkPersistence).tooltip ?? "")
+        }
+    }
+}
+
+/// One switchable restricted feature: while this copy can't offer it, a
+/// switch that is off and disabled, its reason as the switch's second line;
+/// while it can, its state as a value (there is no setting to store).
+struct RestrictedFeatureRow: View {
+    let feature: RestrictedFeature
+    let availability: FeatureAvailability
+
+    var body: some View {
+        if availability.available {
+            LabeledContent(feature.title, value: feature == .controlCenterControls
+                           ? "Add them in Control Center" : "Available")
+        } else {
+            Toggle(isOn: .constant(false)) {
+                Text(feature.title)
+                Text(availability.reason ?? "")
+            }
+            .disabled(true)
+            .help(availability.tooltip ?? "")
+        }
     }
 }
 

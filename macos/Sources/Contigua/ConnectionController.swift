@@ -149,6 +149,10 @@ final class ConnectionController {
             supported: seen == nil ? nil : true)
     }()
 
+    /// What this copy's signature and bundle allow (SET-WIN-10), read once
+    /// per launch; a test or a capture sets another copy's facts.
+    @ObservationIgnored var signingCapabilities = SigningFeatureCapabilities.current
+
     // MARK: Published state
 
     /// One connection record per phone, and the in-memory current id
@@ -279,7 +283,8 @@ final class ConnectionController {
         // not repeat the sentence. With no sheet the banner carries it.
         if sheet != nil, case .pairing = link { return transientBanner }
         return transientBanner ?? link.banner(naming: { displayName(for: $0) },
-                                              lastSeen: lastSeen)
+                                              lastSeen: lastSeen,
+                                              signing: signingCapabilities.signing)
     }
 
     // MARK: Nicknames (docs/ROADMAP.md #1)

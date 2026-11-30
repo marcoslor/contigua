@@ -41,14 +41,25 @@ struct FilesDomainInfo: Equatable {
 }
 
 /// Whether this app bundle can serve Finder files: the App Group and the
-/// extension bundle that `bundle.sh --with-files` adds. The check itself is a
-/// pure function (FilesCore.swift), so a fake Info dictionary and path test it.
+/// extension bundle that `bundle.sh --with-files` adds, a signature of any
+/// kind, and a home outside App Translocation. The decision itself is a pure
+/// function (FilesBundleSupport.swift), so a fake Info dictionary, path,
+/// signature and location test it.
 enum FilesBundleSupportCheck {
+    static func availability(bundle: Bundle = .main,
+                             fileManager: FileManager = .default,
+                             signing: BundleSigningKind = BundleSigning.current) -> FilesBundleAvailability {
+        let appex = bundle.bundleURL.appendingPathComponent(FilesBundleSupport.extensionPath)
+        return FilesBundleSupport.availability(
+            info: bundle.infoDictionary,
+            extensionExists: fileManager.fileExists(atPath: appex.path),
+            signing: signing,
+            isTranslocated: BundleSigning.isTranslocated(bundlePath: bundle.bundleURL.path))
+    }
+
     static func isSupported(bundle: Bundle = .main,
                             fileManager: FileManager = .default) -> Bool {
-        let appex = bundle.bundleURL.appendingPathComponent(FilesBundleSupport.extensionPath)
-        return FilesBundleSupport.supports(info: bundle.infoDictionary,
-                                           extensionExists: fileManager.fileExists(atPath: appex.path))
+        availability(bundle: bundle, fileManager: fileManager) == .available
     }
 }
 
@@ -119,10 +130,13 @@ final class FilesDomainController {
     }
 
     let profile: Profile
-    /// Whether this bundle carries the Files extension at all. A build without
-    /// it says so and never adds a domain: "restart and try again" could not
-    /// help, and a half-added domain is worse than an honest switch.
-    let supported: Bool
+    /// Whether this copy can serve Finder files, and if not, why (FILES-4). A
+    /// copy that can't says so and never adds a domain: "restart and try
+    /// again" could not help, and a half-added domain is worse than an honest
+    /// switch.
+    let availability: FilesBundleAvailability
+    /// The switch is usable only while the copy can serve Finder.
+    var supported: Bool { availability == .available }
     private(set) var state: State = .off
     private(set) var enabled: Bool
 
@@ -146,10 +160,14 @@ final class FilesDomainController {
          startBridge: ((String) -> String)? = nil,
          stopBridge: (() -> Void)? = nil,
          openSettings: (() -> Void)? = nil,
-         supported: Bool? = nil) {
+         supported: Bool? = nil,
+         availability: FilesBundleAvailability? = nil) {
         self.profile = profile
-        self.supported = supported ?? FilesBundleSupportCheck.isSupported()
-        enabled = self.supported && FilesDomainSetting.isEnabled(in: profile.defaults)
+        // A test's `supported: false` is the build without the extension.
+        self.availability = availability
+            ?? supported.map { $0 ? .available : .missingExtension }
+            ?? FilesBundleSupportCheck.availability()
+        enabled = self.availability == .available && FilesDomainSetting.isEnabled(in: profile.defaults)
         self.manager = manager ?? SystemFilesDomainManager()
         fixedSocketPath = socketPath
         self.startBridge = startBridge ?? { FilesBridge.shared.start(path: $0) }
@@ -243,7 +261,7 @@ final class FilesDomainController {
     private func logUnsupported() {
         guard !loggedUnsupported else { return }
         loggedUnsupported = true
-        Log.files.notice("domain: this bundle has no Files extension")
+        Log.files.notice("domain: unavailable state=\(self.availability.rawValue, privacy: .public)")
     }
 
     func openSystemSettings() {

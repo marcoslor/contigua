@@ -150,7 +150,12 @@ work is disabled, never hidden.
    your phone — off until it is turned on, and the row says in either position what travels: the text and images
    you copy here reach the phone while it is connected, and what you copy there lands here — show phone apps in
    the Dock, **glass app icons**, default window density, **reveal controls
-   after**), **Input** (**hover over Android apps**) and **Automation**. A phone opens its page in the detail:
+   after**, and last what this copy of Contigua can do: **Control Center controls** and **Phone as a Mac camera**
+   as switches that stay visible, off and dimmed with their reason when this copy's signature or build can't
+   offer them, and a sentence naming the signature and whether macOS keeps its Local Network access after
+   updates, ending with **How to sign or build Contigua…** while anything is held back; **Show phone files in
+   Finder** is likewise dimmed with its reason and that link when this copy has no Finder extension, no
+   signature, or runs from App Translocation), **Input** (**hover over Android apps**) and **Automation**. A phone opens its page in the detail:
    a header with its icon, name, state and **In Use** or **Use This Phone** (**Pair Again…** when it no longer
    trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**), **Notifications** (**Share notifications
    and Now Playing**, **When I click a notification** with **Open on this Mac** / **Open on the phone** / **Do
