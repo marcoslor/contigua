@@ -223,7 +223,10 @@ previous clip text is restored shortly after.
 ### C4 interop harness
 
 Runs the real `Session` against the Python fake client
-(`tools/fakephone/deckctl.py`) with a canned H.264 clip:
+(`tools/fakephone/deckctl.py`) with a canned H.264 clip, over TLS 1.3 on
+Conscrypt. Conscrypt has no macOS arm64 library, so it runs on Linux.
+`tools/fakephone/test_c4_interop.sh` does all of it (pair, apps, the stored pin,
+open and record), as CI's `interop` job does. By hand:
 
 ```bash
 ffmpeg -f lavfi -i testsrc2=size=640x480:rate=30 -t 3 -c:v libx264 -bf 0 -f h264 /tmp/c4.h264
