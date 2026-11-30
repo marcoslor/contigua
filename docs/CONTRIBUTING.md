@@ -16,6 +16,8 @@ A check runs in the cheapest tier that can see the defect.
 | Tier | What | Command |
 | --- | --- | --- |
 | 0 | Rules a script can see | `scripts/check-rules.sh --base $(git merge-base HEAD main)` |
+| 0 | Debt ratchets (rule counts, uncited spec rows, quarantined tests) | `scripts/check-ratchets.sh --base $(git merge-base HEAD main)` |
+| 0 | Diff-scoped formatting and AST lint | `scripts/check-format.sh --base $(git merge-base HEAD main)` |
 | 1 | K1, Android unit tests | `cd android && ./gradlew -q :app:assembleDebug :app:testDebugUnitTest` |
 | 1 | K2, Mac unit tests | `cd macos && swift build && swift test` |
 | 1 | The MCP behavioral eval, offline | `python3 -m unittest discover -s tools/mcp-eval -p 'test_*.py'` |
@@ -32,6 +34,8 @@ Tier 0 is `scripts/check-rules.sh`, proved by `scripts/test-check-rules.sh`. `sc
 
 - **R-TEST-2:** a Mac test opens defaults and profiles only through `macos/Tests/ContiguaTests/TestDefaultsSupport.swift` (`makeIsolatedDefaults`, `makeIsolatedSuite`, `makeIsolatedProfile`; `IsolatedDefaults` outside an XCTestCase). A direct `UserDefaults(suiteName:)` or `Profile(name:)` writes `~/Library/Preferences/<suite>.plist`, and `removePersistentDomain` does not take it away: cfprefsd writes the emptied domain back after the test process exits. A line that never opens defaults (a profile read only for its name) says so with `// defaults-cleaned: <reason>`.
 - **R-SPEC-1:** a `[PREFIX-N]` tag in a test or e2e check (Mac and Android tests, `macos/scripts/*e2e*.sh`, `tools/emulator/*.sh`) is a requirement row `| PREFIX-N |` in `docs/specs/*.md`, `CONVENTIONS.md` included.
+
+`scripts/install-hooks.sh` installs the pre-commit hook that runs the Tier 0 gates against `HEAD`: rules (blocking), ratchets and format. `scripts/check-ratchets.sh --update-baseline` records today's counts after they drop; a ceiling never rises. Swift formatting and AST linting use the `swift format` bundled with Apple Swift 6.x and the repository's `.swift-format`, so no formatter dependency is added; `scripts/check-format.sh --fix` rewrites only the changed Swift files. Kotlin uses `ktlint` only when it is already on `PATH`, and skips with a note otherwise.
 
 ## Test rules
 

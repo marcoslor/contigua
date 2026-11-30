@@ -2,7 +2,8 @@
 # install-hooks.sh — install this repository's git pre-commit hook. The hook
 # lives in the shared git dir, so it covers the main checkout and every
 # worktree. It:
-#   - runs scripts/check-rules.sh --base HEAD (the lines this commit adds) and
+#   - runs scripts/check-rules.sh, scripts/check-ratchets.sh and
+#     scripts/check-format.sh --base HEAD (the lines this commit adds) and
 #     blocks the commit on a failure, as Tier 0 would in review;
 #   - prints a reminder, never a block, when the Mac holds more than 15
 #     worktrees or more than 50 leaked test plists (scripts/gc-machine.sh
@@ -37,15 +38,16 @@ fi
 
 cat > "$HOOK" <<'HOOK'
 #!/usr/bin/env bash
-# contigua-pre-commit (scripts/install-hooks.sh): check-rules on what this
-# commit adds, then a machine-hygiene reminder that never blocks.
+# contigua-pre-commit (scripts/install-hooks.sh): the Tier 0 gates on what
+# this commit adds, then a machine-hygiene reminder that never blocks.
 ROOT="$(git rev-parse --show-toplevel)" || exit 0
-if [ -x "$ROOT/scripts/check-rules.sh" ]; then
-    "$ROOT/scripts/check-rules.sh" --base HEAD || {
-        echo "pre-commit: scripts/check-rules.sh failed; fix the lines above (git commit --no-verify skips it)" >&2
+for gate in check-rules.sh check-ratchets.sh check-format.sh; do
+    [ -f "$ROOT/scripts/$gate" ] || continue
+    bash "$ROOT/scripts/$gate" --base HEAD || {
+        echo "pre-commit: scripts/$gate failed; fix the lines above (git commit --no-verify skips it)" >&2
         exit 1
     }
-fi
+done
 if [ -x "$ROOT/scripts/gc-machine.sh" ]; then
     counts="$("$ROOT/scripts/gc-machine.sh" --count 2>/dev/null || true)"
     worktrees="$(printf '%s\n' "$counts" | sed -n 's/^worktrees //p')"
