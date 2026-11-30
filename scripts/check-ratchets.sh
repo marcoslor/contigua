@@ -42,7 +42,7 @@ TEST_GLOBS = (
     "tools/**/*.py",
     "tools/**/*.sh",
 )
-ID_ROW = re.compile(r"^\|\s*(?:`)?([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)(?:`)?\s*\|")
+ID_ROW = re.compile(r"^\|\s*(?:`)?([A-Z][A-Z0-9]*-\d+)(?:`)?\s*\|")
 TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*")
 COUNT = re.compile(r"^\s{2}(R-[A-Z0-9]+(?:-[A-Z0-9]+)+)\s+(\d+)\s*$")
 TOTAL = re.compile(r"^check-rules --all:\s+(\d+) findings\b")
