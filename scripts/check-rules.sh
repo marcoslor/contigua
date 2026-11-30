@@ -610,25 +610,83 @@ def check_key_material(path, added):
 
 LIMITS = "macos/scripts/nfr-limits.json"
 E2E = "macos/scripts/check-e2e.sh"
+E2E_LIB = "macos/scripts/e2e-checks.sh"
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
-CHECK_LINE = re.compile(r'^\s*(?:ok|bad)\s+"(.*)"\s*;?\s*$')
 CHECK_TAG = re.compile(r"\[[A-Z][A-Z0-9]*-\d+(?:\s*,\s*[A-Z][A-Z0-9]*-\d+)*\]")
 SURFACE_WORD = re.compile(r"\b[A-Z][A-Z0-9]{2,}\b")
+# An ok/bad call and its quoted message. A check is often written inline:
+# `cond && ok "..." || bad "..."`, `if cond; then ok "..."; else bad "..."; fi`.
+CHECK_CALL = re.compile(r'(?:ok|bad)\s+"((?:[^"\\]|\\.)*)"')
+CHECK_AFTER = ("&&", "||", ";", "|", "&", "{", "(", "!", ";;")
+CHECK_KEYWORD = ("then", "else", "do", "elif")
 
 
-def check_message(text):
-    """The words a check line reports: its `ok`/`bad` message after the
+def command_position(prefix):
+    """True when a call after prefix starts a command: at the line start, after
+    a shell separator (&& || ; | & { ( !) or after then/else/do/elif."""
+    stripped = prefix.rstrip()
+    if not stripped:
+        return True
+    if stripped.endswith(CHECK_AFTER):
+        return True
+    m = re.search(r"[A-Za-z_]\w*$", stripped)
+    if not m or m.group(0) not in CHECK_KEYWORD:
+        return False
+    before = stripped[:m.start()].rstrip()
+    return not before or before.endswith(CHECK_AFTER)
+
+
+def shell_calls(text):
+    """Messages of the ok/bad calls on one shell line, in order. A call counts
+    only at a command position: never inside a string, a comment (`# ...`) or a
+    word that merely ends in ok or bad (`book "..."`)."""
+    calls = []
+    quote = ""
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\" and quote == '"':
+                i += 2
+                continue
+            if c == quote:
+                quote = ""
+            i += 1
+            continue
+        if c == "#" and (i == 0 or text[i - 1] in " \t;&|("):
+            break
+        if c in "'\"":
+            quote = c
+            i += 1
+            continue
+        m = CHECK_CALL.match(text, i)
+        if m and command_position(text[:i]):
+            calls.append(m.group(1))
+            i = m.end()
+            continue
+        i += 1
+    return calls
+
+
+def check_messages(text):
+    """The words each ok/bad check on a line reports: its message after the
     [ID] tags and a surface word (MIRROR, DECK, CHROME) are removed."""
-    m = CHECK_LINE.match(text)
-    if not m:
-        return None
-    body = SURFACE_WORD.sub(" ", CHECK_TAG.sub(" ", m.group(1)))
-    return " ".join(body.split())
+    messages = []
+    for body in shell_calls(text):
+        body = SURFACE_WORD.sub(" ", CHECK_TAG.sub(" ", body))
+        messages.append(" ".join(body.split()))
+    return messages
 
 
 def is_emulator_script(path):
     rest = path[len("tools/emulator/"):]
     return path.startswith("tools/emulator/") and path.endswith(".sh") and "/" not in rest
+
+
+def is_check_script(path):
+    return (path in (E2E, E2E_LIB)
+            or (path.startswith("macos/scripts/e2e/") and path.endswith(".sh"))
+            or is_emulator_script(path))
 
 
 def load_json(text):
@@ -639,20 +697,22 @@ def load_json(text):
 
 
 def check_weakened(path, info, lines, base, base_text_for):
-    if path == E2E or is_emulator_script(path):
+    if is_check_script(path):
         # A removed line whose message comes back in an added line is the same
         # check with its [ID] (or a surface word) put on: a retag, not a
         # removal. 86 REVIEW lines in one merge were only that.
-        retagged = set()
+        retagged = {}
         for _, text in info["added"].items():
-            message = check_message(text)
-            if message:
-                retagged.add(message)
+            for message in check_messages(text):
+                retagged[message] = retagged.get(message, 0) + 1
         for n, text in info["removed"]:
-            if re.match(r'\s*(bad|ok) "', text):
-                message = check_message(text)
-                if message and message in retagged:
-                    continue
+            missing = False
+            for message in check_messages(text):
+                if retagged.get(message, 0):
+                    retagged[message] -= 1
+                else:
+                    missing = True
+            if missing:
                 add(path, n, "R-CHECK-1",
                     "removed check line: %s" % text.strip())
         for n, text in sorted(info["added"].items()):

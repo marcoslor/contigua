@@ -484,6 +484,100 @@ printf 'ok "[DECK-3] a different check entirely"\n' > macos/scripts/check-e2e.sh
 run_check
 expect_at "a real removal with a rewritten message still REVIEWs" "check-e2e\.sh:[0-9]+: R-CHECK-1 REVIEW .*the first check" 0
 
+# Issue #304: a check written inline — after &&, ||, ; then, else — is still a
+# check. Removing it must REVIEW; retagging it must not.
+new_repo checkinline
+printf '[ "$streams" = "3" ] && ok "[DECK-12] video configs" || bad "[DECK-12] missing configs"\n' \
+    > macos/scripts/check-e2e.sh
+git add -A
+git commit -qm base2
+printf 'echo "the check is gone"\n' > macos/scripts/check-e2e.sh
+run_check
+expect_at "R-CHECK-1 REVIEW for a removed inline && ok / || bad line" \
+    "check-e2e\.sh:[0-9]+: R-CHECK-1 REVIEW .*video configs" 0
+
+new_repo checkinlineok
+printf 'grep -q video "$WORK/config" && ok "[DECK-12] a video config is present"\n' \
+    > macos/scripts/check-e2e.sh
+git add -A
+git commit -qm base2
+printf ':\n' > macos/scripts/check-e2e.sh
+run_check
+expect_at "R-CHECK-1 REVIEW for a removed inline && ok line" \
+    "check-e2e\.sh:[0-9]+: R-CHECK-1 REVIEW .*a video config is present" 0
+
+new_repo checkinlinebad
+printf 'wait_until 20 path_upto 2 || bad "[PATH-20] a second path never joined"\n' \
+    > macos/scripts/check-e2e.sh
+git add -A
+git commit -qm base2
+printf ':\n' > macos/scripts/check-e2e.sh
+run_check
+expect_at "R-CHECK-1 REVIEW for a removed inline || bad line" \
+    "check-e2e\.sh:[0-9]+: R-CHECK-1 REVIEW .*a second path never joined" 0
+
+new_repo checkinlinethen
+printf 'if [ -n "$x" ]; then ok "[DECK-12] x is set"; else bad "[DECK-12] x is empty"; fi\n' \
+    > macos/scripts/check-e2e.sh
+git add -A
+git commit -qm base2
+printf 'if [ -n "$x" ]; then :; fi\n' > macos/scripts/check-e2e.sh
+run_check
+expect_at "R-CHECK-1 REVIEW for a removed then ok / else bad line" \
+    "check-e2e\.sh:[0-9]+: R-CHECK-1 REVIEW .*x is set" 0
+
+new_repo checklib
+printf 'check_video() {\n    [ "$1" = on ] && ok "[DECK-12] video is on" || bad "[DECK-12] video is off"\n}\n' \
+    > macos/scripts/e2e-checks.sh
+git add -A
+git commit -qm base2
+printf 'check_video() {\n    :\n}\n' > macos/scripts/e2e-checks.sh
+run_check
+expect_at "R-CHECK-1 REVIEW for a removed inline check in the e2e library" \
+    "e2e-checks\.sh:[0-9]+: R-CHECK-1 REVIEW .*video is on" 0
+
+new_repo checke2edir
+mkdir -p macos/scripts/e2e
+printf '[ "$x" = 1 ] && ok "[DECK-12] a split e2e check"\n' > macos/scripts/e2e/checks.sh
+git add -A
+git commit -qm base2
+printf ':\n' > macos/scripts/e2e/checks.sh
+run_check
+expect_at "R-CHECK-1 REVIEW for a removed inline check under e2e/" \
+    "e2e/checks\.sh:[0-9]+: R-CHECK-1 REVIEW .*a split e2e check" 0
+
+new_repo checkinlineretag
+printf '[ "$streams" = "3" ] && ok "video configs for 3 streams" || bad "video configs missing"\n' \
+    > macos/scripts/check-e2e.sh
+git add -A
+git commit -qm base2
+printf '[ "$streams" = "3" ] && ok "[DECK-2] video configs for 3 streams" || bad "[DECK-2] video configs missing"\n' \
+    > macos/scripts/check-e2e.sh
+run_check
+silent "an [ID] added to an inline check is a retag" macos/scripts/check-e2e.sh R-CHECK-1
+exit_is "inline retag-only change passes" 0
+
+new_repo checkinlinecomment
+printf '# the old check said ok "foo" and bad "bar" here\n[ "$x" = 1 ] && ok "[DECK-12] kept"\n' \
+    > macos/scripts/check-e2e.sh
+git add -A
+git commit -qm base2
+printf '[ "$x" = 1 ] && ok "[DECK-12] kept"\n' > macos/scripts/check-e2e.sh
+run_check
+silent "removing a comment that names ok is not a check removal" \
+    macos/scripts/check-e2e.sh R-CHECK-1
+exit_is "inline comment removal passes" 0
+
+new_repo checkinlineword
+printf 'book "a book title"\n[ "$x" = 1 ] && ok "[DECK-12] kept"\n' \
+    > macos/scripts/check-e2e.sh
+git add -A
+git commit -qm base2
+printf '[ "$x" = 1 ] && ok "[DECK-12] kept"\n' > macos/scripts/check-e2e.sh
+run_check
+silent "a word ending in ok (book) is not a check call" macos/scripts/check-e2e.sh R-CHECK-1
+exit_is "book removal passes" 0
+
 new_repo checkskip
 printf 'echo "SKIP: no device"\n' >> tools/emulator/flow.sh
 run_check
