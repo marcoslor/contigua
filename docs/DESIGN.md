@@ -154,8 +154,9 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
     the band's mean luminance with a margin (`BarTone`, WIN-69); the accessory takes the ink's appearance. The band is read on shown frames
     only, at most once a second: one Core Image area average of the displayed frame's top rows, off the main thread. The window's own title
     stays set and hidden (Window menu, VoiceOver, Mission Control).
-  - **Framed bar.** The material, hairline, rim and highlight are the chrome's; the title is one centred 13 pt semibold label in the system label colour
-    (the material owns the contrast) with the phone suffix, middle-truncating and keeping 8 pt clear of the lights and our controls. The
+  - **Framed bar.** The material, hairline, rim and highlight are the chrome's; the title is one 13 pt semibold label in the system label colour
+    (the material owns the contrast) with the phone suffix, centred in the space between the lights and our controls (not on the window's
+    centre: equal gaps either side, in Compact's band too), middle-truncating and keeping 8 pt clear of both. The
     traffic lights are the system's own buttons on the taller bar's line; nothing of Quick Look's own titlebar or buttons is drawn. A press in the 38/5 pt
     margins or outside the picture's rounded corners is the window's — a drag, or a double-click zoom — never a phone touch.
   - **Full screen.** Looks the same in every style (WIN-14): the windowed chrome goes, the stream fills the screen, and the only chrome is the

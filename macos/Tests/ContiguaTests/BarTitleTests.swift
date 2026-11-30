@@ -20,13 +20,42 @@ final class BarTitleLayoutTests: XCTestCase {
                                                 barHeight: barHeight, boundsHeight: 628,
                                                 lightsEnd: lightsEnd,
                                                 rightRowStart: rowStart))
-        XCTAssertEqual(frame.midX, windowWidth / 2, accuracy: 0.01,
-                       "the title is centred on the bar's own line")
+        let left = lightsEnd + BarTitle.sideGap
+        let right = rowStart - BarTitle.sideGap
+        XCTAssertEqual(frame.midX, (left + right) / 2, accuracy: 0.01,
+                       "[WIN-68] centred in the space between the lights and the row")
+        XCTAssertEqual(frame.minX - lightsEnd, rowStart - frame.maxX, accuracy: 0.01,
+                       "equal clearance from the lights and the row")
         XCTAssertGreaterThanOrEqual(frame.minX, lightsEnd + BarTitle.sideGap)
         XCTAssertLessThanOrEqual(frame.maxX, rowStart - BarTitle.sideGap)
         XCTAssertEqual(frame.width, BarTitle.textWidth(text), accuracy: 0.5)
         XCTAssertEqual(frame.minY, 628 - barHeight + (barHeight - frame.height) / 2, accuracy: 0.01,
                        "centred on the bar's line")
+    }
+
+    /// #299: the Phone Mirror's right-hand row (Back, Home, Recents, Turn Off
+    /// Phone Screen, Live Text) is far wider than the lights; centring on the
+    /// window's middle pushed the name against the row's first capsule with
+    /// an empty gap on its left. It now sits dead centre in the empty space.
+    func testAMirrorsWideRowLeavesTheNameCentredInTheEmptySpace() throws {
+        let text = "Marcos's S25+"
+        let mirrorWidth: CGFloat = 390
+        let framedLightsEnd = FramedChrome.lightInset + 2 * ChromeBar.trafficLightSpacing
+            + ChromeBar.trafficLightButtonSide
+        XCTAssertEqual(framedLightsEnd, 72, accuracy: 0.01)
+        let mirrorRowStart: CGFloat = 210
+        let frame = try XCTUnwrap(BarTitle.frame(text: text, windowWidth: mirrorWidth,
+                                                barHeight: FramedChrome.topInset, boundsHeight: 800,
+                                                lightsEnd: framedLightsEnd,
+                                                rightRowStart: mirrorRowStart))
+        XCTAssertEqual(frame.width, BarTitle.textWidth(text), accuracy: 0.5, "the whole name fits")
+        let leftGap = frame.minX - framedLightsEnd
+        let rightGap = mirrorRowStart - frame.maxX
+        XCTAssertEqual(leftGap, rightGap, accuracy: 0.01,
+                       "[WIN-68] as far from the green light as from the row's first capsule")
+        XCTAssertGreaterThan(rightGap, BarTitle.sideGap + 1,
+                             "the name no longer hugs the row at its 8 pt minimum")
+        XCTAssertLessThan(frame.midX, mirrorWidth / 2, "left of the window's centre: the row is wider")
     }
 
     func testTheTitleYieldsWidthToTheControlsAndTruncates() throws {
