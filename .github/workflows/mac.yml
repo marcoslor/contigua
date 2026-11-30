@@ -1,0 +1,232 @@
+# macOS gates, sized for a public repository's free minutes: K2, the app bundle
+# with every extension and shim, a tracked Swift 6 concurrency count, and the
+# sharded host e2e suite nightly (#230). Which e2e checks a GitHub runner can
+# run is mac-probe.yml's report (#227).
+name: Mac
+on:
+  pull_request:
+    paths:
+      - 'macos/**'
+      - 'VERSION'
+      - 'docs/UX.md'
+      - '.github/workflows/mac.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'macos/**'
+      - 'VERSION'
+      - 'docs/UX.md'
+      - '.github/workflows/mac.yml'
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: 'swift test --filter (optional; empty runs all K2 tests)'
+        required: false
+        type: string
+      run_e2e:
+        description: 'Run the sharded host e2e suite'
+        required: false
+        type: boolean
+        default: false
+      e2e_checks:
+        description: 'Checks instead of all (comma- or space-separated)'
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  k2:
+    if: github.event_name != 'schedule'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Toolchain
+        run: sw_vers && xcodebuild -version && swift --version
+      - name: Cache the SwiftPM build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: macos/.build
+          key: k2-${{ runner.os }}-${{ hashFiles('macos/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            k2-${{ runner.os }}-${{ hashFiles('macos/Package.resolved') }}-
+      # PANEL-7: the panel's keyboard navigation is the person's setting, and a
+      # runner starts with it off.
+      - name: Keyboard navigation on
+        run: defaults write -g AppleKeyboardUIMode -int 2
+      - name: The NFR K2 filter names real test classes
+        run: bash macos/scripts/test_nfr_filter.sh
+      - name: install.sh shell checks
+        run: bash macos/scripts/install_test.sh
+      - name: stats-summary unit tests
+        run: python3 -m unittest macos/scripts/test_stats_summary.py
+      - name: Build the tests
+        working-directory: macos
+        run: swift build --build-tests
+      - name: K2
+        working-directory: macos
+        env:
+          FILTER: ${{ inputs.filter }}
+        run: set -o pipefail && swift test --skip-build ${FILTER:+--filter "$FILTER"} 2>&1 | tee k2.log
+      - name: Failing tests
+        if: failure()
+        working-directory: macos
+        run: |
+          if [ -f k2.log ]; then
+            grep -E "error:|failed \(" k2.log | tail -40 || true
+          fi
+  bundle:
+    name: App bundle
+    if: github.event_name != 'schedule'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Cache the SwiftPM build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: macos/.build
+          key: bundle-${{ runner.os }}-${{ hashFiles('macos/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            bundle-${{ runner.os }}-${{ hashFiles('macos/Package.resolved') }}-
+      # Everything a person can install in one bundle: the app, the Dock shim,
+      # the MCP shim and all three extensions.
+      - name: Bundle
+        run: macos/scripts/bundle.sh build/ci/Contigua.app --variant dev --with-files --with-controls
+      - name: The bundle carries every piece
+        run: |
+          app=macos/build/ci/Contigua.app
+          for part in Contents/MacOS/Contigua \
+                      Contents/MacOS/ContiguaShim \
+                      Contents/Helpers/contigua-mcp \
+                      Contents/PlugIns/Share.appex \
+                      Contents/PlugIns/Files.appex \
+                      Contents/PlugIns/Controls.appex; do
+            if [ -e "$app/$part" ]; then
+              echo "ok $part"
+            else
+              echo "missing $part in $app" >&2
+              exit 1
+            fi
+          done
+  strict-concurrency:
+    name: Swift 6 concurrency (tracked)
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Cache the SwiftPM build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: macos/.build
+          key: concurrency-${{ runner.os }}-${{ hashFiles('macos/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            concurrency-${{ runner.os }}-${{ hashFiles('macos/Package.resolved') }}-
+      # The package stays on tools-version 5.10 but is written for Swift 6
+      # (macos/AGENTS.md): keep the count so readiness is visible, do not block.
+      - name: Build with complete concurrency checking
+        working-directory: macos
+        run: set -o pipefail && swift build -Xswiftc -strict-concurrency=complete 2>&1 | tee concurrency.log
+      - name: Count warnings and errors
+        if: always()
+        working-directory: macos
+        run: |
+          warnings=$(grep -c 'warning:' concurrency.log 2>/dev/null || true)
+          errors=$(grep -c 'error:' concurrency.log 2>/dev/null || true)
+          {
+            echo '### Swift 6 strict concurrency'
+            echo
+            echo '| warnings | errors |'
+            echo '| ---: | ---: |'
+            echo "| ${warnings:-0} | ${errors:-0} |"
+            echo
+            echo 'Tracked only: Swift 6 readiness is not a blocking gate yet.'
+          } >> "$GITHUB_STEP_SUMMARY"
+  e2e-build:
+    name: E2E bundle
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_e2e == true)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Cache the SwiftPM build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: macos/.build
+          key: e2e-${{ runner.os }}-${{ hashFiles('macos/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            e2e-${{ runner.os }}-${{ hashFiles('macos/Package.resolved') }}-
+      - name: Bundle for e2e
+        run: macos/scripts/bundle.sh build/e2e/Contigua.app --variant e2e
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-app
+          path: macos/build/e2e
+          retention-days: 3
+          if-no-files-found: error
+  e2e-shard:
+    name: E2E shard ${{ matrix.shard }}/4
+    needs: e2e-build
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_e2e == true)
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      PD_E2E_PREBUILT: ${{ github.workspace }}/macos/build/e2e/Contigua.app
+      CHECKS: ${{ inputs.e2e_checks }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Download the e2e bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: e2e-app
+          path: macos/build/e2e
+      # The fake phone needs a TLS 1.3 interpreter and ffmpeg reads the frames.
+      - name: python@3.11 and ffmpeg
+        run: |
+          brew install python@3.11 ffmpeg
+          echo "$(brew --prefix python@3.11)/bin" >> "$GITHUB_PATH"
+      - name: A temporary unlocked keychain
+        run: |
+          keychain="$RUNNER_TEMP/contigua-ci.keychain-db"
+          security create-keychain -p ci "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p ci "$keychain"
+          security default-keychain -d user -s "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+      - name: E2E
+        working-directory: macos
+        run: |
+          if [ -n "${CHECKS:-}" ]; then
+            read -r -a checks <<< "${CHECKS//,/ }"
+            n=${#checks[@]}
+            shard=${{ matrix.shard }}
+            from=$(( (shard - 1) * n / 4 ))
+            to=$(( shard * n / 4 ))
+            if [ "$from" -ge "$to" ]; then
+              echo "shard $shard: no checks of $n"
+              exit 0
+            fi
+            for i in $(seq "$from" $(( to - 1 ))); do
+              echo "== ${checks[$i]}"
+              ./scripts/check-e2e.sh "${checks[$i]}"
+            done
+          else
+            ./scripts/check-e2e.sh all --shard ${{ matrix.shard }}/4
+          fi
+      - name: Remove the keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/contigua-ci.keychain-db" || true

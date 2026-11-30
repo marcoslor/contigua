@@ -85,6 +85,7 @@ jobs:
                    scripts/test-check-format.sh scripts/test-gc-machine.sh \
                    tools/emulator/lib-test.sh tools/emulator/preflight-test.sh \
                    macos/scripts/install_test.sh macos/scripts/test_e2e_structure.sh \
+                   macos/scripts/test_nfr_filter.sh \
                    tools/fakephone/test_selfcheck.sh; do
             echo "::group::$t"; bash "$t"; echo "::endgroup::"
           done

@@ -65,8 +65,22 @@ BUILD_FLAGS=()
 APPINTENTS_TOOLCHAIN="${APPINTENTS_TOOLCHAIN:-$(xcode-select -p 2>/dev/null)/Toolchains/XcodeDefault.xctoolchain}"
 APPINTENTS_TOOL="$APPINTENTS_TOOLCHAIN/usr/bin/appintentsmetadataprocessor"
 APPINTENTS_PROTOCOLS="$PWD/scripts/appintents-protocols.json"
+CONST_GATHER_FLAGS=()
 if [ -x "$APPINTENTS_TOOL" ]; then
-    BUILD_FLAGS+=(-Xswiftc -emit-const-values -Xswiftc -const-gather-protocols-list -Xswiftc "$APPINTENTS_PROTOCOLS")
+    # Swift 6.4 accepts -const-gather-protocols-list on the driver; Swift 6.3
+    # (Xcode 26) only accepts it through -Xfrontend (or -const-gather-protocols-file).
+    if swiftc -help-hidden 2>/dev/null | grep -q -- '-const-gather-protocols-list'; then
+        CONST_GATHER_FLAGS=(-emit-const-values -const-gather-protocols-list "$APPINTENTS_PROTOCOLS")
+    elif swiftc -frontend -help 2>/dev/null | grep -q -- '-const-gather-protocols-list'; then
+        CONST_GATHER_FLAGS=(-emit-const-values -Xfrontend -const-gather-protocols-list -Xfrontend "$APPINTENTS_PROTOCOLS")
+    elif swiftc -frontend -help 2>/dev/null | grep -q -- '-const-gather-protocols-file'; then
+        CONST_GATHER_FLAGS=(-emit-const-values -Xfrontend -const-gather-protocols-file -Xfrontend "$APPINTENTS_PROTOCOLS")
+    else
+        CONST_GATHER_FLAGS=(-emit-const-values)
+    fi
+    for flag in "${CONST_GATHER_FLAGS[@]}"; do
+        BUILD_FLAGS+=(-Xswiftc "$flag")
+    done
 else
     echo "bundle.sh: warning: no appintentsmetadataprocessor in $APPINTENTS_TOOLCHAIN; the bundle will carry no App Intents metadata" >&2
 fi
@@ -256,12 +270,25 @@ plutil -insert PDBuildVariant -string "$VARIANT" "$APP/Contents/Info.plist"
 # per-source dependency files it only uses to decide whether to re-run.
 if [ -x "$APPINTENTS_TOOL" ]; then
     CONST_LIST="$(find .build/out/Intermediates.noindex/Contigua.build -path "*/Release/*" \
-        -name "Contigua.SwiftFileList" 2>/dev/null | head -1)"
-    CONST_DIR="$(dirname "${CONST_LIST:-.}")"
+        -name "Contigua.SwiftFileList" 2>/dev/null | head -1 || true)"
     CONST_VALUES="$(mktemp -t contigua-constvals)"
-    trap 'rm -f "$CONST_VALUES"' EXIT
+    CONST_SOURCES=""
+    trap 'rm -f "$CONST_VALUES" ${CONST_SOURCES:+"$CONST_SOURCES"}' EXIT
     if [ -f "$CONST_LIST" ]; then
+        CONST_DIR="$(dirname "$CONST_LIST")"
         find "$CONST_DIR" -maxdepth 1 -name "*.swiftconstvalues" > "$CONST_VALUES"
+        SRC_LIST="$CONST_LIST"
+    elif [ -d "$(dirname "$BIN")/Contigua.build" ]; then
+        # Native SwiftPM build layout (Swift 6.3 / Xcode 26): const-values live
+        # under <bin-path>/Contigua.build alongside the object files.
+        find "$(dirname "$BIN")/Contigua.build" -name "*.swiftconstvalues" > "$CONST_VALUES"
+        CONST_SOURCES="$(mktemp -t contigua-sources)"
+        find "$PWD/Sources/Contigua" -name "*.swift" | sort > "$CONST_SOURCES"
+        SRC_LIST="$CONST_SOURCES"
+    else
+        SRC_LIST=""
+    fi
+    if [ -n "$SRC_LIST" ] && [ -s "$CONST_VALUES" ]; then
         "$APPINTENTS_TOOL" \
             --toolchain-dir "$APPINTENTS_TOOLCHAIN" \
             --module-name Contigua \
@@ -273,13 +300,13 @@ if [ -x "$APPINTENTS_TOOL" ]; then
             --output "$APP/Contents/Resources" \
             --target-triple "$(uname -m)-apple-macos26.0" \
             --binary-file "$APP/Contents/MacOS/Contigua" \
-            --source-file-list "$CONST_LIST" \
+            --source-file-list "$SRC_LIST" \
             --swift-const-vals-list "$CONST_VALUES" \
             --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
     else
-        echo "bundle.sh: warning: no Release SwiftFileList under .build; App Intents metadata not extracted" >&2
+        echo "bundle.sh: warning: no Release swiftconstvalues under .build; App Intents metadata not extracted" >&2
     fi
-    rm -f "$CONST_VALUES"
+    rm -f "$CONST_VALUES" ${CONST_SOURCES:+"$CONST_SOURCES"}
     trap - EXIT
 fi
 
@@ -381,7 +408,7 @@ if [ "$WITH_CONTROLS" = 1 ]; then
         cd "$CONTROLS_OBJ"
         swiftc -c -O -parse-as-library -application-extension -module-name Controls \
             -target "$(uname -m)-apple-macos26.0" -swift-version 5 \
-            -emit-const-values -const-gather-protocols-list "$APPINTENTS_PROTOCOLS" \
+            ${CONST_GATHER_FLAGS[@]+"${CONST_GATHER_FLAGS[@]}"} \
             ${CONTROLS_SRC[@]+"${CONTROLS_SRC[@]}"}
         swiftc -O -o "$CONTROLS_APPEX/Contents/MacOS/Controls" *.o
     )
