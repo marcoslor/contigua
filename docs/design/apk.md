@@ -1,5 +1,7 @@
 # APK install from the Mac (ROADMAP #10)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/files.md](../specs/files.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 Drop an `.apk` (or an `.apks` / `.xapk` split bundle) on Contigua → it installs on the
 phone with progress and a clear result ("Installed Example 1.2"); the app list refreshes so
 its icon appears in the grid.

@@ -1,5 +1,7 @@
 # Direct link — the Wi-Fi Aware provider
 
+> **Status: proposal (unshipped / feature branch)** — living requirements live in [docs/specs/transport.md](../specs/transport.md) (`DIRECT-n`); this page keeps the design and evidence for the feature branch.
+
 Design for epic "direct link", phase P0. Implements decisions D6–D9 of
 the epic plan. The session layer it plugs into is
 `docs/design/paths.md`; the requirements are `docs/specs/transport.md`

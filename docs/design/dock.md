@@ -1,5 +1,7 @@
 # Dock and Launchpad apps (ROADMAP #6)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/dock.md](../specs/dock.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 Each phone app can get its own Mac app identity: a Dock icon with the app's real
 icon and Launchpad, Spotlight and ⌘-Tab entries named "WhatsApp (Phone name)".
 Launching it opens (or focuses) that app's Contigua window; quitting it closes it.

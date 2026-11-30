@@ -1,5 +1,7 @@
 # Several phones at once — audit and plan
 
+> **Status: proposal (unshipped / feature branch)** — living requirements live in [docs/specs/panel.md](../specs/panel.md), [docs/specs/settings.md](../specs/settings.md) and [docs/specs/transport.md](../specs/transport.md); this page is an audit and plan only.
+
 Feature 2 of the features backlog (GitHub issues). This document is docs only: it reads the Mac and
 the phone code, names every place the app assumes one phone, and then plans the
 change. It does not change product code, the wire, or any spec. The audit is

@@ -1,5 +1,7 @@
 # Drag & drop + clipboard images (ROADMAP #8)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/share-clipboard.md](../specs/share-clipboard.md), [docs/specs/files.md](../specs/files.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 Drag files from Finder onto a phone window → the phone writes them to
 `/sdcard/Download/Contigua/`, media-scans them and offers a SEND chooser; clipboard
 images travel both ways. Dragging **out** of a phone window is design only (§Drag out).

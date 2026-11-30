@@ -1,5 +1,7 @@
 # Notifications + media controls — design (notify)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/notifications.md](../specs/notifications.md), [docs/specs/media.md](../specs/media.md), [docs/specs/live.md](../specs/live.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 ROADMAP #7. Emulator probes ran on Android 16 / API 36 (emulator-5588, 2026-10-15) as `app_process`
 dex probes and plain `cmd`/`dumpsys` at uid 2000 — the same uid and permission grants the Shizuku
 server has (`status()` reports uid=2000; `com.android.shell` holds STATUS_BAR_SERVICE +
@@ -474,9 +476,10 @@ Phone → Mac: `volume` and `volumeMax` in `media.state`, read from the chosen
 session's `MediaController.playbackInfo` (local playback = the music stream).
 Mac → phone: `media.command {action:"volume", level}` → the app process calls
 `MediaController.setVolumeTo(level, 0)` — no shell call, no system UI flag. The
-level is clamped to `[0, volumeMax]`. The Mac UI is a slider in the menu bar
-extra's media row; the Mac's own volume keys stay the Mac's and are not
-intercepted.
+level is clamped to `[0, volumeMax]`. No person-facing control sends it today:
+the panel's Sound slider is the phone's music stream (`phone.volume`, PANEL-13),
+and only the `mediacmd` debug action reaches the session volume. The Mac's own
+volume keys stay the Mac's and are not intercepted.
 
 ### Older peers
 
@@ -582,8 +585,9 @@ Built: the chosen session's artwork (`media.art`, scaled to ≤ 512 px, JPEG q80
 position bar and 15 s skips gated on `canSeek` (`media.command seek` with the
 position clamped to the track), the list of playing apps and the choice among
 them (`media.sessions` / `media.choose`, opaque per-session keys minted by the
-phone), and the phone's media volume from a menu bar slider
-(`media.command volume`, the level clamped to `[0, volumeMax]`). The phone side
+phone), and the phone's music-stream volume from the panel's Sound slider
+(`phone.volume`; the session's own `media.command volume` stays a debug-only
+path). The phone side
 is the listener plus a pure rules seam (`MediaControl`, `MediaArtRules`); the
 debug fake media session lives in the debug source set only, DUMP-protected
 like the notification poster. The Mac maps artwork to `MPMediaItemArtwork`,

@@ -1,5 +1,7 @@
 # Live Text (ROADMAP v0.2 #3)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/app-windows.md](../specs/app-windows.md), [docs/specs/menus.md](../specs/menus.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 Live Text mode puts Apple's VisionKit analysis on one frozen frame of a stream
 window: select and copy text, data detectors (links, phone numbers, dates),
 dragging an image subject out, Visual Look Up, Translate where macOS offers it,

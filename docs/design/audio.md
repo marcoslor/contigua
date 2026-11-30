@@ -1,5 +1,7 @@
 # Audio phone → Mac — design (muse)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/media.md](../specs/media.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 Goal: phone playback (apps streamed to the Mac) plays on the Mac with <150ms
 added latency. Phone speaker silent while streaming when feasible.
 
@@ -79,9 +81,10 @@ Mac (`Contigua`):
   the player (to conceal and schedule) deadlocked the stop, and the main
   thread, which called the player directly, froze the app. A completion now
   reports `rendered` with its episode's generation; a stale one is ignored.
-- Session: handle `AUDIO_CONFIG`/`AUDIO_FRAME`, feed engine. Per-device
-  volume/mute in menu bar (`MenuBarContent` slider + mute toggle) driving the
-  player node gain only — never the phone.
+- Session: handle `AUDIO_CONFIG`/`AUDIO_FRAME`, feed engine. Mac-side
+  volume/mute is in the engine (`AudioEngine.volume`/`muted`), but no
+  person-facing control is built: the menu bar has no audio slider or mute
+  toggle, and the panel's Sound slider is the phone's music stream.
 - Clock: `ptsUs` from phone drives A/V ordering evidence; audio clock is the
   player node time, video stays on `AVSampleBufferDisplayLayer` as today.
   No lip-sync target for v1 (apps, not video calls).
@@ -95,15 +98,15 @@ Opus encoder missing). Mac `audio.stop` on session end. Unknown codecs ignored.
 Capture has two modes, chosen by `AudioFollow.plan(windows, uidOf)` from the
 session's open windows:
 
-- **Per-app** (the goal): one shell-uid `android.media.audiopolicy` AudioPolicy
+- **Per-app** (built): one shell-uid `android.media.audiopolicy` AudioPolicy
   with one loop-back mix filtering the UIDs of the apps shown in open app
   windows (RULE_MATCH_UID per app). Only those apps play on the Mac; every
   other app keeps playing on the phone speaker — nothing is muted.
-- **All-audio** (today's REMOTE_SUBMIX path): the speaker goes silent and the
+- **All-audio** (the fallback): the speaker goes silent and the
   whole device streams. Reached when (a) a phone-mode window is open (the
   whole-phone mirror means "all audio"), (b) a window cannot be attributed
   (a link whose app Android has not picked yet, a uid lookup failure), or
-  (c) the policy registration fails — one log line, then today's path.
+  (c) the policy registration fails — one log line, then this path.
 
 Only one path is ever registered: the swap (unregister + register + sink
 rebuild, sub-second capture gap, speaker unaffected; keep the Mac jitter
