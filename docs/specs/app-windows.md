@@ -356,4 +356,4 @@ One machine per phone service (`server/WindowDevice.kt`), keyed by the streams t
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] Should an app window remember its size and position per package (CONV-MAC-12) or per app **and** phone? Today the key is `app.<pkg>`, so two phones share one frame. Recommended: keep one frame per package until several phones can be connected at once.
+None. (Decided, 2026-11-30: app windows keep one remembered frame per package `app.<pkg>` until concurrent multi-phone windows exist.)

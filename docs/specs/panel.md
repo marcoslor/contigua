@@ -195,5 +195,4 @@ Ignored events, stated so nobody builds them: an icon click while the card is cl
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] With 0 phones the card still opens and says "No phone paired"; should it offer Pair Phone… instead of the disabled modules? Recommended: no (pairing is the Deck's), but one sentence naming the next step ("Open the Deck to pair a phone.") would be honest.
-- [NEEDS CLARIFICATION] The card has no way to reach Settings for the phone it names (per-phone sharing lives there). Recommended: the gear's menu is the app's commands only; leave it, because Settings is one ⌘, away and the card is for acting on the phone.
+None. (Decided, 2026-11-30: pairing stays in the Deck and per-phone Settings stays out of the panel; adding the one-sentence 0-phone hint `"Open the Deck to pair a phone."` is tracked in #333.)

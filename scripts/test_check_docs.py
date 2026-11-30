@@ -139,6 +139,8 @@ class SpecCountTests(unittest.TestCase):
             "- [NEEDS CLARIFICATION] one\n| X | untested |\n| Y | untested |\n",
         )
         self.tree.write("docs/specs/b.md", "- [NEEDS CLARIFICATION] two\n")
+        self.tree.write("docs/specs/TEMPLATE.md", "- [NEEDS CLARIFICATION] <question>\n")
+        self.tree.write("docs/specs/README.md", "Marks [NEEDS CLARIFICATION] and untested.\n")
         total, clarifications, untested = check_docs.spec_counts(self.tree.root)
         self.assertEqual((total, clarifications, untested), (2, 2, 2))
 

@@ -258,7 +258,4 @@ Ignored events, stated so nobody builds them: a post while sharing is off, a mut
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] The Mac's banner is silent (`sound = nil`) while the phone's notification probably made a sound. Recommended: keep it silent (a second sound for one message is worse), and say so in UX.md's copy rules if the person agrees.
-- [NEEDS CLARIFICATION] With two phones, two banners of the same id cannot collide in practice (the id map is per phone) but the Mac's `requestIds` is keyed by the phone's id and the notification's id together. Recommended: keep the composed key and add a K2 test for two phones posting the same notification id.
-
-(Settled: `notify.state {on:false, reason:"no_access"}` keeps one sentence `"Allow notification access on the phone."` per `SET-DEV-09`; unpromoted ongoing notifications are skipped for banners and handled by `LIVE-3` per `NOTIFY-1`/`live.md`.)
+None. (Decided, 2026-11-30: Mac notification banners stay silent (`sound = nil`) because the phone already chimes; two-phone composed `requestIds` key + K2 test tracked in #333; `notify.state {on:false, reason:"no_access"}` keeps one sentence `"Allow notification access on the phone."` per `SET-DEV-09`; unpromoted ongoing notifications are skipped for banners and handled by `LIVE-3` per `NOTIFY-1`/`live.md`.)

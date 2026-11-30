@@ -339,7 +339,8 @@ Settings ▸ Input ▸ **Secondary click (two-finger click)**:
 
 Sentence case. No jargon on primary surfaces ("virtual display", "VD", "stream",
 "HMAC", "port" only appear under Connect manually / diagnostics). Max one line of
-helper text per element.
+helper text per element. Forwarded Mac notification banners stay silent
+(`sound = nil`) so one message never chimes twice across phone and Mac.
 
 ## Keyboard shortcuts
 

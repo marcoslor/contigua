@@ -116,9 +116,15 @@ def check_design_status(root: Path) -> List[str]:
     return errors
 
 
+SPEC_META_DOCS = {"README.md", "CONVENTIONS.md", "TEMPLATE.md"}
+
+
 def spec_counts(root: Path) -> Tuple[int, int, int]:
-    """(spec files, [NEEDS CLARIFICATION] occurrences, untested occurrences)."""
-    specs = sorted((root / "docs" / "specs").glob("*.md"))
+    """(surface spec files, [NEEDS CLARIFICATION] occurrences, untested occurrences)."""
+    specs = [
+        p for p in sorted((root / "docs" / "specs").glob("*.md"))
+        if p.name not in SPEC_META_DOCS
+    ]
     clarifications = 0
     untested = 0
     for spec in specs:

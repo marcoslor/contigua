@@ -170,4 +170,4 @@ Ignored events, stated so nobody builds them: a `screen`/`secure`/panel report w
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] "Turn Off Phone Screen" and the phone's own power button fight while `ignorePower` is on (the phone relights for up to 2 s every keep-alive step). Recommended: keep it; the setting's sentence already says it, but the person should confirm it is not spooky in use.
+None. (Decided, 2026-11-30: the brief ~2 s relight on a physical power press while `ignorePower` is on is kept as-is; the Settings caption already explains it.)
