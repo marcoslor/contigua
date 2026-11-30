@@ -1,13 +1,16 @@
 # Phone files in Finder — design (files)
 
+> **Status: archived (historical design)** — shipped in v0.1.0; the living contract is [docs/specs/files.md](../specs/files.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 ROADMAP v0.2 #1. The phone's shared storage (`/sdcard`: DCIM, Download, Documents…) shows
 up as a location in Finder on the Mac: browse, Quick Look, open, copy in and out, rename,
 delete, thumbnails. Cached files stay readable when the phone is gone, and edits made while
 it is away upload when it is back. The phone must cost nothing when nobody browses, and the
 whole thing must survive disconnects.
 
-This document is a design: no code was written and nothing was run. Every protocol detail
-below is a **proposal** — the wire lives in `docs/PROTOCOL.md` once it is agreed.
+This page is an **archived historical design proposal**. The feature shipped in v0.1.0: the
+living contract is `docs/specs/files.md`, `docs/PROTOCOL.md` and the code. Where this page
+disagrees with them, they win.
 
 Shape in one line: the Mac side is a **replicated File Provider extension** (`NSFileProviderReplicatedExtension`);
 it asks the running Contigua app over a local socket, and the app asks the phone over the

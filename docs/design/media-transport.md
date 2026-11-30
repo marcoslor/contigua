@@ -1,5 +1,7 @@
 # Media transport — UDP datagrams (P3)
 
+> **Status: archived (withdrawn design)** — never shipped; the media plane stays TLS/TCP. The living contract is [docs/specs/media.md](../specs/media.md), [docs/specs/transport.md](../specs/transport.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 > **WITHDRAWN 2026-11-09 for the native link.** Measurements (ISS-48: the
 > person's real-phone logs and the losslab netem probe) showed the native
 > Mac–phone link loses almost nothing on a LAN and that a crowded link's stutter

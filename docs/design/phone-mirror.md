@@ -1,5 +1,7 @@
 # Phone Mirror = mirror of the phone's own screen
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/phone-mirror.md](../specs/phone-mirror.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 The Phone Mirror (`window.open` with `mode: phone`) shows display 0 1:1: home
 screen, apps, notification shade, lock screen, whatever the panel shows.
 

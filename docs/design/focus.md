@@ -1,5 +1,7 @@
 # Focus sync (ROADMAP v0.2 #5)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/controls.md](../specs/controls.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 A Mac Focus turns the phone's Do Not Disturb on and off again, the menu bar can
 toggle phone DND by hand, and a Shortcut can set it. The phone's zen mode is the
 only phone setting this touches.

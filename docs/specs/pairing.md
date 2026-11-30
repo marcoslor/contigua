@@ -208,7 +208,4 @@ Ignored events, stated so nobody builds them: a second `pair.request` in one ses
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] The QR payload's shape changed from UX.md's `...&k=<64-hex one-time key>` to PROTOCOL.md's `f=<mac fingerprint>&s=<32-hex secret>`. Recommended: PROTOCOL.md wins (code and tests agree); UX.md's pairing table is corrected.
-- [NEEDS CLARIFICATION] The phone's "Paired Macs" rows can only be forgotten by swipe or the overflow menu, with a four-second Undo. Recommended: keep both (swipe is the platform's own gesture, Undo matches the destructive action), and make sure the row's VoiceOver action is the overflow's, not the gesture.
-- [NEEDS CLARIFICATION] Should the Mac's Nearby list show a phone that is already paired to **another** Mac? It cannot know. Recommended: no change — "Paired" means paired to this Mac.
-- [NEEDS CLARIFICATION] The Mac's identity is per profile and its pin mirror lives in `identity.json` while the phone pins live in `pins.json`; a person who switches profiles keeps one identity per profile and must pair the phone again. Recommended: keep it (profiles are test and reviewer tools), and say so in the spec rather than sharing an identity.
+None. (Settled: "Paired Macs" rows support swipe and the overflow menu with VoiceOver label `"More options for <Mac>"` per `PHONE-10`/`PHONE-16`/`HomeScreenTest`; mDNS advertises no paired-Mac list so Nearby shows only phones paired to this Mac; Mac identity and pins are intentionally per profile per `Profile.swift`.)

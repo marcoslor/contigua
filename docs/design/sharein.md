@@ -1,5 +1,7 @@
 # Share phone → Mac ("Send to Mac")
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/share-clipboard.md](../specs/share-clipboard.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 In any Android app, Share → **Send to Mac** sends the item to the connected Mac: a link
 opens in the Mac's default browser, other text lands on the Mac clipboard, an image is
 saved to `~/Downloads/Contigua/` and put on the clipboard.

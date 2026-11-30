@@ -1,5 +1,7 @@
 # The e2e rig on the host Mac
 
+> **Status: archived (historical design)** — the rig's living rules are in [docs/CONTRIBUTING.md](../CONTRIBUTING.md) and the scripts; this page records why the rig is built the way it is (see [docs/MAP.md](../MAP.md)).
+
 `macos/scripts/check-e2e.sh` runs a test copy of the app quietly on the person's
 own Mac. Two things it touches outlive a run unless the rig removes them:
 display identities (macOS keeps a colour profile and a saved arrangement for

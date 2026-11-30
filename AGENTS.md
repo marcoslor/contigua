@@ -20,5 +20,6 @@
 - Changes reach `main` through a branch and a review.
 
 ## Read before you touch
-- Mac code: `macos/AGENTS.md`. Any UI: `docs/UX.md` and `docs/DESIGN.md`.
+- Every surface, the files it owns and the checks that prove it: `docs/MAP.md`.
+- Mac code: `macos/AGENTS.md`. Android code: `android/AGENTS.md`. Any UI: `docs/UX.md` and `docs/DESIGN.md`.
 - Tests, tiers, commands and what "done" covers: `docs/CONTRIBUTING.md`.

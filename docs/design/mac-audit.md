@@ -1,5 +1,7 @@
 # macOS app — happy-path audit
 
+> **Status: archived (historical design)** — superseded by the redesign; the living contract is [docs/specs/deck.md](../specs/deck.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 Walked as a first-time user on 2026-10-12 against `tools/fakephone/fakephone.py` (port 47510,
 mDNS on), with a private build of `macos/` (own bundle id and Keychain service, so no user data
 was touched). Line numbers refer to the tree as read at

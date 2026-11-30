@@ -1,5 +1,7 @@
 # handoff — Open <App> on Mac (docs/ROADMAP.md #9)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/app-windows.md](../specs/app-windows.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 One command, three surfaces: the menu bar panel's row, the Phone menu and ⌘⇧C
 while Contigua is active (`ConnectionController.continueOnMac`). Both the menu
 item and the card's row read the phone's foreground app through the pull-only

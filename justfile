@@ -19,6 +19,8 @@ rules-all:
 tools-test:
     scripts/test-check-rules.sh
     bash scripts/test-gc-machine.sh
+    python3 scripts/check-docs.py
+    python3 -m unittest scripts/test_check_docs.py
     py="${PD_FAKE_TLS_PYTHON:-$(command -v python3.11 || command -v python3)}"; "$py" -m unittest discover -s tools/fakephone -p 'test_*.py'
     python3 tools/pdpathfault/test_close.py
     python3 tools/pdpathfault/test_script.py

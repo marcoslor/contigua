@@ -1,5 +1,7 @@
 # Paths — the session layer
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/transport.md](../specs/transport.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 Design for epic "direct link", phase P0. Implements decisions D1–D5 and D10 of
 the epic plan; the providers themselves (D6–D9) are in
 `docs/design/direct-link.md`. The wire is `docs/PROTOCOL.md` § "Paths"; the

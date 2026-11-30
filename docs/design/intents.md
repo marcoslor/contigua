@@ -1,5 +1,7 @@
 # App Intents, Siri and Spotlight actions (ROADMAP v0.2 #2)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/spotlight.md](../specs/spotlight.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 What Siri, Shortcuts and the macOS 26 Spotlight actions list can run on the Deck, and
 how a SwiftPM-built bundle gets the metadata they need.
 

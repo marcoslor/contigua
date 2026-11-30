@@ -99,7 +99,7 @@ Ignored events, stated so nobody builds them: a mark correction while a menu is 
 | CONV-MAC-03 | applies: menus are AppKit's (Esc closes one, arrows walk it, Return picks); no sheet or popover in this surface; the menu items are reachable with the keyboard |
 | CONV-MAC-04 | applies: MENU-3 (the standard Edit menu is what makes the code and search fields' editing keys work) |
 | CONV-MAC-05 | applies: MENU-4 (Density's ⌘+/⌘−/⌘0; the Deck's grid uses the same keys while it is key, DECK-6) |
-| CONV-MAC-06 | applies except the one documented window-scoped key: every app shortcut is in a menu (MENU-8), and the only key not in one is the Deck's ⌘F (DECK-9); [NEEDS CLARIFICATION] whether that exception needs the field's help tag to name it |
+| CONV-MAC-06 | applies except the one documented window-scoped key: every app shortcut is in a menu (MENU-8), and the only key not in one is the Deck's ⌘F (DECK-9), whose search field carries `"Find (⌘F)"` in its help tag and AX help (`DeckSearch.swift`, `DeckSearchTests.testTheFindHelpTagNamesCommandF`) |
 | CONV-MAC-07 | applies: MENU-5 (⌘P is Phone Mirror; the app prints nothing) |
 | CONV-MAC-10 | applies: the status item's own menu is the panel surface's (PANEL-3); the bar has no other status menu |
 | CONV-MAC-11 | applies: every item that opens a window goes through the one open-or-raise function (Add Phone…/Find Apps show the one Deck, Phone Mirror raises the one mirror, Settings the one window) — MENU-2/5/12 |
@@ -152,6 +152,4 @@ Ignored events, stated so nobody builds them: a mark correction while a menu is 
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] The Deck's ⌘F is not in any menu (CONV-MAC-06). Recommended: keep it out (a menu item would eat ⌘F in every stream window) and put "Find (⌘F)" in the search field's help tag, which closes the discovery gap without moving the key.
-- [NEEDS CLARIFICATION] The Phone menu's items disable with no visible reason; only the panel says why. Recommended: leave the bar honest by disablement (a menu cannot carry a sentence), and accept that the panel is the place to learn why.
-- [NEEDS CLARIFICATION] macOS 26 adds its own Window items (Minimise All ⌥⌘M, Zoom All, Fill, Center, Move & Resize, Arrange in Front, Remove Window from Set). Recommended: leave them (the system's, not the app's) and keep the design's rule about duplicates and separators, which they pass.
+None. (Settled: Deck's ⌘F keeps `"Find (⌘F)"` in its help tag per `DECK-9` / `DeckSearchTests`; Phone menu items stay honestly disabled with the sentence in the panel per the table above; macOS 26 system Window items stay untouched per `MENU-7`/`MENU-11`.)

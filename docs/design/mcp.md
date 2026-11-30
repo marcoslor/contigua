@@ -1,5 +1,7 @@
 # Automation server (MCP)
 
+> **Status: active contract** — paired with [docs/specs/mcp.md](../specs/mcp.md).
+
 An AI agent on this Mac (any MCP client) drives the connected
 phone through Contigua: see what a window shows, tap/type/swipe, open
 apps, send links and files, read the phone's state. Everything stays local, is

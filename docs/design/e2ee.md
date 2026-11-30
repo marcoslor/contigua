@@ -1,5 +1,7 @@
 # e2ee — mutual TLS 1.3 (design, revision 2)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/pairing.md](../specs/pairing.md), [docs/specs/transport.md](../specs/transport.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 Launch blocker: docs/ROADMAP.md, "End-to-end encryption (P0)". Fixed decisions are
 NOT reopened here (TLS 1.3 only; ECDSA P-256; self-signed certs; pinned at
 pairing; protocol v2; no plaintext/v1 fallback; one forced re-pair; framing

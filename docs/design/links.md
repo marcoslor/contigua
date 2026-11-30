@@ -1,5 +1,7 @@
 # Links Mac → phone (ROADMAP #5)
 
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/share-clipboard.md](../specs/share-clipboard.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+
 Send a link from any Mac app to a phone; it opens in the Android app that handles it,
 in a new Contigua window (its own virtual display).
 
