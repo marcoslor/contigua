@@ -1,0 +1,18 @@
+# The non-Xcode and non-Android-SDK dev tools, at the versions the docs and CI
+# use. One command installs them: `mise install` (docs/TRY-IT.md, step 1).
+#
+# Xcode (Swift 6.4, macOS 27 SDK) and the Android SDK (platform 36,
+# build-tools 36.0.0) are not pinned here: they install and update through the
+# platform (docs/CONTRIBUTING.md, "Toolchain and dependencies").
+
+[tools]
+# JDK 17, the same distribution and major CI uses in .github/workflows/android.yml
+# (`distribution: temurin`, `java-version: 17`).
+java = "temurin-17"
+# Python 3.12: the fake phone and e2e checks need 3.11 or later on OpenSSL 3
+# (docs/TRY-IT.md). The scripts' own code stays 3.9 standard library.
+python = "3.12"
+# The recipe runner the root justfile needs; 1.59.0 is the current release.
+just = "1.59.0"
+# Must match GITLEAKS_VERSION in .github/workflows/ci.yml and release.yml.
+gitleaks = "8.21.2"
