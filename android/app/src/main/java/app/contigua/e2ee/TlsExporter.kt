@@ -1,8 +1,5 @@
 package app.contigua.e2ee
 
-import android.net.ssl.SSLSockets
-import android.os.Build
-
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import javax.crypto.Mac
@@ -12,8 +9,8 @@ import javax.crypto.spec.SecretKeySpec
  * Pure-JVM implementation of the TLS 1.3 exporter (docs/design/e2ee.md §4b).
  * The Mac side computes the same bytes from BoringSSL's keylog `EXPORTER_SECRET`
  * line; the phone side obtains them from `android.net.ssl.SSLSockets
- * .exportKeyingMaterial`. This object pins the RFC 8446 §7.5 math so both
- * stacks agree without a TLS engine in the test.
+ * .exportKeyingMaterial` (`AndroidTlsExporter`, app). This object pins the
+ * RFC 8446 §7.5 math so both stacks agree without a TLS engine in the test.
  */
 object TlsExporter {
     const val LABEL = "EXPORTER-contigua-pair"
@@ -65,27 +62,6 @@ object TlsExporter {
     }
 
     fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
-
-    /**
-     * Platform acquisition. `SSLSockets.exportKeyingMaterial` is API 31; the
-     * app's minSdk is 34, so the SDK gate only keeps an older phone (which
-     * cannot install the app) from reaching a call it lacks. The call is
-     * guarded by `isSupportedSocket` and any engine refusal is null, never a
-     * zero key, and the pairing path then fails closed with `pair_exporter`.
-     *
-     * The platform call is:
-     *   android.net.ssl.SSLSockets.exportKeyingMaterial(sslSocket, LABEL,
-     *       emptyContext, 32)
-     */
-    fun tryExportKeyingMaterial(socket: javax.net.ssl.SSLSocket): ByteArray? {
-        if (!exportSupported(Build.VERSION.SDK_INT)) return null
-        if (!SSLSockets.isSupportedSocket(socket)) return null
-        return try {
-            SSLSockets.exportKeyingMaterial(socket, LABEL, ByteArray(0), 32)
-        } catch (e: Throwable) {
-            null
-        }
-    }
 
     fun toHex(bytes: ByteArray): String {
         val sb = StringBuilder(bytes.size * 2)

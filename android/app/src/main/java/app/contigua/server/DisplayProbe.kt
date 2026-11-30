@@ -15,7 +15,7 @@ import java.lang.reflect.Method
 internal object DisplayProbe {
 
     /** `Display.DEFAULT_DISPLAY_GROUP` — the panel's group on every phone. */
-    const val DEFAULT_GROUP_ID = 0
+    const val DEFAULT_GROUP_ID = WindowGroup.DEFAULT_GROUP_ID
 
     // @hide Display flags (android.view.Display), verified against AOSP 14-16.
     const val FLAG_TRUSTED = 1 shl 7

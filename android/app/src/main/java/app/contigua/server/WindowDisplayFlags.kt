@@ -103,11 +103,14 @@ internal enum class WindowRoute(val wire: String) {
 /**
  * The one rule a window display must pass before anything launches on it
  * (WIN-74): a group of its own. The panel's group is 0 and an unreadable group
- * reads as 0 ([DisplayProbe.displayGroupId]), so both are refused; there is no
+ * reads as 0 (`DisplayProbe.displayGroupId`), so both are refused; there is no
  * fallback that shares the panel's group.
  */
 internal object WindowGroup {
-    fun accepted(groupId: Int): Boolean = groupId > DisplayProbe.DEFAULT_GROUP_ID
+    /** The panel's display group (`Display.DEFAULT_DISPLAY_GROUP`). */
+    const val DEFAULT_GROUP_ID = 0
+
+    fun accepted(groupId: Int): Boolean = groupId > DEFAULT_GROUP_ID
 }
 
 /**

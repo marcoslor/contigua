@@ -18,6 +18,9 @@ object QrPairing {
     const val FP_HEX_LENGTH = 64
     const val SECRET_HEX_LENGTH = 32
 
+    /** Where the QR expires on the phone side, matching the Mac's sheet. */
+    const val PENDING_QR_TTL_MS = 5 * 60 * 1000L
+
     private const val SCHEME = "contigua"
     private const val HOST = "pair"
 

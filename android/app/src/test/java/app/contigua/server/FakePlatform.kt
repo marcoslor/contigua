@@ -121,7 +121,7 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
 
     override fun open(stream: Int, w: Int, h: Int, dpi: Int, sink: VideoSink): Int {
         check(!openFails) { "display open failed" }
-        if (openRefused) throw WindowDisplayRefused(WindowRoute.DEVICE, DisplayProbe.DEFAULT_GROUP_ID)
+        if (openRefused) throw WindowDisplayRefused(WindowRoute.DEVICE, WindowGroup.DEFAULT_GROUP_ID)
         val id = nextDisplayId++
         opens.add(OpenCall(stream, w, h, dpi, id))
         sizes[stream] = IntSize(w, h)

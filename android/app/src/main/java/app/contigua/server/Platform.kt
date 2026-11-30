@@ -82,51 +82,11 @@ enum class ScreenState(val wire: String) {
     OFF("off"),
     ;
 
-    companion object {
-        /**
-         * Maps the platform's values. An unknown display state (some builds
-         * report UNKNOWN for the default display) follows display 0's own
-         * interactive flag instead of guessing "off".
-         */
-        fun of(displayState: Int, interactive: Boolean): ScreenState = when (displayState) {
-            android.view.Display.STATE_ON -> ON
-            android.view.Display.STATE_OFF,
-            android.view.Display.STATE_DOZE,
-            android.view.Display.STATE_DOZE_SUSPEND,
-            android.view.Display.STATE_ON_SUSPEND,
-            -> OFF
-            else -> if (interactive) ON else OFF
-        }
-
-        /**
-         * Display 0's state at the caller's UID; null when it cannot be read.
-         * Never the global `PowerManager.isInteractive()`: an app window's
-         * display group keeps the global wakefulness awake while display 0
-         * dozes (WIN-74), so the fallback asks about display 0 by id.
-         */
-        fun read(ctx: android.content.Context?): ScreenState? {
-            ctx ?: return null
-            return runCatching {
-                val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE)
-                    as? android.os.PowerManager ?: return@runCatching null
-                val state = DisplayProbe.state(android.view.Display.DEFAULT_DISPLAY)
-                if (state == android.view.Display.STATE_UNKNOWN) {
-                    of(state, panelInteractive(pm))
-                } else {
-                    of(state, interactive = false)
-                }
-            }.getOrNull()
-        }
-
-        /** Hidden `PowerManager.isInteractive(int displayId)` (Android 14+); false without it. */
-        private val isInteractiveById: java.lang.reflect.Method? = runCatching {
-            android.os.PowerManager::class.java.getMethod("isInteractive", Int::class.javaPrimitiveType)
-        }.getOrNull()
-
-        private fun panelInteractive(pm: android.os.PowerManager): Boolean =
-            runCatching { isInteractiveById?.invoke(pm, android.view.Display.DEFAULT_DISPLAY) as? Boolean }
-                .getOrNull() ?: false
-    }
+    /**
+     * Extended in the app (AndroidScreenState.kt): `of` maps the platform's
+     * display states and `read` asks display 0 through the platform.
+     */
+    companion object
 }
 
 /** The outcome of `phone.wake`, logged by name (docs/PROTOCOL.md "Phone screen"). */

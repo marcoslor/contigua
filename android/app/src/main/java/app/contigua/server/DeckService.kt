@@ -15,6 +15,7 @@ import app.contigua.IDeckCallback
 import app.contigua.IDeckService
 import app.contigua.drop.ShareStaging
 import app.contigua.proto.Crypto
+import app.contigua.e2ee.AndroidTlsExporter
 import app.contigua.e2ee.IdentityPin
 import app.contigua.proto.Json
 import java.io.File
@@ -343,8 +344,9 @@ class DeckService internal constructor(
                 // WIN-79: the window displays' accessibility trees, at shell UID.
                 // One source per process, shared across sessions (F3).
                 uiTree = uiTreeSource.get(),
+                encoderReportProbe = AndroidEncoderReport::probe,
                 preReadHello = hello,
-                tlsView = Session.TlsView.from(socket).also { view ->
+                tlsView = Session.TlsView.from(socket, AndroidTlsExporter::tryExportKeyingMaterial).also { view ->
                     // K4/e2e evidence, debug builds only: the platform stack
                     // really backs the v2 pairing (isSupportedSocket gates the
                     // exporter). R5: the exporter's hash never goes to a log,
@@ -359,7 +361,9 @@ class DeckService internal constructor(
         }
         val srv = Server(factory, ::log, ::servedCertPem, ::servedKeyP8, { gates },
             { servedClients().map { it.macFpHex } },
-            onVersionRefused = { v -> onVersionRefused(v) })
+            onVersionRefused = { v -> onVersionRefused(v) },
+            applyKeepalive = TcpKeepalive::apply,
+            applyNotSentLowat = TcpNotSentLowat::apply)
         server = srv
         return srv.start()
     }

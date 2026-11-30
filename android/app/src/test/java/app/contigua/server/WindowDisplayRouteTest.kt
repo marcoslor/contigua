@@ -10,7 +10,7 @@ class WindowDisplayRouteTest {
 
     @Test
     fun `WIN-74 the panel's group is refused`() {
-        assertFalse(WindowGroup.accepted(DisplayProbe.DEFAULT_GROUP_ID))
+        assertFalse(WindowGroup.accepted(WindowGroup.DEFAULT_GROUP_ID))
     }
 
     @Test

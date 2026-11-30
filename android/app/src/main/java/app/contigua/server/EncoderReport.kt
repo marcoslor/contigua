@@ -1,7 +1,5 @@
 package app.contigua.server
 
-import android.media.MediaCodec
-
 /**
  * What the platform encoder accepts, in the terms the Mac needs (ISS-39): the
  * alignment each axis takes, the maximum frame, and the largest pixel count it
@@ -9,9 +7,11 @@ import android.media.MediaCodec
  * so its frame is drawn one video pixel per screen pixel.
  *
  * `EncoderCapabilities` is the seam: `MediaCodecInfo.VideoCapabilities` cannot
- * be built in a JVM test, so the search below is proved against a fake.
+ * be built in a JVM test, so the search below is proved against a fake. The
+ * platform probe is `AndroidEncoderReport.probe` (app), injected into the
+ * session.
  */
-internal interface EncoderCapabilities {
+interface EncoderCapabilities {
     val maxWidth: Int
     val maxHeight: Int
     val widthAlignment: Int
@@ -19,7 +19,7 @@ internal interface EncoderCapabilities {
     fun isSizeAndRateSupported(width: Int, height: Int, fps: Double): Boolean
 }
 
-internal data class EncoderReport(
+data class EncoderReport(
     val widthAlign: Int,
     val heightAlign: Int,
     val maxWidth: Int,
@@ -36,8 +36,6 @@ internal data class EncoderReport(
     )
 
     companion object {
-        /** The stream codec whose encoder the report describes. */
-        private const val MIME = "video/avc"
         const val FPS = 60.0
 
         /**
@@ -88,30 +86,5 @@ internal data class EncoderReport(
         }
 
         private fun alignDown(value: Int, align: Int): Int = (value / align) * align
-
-        /**
-         * The codec's report for this session's encoder type. nil when no
-         * encoder can be probed; the Mac then keeps its 16 px / 2560 rule.
-         */
-        fun probe(): EncoderReport? {
-            val codec = runCatching { MediaCodec.createEncoderByType(MIME) }.getOrNull()
-                ?: return null
-            return try {
-                val caps = runCatching {
-                    codec.codecInfo.getCapabilitiesForType(MIME).videoCapabilities
-                }.getOrNull() ?: return null
-                from(object : EncoderCapabilities {
-                    override val maxWidth: Int = caps.supportedWidths.upper
-                    override val maxHeight: Int = caps.supportedHeights.upper
-                    override val widthAlignment: Int = caps.widthAlignment
-                    override val heightAlignment: Int = caps.heightAlignment
-
-                    override fun isSizeAndRateSupported(width: Int, height: Int, fps: Double): Boolean =
-                        runCatching { caps.areSizeAndRateSupported(width, height, fps) }.getOrDefault(false)
-                })
-            } finally {
-                runCatching { codec.release() }
-            }
-        }
     }
 }

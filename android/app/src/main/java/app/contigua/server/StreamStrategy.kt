@@ -171,7 +171,7 @@ data class StreamStrategy(
         }
 
         /** The live read: one system-property lookup per key, at configure. */
-        fun read(): StreamStrategy = parse { key -> Hidden.systemProperty(PREFIX + key) }
+        fun read(): StreamStrategy = parse { key -> SystemProperty.get(PREFIX + key) }
     }
 }
 

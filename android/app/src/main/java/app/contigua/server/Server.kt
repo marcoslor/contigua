@@ -61,6 +61,16 @@ class Server(
     private val markTraffic: (Socket, Int) -> Boolean = { socket, tos ->
         runCatching { socket.trafficClass = tos }.isSuccess
     },
+    /**
+     * PAIR-22: the kernel keepalive on an accepted socket. 0 on success, the
+     * kernel's errno, or [NO_DESCRIPTOR]; the platform's is `TcpKeepalive.apply`.
+     */
+    private val applyKeepalive: (Socket) -> Int = { NO_DESCRIPTOR },
+    /**
+     * R4: `TCP_NOTSENT_LOWAT` on an accepted socket, answered like [applyKeepalive];
+     * the platform's is `TcpNotSentLowat.apply`.
+     */
+    private val applyNotSentLowat: (Socket) -> Int = { NO_DESCRIPTOR },
 ) {
     private val serverSocket = ServerSocket()
     private val running = AtomicBoolean(false)
@@ -232,7 +242,7 @@ class Server(
             // PAIR-22: the kernel ends a peer that vanished without a FIN, so the
             // slot frees in seconds instead of at the retransmit give-up. A
             // failure never fails the session.
-            val keepalive = TcpKeepalive.apply(rawSocket)
+            val keepalive = applyKeepalive(rawSocket)
             log(if (keepalive == 0) "keepalive on" else "keepalive failed errno=$keepalive")
             // E-1/RRR-2: every path socket — the founder's and every join's —
             // gets the same send buffer. Without it a joined path keeps the
@@ -245,7 +255,7 @@ class Server(
             log("send buffer $sendBuffer bytes")
             // R4: keep the kernel's unsent queue at one 16 KiB chunk, so the
             // app's audio-before-video order reaches the wire.
-            val notSentLowat = TcpNotSentLowat.apply(rawSocket)
+            val notSentLowat = applyNotSentLowat(rawSocket)
             log(if (notSentLowat == 0) "notsent lowat on" else "notsent lowat failed errno=$notSentLowat")
             val peerMac = peerMacHex(socket)
             val pinned = isPinned(peerMac)
@@ -367,7 +377,8 @@ class Server(
      * other peer is closed without a reply, so a port scan learns nothing.
      */
     private fun refuseConnectionsOff(socket: Socket) {
-        val peer = runCatching { Session.TlsView.from(socket).peerFingerprint() }
+        // Only the fingerprint is read here: no exporter.
+        val peer = runCatching { Session.TlsView.from(socket) { null }.peerFingerprint() }
             .getOrDefault(ByteArray(0))
         val peerHex = if (peer.size == 32) Crypto.toHex(peer) else ""
         val pinned = peerHex.isNotEmpty() && pinnedPeerFpsProvider().any {
@@ -388,6 +399,9 @@ class Server(
 
         /** Handshake workers; a third concurrent socket is closed at once. */
         const val MAX_HANDSHAKES = 2
+
+        /** A socket option found no descriptor: it was not applied at all. */
+        const val NO_DESCRIPTOR = -1
 
         /** True when the peer closed before completing a ClientHello: an
          *  EOF/reset anywhere in the cause chain (JDK: "Remote host terminated
@@ -415,7 +429,8 @@ class Server(
 
     /** The peer's TLS fingerprint hex, or null when the socket reports none (PAIR-21). */
     private fun peerMacHex(socket: Socket): String? {
-        val peer = runCatching { Session.TlsView.from(socket).peerFingerprint() }.getOrNull()
+        // Only the fingerprint is read here: no exporter.
+        val peer = runCatching { Session.TlsView.from(socket) { null }.peerFingerprint() }.getOrNull()
         return if (peer != null && peer.size == 32) Crypto.toHex(peer) else null
     }
 

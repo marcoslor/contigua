@@ -32,7 +32,7 @@ object TcpKeepalive {
     const val USER_TIMEOUT_MS = 40_000
 
     /** No descriptor could be read: the options were not applied at all. */
-    const val NO_DESCRIPTOR = -1
+    const val NO_DESCRIPTOR = Server.NO_DESCRIPTOR
 
     // The platform's OsConstants omits these three, so their Linux tcp.h values
     // live here (IPPROTO_TCP level): TCP_KEEPIDLE, TCP_KEEPINTVL, TCP_KEEPCNT.

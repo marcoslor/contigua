@@ -42,7 +42,7 @@ object Prefs {
     )
 
     /** Where the QR expires on the phone side, matching the Mac's sheet. */
-    const val PENDING_QR_TTL_MS = 5 * 60 * 1000L
+    const val PENDING_QR_TTL_MS = QrPairing.PENDING_QR_TTL_MS
 
     data class PairedMac(
         val clientId: String,

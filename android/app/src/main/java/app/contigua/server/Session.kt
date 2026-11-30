@@ -28,10 +28,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-import app.contigua.app.Prefs.PENDING_QR_TTL_MS
+import app.contigua.app.QrPairing.PENDING_QR_TTL_MS
 import app.contigua.e2ee.KeyPin
 import app.contigua.e2ee.PairingCodeV2
-import app.contigua.e2ee.TlsExporter
 import javax.net.ssl.SSLSocket
 import java.security.cert.X509Certificate
 /**
@@ -105,7 +104,7 @@ class Session(
     private val pairCooldown: PairCooldown = PairCooldown(),
     private val selfCertProvider: () -> String = { "" },
     /**
-     * The scanned QR the app handed over (map shape as Prefs.PendingQr), or
+     * The scanned QR the app handed over (map shape as `Prefs.PendingQr`), or
      * null. The shell answers the Mac's probe with pair.qr when the connected
      * Mac's TLS fingerprint matches `macFp` (R2).
      */
@@ -167,6 +166,12 @@ class Session(
      * (docs/PROTOCOL.md "UI tree", WIN-79); null refuses it.
      */
     private val uiTree: UiTreeSource? = null,
+    /**
+     * The encoder's limits for `welcome.device.encoder` (ISS-39), probed once
+     * per session; the platform's is `AndroidEncoderReport.probe`. Null keeps
+     * the Mac on its own rule.
+     */
+    private val encoderReportProbe: () -> EncoderReport? = { null },
 ) : VideoSink, AudioSink, LiveSession {
 
     /** What the TLS layer knows about this connection (§1/§4b). */
@@ -177,8 +182,12 @@ class Session(
         val exporter: () -> ByteArray? = { null },
     ) {
         companion object {
-            /** The real view: read both from the platform SSLSocket. */
-            fun from(socket: Socket): TlsView = TlsView(
+            /**
+             * The real view: read both from the platform SSLSocket. [export]
+             * is the platform's TLS exporter (`AndroidTlsExporter` on the
+             * phone); null fails a v2 pairing closed with `pair_exporter`.
+             */
+            fun from(socket: Socket, export: (SSLSocket) -> ByteArray?): TlsView = TlsView(
                 peerFingerprint = {
                     val s = socket as? SSLSocket ?: return@TlsView ByteArray(0)
                     runCatching {
@@ -191,7 +200,7 @@ class Session(
                 },
                 exporter = {
                     val s = socket as? SSLSocket ?: return@TlsView null
-                    TlsExporter.tryExportKeyingMaterial(s)
+                    export(s)
                 },
             )
         }
@@ -1676,7 +1685,7 @@ class Session(
     }
 
     /** The encoder's limits, probed once per session (ISS-39). */
-    private val encoderReport: EncoderReport? by lazy { EncoderReport.probe() }
+    private val encoderReport: EncoderReport? by lazy { encoderReportProbe() }
 
     private fun welcomeMessage(): Map<String, Any?> {
         val d = device.info()
@@ -3367,7 +3376,9 @@ class Session(
             if (width !in 1..MediaArtRules.MAX_SIDE || height !in 1..MediaArtRules.MAX_SIDE) {
                 return dropMediaArt("size")
             }
-            val bytes = runCatching { android.util.Base64.decode(data, android.util.Base64.DEFAULT) }
+            // The MIME decoder skips characters outside the alphabet, as the
+            // platform's Base64.DEFAULT did (MediaArtBase64Test pins the parity).
+            val bytes = runCatching { Base64.getMimeDecoder().decode(data) }
                 .getOrNull() ?: return dropMediaArt("data")
             if (bytes.isEmpty() || bytes.size > MediaArtRules.MAX_BYTES) return dropMediaArt("bytes")
             message["mime"] = "image/jpeg"
