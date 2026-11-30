@@ -1,0 +1,63 @@
+{
+  "about": "Golden frames (docs/PROTOCOL.md \"Framing\", \"Paths\", \"Video rules\"). Hex is the exact big-endian wire; `payload` is the bytes after the 9-byte header. Floats are exact in IEEE-754 single, so every encoder reproduces `wire` byte for byte.",
+  "frames": [
+    {"name": "json_session", "type": "JSON", "stream": 0, "fields": {"text": "{\"t\":\"ping\",\"ts\":1}"}, "payload": "7b2274223a2270696e67222c227473223a317d", "wire": "0000001801000000007b2274223a2270696e67222c227473223a317d"},
+    {"name": "json_stream", "type": "JSON", "stream": 3, "fields": {"text": "{\"t\":\"window.opened\",\"stream\":3,\"displayId\":61,\"w\":1080,\"h\":2340,\"taskId\":214}"}, "payload": "7b2274223a2277696e646f772e6f70656e6564222c2273747265616d223a332c22646973706c61794964223a36312c2277223a313038302c2268223a323334302c227461736b4964223a3231347d", "wire": "0000005301000000037b2274223a2277696e646f772e6f70656e6564222c2273747265616d223a332c22646973706c61794964223a36312c2277223a313038302c2268223a323334302c227461736b4964223a3231347d", "note": "a JSON frame's header stream equals its message's `stream` field"},
+    {"name": "video_config_avc", "type": "VIDEO_CONFIG", "stream": 3, "fields": {"codec": 1, "width": 1280, "height": 720, "parameterSets": "0000000167640028ac0000000168ee3cb0"}, "payload": "01050002d00000000167640028ac0000000168ee3cb0", "wire": "0000001b020000000301050002d00000000167640028ac0000000168ee3cb0"},
+    {"name": "video_config_hevc", "type": "VIDEO_CONFIG", "stream": 4, "fields": {"codec": 2, "width": 1920, "height": 1080, "parameterSets": "0000000140010c010000000142010101000000014401c172"}, "payload": "02078004380000000140010c010000000142010101000000014401c172", "wire": "00000022020000000402078004380000000140010c010000000142010101000000014401c172"},
+    {"name": "video_frame_key", "type": "VIDEO_FRAME", "stream": 3, "fields": {"ptsUs": 1234567890123, "flags": 1, "accessUnit": "0000000165888400"}, "payload": "0000011f71fb04cb010000000165888400", "wire": "0000001603000000030000011f71fb04cb010000000165888400"},
+    {"name": "video_frame_delta", "type": "VIDEO_FRAME", "stream": 3, "fields": {"ptsUs": 1234567906789, "flags": 0, "accessUnit": "00000001419a2400"}, "payload": "0000011f71fb45e50000000001419a2400", "wire": "0000001603000000030000011f71fb45e50000000001419a2400"},
+    {"name": "video_chunk_single", "type": "VIDEO_CHUNK", "stream": 5, "fields": {"ptsUs": 4000000, "flags": 1, "index": 0, "count": 1, "data": "0000000165888400"}, "payload": "00000000003d090001000000010000000165888400", "wire": "0000001a060000000500000000003d090001000000010000000165888400"},
+    {"name": "audio_config_opus", "type": "AUDIO_CONFIG", "stream": 0, "fields": {"codec": 2, "sampleRate": 48000, "channels": 2, "frameMs": 20, "setup": ""}, "payload": "020000bb80020014", "wire": "0000000d0400000000020000bb80020014"},
+    {"name": "audio_config_aac", "type": "AUDIO_CONFIG", "stream": 0, "fields": {"codec": 3, "sampleRate": 48000, "channels": 2, "frameMs": 21, "setup": "1190"}, "payload": "030000bb800200151190", "wire": "0000000f0400000000030000bb800200151190"},
+    {"name": "audio_frame", "type": "AUDIO_FRAME", "stream": 0, "fields": {"ptsUs": 1234567890123, "packet": "fcfffe"}, "payload": "0000011f71fb04cbfcfffe", "wire": "0000001005000000000000011f71fb04cbfcfffe"},
+    {"name": "touch_down", "type": "TOUCH", "stream": 3, "fields": {"action": 0, "pointerId": 0, "nx": 0.5, "ny": 0.25}, "payload": "00003f0000003e800000", "wire": "0000000f100000000300003f0000003e800000"},
+    {"name": "touch_up", "type": "TOUCH", "stream": 3, "fields": {"action": 1, "pointerId": 0, "nx": 0.5, "ny": 0.25}, "payload": "01003f0000003e800000", "wire": "0000000f100000000301003f0000003e800000"},
+    {"name": "touch_move", "type": "TOUCH", "stream": 3, "fields": {"action": 2, "pointerId": 1, "nx": 1.0, "ny": 0.0}, "payload": "02013f80000000000000", "wire": "0000000f100000000302013f80000000000000"},
+    {"name": "touch_cancel", "type": "TOUCH", "stream": 3, "fields": {"action": 3, "pointerId": 1, "nx": 0.0, "ny": 1.0}, "payload": "0301000000003f800000", "wire": "0000000f10000000030301000000003f800000"},
+    {"name": "scroll", "type": "SCROLL", "stream": 3, "fields": {"nx": 0.5, "ny": 0.75, "hscroll": 0.0, "vscroll": -1.5}, "payload": "3f0000003f40000000000000bfc00000", "wire": "0000001511000000033f0000003f40000000000000bfc00000"},
+    {"name": "key_paste_down", "type": "KEY", "stream": 3, "fields": {"action": 0, "keycode": 279, "metaState": 0}, "payload": "000000011700000000", "wire": "0000000e1200000003000000011700000000"},
+    {"name": "key_shift_a_up", "type": "KEY", "stream": 3, "fields": {"action": 1, "keycode": 29, "metaState": 65}, "payload": "010000001d00000041", "wire": "0000000e1200000003010000001d00000041"},
+    {"name": "hover_enter", "type": "HOVER", "stream": 3, "fields": {"action": 0, "nx": 0.25, "ny": 0.5}, "payload": "003e8000003f000000", "wire": "0000000e1300000003003e8000003f000000"},
+    {"name": "hover_move", "type": "HOVER", "stream": 3, "fields": {"action": 1, "nx": 0.5, "ny": 0.5}, "payload": "013f0000003f000000", "wire": "0000000e1300000003013f0000003f000000"},
+    {"name": "hover_exit", "type": "HOVER", "stream": 3, "fields": {"action": 2, "nx": 0.75, "ny": 0.5}, "payload": "023f4000003f000000", "wire": "0000000e1300000003023f4000003f000000"},
+    {"name": "apk_data", "type": "APK_DATA", "stream": 7, "fields": {"data": "c0010203"}, "payload": "c0010203", "wire": "000000092000000007c0010203", "note": "a bulk frame's stream is its transfer id"},
+    {"name": "share_data", "type": "SHARE_DATA", "stream": 8, "fields": {"data": "c1010203"}, "payload": "c1010203", "wire": "000000092100000008c1010203", "note": "a bulk frame's stream is its transfer id"},
+    {"name": "drop_data", "type": "DROP_DATA", "stream": 9, "fields": {"data": "c2010203"}, "payload": "c2010203", "wire": "000000092200000009c2010203", "note": "a bulk frame's stream is its transfer id"},
+    {"name": "clip_data", "type": "CLIP_DATA", "stream": 10, "fields": {"data": "c3010203"}, "payload": "c3010203", "wire": "00000009230000000ac3010203", "note": "a bulk frame's stream is its transfer id"},
+    {"name": "fs_data", "type": "FS_DATA", "stream": 11, "fields": {"data": "c4010203"}, "payload": "c4010203", "wire": "00000009240000000bc4010203", "note": "a bulk frame's stream is its transfer id"}
+  ],
+  "reliable": [
+    {"name": "reliable_json", "seq": 7, "inner": {"type": "JSON", "stream": 0, "payload": "7b2274223a22636c69702e736574222c2274657874223a226869227d"}, "wire": "0000002e3000000000000000000000000701000000007b2274223a22636c69702e736574222c2274657874223a226869227d"},
+    {"name": "reliable_touch", "seq": 8, "inner": {"type": "TOUCH", "stream": 3, "payload": "00003f0000003e800000"}, "wire": "0000001c30000000030000000000000008100000000300003f0000003e800000"},
+    {"name": "reliable_fs_data", "seq": 9, "inner": {"type": "FS_DATA", "stream": 11, "payload": "c4010203"}, "wire": "00000016300000000b0000000000000009240000000bc4010203"}
+  ],
+  "ack": [
+    {"name": "ack_1", "ack": 1, "wire": "0000000d31000000000000000000000001"},
+    {"name": "ack_42", "ack": 42, "wire": "0000000d3100000000000000000000002a", "note": "docs/PROTOCOL.md's example bytes"},
+    {"name": "ack_4294967296", "ack": 4294967296, "wire": "0000000d31000000000000000100000000"}
+  ],
+  "videoChunking": [
+    {"name": "keyframe_in_three_fragments", "note": "maxBytes is the fragment size under test; the phone uses videoChunkMaxBytes (16 KiB) and any size up to it is valid on the wire", "stream": 6, "ptsUs": 5000000, "flags": 1, "maxBytes": 5, "accessUnit": "00000001658884000102030405", "videoFrameWire": "0000001b030000000600000000004c4b400100000001658884000102030405", "chunks": [{"index": 0, "count": 3, "data": "0000000165", "wire": "00000017060000000600000000004c4b4001000000030000000165"}, {"index": 1, "count": 3, "data": "8884000102", "wire": "00000017060000000600000000004c4b4001000100038884000102"}, {"index": 2, "count": 3, "data": "030405", "wire": "00000015060000000600000000004c4b400100020003030405"}]}
+  ],
+  "invalidFramesAbout": "Each must be refused at its `stage`: `read` by the frame reader (a session-closing length), `decodeReliable`/`decodeAck` by the paths codec, `encodeReliable` by the sender (a lossy type is never wrapped), `decodePayload` by that type's payload decoder.",
+  "invalidFrames": [
+    {"name": "len_below_header", "stage": "read", "wire": "0000000401000000", "why": "len 4 < 5 (type + stream)"},
+    {"name": "len_zero", "stage": "read", "wire": "00000000", "why": "len 0 < 5"},
+    {"name": "len_over_8mib", "stage": "read", "wire": "00800001", "why": "len 8388609 > maxFrameBytes; the receiver closes before reading a body"},
+    {"name": "reliable_stream_mismatch", "stage": "decodeReliable", "wire": "0000001c30000000010000000000000007100000000200003f0000003f000000", "why": "outer stream 1, innerStream 2"},
+    {"name": "reliable_short_wrapper", "stage": "decodeReliable", "wire": "000000113000000000000000000000000000000000", "why": "a RELIABLE payload shorter than its 13-byte wrapper"},
+    {"name": "reliable_wrapping_video_frame", "stage": "encodeReliable", "inner": {"type": "VIDEO_FRAME", "stream": 3, "payload": "0000000000000001010000000165888400"}, "why": "VIDEO_FRAME is lossy: it travels bare, never wrapped"},
+    {"name": "reliable_wrapping_hover", "stage": "encodeReliable", "inner": {"type": "HOVER", "stream": 3, "payload": "013f0000003f000000"}, "why": "HOVER is lossy: it travels bare, never wrapped"},
+    {"name": "ack_nonzero_stream", "stage": "decodeAck", "wire": "0000000d3100000001000000000000002a", "why": "an ACK's stream is 0"},
+    {"name": "ack_short_payload", "stage": "decodeAck", "wire": "0000000931000000000000002a", "why": "an ACK's len is 13 (payload 8)"},
+    {"name": "ack_long_payload", "stage": "decodeAck", "wire": "0000000e3100000000000000000000002a00", "why": "an ACK's len is 13 (payload 8)"},
+    {"name": "touch_short", "stage": "decodePayload", "type": "TOUCH", "payload": "0000", "why": "TOUCH is 10 bytes"},
+    {"name": "key_short", "stage": "decodePayload", "type": "KEY", "payload": "00000000", "why": "KEY is 9 bytes"},
+    {"name": "video_config_short", "stage": "decodePayload", "type": "VIDEO_CONFIG", "payload": "010500", "why": "VIDEO_CONFIG needs codec, width and height"},
+    {"name": "video_frame_short", "stage": "decodePayload", "type": "VIDEO_FRAME", "payload": "0000000000000001", "why": "VIDEO_FRAME needs ptsUs and flags"},
+    {"name": "audio_config_short", "stage": "decodePayload", "type": "AUDIO_CONFIG", "payload": "0200", "why": "AUDIO_CONFIG needs codec, sampleRate, channels and frameMs"},
+    {"name": "video_chunk_index_past_count", "stage": "decodePayload", "type": "VIDEO_CHUNK", "payload": "0000000000000001000002000200", "why": "index must be below count"},
+    {"name": "video_chunk_zero_count", "stage": "decodePayload", "type": "VIDEO_CHUNK", "payload": "0000000000000001000000000000", "why": "count is at least 1"}
+  ]
+}

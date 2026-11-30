@@ -4004,7 +4004,8 @@ class Session(object):
             sys.stderr.flush()
             self.phone.events.drop(drop_id, [{"name": drop["name"], "size": got}],
                                    False, "too_many_bytes")
-            self._send({"t": "drop.result", "id": drop_id, "ok": False, "code": "too_many_bytes",
+            # docs/PROTOCOL.md "Drop Mac → phone": more bytes fail the drop.
+            self._send({"t": "drop.result", "id": drop_id, "ok": False, "code": "failed",
                         "message": "more bytes than announced"})
             return
         if DROP_FAKE_DOWNSIZE in payload:

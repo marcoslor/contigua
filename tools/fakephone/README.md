@@ -62,6 +62,16 @@ returns an errno instead of failing:
 python3.11 tools/fakephone/test_notsent_lowat.py   # prints OK, exit 0
 ```
 
+The shared wire contract (`protocol/schema.json` and the golden corpus in
+`protocol/vectors/`, which K1 and K2 check too) has its own: `proto.py` and
+`paths.py` must carry the schema's constants and reproduce every golden frame
+byte for byte, and every `t` and error code `fakephone.py` speaks must be
+registered. It needs no TLS, so any Python 3.9+ runs it:
+
+```sh
+python3 tools/fakephone/test_protocol_vectors.py   # prints OK, exit 0
+```
+
 It starts `fakephone` on an ephemeral port (`--no-mdns --auto-allow`), pairs with
 `deckctl`, runs `apps`, `icon`, `open`, `resize-test`, `input-test`,
 `pause-test`, `latency`, checks that a second simultaneous session is rejected
