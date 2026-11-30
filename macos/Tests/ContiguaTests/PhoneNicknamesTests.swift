@@ -7,17 +7,10 @@ import XCTest
 @testable import Contigua
 
 final class PhoneNicknamesTests: XCTestCase {
-    private let suite = "app.contigua.tests.nicknames"
     private var defaults: UserDefaults!
 
     override func setUpWithError() throws {
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
-        super.tearDown()
+        defaults = makeIsolatedDefaults("nicknames")
     }
 
     private var store: RememberedPhones { RememberedPhones(defaults: defaults) }

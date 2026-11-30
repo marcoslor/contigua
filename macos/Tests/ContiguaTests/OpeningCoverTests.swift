@@ -188,9 +188,7 @@ final class OpeningCoverTests: XCTestCase {
 @MainActor
 final class FirstFrameNoteTests: XCTestCase {
     private func makeManager() -> WindowManager {
-        let name = "app.contigua.tests.firstframe.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("firstframe")
         let session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1), knownDeviceId: nil,
                               clientId: "test-client", pinStore: PhonePinStoreV2())
         return WindowManager(session: session, defaults: defaults)

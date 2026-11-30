@@ -8,9 +8,7 @@ import XCTest
 
 final class WindowDensityStorageTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {
-        let name = "app.contigua.tests.density.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("density")
         return defaults
     }
 
@@ -112,9 +110,7 @@ final class DensityWindowTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "app.contigua.tests.density.windows.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("density-windows")
         return defaults
     }
 

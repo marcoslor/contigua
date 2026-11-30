@@ -8,15 +8,6 @@ import XCTest
 @testable import Contigua
 
 final class ProfileTests: XCTestCase {
-    private let testName = "unit-profile-test"
-
-    override func tearDown() {
-        if let profile = Profile(name: testName), let suite = profile.defaultsSuiteName {
-            profile.defaults.removePersistentDomain(forName: suite)
-        }
-        super.tearDown()
-    }
-
     // MARK: Default profile is unchanged
 
     func testDefaultProfileKeepsTodaysStorage() {
@@ -46,7 +37,7 @@ final class ProfileTests: XCTestCase {
     }
 
     func testNamedProfileDefaultsDoNotLeakIntoStandardDefaults() throws {
-        let profile = try XCTUnwrap(Profile(name: testName))
+        let profile = try makeIsolatedProfile(prefix: "unit-profile")
         let key = "profileTestMarker"
         profile.defaults.set("written", forKey: key)
         XCTAssertEqual(profile.defaults.string(forKey: key), "written")
@@ -60,7 +51,7 @@ final class ProfileTests: XCTestCase {
     }
 
     func testClientIdIsStablePerProfile() throws {
-        let profile = try XCTUnwrap(Profile(name: testName))
+        let profile = try makeIsolatedProfile(prefix: "unit-profile")
         profile.defaults.removeObject(forKey: "clientId")
         let first = ClientIdentity.clientId(in: profile)
         XCTAssertEqual(ClientIdentity.clientId(in: profile), first)

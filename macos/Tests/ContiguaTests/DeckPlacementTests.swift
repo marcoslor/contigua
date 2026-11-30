@@ -76,9 +76,7 @@ final class DeckPlacementTests: XCTestCase {
     /// The store is four numbers, per profile. Anything else is no frame at all,
     /// so a stale value opens the default instead of a broken window.
     func testTheStoredFrameRoundTripsAndGarbageIsNoFrame() {
-        let name = "deck-placement-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("deck-placement")
         XCTAssertNil(DeckPlacement.saved(in: defaults))
         let frame = CGRect(x: 120, y: 240, width: 1000, height: 770)
         DeckPlacement.save(frame, in: defaults)

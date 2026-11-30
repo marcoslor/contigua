@@ -24,12 +24,11 @@ final class MCPWindowStateTests: XCTestCase {
     @MainActor
     func testALinkWindowReadsOpeningUntilItsFirstFrame_MCP21() throws {
         _ = NSApplication.shared
-        let profile = Profile(name: "unit-mcpstate-\(UUID().uuidString.prefix(8).lowercased())")!
+        let profile = TestDefaults.profile(prefix: "unit-mcpstate")!
         let controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         defer {
             controller.shutdown()
-            if let suite = profile.defaultsSuiteName { profile.defaults.removePersistentDomain(forName: suite) }
-            try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+            TestDefaults.remove(profile)
         }
 
         let stream = try IntentsBridge.openLinkWindow("https://example.com", controller: controller)

@@ -43,9 +43,7 @@ final class StreamChromeWindowTests: XCTestCase {
     }
 
     private func makeManager() -> WindowManager {
-        let name = "app.contigua.tests.chrome.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("chrome")
         // These tests exercise Compact: AppKit's own title bar over the stream.
         defaults.set(WindowStyle.compact.rawValue,
                      forKey: WindowStyleStore.key(forPackage: "com.example.app"))
@@ -481,9 +479,7 @@ final class StreamChromeWindowTests: XCTestCase {
 
 final class StreamChromeStyleTests: XCTestCase {
     private func makeManager(choose: WindowStyle? = nil) -> WindowManager {
-        let name = "app.contigua.tests.chrome.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("chrome")
         if let choose {
             defaults.set(choose.rawValue, forKey: WindowStyleStore.key(forPackage: "com.example.app"))
         }
@@ -873,9 +869,7 @@ final class StreamChromeStyleTests: XCTestCase {
     }
 
     func testAnUnknownStoredStyleOpensFramed() throws {
-        let name = "app.contigua.tests.chrome.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("chrome")
         defaults.set("framed", forKey: WindowStyleStore.key(forPackage: "com.example.app"))
         let pins = PhonePinStoreV2()
         let manager = WindowManager(session: Session(endpoint: .hostPort(host: "127.0.0.1", port: 1),
@@ -910,10 +904,8 @@ final class StreamMenuTests: XCTestCase {
     private var manager: WindowManager?
 
     func testTheViewMenuFollowsTheKeyStreamWindow() {
-        let name = "app.contigua.tests.menu.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
+        let defaults = makeIsolatedDefaults("menu")
         addTeardownBlock {
-            UserDefaults().removePersistentDomain(forName: name)
             StreamMenuState.shared.handle(.reset)
         }
         let session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1), knownDeviceId: nil,
@@ -939,10 +931,8 @@ final class StreamMenuTests: XCTestCase {
     /// in a second window behind the Deck cannot reach the menu, and the key
     /// window's own change can.
     func testAWindowBehindTheKeyWindowCannotChangeTheMenu() {
-        let name = "app.contigua.tests.menu.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
+        let defaults = makeIsolatedDefaults("menu")
         addTeardownBlock {
-            UserDefaults().removePersistentDomain(forName: name)
             StreamMenuState.shared.handle(.reset)
         }
         let session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1), knownDeviceId: nil,

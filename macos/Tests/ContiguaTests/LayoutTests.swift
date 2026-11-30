@@ -11,25 +11,14 @@ import XCTest
 @MainActor
 final class LayoutTests: XCTestCase {
     private var profile: Profile!
-    private var support: URL!
     private var controller: ConnectionController!
 
     override func setUp() async throws {
-        let suffix = UUID().uuidString.lowercased().prefix(8)
-        guard let profile = Profile(name: "layout-test-\(suffix)") else {
-            XCTFail("bad test profile name")
-            return
-        }
+        let profile = try makeIsolatedProfile(prefix: "layout-test")
         self.profile = profile
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        support = base.appendingPathComponent(profile.supportDirectoryName, isDirectory: true)
         controller = ConnectionController(options: LaunchOptions(), profile: profile)
     }
 
-    override func tearDown() async throws {
-        profile?.defaults.removePersistentDomain(forName: profile.defaultsSuiteName!)
-        if let support { try? FileManager.default.removeItem(at: support) }
-    }
 
     private var smallestScreen: CGSize {
         let screen = NFRTestLimits.shared.smallestScreen

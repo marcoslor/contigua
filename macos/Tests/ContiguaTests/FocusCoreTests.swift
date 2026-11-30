@@ -91,9 +91,7 @@ final class FocusCoreTests: XCTestCase {
     // MARK: Store
 
     func testStoreRoundTrip() {
-        let suite = "focus-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeIsolatedDefaults("focus-tests")
         let store = FocusStore(defaults: defaults)
         XCTAssertEqual(store.load(), FocusFilterValues())
 

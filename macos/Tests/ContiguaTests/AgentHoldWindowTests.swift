@@ -11,9 +11,7 @@ final class AgentHoldWindowTests: XCTestCase {
     private var manager: WindowManager?
 
     private func makeController() -> AppWindowController {
-        let name = "app.contigua.tests.agenthold.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("agenthold")
         let session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1), knownDeviceId: nil,
                               clientId: "test-client")
         let manager = WindowManager(session: session, defaults: defaults)

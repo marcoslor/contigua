@@ -36,18 +36,7 @@ final class SettingsLayoutTests: XCTestCase {
     /// the cap, and the tab's rows live in a scroll view (they are reachable
     /// when the content is taller than what shows).
     func testSettingsFitsAndScrollsAt1280x800() throws {
-        let suffix = UUID().uuidString.lowercased().prefix(8)
-        let name = "settings-test-\(suffix)"
-        guard let profile = Profile(name: name) else {
-            XCTFail("bad test profile name")
-            return
-        }
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let folder = base.appendingPathComponent(profile.supportDirectoryName, isDirectory: true)
-        addTeardownBlock {
-            profile.defaults.removePersistentDomain(forName: profile.defaultsSuiteName!)
-            try? FileManager.default.removeItem(at: folder)
-        }
+        let profile = try makeIsolatedProfile(prefix: "settings-test")
         let controller = ConnectionController(options: LaunchOptions(), profile: profile)
         // The reported state: a few app overrides, so General lists them (the
         // rows below "Default window density" that were cut off).

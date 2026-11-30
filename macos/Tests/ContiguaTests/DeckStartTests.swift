@@ -197,10 +197,7 @@ final class DeckStartTests: XCTestCase {
 
     /// The pins survive a relaunch (they are defaults) and belong to one phone.
     func testPinsSurviveARelaunchAndArePerPhone() throws {
-        let suite = "app.contigua.tests.deckpins"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = makeIsolatedDefaults("deckpins")
 
         DeckPinStore.save(DeckPins(["a", "b"]), deviceId: "phone-a", to: defaults)
         XCTAssertEqual(DeckPinStore.load(deviceId: "phone-a", from: defaults).pkgs, ["a", "b"],

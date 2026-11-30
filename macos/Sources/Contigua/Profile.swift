@@ -19,13 +19,24 @@ struct Profile: Equatable {
 
     let name: String
 
-    private init(validatedName: String) { name = validatedName }
+    /// Where this profile's defaults file lives instead of ~/Library/Preferences;
+    /// nil for every profile the app runs under. The unit tests set it so a
+    /// test profile's plist goes to a temp folder the test removes: cfprefsd
+    /// writes an emptied ~/Library/Preferences domain back after the process
+    /// exits, so removing the domain there left a file behind on every run.
+    let defaultsFolder: URL?
+
+    private init(validatedName: String) {
+        name = validatedName
+        defaultsFolder = nil
+    }
 
     /// nil when the name cannot be used in a defaults suite or a folder name:
     /// lowercase letters, digits and `-`, 1–32 chars.
-    init?(name: String) {
+    init?(name: String, defaultsFolder: URL? = nil) {
         guard Self.isValidName(name) else { return nil }
         self.name = name
+        self.defaultsFolder = defaultsFolder
     }
 
     static func isValidName(_ name: String) -> Bool {
@@ -51,11 +62,20 @@ struct Profile: Equatable {
     /// Name of the UserDefaults suite; nil means the standard defaults.
     var defaultsSuiteName: String? { isDefault ? nil : "\(Self.bundleId).\(name)" }
 
+    /// The name the defaults are opened with: the suite name, or with a
+    /// `defaultsFolder` an absolute path in it (a path-named suite's plist is
+    /// written at that path).
+    var defaultsDomain: String? {
+        guard let suite = defaultsSuiteName else { return nil }
+        guard let defaultsFolder else { return suite }
+        return defaultsFolder.appendingPathComponent(suite, isDirectory: false).path
+    }
+
     var defaults: UserDefaults {
         // The suite name always has a suffix, so it is never the app's own
         // bundle id (for which UserDefaults(suiteName:) returns nil).
-        guard let suite = defaultsSuiteName else { return .standard }
-        return UserDefaults(suiteName: suite)!
+        guard let domain = defaultsDomain else { return .standard }
+        return UserDefaults(suiteName: domain)!
     }
 
     /// Prefixed to CoreSpotlight domain and item identifiers, so one profile's

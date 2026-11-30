@@ -147,9 +147,7 @@ final class ControlIntentTests: XCTestCase {
     // MARK: The memory
 
     func testStoreRoundTripPerPhone() {
-        let suite = "control-intent-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeIsolatedDefaults("control-intent-tests")
         let store = ControlIntentStore(defaults: defaults, control: .dnd)
 
         XCTAssertNil(store.load(deviceId: "phone-a"))
@@ -170,9 +168,7 @@ final class ControlIntentTests: XCTestCase {
     }
 
     func testStoreIgnoresAnEmptyDeviceId() {
-        let suite = "control-intent-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeIsolatedDefaults("control-intent-tests")
         let store = ControlIntentStore(defaults: defaults, control: .dnd)
         store.save(.applied("priority"), deviceId: "")
         XCTAssertNil(store.load(deviceId: ""))

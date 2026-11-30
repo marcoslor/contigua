@@ -43,9 +43,7 @@ final class SecondaryClickTests: XCTestCase {
     }
 
     func testLongPressIsTheDefaultSetting() {
-        let name = "app.contigua.tests.secondary.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("secondary")
         XCTAssertEqual(SecondaryClick.stored(in: defaults), .longPress)
         defaults.set(SecondaryClick.back.rawValue, forKey: SecondaryClick.key)
         XCTAssertEqual(SecondaryClick.stored(in: defaults), .back)

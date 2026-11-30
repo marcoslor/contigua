@@ -8,9 +8,7 @@ import XCTest
 
 final class WindowStyleStorageTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {
-        let name = "app.contigua.tests.style.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("style")
         return defaults
     }
 
@@ -244,9 +242,7 @@ final class WindowStyleSizeTests: XCTestCase {
 
 final class RevealDelayTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {
-        let name = "app.contigua.tests.reveal.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("reveal")
         return defaults
     }
 

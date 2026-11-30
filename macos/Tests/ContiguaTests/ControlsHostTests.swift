@@ -13,7 +13,7 @@ final class ControlsHostTests: XCTestCase {
     private let phone = PhoneRef(id: "aaa", name: "Pixel 9", model: "Pixel 9")
 
     override func setUp() async throws {
-        profile = Profile(name: "unit-controls-\(UUID().uuidString.prefix(8).lowercased())")!
+        profile = TestDefaults.profile(prefix: "unit-controls")!
         controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("controls-host-\(UUID().uuidString)", isDirectory: true)
@@ -21,10 +21,7 @@ final class ControlsHostTests: XCTestCase {
 
     override func tearDown() async throws {
         controller.shutdown()
-        if let suite = profile.defaultsSuiteName {
-            profile.defaults.removePersistentDomain(forName: suite)
-        }
-        try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+        TestDefaults.remove(profile)
         try? FileManager.default.removeItem(at: directory)
     }
 

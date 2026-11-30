@@ -65,7 +65,7 @@ final class FilesDomainControllerTests: XCTestCase {
     private var controller: FilesDomainController!
 
     override func setUp() async throws {
-        profile = Profile(name: "ftest")!
+        profile = try makeIsolatedProfile(prefix: "ftest")
         FilesDomainSetting.write(false, in: profile.defaults)
         // These tests model the current build: its bundle carries the extension
         // (the test runner's does not).

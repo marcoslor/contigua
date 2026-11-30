@@ -150,9 +150,7 @@ final class IntentsCoreTests: XCTestCase {
     }
 
     func testBatteryMemoryRoundTripsAndIgnoresImpossibleLevels() throws {
-        let suite = "app.contigua.test.intents-battery-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeIsolatedDefaults("intents-battery")
         let memory = BatteryMemory(defaults: defaults)
         let at = Date(timeIntervalSince1970: 1_000)
         memory.record(deviceId: "pixel", level: 42, charging: true, at: at)

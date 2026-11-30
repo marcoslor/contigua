@@ -13,7 +13,7 @@ final class PairCooldownTests: XCTestCase {
     private var profile: Profile!
 
     override func setUp() async throws {
-        profile = Profile(name: "unit-cooldown-\(UUID().uuidString.prefix(8).lowercased())")!
+        profile = TestDefaults.profile(prefix: "unit-cooldown")!
         controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         controller.connectTimeout = 0.4
         controller.pairingTimeout = 30
@@ -25,8 +25,7 @@ final class PairCooldownTests: XCTestCase {
     override func tearDown() async throws {
         controller.shutdown()
         server.stop()
-        if let suite = profile.defaultsSuiteName { profile.defaults.removePersistentDomain(forName: suite) }
-        try? FileManager.default.removeItem(at: profile.supportDirectoryUrl)
+        TestDefaults.remove(profile)
     }
 
     private func spin(until condition: () -> Bool, timeout: TimeInterval = 5) -> Bool {

@@ -52,9 +52,7 @@ final class DeckIconSizeTests: XCTestCase {
     /// 125 % ("make less dense the default"). Named through the constant; the
     /// percentage is pinned by the menu's own title below.
     func testAFreshProfileShowsTheDefaultIconSize() {
-        let name = "deckzoom-fresh-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("deckzoom-fresh")
         XCTAssertEqual(DeckZoom.stored(in: defaults), DeckZoom.defaultValue,
                        "a profile with no stored choice is the default")
         XCTAssertEqual(MenuModel.iconSizeTitle(DeckZoom.defaultValue), "125 %")
@@ -63,9 +61,7 @@ final class DeckIconSizeTests: XCTestCase {
     /// [DECK-6] A stored choice is kept, an explicit 100 % included: the new
     /// default is not a migration.
     func testAStoredChoiceIsKept() {
-        let name = "deckzoom-stored-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("deckzoom-stored")
         defaults.set(1.0, forKey: DeckZoom.key)
         XCTAssertEqual(DeckZoom.stored(in: defaults), 1.0)
         defaults.set(0.75, forKey: DeckZoom.key)

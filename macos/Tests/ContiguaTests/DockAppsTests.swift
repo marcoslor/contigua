@@ -398,9 +398,7 @@ final class DockAppsTests: XCTestCase {
     }
 
     func testSaveAllSettingIsPerPhoneAndOffByDefault() {
-        let suite = "savealltests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeIsolatedDefaults("savealltests")
         XCTAssertFalse(SaveAllShortcutsSetting.read(from: defaults, deviceId: "d1"))
         SaveAllShortcutsSetting.write(true, for: "d1", to: defaults)
         XCTAssertTrue(SaveAllShortcutsSetting.read(from: defaults, deviceId: "d1"))
@@ -555,9 +553,7 @@ final class DockAppsTests: XCTestCase {
     }
 
     func testDockAutoSettingIsOnUntilTurnedOff() {
-        let suite = "dockautotests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeIsolatedDefaults("dockautotests")
         XCTAssertTrue(DockAutoSetting.isEnabled(in: defaults))
         defaults.set(false, forKey: DockAutoSetting.key)
         XCTAssertFalse(DockAutoSetting.isEnabled(in: defaults))

@@ -13,9 +13,7 @@ import XCTest
 @MainActor
 final class StreamWindowWatchdogTests: XCTestCase {
     private func makeManager() -> WindowManager {
-        let name = "app.contigua.tests.watchdog.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let defaults = makeIsolatedDefaults("watchdog")
         let session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1), knownDeviceId: nil,
                               clientId: "test-client")
         return WindowManager(session: session, defaults: defaults)

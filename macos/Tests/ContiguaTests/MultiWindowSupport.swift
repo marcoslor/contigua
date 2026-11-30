@@ -11,8 +11,7 @@ import XCTest
 final class MultiWindowFixture {
     let manager: WindowManager
     let session: Session
-    private let defaultsName: String
-    private let defaults: UserDefaults
+    private let isolated: IsolatedDefaults
 
     static let chrome = AppInfo(json: ["pkg": "com.android.chrome", "label": "Chrome",
                                        "activity": "com.android.chrome/com.android.chrome.Main",
@@ -22,11 +21,10 @@ final class MultiWindowFixture {
 
     init(apps: [AppInfo] = [MultiWindowFixture.chrome, MultiWindowFixture.settings],
          phoneId: String = MultiWindowFixture.deviceId, phoneName: String = "Pixel 9") {
-        defaultsName = "app.contigua.tests.multiwin.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsName)!
+        isolated = IsolatedDefaults("multiwin")
         session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1),
                           knownDeviceId: nil, clientId: "test-client")
-        manager = WindowManager(session: session, defaults: defaults)
+        manager = WindowManager(session: session, defaults: isolated.defaults)
         manager.appsByPkg = Dictionary(apps.map { ($0.pkg, $0) }, uniquingKeysWith: { first, _ in first })
         manager.phone = PhoneInfo(device: ["id": phoneId, "name": phoneName, "model": "Pixel 9",
                                            "sdk": 36, "screen": ["w": 1080, "h": 2340, "dpi": 420],
@@ -35,7 +33,7 @@ final class MultiWindowFixture {
     }
 
     deinit {
-        UserDefaults().removePersistentDomain(forName: defaultsName)
+        isolated.remove()
     }
 
     /// An app window in the state a check needs; `label` is the task's label
