@@ -4,7 +4,8 @@ One row per living surface spec. `docs/specs/<surface>.md` is the requirement ta
 prefix is the ID space its checks name (`DECK-12`, `WIN-5`). Files are the main owners, not
 every file; checks are the cheapest proof, run per [CONTRIBUTING.md](CONTRIBUTING.md). Mac
 files are under `macos/Sources/Contigua/`; Android files under
-`android/app/src/main/java/app/contigua/`.
+`android/core/src/main/java/app/contigua/` (pure Kotlin/JVM) or
+`android/app/src/main/java/app/contigua/` (the platform's side).
 
 | Surface | Spec & Prefix | Mac files | Android files | Checks |
 |---|---|---|---|---|
@@ -27,8 +28,8 @@ files are under `macos/Sources/Contigua/`; Android files under
 | Spotlight & intents | [spotlight.md](specs/spotlight.md) `SPOT` | `Spotlight.swift`, `Intents.swift`, `IntentsCore.swift`, `IntentsBridge.swift` | `server/ShellPackages.kt` | K2 `SpotlightTests`, `IntentsCoreTests`; e2e `spotlight`, `intents`, `shortcuts` |
 | Transport | [transport.md](specs/transport.md) `PATH` / `DIRECT` | `Session.swift`, `Link.swift`, `PathLayer.swift`, `PathsCore.swift`, `PathsMachines.swift`, `PathStart.swift`, `Discovery.swift`, `DirectConnect.swift`, `Protocol.swift` | `server/Server.kt`, `server/Session.kt`, `server/PathHub.kt`, `server/PathSession.kt`, `server/PathRanking.kt`, `server/LinkPolicy.kt`, `app/NsdAdvertiser.kt`, `server/ConnectionGate.kt` | K2 `SessionLifecycleTests`, `HandshakeMachineTests`, `PathSessionTests`, `PathSwitchTests`; K1 `SessionTest`, `PathHubTest`, `PathSwitchTest`; e2e `tls`, `pathstart`, `pathkill`, `pathswitch`, `pathrejoin`, `direct` |
 
-Each K1/K2 name is a test class in `android/app/src/test/` or
-`macos/Tests/ContiguaTests/`; an `e2e` name is a check in
+Each K1/K2 name is a test class in `android/core/src/test/`,
+`android/app/src/test/` or `macos/Tests/ContiguaTests/`; an `e2e` name is a check in
 `macos/scripts/check-e2e.sh` (`macos/scripts/e2e-checks.sh` is the list).
 
 ## Where the contract lives

@@ -38,6 +38,8 @@ SPEC_EXCLUDE = {"README.md", "TEMPLATE.md", "CONVENTIONS.md"}
 TEST_GLOBS = (
     "macos/Tests/**/*.swift",
     "android/app/src/test/**/*.kt",
+    "android/core/src/test/**/*.kt",
+    "android/core/src/testFixtures/**/*.kt",
     "macos/scripts/**/*.sh",
     "tools/**/*.py",
     "tools/**/*.sh",

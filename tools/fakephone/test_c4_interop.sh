@@ -1,5 +1,5 @@
 #!/bin/bash
-# C4: the phone's real Session (Kotlin, `:app:c4Harness`) against deckctl.py,
+# C4: the phone's real Session (Kotlin, `:core:c4Harness`) against deckctl.py,
 # so the two ends of docs/PROTOCOL.md cannot drift apart unnoticed.
 #
 # Starts the harness, then over TLS 1.3: pairs (the harness approves), lists
@@ -54,7 +54,7 @@ ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x480:rate=30 -t 3 \
 note "harness: build and start (up to ${START_TIMEOUT}s)"
 set -m
 # shellcheck disable=SC2086 # GRADLE is a command line, split on purpose.
-$GRADLE :app:c4Harness "-Pc4args=--h264 $WORK/c4.h264" >"$WORK/harness.out" 2>"$WORK/harness.err" &
+$GRADLE :core:c4Harness "-Pc4args=--h264 $WORK/c4.h264" >"$WORK/harness.out" 2>"$WORK/harness.err" &
 HARNESS_PID=$!
 set +m
 PORT=""

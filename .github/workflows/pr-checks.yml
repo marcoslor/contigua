@@ -92,7 +92,7 @@ jobs:
 
           # The single blocking rule: code changed, description left blank.
           if [ -z "$(tr -d '[:space:]' < "$body")" ]; then
-            if git diff --name-only "$range" | grep -Eq '^(macos/Sources/|android/app/src/main/)'; then
+            if git diff --name-only "$range" | grep -Eq '^(macos/Sources/|android/(app|core)/src/main/)'; then
               echo "::error::This PR changes app code but has an empty description."
               exit 1
             fi

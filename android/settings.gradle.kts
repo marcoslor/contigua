@@ -15,4 +15,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "contigua"
+include(":core")
 include(":app")

@@ -33,9 +33,9 @@ tools-test:
     bash tools/emulator/preflight-test.sh
     python3 tools/test_phone_install_check.py
 
-# K1: Android build and unit tests.
+# K1: Android build and unit tests (:core:test is the pure JVM part).
 k1:
-    cd android && ./gradlew -q :app:assembleDebug :app:testDebugUnitTest
+    cd android && ./gradlew -q :core:test :app:assembleDebug :app:testDebugUnitTest
 
 # K1 lint.
 k1-lint:

@@ -173,7 +173,7 @@ if [ "$MODE" = check ]; then
     APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
     [ -f "$APK" ] || cfail "no debug APK at $APK (build it first)"
     if [ -f "$APK" ]; then
-        stale="$(find "$ROOT/android/app/src/main" -type f -newer "$APK" -print -quit 2>/dev/null)"
+        stale="$(find "$ROOT/android/app/src/main" "$ROOT/android/core/src/main" -type f -newer "$APK" -print -quit 2>/dev/null)"
         [ -z "$stale" ] || cfail "the APK is older than $stale (rebuild :app:assembleDebug)"
     fi
     if [ -n "${PD_OVERRUN_MAIN_APK:-}" ]; then
