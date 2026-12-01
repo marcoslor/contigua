@@ -3,15 +3,46 @@
 All notable changes are listed here, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The version follows [SemVer](https://semver.org/), 0.x, and lives in `VERSION`.
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-01)
 
 ### Downloads
 
 - Both halves ship as files on the [Releases](https://github.com/marcoslor/contigua/releases) page: the signed Android `.apk` and a drag-and-drop `Contigua-<VERSION>.dmg` for the Mac, with `SHA256SUMS.txt`. The Mac app is ad-hoc signed, so the first launch needs **Open Anyway** and keeps its Local Network permission only after the five-second local re-sign; both are in [docs/TRY-IT.md](docs/TRY-IT.md#download-and-local-signing).
 
-### Agents
+### Agents (MCP)
 
 - An MCP server in the Mac app lets an AI agent see and drive phone app windows: open apps, read the screen's UI tree, tap, type, swipe and take screenshots. It is off until you switch it on in Settings › Automation.
+- A window's screen as an accessibility tree, with stable refs an agent can tap by, a text-only view, find, and a count of what it doesn't show.
+- Every action answers in one shape: it settles, observes, and says what changed. A `wait` tool waits on a clock, on text appearing, or for the screen to settle, so an agent needs no hand-rolled sleeps.
+- Screenshots are taken after the call and say how fresh they are.
+- Typing goes through the phone's input, never its clipboard, so a copied image survives and non-ASCII text types correctly.
+- Windows say who opened them and why they closed; `phone_status` says what "locked" means and what is in front.
+
+### Privacy and diagnostics
+
+- **Export Diagnostics…** in the Mac's Help menu and in the phone app's ⋮ menu saves a redacted text report: versions, health, recent state changes and redacted logs. It never carries text, names, paths or keys, and nothing is sent anywhere; you choose where it goes.
+
+### Settings
+
+- Settings › General shows what this copy of Contigua can do. Features its signature or build can't offer (Control Center controls, Phone as a Mac camera, phone files in Finder) stay visible, dimmed, with the reason and a link to how to sign or build it.
+
+### Windows
+
+- The traffic lights stay put while a window opens, and the opening cover no longer shows controls.
+- The title is centred in the space between the traffic lights and the controls.
+
+### Reliability
+
+- Phones whose Shizuku runs as root now work: the phone service hands its work to a child at the shell user (uid 2000).
+- The Mac no longer hangs or crashes when the audio output device changes during playback.
+- A pairing in progress is no longer interrupted by a scheduled reconnect, and a session waiting for a path goes live on the first one that answers.
+
+### Under the hood
+
+- The protocol, pairing and session logic now live in pure modules, `android/core` and the Mac's `ContiguaCore`, whose tests build and run without the apps.
+- Golden protocol vectors shared by the Kotlin, Swift and Python ends pin the wire format.
+
+The wire protocol is still at version 4.
 
 ## 0.1.0 (2026-11-14)
 
