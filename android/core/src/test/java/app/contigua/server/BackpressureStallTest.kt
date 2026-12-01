@@ -74,6 +74,13 @@ class BackpressureStallTest {
                 clipboard = platform,
                 packages = null,
                 now = { clock++ },
+                // The stream clock stands still (#163): the queue's encoder-rate
+                // meter sees the three frames at one instant, so the 32-byte cap
+                // below decides the drop. On the real clock, a 50 ms pause across
+                // the three frames (the first delta's policy read alone spawns a
+                // failed `getprop` per switch on a plain JVM) measured a rate
+                // whose 250 ms budget fit all three, and nothing dropped.
+                monoUs = { STREAM_CLOCK_US },
                 log = {},
                 handshakeTimeoutMs = 3_000,
                 pairDecisionTimeoutMs = 5_000,
@@ -164,5 +171,10 @@ class BackpressureStallTest {
             runCatching { share.join(2_000) }
         }
         assertEquals("still here", msg["text"])
+    }
+
+    private companion object {
+        /** Any fixed instant: only its standing still matters. */
+        const val STREAM_CLOCK_US = 5_000_000L
     }
 }

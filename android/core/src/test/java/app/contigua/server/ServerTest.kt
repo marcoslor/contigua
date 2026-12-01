@@ -20,6 +20,14 @@ class ServerTest {
         return pathJson(frame)
     }
 
+    /** The next `pong`; any other frame on the path is passed over. */
+    private fun readPong(reader: FrameReader): Map<String, Any?> {
+        while (true) {
+            val m = readJson(reader)
+            if (m["t"] == "pong") return m
+        }
+    }
+
     private fun gather(sink: MutableList<Map<String, Any?>>, reader: FrameReader): Map<String, Any?> {
         while (true) {
             val m = readJson(reader)
@@ -403,17 +411,23 @@ class ServerTest {
                     assertEquals("busy", error["code"])
                 }
 
-                val started = System.nanoTime()
+                var elapsedMs = 0L
                 client(port, macA, phoneIdentity).use { again ->
+                    // PAIR-21 bounds the hand-over, from the hello to the
+                    // welcome; the TLS handshake before it is not part of it
+                    // (a loaded CI runner once spent 2081 ms on both: #163).
+                    (again as javax.net.ssl.SSLSocket).startHandshake()
                     val reader = FrameReader(again.getInputStream())
+                    val started = System.nanoTime()
                     again.getOutputStream().write(
                         Frames.encodeJson(0, Json.encode(mapOf("t" to "hello", "v" to 4, "path" to "a1b2c3d4", "clientId" to "c1", "name" to "MacBook"))),
                     )
                     again.getOutputStream().flush()
                     assertEquals("welcome", readJson(reader)["t"])
+                    elapsedMs = (System.nanoTime() - started) / 1_000_000
                 }
-                val elapsedMs = (System.nanoTime() - started) / 1_000_000
-                assertTrue("the same Mac waited ${elapsedMs}ms to be adopted", elapsedMs < 2_000)
+                assertTrue("the same Mac waited ${elapsedMs}ms to be adopted",
+                           elapsedMs < SessionDropper.HANDOFF_WAIT_MS)
                 assertTrue("the supersede left no line", logs.contains("session superseded"))
             }
         } finally {
@@ -480,9 +494,12 @@ class ServerTest {
                     third.close()
 
                     // PATH-3: the first path was not superseded by the join.
+                    // D-1 pings every path once a second one joins, so a
+                    // `path.ping` (ts = the session clock) can be queued on
+                    // this path ahead of the reply; wait for the pong (#163).
                     first.getOutputStream().write(Frames.encodeJson(0, Json.encode(mapOf("t" to "ping", "ts" to 6))))
                     first.getOutputStream().flush()
-                    assertEquals(6L, gather(mutableListOf(), firstReader)["ts"])
+                    assertEquals(6L, readPong(firstReader)["ts"])
                     // PATH-8: the Mac's marker moves the phone's sending path;
                     // the next reply goes out on the joined path.
                     second.getOutputStream().write(Frames.encodeJson(0, Json.encode(mapOf(

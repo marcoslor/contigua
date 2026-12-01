@@ -41,6 +41,12 @@ class SessionTest {
     @Volatile private var taskChecks = 0
     private var acceptThread: Thread? = null
     private var clock = 1_000L
+    /**
+     * The session's stream clock (`monoUs`). Null runs it on the real
+     * monotonic clock; a test that needs the queue's rate meters to see one
+     * instant sets a value (#163).
+     */
+    @Volatile private var frozenMonoUs: Long? = null
 
     @Before
     fun setUp() {
@@ -97,6 +103,7 @@ class SessionTest {
                 packages = null,
                 taskMove = taskMove,
                 now = { clock++ },
+                monoUs = { frozenMonoUs ?: (System.nanoTime() / 1_000) },
                 log = {},
                 handshakeTimeoutMs = 3_000,
                 pairDecisionTimeoutMs = pairDecisionTimeoutMs,
@@ -1271,6 +1278,14 @@ class SessionTest {
         addAndAuthenticate()
         send(mapOf("t" to "window.open", "stream" to 1, "w" to 640, "h" to 480, "dpi" to 160, "mode" to "phone"))
         readUntil("window.opened")
+        // The stream clock stands still from here (#163). The queue notes the
+        // frame on its encoder-rate meter, then reads the stream's policy (on
+        // a plain JVM, one failed `getprop` spawn per switch), then asks the
+        // meter for a rate. On the real clock a pause of 50 ms or more between
+        // the two made this one frame a measured rate whose 250 ms budget held
+        // it, and nothing dropped. Frozen, the meter has no span, so the budget
+        // is the 256 KiB default this test is about.
+        frozenMonoUs = System.nanoTime() / 1_000
         // One frame bigger than the ~250 ms delta budget: the queue drops it and
         // tells the display to lower the stream's bitrate.
         session!!.onFrame(1, 0, false, ByteArray(SendQueue.DEFAULT_MAX_DELTA_BYTES + 1))
