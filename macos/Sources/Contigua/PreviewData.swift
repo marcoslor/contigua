@@ -2,6 +2,7 @@
 // staged against a fake phone). Never used on a normal launch.
 
 import AppKit
+import ContiguaCore
 
 enum PreviewData {
     private static let names = ["Camera", "Chrome", "Gallery", "Gmail", "Maps", "Messages", "Phone",

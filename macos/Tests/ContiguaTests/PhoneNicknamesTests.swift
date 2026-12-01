@@ -5,6 +5,7 @@
 import Network
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class PhoneNicknamesTests: XCTestCase {
     private var defaults: UserDefaults!

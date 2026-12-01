@@ -45,6 +45,10 @@ k1-lint:
 k2:
     cd macos && swift build && swift test
 
+# K2, core only: ContiguaCore's tests; a core edit rebuilds only the core.
+k2-core:
+    cd macos && swift test --filter ContiguaCoreTests
+
 # The non-functional gate (docs/NFR.md).
 nfr:
     macos/scripts/nfr.sh

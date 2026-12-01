@@ -14,6 +14,7 @@
 // `phone.dnd` / `media.command`, not the action being called.
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 @MainActor

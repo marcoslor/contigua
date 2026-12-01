@@ -11,6 +11,7 @@
 // values onto the items the rules name.
 
 import AppKit
+import ContiguaCore
 
 enum MenuMarks {
     /// A menu's item, as far as the rules care: its title, whether it is a

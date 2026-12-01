@@ -4,6 +4,7 @@
 // `DockApps` object does the file system, LaunchServices and the shim messages.
 
 import AppKit
+import ContiguaCore
 import CryptoKit
 import ImageIO
 import UniformTypeIdentifiers

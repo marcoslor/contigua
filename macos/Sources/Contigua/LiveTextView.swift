@@ -9,6 +9,7 @@
 // on the normal path; nothing here logs text, pixels or file names.
 
 import AppKit
+import ContiguaCore
 import CoreImage
 import CoreVideo
 import ImageIO

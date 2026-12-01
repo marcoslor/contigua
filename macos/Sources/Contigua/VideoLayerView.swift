@@ -5,6 +5,7 @@
 
 import AVFoundation
 import AppKit
+import ContiguaCore
 
 final class VideoLayerView: NSView {
     /// Created on the first VIDEO_CONFIG, not at open: a window that never

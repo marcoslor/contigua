@@ -10,6 +10,7 @@ import NIO
 import NIOSSL
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class TlsV2Tests: XCTestCase {
     private var group: MultiThreadedEventLoopGroup!

@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 /// A window and phone the runner drives: it records what was sent, and holds
 /// each settle until the test releases it.

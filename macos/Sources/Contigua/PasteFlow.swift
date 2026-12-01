@@ -4,6 +4,7 @@
 // are the existing glass pill component with one button.
 
 import AppKit
+import ContiguaCore
 import Foundation
 
 enum PastePhase: Equatable {

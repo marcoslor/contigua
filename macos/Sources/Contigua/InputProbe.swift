@@ -4,6 +4,7 @@
 // answer. The machine is pure and clock-injected so every transition is a K2
 // check; the decoder and the continuations are the view's.
 
+import ContiguaCore
 import CoreImage
 import CoreVideo
 import Foundation

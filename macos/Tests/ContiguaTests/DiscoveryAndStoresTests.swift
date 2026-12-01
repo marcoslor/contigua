@@ -4,6 +4,7 @@
 import Network
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class DiscoveryCoalesceTests: XCTestCase {
     private func candidate(_ name: String, id: String?, rank: Int = 0, version: String? = "1",

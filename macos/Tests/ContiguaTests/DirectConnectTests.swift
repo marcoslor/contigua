@@ -4,6 +4,7 @@
 import Network
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class DirectConnectTests: XCTestCase {
     private var defaults: UserDefaults!

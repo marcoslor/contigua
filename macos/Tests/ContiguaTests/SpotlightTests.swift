@@ -4,6 +4,7 @@
 import CoreSpotlight
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 private final class SpyIndex: SearchIndexing {
     /// Set to make the index call come back as refused.

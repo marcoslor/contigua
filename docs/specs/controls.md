@@ -52,7 +52,7 @@ control, and it follows CTRL-5 and CTRL-6.
 
 ## States and events
 
-### The control intent machine (`macos/Sources/Contigua/ControlIntent.swift`)
+### The control intent machine (`macos/Sources/ContiguaCore/ControlIntent.swift`)
 
 One machine per control per phone, stored in the profile's defaults keyed by the
 phone's device id. States:

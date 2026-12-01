@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class MCPWindowLedgerTests: XCTestCase {
     private let c1 = MCPClientID(1)

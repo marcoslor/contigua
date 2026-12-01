@@ -7,6 +7,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 @MainActor
 final class RailEmphasisTests: XCTestCase {

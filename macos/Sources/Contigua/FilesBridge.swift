@@ -12,6 +12,7 @@
 // is logged with a name, a path or a byte value: op names, counts, lengths and
 // codes only (design §4).
 
+import ContiguaCore
 import Foundation
 import os
 

@@ -64,7 +64,7 @@ Priority note: PAIR-1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14 and 30–35 are P1 —
 
 ## States and events
 
-Pairing is one machine on the Mac (`LinkMachine`, `macOS/Sources/Contigua/Link.swift`; its table is in design/mac-redesign.md §4.3) with a pairing sub-state (`Pairing`), and one on the phone (`Session`'s pairing phase, `PairCooldown`). The Mac's `resume` value is where a cancelled pairing goes back to.
+Pairing is one machine on the Mac (`LinkMachine`, `macOS/Sources/ContiguaCore/Link.swift`; its table is in design/mac-redesign.md §4.3) with a pairing sub-state (`Pairing`), and one on the phone (`Session`'s pairing phase, `PairCooldown`). The Mac's `resume` value is where a cancelled pairing goes back to.
 
 | State | Event | Result |
 |---|---|---|

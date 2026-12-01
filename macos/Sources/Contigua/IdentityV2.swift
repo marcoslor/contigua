@@ -8,6 +8,7 @@
 //
 // v2 stores live beside the v1 ones and are NOT wired yet (phase-2 step 3+).
 
+import ContiguaCore
 import CryptoKit
 import Foundation
 import SwiftUI

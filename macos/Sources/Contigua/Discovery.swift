@@ -1,6 +1,7 @@
 // Bonjour discovery of `_contigua._tcp.` phones via NWBrowser. TXT records
 // carry v/id/name/model (docs/PROTOCOL.md).
 
+import ContiguaCore
 import Foundation
 import Network
 

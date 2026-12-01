@@ -8,6 +8,7 @@
 // Nothing here opens a socket or starts a timer: the controller performs the
 // returned actions, so every rule is unit-tested with a fake clock.
 
+import ContiguaCore
 import Foundation
 import Observation
 

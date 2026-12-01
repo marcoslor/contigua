@@ -6,6 +6,7 @@
 // Settings › "Show phone files in Finder" (FilesDomainController.swift).
 
 import AppKit
+import ContiguaCore
 @preconcurrency import FileProvider
 import Foundation
 

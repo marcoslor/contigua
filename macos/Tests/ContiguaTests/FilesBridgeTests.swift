@@ -10,6 +10,7 @@
 import Foundation
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 private final class BridgeTestClient {
     let fd: Int32

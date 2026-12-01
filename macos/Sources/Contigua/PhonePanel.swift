@@ -12,6 +12,7 @@
 // the hosting view's key-view proxies, which follow this view's focus order.
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 /// The panel's content as a value: the controller's connection, media, DND and
@@ -317,7 +318,7 @@ struct PhoneControlsActions {
 /// a phone that no longer trusts this Mac, whose connections switch is off, or
 /// that cannot be found. Never a code, never a transient line.
 enum PhonePanelNotice {
-    static func banner(for link: Link,
+    static func banner(for link: ContiguaCore.Link,
                        naming: (PhoneRef) -> String = \.name,
                        lastSeen: Date? = nil) -> Banner? {
         switch link {
@@ -333,7 +334,7 @@ extension PhoneControlsState.Connection {
     /// The panel's connection. A live session with no usable path is not
     /// Connected: it says Reconnecting at once and Offline after the windows'
     /// 15 s, while the session itself keeps its 30 s grace (PATH-6/PATH-17).
-    static func resolve(link: Link, pathsDown: Bool, pathsOffline: Bool) -> Self {
+    static func resolve(link: ContiguaCore.Link, pathsDown: Bool, pathsOffline: Bool) -> Self {
         switch link {
         case .online: return pathsDown ? (pathsOffline ? .offline : .reconnecting) : .online
         case .connecting, .pairing: return .connecting

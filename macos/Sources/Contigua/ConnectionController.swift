@@ -8,6 +8,7 @@
 // - A remembered phone is reconnected silently; the UI shows a chip, not a screen.
 
 import AppKit
+import ContiguaCore
 import UniformTypeIdentifiers
 import Observation
 

@@ -4,6 +4,7 @@
 // item and the hidden e2e hooks.
 
 import AppIntents
+import ContiguaCore
 import Foundation
 
 /// The filter's "Allow" picker.

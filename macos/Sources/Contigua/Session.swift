@@ -5,6 +5,7 @@
 // Everything the rest of the app sees is a `SessionEvent` delivered on the
 // main queue; video frames included (the display layer hops to its own queue).
 
+import ContiguaCore
 import CryptoKit
 import Foundation
 import Network
@@ -12,15 +13,6 @@ import NIO
 import NIOCore
 import NIOSSL
 import NIOPosix
-
-enum SessionState: Equatable {
-    case idle
-    case connecting
-    case handshaking
-    case ready
-    case failed(String)
-    case closed
-}
 
 /// How the display's content got there (`window.opened` `started`, used by
 /// `task.continue`; docs/design/handoff.md).
@@ -48,14 +40,6 @@ struct LanPathProvider: PathProvider {
     let endpoint: Session.Endpoint?
     let kind = PathKind.lan
     let availability = PathAvailability.ready
-}
-
-/// `state.lockSource` (PROTOCOL.md, MCP-31): which phone source gave `locked`.
-enum PhoneLockSource: String, Equatable {
-    case keyguardListener = "keyguard_listener"
-    case broadcast
-    case appRelay = "app_relay"
-    case initialRead = "initial_read"
 }
 
 struct PhoneInfo: Equatable {
@@ -88,41 +72,6 @@ struct PhoneInfo: Equatable {
         battery = (device["battery"] as? NSNumber)?.intValue
         charging = (device["charging"] as? NSNumber)?.boolValue
         encoder = EncoderSpec(json: device["encoder"])
-    }
-}
-
-struct AppInfo: Equatable {
-    var pkg: String
-    var label: String
-    var activity: String?
-    /// Whether the phone can run a second instance of the app (WIN-24): the
-    /// launcher declares it and the platform allows another task. A phone that
-    /// says nothing counts as "one window at a time".
-    var multi = false
-
-    init?(json: [String: Any]) {
-        guard let pkg = json["pkg"] as? String else { return nil }
-        self.pkg = pkg
-        label = json["label"] as? String ?? pkg
-        activity = json["activity"] as? String
-        multi = json["multi"] as? Bool ?? false
-    }
-
-    /// The identity a list entry is drawn and chosen by. A package can be
-    /// launchable through more than one activity (a dual-messenger clone, a
-    /// second launcher entry), and two entries with the same package gave the
-    /// grid two equal ids: SwiftUI then draws neither of them, which is the
-    /// person's empty slot. Launches already go by the activity, so it is the
-    /// key here too.
-    var id: String { activity ?? pkg }
-
-    /// The words under the tile. A phone can send a blank label, or none at all
-    /// (the decoder then carries the package as the label); the cell must still
-    /// say what it opens, so the package's last part stands in for a dotted id.
-    var displayLabel: String {
-        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.isEmpty || trimmed == pkg else { return trimmed }
-        return pkg.split(separator: ".").last.map(String.init) ?? pkg
     }
 }
 
@@ -475,7 +424,7 @@ final class Session {
     private var closedStreams = ClosedStreams()
     private let closedStreamsLock = NSLock()
 
-    enum PairingPolicy { case never, allowed, probe }
+    typealias PairingPolicy = SessionPairingPolicy
     var pairingPolicy: PairingPolicy = .allowed
 
     private(set) var state: SessionState = .idle
@@ -1638,7 +1587,7 @@ final class Session {
                 phoneErrorCode = "pair_commit"
                 fail("pair_commit"); return
             }
-            let expected = PairingCodeV2.commit(Np: np, phoneFp: phoneFp, macFp: macFp)
+            let expected = PairingCodeV2.commit(np: np, phoneFp: phoneFp, macFp: macFp)
             guard expected == commit else {
                 Log.session.error("pair commit mismatch: the reveal rehash differs")
                 phoneErrorCode = "pair_commit"
@@ -1649,7 +1598,7 @@ final class Session {
                 Log.session.error("no exporter on a pairing session")
                 fail("tls"); return
             }
-            let code = PairingCodeV2.code(exporter: Data(exporter), macFp: macFp, phoneFp: phoneFp, Nm: nm, Np: np)
+            let code = PairingCodeV2.code(exporter: Data(exporter), macFp: macFp, phoneFp: phoneFp, nm: nm, np: np)
             let codeHex = PairingCodeV2.codeHex(code)
             armPairingDeadline()
             // sec L-1: the code is a secret for its 120 s window; the log

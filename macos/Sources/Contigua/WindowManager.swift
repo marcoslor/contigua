@@ -2,6 +2,7 @@
 // One Mac window per stream; several app windows can be open at once.
 
 import AppKit
+import ContiguaCore
 
 final class WindowManager {
     private(set) var session: Session

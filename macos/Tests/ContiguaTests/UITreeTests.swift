@@ -5,6 +5,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class UITreeTests: XCTestCase {
 

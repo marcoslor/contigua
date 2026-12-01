@@ -1,6 +1,7 @@
 // The "Show phone files in Finder" surface: the Deck's one-time System Settings
 // prompt and the Settings row (docs/design/files.md §1 "Product consequence").
 
+import ContiguaCore
 import SwiftUI
 
 /// The Deck line for the one-time switch: a new domain stays user-disabled

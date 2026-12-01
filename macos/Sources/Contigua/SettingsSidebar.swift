@@ -7,6 +7,7 @@
 // never in a section heading.
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 /// One selectable sidebar row.

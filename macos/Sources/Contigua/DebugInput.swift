@@ -100,6 +100,7 @@
 // NX/NY are video-space coordinates in 0...1 with a top-left origin.
 
 import AppKit
+import ContiguaCore
 import UniformTypeIdentifiers
 
 struct NormalizedPoint: Equatable {

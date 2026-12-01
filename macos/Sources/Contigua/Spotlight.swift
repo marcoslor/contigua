@@ -8,6 +8,7 @@
 // and a change replaces the phone's whole domain so no stale title survives.
 
 import AppKit
+import ContiguaCore
 import CoreSpotlight
 import os
 import UniformTypeIdentifiers

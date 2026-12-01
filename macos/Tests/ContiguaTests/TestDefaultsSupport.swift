@@ -16,6 +16,7 @@
 import Foundation
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 enum TestDefaults {
     /// Every folder this file makes starts with this, under the temp folder;

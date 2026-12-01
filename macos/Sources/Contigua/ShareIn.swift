@@ -4,6 +4,7 @@
 // only http/https links are ever opened, everything else becomes text.
 
 import AppKit
+import ContiguaCore
 import CryptoKit
 import Foundation
 import UserNotifications

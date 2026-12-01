@@ -3,6 +3,7 @@
 // window chrome (StreamChrome.swift).
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 /// A stream window whose zoom the app can run itself. AppKit's zoom animation
@@ -2292,12 +2293,5 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         case .resetDensity:
             resetDensity()
         }
-    }
-}
-
-extension Double {
-    func rounded(toPlaces places: Int) -> Double {
-        let factor = pow(10.0, Double(places))
-        return (self * factor).rounded() / factor
     }
 }

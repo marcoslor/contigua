@@ -5,6 +5,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class MenuSnapshotTests: XCTestCase {
     private func stream(style: WindowStyle = .compact, showTouches: Bool = true,

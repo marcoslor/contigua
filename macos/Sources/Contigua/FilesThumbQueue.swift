@@ -8,6 +8,7 @@
 // returned actions. The queue itself is only the FIFO and the slot count; a
 // finished request starts the next one.
 
+import ContiguaCore
 import Foundation
 
 /// The bytes a thumbnail request answered with.

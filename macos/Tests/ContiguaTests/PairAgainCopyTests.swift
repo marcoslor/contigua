@@ -6,6 +6,7 @@
 import Foundation
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class PairAgainCopyTests: XCTestCase {
     private let phone = PhoneRef(id: "aaa", name: "Pixel 9", model: "Pixel 9")
@@ -36,15 +37,19 @@ final class PairAgainCopyTests: XCTestCase {
     /// literals live in `PairAgainCopy` alone, so a new surface cannot start a
     /// third spelling.
     func testNoMacSourceCarriesItsOwnPairAgainLiteral() throws {
-        let sources = URL(fileURLWithPath: #filePath)
+        let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("Sources/Contigua", isDirectory: true)
-        let files = try FileManager.default.contentsOfDirectory(at: sources,
-                                                                includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "swift" }
-        XCTAssertFalse(files.isEmpty, "no Mac sources found at \(sources.path)")
+        var files: [URL] = []
+        for folder in ["Sources/Contigua", "Sources/ContiguaCore"] {
+            let sources = root.appendingPathComponent(folder, isDirectory: true)
+            let found = try FileManager.default.contentsOfDirectory(at: sources,
+                                                                    includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "swift" }
+            XCTAssertFalse(found.isEmpty, "no Mac sources found at \(sources.path)")
+            files += found
+        }
         for file in files where file.lastPathComponent != "Link.swift" {
             let text = try String(contentsOf: file, encoding: .utf8)
             let code = Self.withoutComments(text)

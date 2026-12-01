@@ -1,5 +1,6 @@
 // ui_tree (docs/design/mcp.md, MCP-70, WIN-79).
 
+import ContiguaCore
 import Foundation
 
 extension MCPToolHost {

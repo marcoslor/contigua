@@ -16,6 +16,7 @@
 // in an open menu are still written onto the items by MenuMarks.
 
 import AppKit
+import ContiguaCore
 import Observation
 
 // MARK: - The snapshot

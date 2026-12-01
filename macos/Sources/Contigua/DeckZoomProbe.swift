@@ -16,6 +16,7 @@
 // write one JSON object.
 
 import AppKit
+import ContiguaCore
 import QuartzCore
 
 @MainActor

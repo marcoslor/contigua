@@ -5,6 +5,7 @@
 // them whole, so a value cannot outlive the window it described (MENU-4,
 // MENU-6, MENU-9).
 
+import ContiguaCore
 import CoreGraphics
 import Observation
 

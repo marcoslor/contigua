@@ -5,6 +5,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class ScrollDragTests: XCTestCase {
     /// 400 x 800 pt video, cursor in the middle.

@@ -4,6 +4,7 @@
 // log, and saves the report where the person chooses. Nothing is sent anywhere.
 
 import AppKit
+import ContiguaCore
 import Foundation
 import OSLog
 import UniformTypeIdentifiers

@@ -5,6 +5,7 @@
 // are pure (DeckPlacement), the same pattern Settings uses (SET-WIN-09).
 
 import AppKit
+import ContiguaCore
 import SwiftUI
 
 struct DeckWindowFrame: NSViewRepresentable {

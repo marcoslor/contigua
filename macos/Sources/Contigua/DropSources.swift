@@ -4,6 +4,7 @@
 // wins, and a download is only attempted when nothing richer is on the drag.
 
 import AppKit
+import ContiguaCore
 import Foundation
 import UniformTypeIdentifiers
 

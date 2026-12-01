@@ -8,6 +8,7 @@
 // control's DND counts as "set by the Mac" for the phone's restore rule.
 
 import AppKit
+import ContiguaCore
 import Foundation
 import WidgetKit
 

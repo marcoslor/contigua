@@ -13,6 +13,7 @@
 // "dialog":"Pixel: 72 % 14 min ago"} or {"intent":"…","ok":false,
 // "error":"not_connected","message":"Your phone isn't connected."}.
 
+import ContiguaCore
 import Foundation
 
 enum DebugIntent: Equatable {

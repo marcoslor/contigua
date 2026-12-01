@@ -4,6 +4,7 @@
 // phone's settle and the tree read after it (PhoneReadQueue), and one answer
 // with no `ok`.
 
+import ContiguaCore
 import Foundation
 
 extension MCPToolHost {

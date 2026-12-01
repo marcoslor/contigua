@@ -5,6 +5,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 @MainActor
 final class AppWindowMenuTests: XCTestCase {

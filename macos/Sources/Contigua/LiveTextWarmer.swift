@@ -10,6 +10,7 @@
 // content, and only the fact that the model answered is recorded.
 
 import AppKit
+import ContiguaCore
 import CoreGraphics
 import Foundation
 import VisionKit

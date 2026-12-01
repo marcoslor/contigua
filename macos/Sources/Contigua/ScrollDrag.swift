@@ -11,6 +11,7 @@
 // computes its velocity from: nothing here delays, merges or reorders them.
 
 import AppKit
+import ContiguaCore
 
 /// What one NSEvent scroll wheel event carries, without the NSEvent.
 struct ScrollSample: Equatable {

@@ -5,6 +5,7 @@
 // says how fresh it is and what state the window is in.
 
 import AVFoundation
+import ContiguaCore
 import CoreVideo
 import Foundation
 

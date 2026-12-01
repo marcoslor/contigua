@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class TrustLossTests: XCTestCase {
     private let phone = PhoneRef(id: "aaa", name: "Pixel 9", model: "Pixel 9")

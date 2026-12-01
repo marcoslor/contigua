@@ -7,6 +7,7 @@
 import Foundation
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class ProtocolVectorsTests: XCTestCase {
     // MARK: - Loading
@@ -22,6 +23,14 @@ final class ProtocolVectorsTests: XCTestCase {
 
     private func source(_ path: String) throws -> String {
         try String(contentsOf: Self.repoRoot.appendingPathComponent(path), encoding: .utf8)
+    }
+
+    /// A Mac source by file name: the app's folder (Sources/Contigua), else
+    /// the pure core's (Sources/ContiguaCore). A name in neither throws.
+    private func macSource(_ name: String) throws -> String {
+        let app = "macos/Sources/Contigua/\(name)"
+        let exists = FileManager.default.fileExists(atPath: Self.repoRoot.appendingPathComponent(app).path)
+        return try source(exists ? app : "macos/Sources/ContiguaCore/\(name)")
     }
 
     private func objects(_ value: Any?) throws -> [[String: Any]] {
@@ -533,16 +542,16 @@ final class ProtocolVectorsTests: XCTestCase {
         let retired = try strings(schema["retired"])
         XCTAssertEqual(Session.sessionErrorCodes, codes["closesSession"])
 
-        let failure = try source("macos/Sources/Contigua/ConnectionFailure.swift")
+        let failure = try macSource("ConnectionFailure.swift")
         let caseLines = failure.split(separator: "\n").filter { $0.contains("case \"") }.joined(separator: "\n")
         let named = try captures("\"([a-z][a-z_]*)\"", in: caseLines)
         XCTAssertGreaterThan(named.count, 10)
         XCTAssertEqual(named.subtracting(codes["sessionError"] ?? []), [])
 
-        let session = try source("macos/Sources/Contigua/Session.swift")
+        let session = try macSource("Session.swift")
         var sent = try captures("\"t\": \"([^\"]+)\"", in: session)
         for file in ["PathLayer.swift", "NotifyClick.swift", "NowPlaying.swift"] {
-            sent.formUnion(try captures("\"t\": \"([^\"]+)\"", in: try source("macos/Sources/Contigua/\(file)")))
+            sent.formUnion(try captures("\"t\": \"([^\"]+)\"", in: try macSource(file)))
         }
         XCTAssertGreaterThan(sent.count, 50)
         for t in sent {

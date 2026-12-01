@@ -18,11 +18,17 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-asn1.git", from: "1.0.0"),
     ],
     targets: [
+        // The pure core (docs/ARCHITECTURE.md "Repo layout"): the wire codec,
+        // the state machines, the MCP and UI-tree logic and the policy types.
+        // Foundation-level imports only (no AppKit, SwiftUI, media frameworks
+        // or NIO), so its tests build and run without the app.
+        .target(name: "ContiguaCore", path: "Sources/ContiguaCore"),
         // The app is a single executable target so its wiring (AppKit views,
         // windows, session) can be exercised directly by the test target.
         .executableTarget(
             name: "Contigua",
             dependencies: [
+                "ContiguaCore",
                 .product(name: "NIO", package: "swift-nio"),
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio"),
@@ -36,10 +42,11 @@ let package = Package(
             // define for an e2e bundle (sec L-6).
             swiftSettings: [.define("PD_TEST_HOOKS", .when(configuration: .debug))]
         ),
+        .testTarget(name: "ContiguaCoreTests", dependencies: ["ContiguaCore"], path: "Tests/ContiguaCoreTests"),
         // IconReferenceTests reads its fixtures through #filePath, so they are
         // test data on disk, not bundle resources: exclude them from SwiftPM's
         // resource scan instead of copying them into the test bundle.
-        .testTarget(name: "ContiguaTests", dependencies: ["Contigua"], path: "Tests/ContiguaTests",
+        .testTarget(name: "ContiguaTests", dependencies: ["Contigua", "ContiguaCore"], path: "Tests/ContiguaTests",
                     exclude: ["IconReferences"]),
     ]
 )

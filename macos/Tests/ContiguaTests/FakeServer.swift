@@ -12,6 +12,7 @@ import NIO
 import NIOSSL
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class FakeServer {
     final class Connection: @unchecked Sendable, Equatable {
@@ -361,7 +362,7 @@ final class FakeV2PhoneBrain {
             let code = PairingCodeV2.code(exporter: Data(exporter),
                                           macFp: Data(hexString: connection.macFingerprintHex) ?? Data(),
                                           phoneFp: Data(hexString: phoneFingerprintHex) ?? Data(),
-                                          Nm: nm, Np: np)
+                                          nm: nm, np: np)
             self.lock.lock()
             self.codeByConnection[connection.id] = code
             self.lock.unlock()
@@ -381,10 +382,10 @@ final class FakeV2PhoneBrain {
         if self.badCommit {
             // A commitment over materials that cannot match the reveal: the
             // Mac's rehash must catch it (§4 pair_commit).
-            let wrong = PairingCodeV2.commit(Np: Data(count: 16), phoneFp: phoneFp, macFp: macFp)
+            let wrong = PairingCodeV2.commit(np: Data(count: 16), phoneFp: phoneFp, macFp: macFp)
             return PairingCodeV2.hex(wrong)
         }
-        return PairingCodeV2.hex(PairingCodeV2.commit(Np: np, phoneFp: phoneFp, macFp: macFp))
+        return PairingCodeV2.hex(PairingCodeV2.commit(np: np, phoneFp: phoneFp, macFp: macFp))
     }
 
     /// Allow (the person tapped): pair.ok with both pins, then welcome.

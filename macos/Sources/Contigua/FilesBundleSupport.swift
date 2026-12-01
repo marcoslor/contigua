@@ -7,6 +7,7 @@
 // Finder when it has no signature at all, or while App Translocation runs it
 // from a read-only quarantine copy; an ad-hoc signature is enough (#305).
 
+import ContiguaCore
 import Foundation
 
 /// Whether this copy can serve Finder files, and if not, the one reason.

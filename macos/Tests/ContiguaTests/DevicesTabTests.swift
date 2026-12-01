@@ -1,5 +1,6 @@
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 /// The phone rows' pure half (docs/specs/settings.md): presence, the row a
 /// sidebar entry draws, and the muted-apps list.

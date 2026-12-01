@@ -4,6 +4,7 @@
 // in the app inserts an AppKit item into a SwiftUI menu: SwiftUI rebuilds those
 // menus, and an inserted item is dropped when it does.
 
+import ContiguaCore
 import Foundation
 
 enum MenuModel {

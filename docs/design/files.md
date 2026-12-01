@@ -60,7 +60,7 @@ fetches and local changes. That is exactly the feature we were asked for.
   (Apple says app groups on macOS do not require a provisioning profile; see
   forums/thread/672554). The identifier would be `group.app.contigua.mac.files`
   (`group.app.contigua.mac.files.<profile>` for a non-default profile, mirroring
-  `Profile.supportDirectoryName`, `macos/Sources/Contigua/Profile.swift:62`).
+  `Profile.supportDirectoryName`, `macos/Sources/ContiguaCore/Profile.swift:87`).
   If a profile-less ad-hoc signature refuses the group container, the fallback is a
   `com.apple.security.temporary-exception.files.home-relative-path.read-only` on
   `~/Library/Application Support/Contigua[-<profile>]/` for the extension — an ad-hoc

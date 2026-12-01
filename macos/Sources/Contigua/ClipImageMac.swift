@@ -4,6 +4,7 @@
 // the ClipboardSync's (so the echo rule applies there, not here).
 
 import AppKit
+import ContiguaCore
 import CryptoKit
 import Foundation
 

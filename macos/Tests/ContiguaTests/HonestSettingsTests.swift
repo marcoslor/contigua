@@ -8,6 +8,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 @MainActor
 final class HonestSettingsTests: XCTestCase {
@@ -25,8 +26,15 @@ final class HonestSettingsTests: XCTestCase {
             .appendingPathComponent("Sources/Contigua", isDirectory: true)
     }
 
+    /// A source by name: the app's folder, else the pure core's
+    /// (Sources/ContiguaCore). A name in neither throws.
     private func source(_ name: String) throws -> String {
-        try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
+        let app = sources.appendingPathComponent(name)
+        let core = sources.deletingLastPathComponent()
+            .appendingPathComponent("ContiguaCore", isDirectory: true)
+            .appendingPathComponent(name)
+        let url = FileManager.default.fileExists(atPath: app.path) ? app : core
+        return try String(contentsOf: url, encoding: .utf8)
     }
 
     /// The build variants are the pure support predicate's inputs: a bundle

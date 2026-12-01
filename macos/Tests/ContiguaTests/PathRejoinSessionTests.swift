@@ -8,6 +8,7 @@
 import CryptoKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class PathRejoinSessionTests: XCTestCase {
     private var macIdentity: (identity: DeviceIdentityV2, privateKey: P256.Signing.PrivateKey)!
