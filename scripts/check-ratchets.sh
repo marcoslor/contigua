@@ -6,7 +6,7 @@
 #      prints TIGHTEN so the next change can record it with --update-baseline.
 #   2. docs/specs/*.md requirement rows whose ID no test cites never exceed the
 #      recorded `max_uncited_rows`.
-#   3. A new XCTSkip( or @Ignore in macos/Tests or android/app/src/test carries
+#   3. A new XCTSkip( or @Ignore in macos/Tests or an Android test (app or core) carries
 #      an issue id (#123) on its line or the line before (R-SKIP-1), so a
 #      quarantined test always has an owner.
 #
@@ -262,7 +262,8 @@ def parse_diff(text):
 
 def is_quarantine_file(path):
     return ((path.startswith("macos/Tests/") and path.endswith(".swift"))
-            or (path.startswith("android/app/src/test/") and path.endswith(".kt")))
+            or (path.startswith(("android/app/src/test/", "android/core/src/test/",
+                                 "android/core/src/testFixtures/")) and path.endswith(".kt")))
 
 
 def added_lines(base):
