@@ -4,6 +4,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaCore
 
 final class DiagnosticsTests: XCTestCase {
     // Synthetic personal values: none of these may reach a report.

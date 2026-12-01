@@ -15,7 +15,7 @@ import Foundation
 
 // MARK: - Tokens
 
-enum DiagnosticsToken {
+public enum DiagnosticsToken {
     /// What a single value may be: a closed token such as `offline(busy)` or
     /// `bind_failed/RemoteException`, a version such as `26.1.0`, or a count —
     /// no spaces or quotes, and nothing the redactor would scrub. Callers pass
@@ -24,7 +24,7 @@ enum DiagnosticsToken {
 
     /// The value itself when it is token-shaped and carries nothing the
     /// redactor would scrub, else `<redacted>`.
-    static func clean(_ value: String) -> String {
+    public static func clean(_ value: String) -> String {
         let range = NSRange(value.startIndex..., in: value)
         guard let allowed, allowed.firstMatch(in: value, range: range) != nil,
               DiagnosticsRedactor.redact(value) == value
@@ -36,40 +36,56 @@ enum DiagnosticsToken {
 // MARK: - The transition ring
 
 /// One state-machine step: closed tokens only (the R4 link log's shape).
-struct DiagnosticsEntry: Equatable, Sendable {
+public struct DiagnosticsEntry: Equatable, Sendable {
     /// Milliseconds since this process started recording.
-    var elapsedMs: Int64
-    var machine: String
-    var from: String
-    var event: String
-    var to: String
-    var token: String?
+    public var elapsedMs: Int64
+    public var machine: String
+    public var from: String
+    public var event: String
+    public var to: String
+    public var token: String?
 
     /// One line, the same for the same entry: `+1234ms link connecting --welcome--> online`.
-    var line: String {
+    public var line: String {
         var out = "+\(elapsedMs)ms \(DiagnosticsToken.clean(machine)) \(DiagnosticsToken.clean(from))"
             + " --\(DiagnosticsToken.clean(event))--> \(DiagnosticsToken.clean(to))"
         if let token { out += " [\(DiagnosticsToken.clean(token))]" }
         return out
     }
+
+    public init(
+        elapsedMs: Int64,
+        machine: String,
+        from: String,
+        event: String,
+        to: String,
+        token: String? = nil
+    ) {
+        self.elapsedMs = elapsedMs
+        self.machine = machine
+        self.from = from
+        self.event = event
+        self.to = to
+        self.token = token
+    }
 }
 
 /// The last `capacity` transitions, oldest first; a full ring drops its oldest.
-struct DiagnosticsRingBuffer: Equatable, Sendable {
-    static let defaultCapacity = 200
+public struct DiagnosticsRingBuffer: Equatable, Sendable {
+    public static let defaultCapacity = 200
 
-    let capacity: Int
+    public let capacity: Int
     private var storage: [DiagnosticsEntry] = []
     private var head = 0
     /// Every entry ever recorded, so the report can say how many fell out.
-    private(set) var recorded = 0
+    public private(set) var recorded = 0
 
-    init(capacity: Int = DiagnosticsRingBuffer.defaultCapacity) {
+    public init(capacity: Int = DiagnosticsRingBuffer.defaultCapacity) {
         self.capacity = max(1, capacity)
         storage.reserveCapacity(self.capacity)
     }
 
-    mutating func record(_ entry: DiagnosticsEntry) {
+    public mutating func record(_ entry: DiagnosticsEntry) {
         recorded += 1
         if storage.count < capacity {
             storage.append(entry)
@@ -80,12 +96,12 @@ struct DiagnosticsRingBuffer: Equatable, Sendable {
     }
 
     /// Oldest first.
-    var entries: [DiagnosticsEntry] {
+    public var entries: [DiagnosticsEntry] {
         Array(storage[head...] + storage[..<head])
     }
 
-    var count: Int { storage.count }
-    var dropped: Int { recorded - storage.count }
+    public var count: Int { storage.count }
+    public var dropped: Int { recorded - storage.count }
 }
 
 // MARK: - The redactor
@@ -94,7 +110,7 @@ struct DiagnosticsRingBuffer: Equatable, Sendable {
 /// or locate a person: key material, addresses, paths, links, emails, pairing
 /// codes and quoted text. The rules run in this order; each replaces its match
 /// with a placeholder that no later rule matches.
-enum DiagnosticsRedactor {
+public enum DiagnosticsRedactor {
     private static let rules: [(NSRegularExpression, String)] = [
         // Links before paths and emails: a URL carries both.
         (#"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]+"#, "<url>"),
@@ -122,9 +138,9 @@ enum DiagnosticsRedactor {
     }
 
     /// The longest a redacted line may be: a log line, not a document.
-    static let maxLineLength = 300
+    public static let maxLineLength = 300
 
-    static func redact(_ text: String) -> String {
+    public static func redact(_ text: String) -> String {
         var out = text
         for (regex, replacement) in rules {
             out = regex.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out),
@@ -141,7 +157,7 @@ enum DiagnosticsRedactor {
 extension BundleSigningKind {
     /// The report's token for this copy's signature (BundleSigning.swift):
     /// the kind only, never a team or certificate name.
-    var diagnosticsToken: String {
+    public var diagnosticsToken: String {
         switch self {
         case .developerID: return "developer_id"
         case .localCertificate: return "local_certificate"
@@ -153,47 +169,85 @@ extension BundleSigningKind {
 
 /// Everything the Mac reports about itself. No field can hold a name, a path
 /// or a person's text: each is a version, a closed token, a flag or a count.
-struct MacDiagnosticsSnapshot: Equatable, Sendable {
-    var appVersion: String
-    var buildNumber: String
-    var osVersion: String
-    var arch: String
-    var wireProtocol: Int
-    var mcpProtocol: String
-    var codeSigning: BundleSigningKind
-    var filesExtension: Bool
-    var appGroup: Bool
-    var localNetworkDenied: Bool
-    var discoveredPhones: Int
-    var mcpEnabled: Bool
-    var mcpClients: Int
-    var pairedPhones: Int
-    var link: String
-    var openWindows: Int
-    var namedProfile: Bool
+public struct MacDiagnosticsSnapshot: Equatable, Sendable {
+    public var appVersion: String
+    public var buildNumber: String
+    public var osVersion: String
+    public var arch: String
+    public var wireProtocol: Int
+    public var mcpProtocol: String
+    public var codeSigning: BundleSigningKind
+    public var filesExtension: Bool
+    public var appGroup: Bool
+    public var localNetworkDenied: Bool
+    public var discoveredPhones: Int
+    public var mcpEnabled: Bool
+    public var mcpClients: Int
+    public var pairedPhones: Int
+    public var link: String
+    public var openWindows: Int
+    public var namedProfile: Bool
+
+    public init(
+        appVersion: String,
+        buildNumber: String,
+        osVersion: String,
+        arch: String,
+        wireProtocol: Int,
+        mcpProtocol: String,
+        codeSigning: BundleSigningKind,
+        filesExtension: Bool,
+        appGroup: Bool,
+        localNetworkDenied: Bool,
+        discoveredPhones: Int,
+        mcpEnabled: Bool,
+        mcpClients: Int,
+        pairedPhones: Int,
+        link: String,
+        openWindows: Int,
+        namedProfile: Bool
+    ) {
+        self.appVersion = appVersion
+        self.buildNumber = buildNumber
+        self.osVersion = osVersion
+        self.arch = arch
+        self.wireProtocol = wireProtocol
+        self.mcpProtocol = mcpProtocol
+        self.codeSigning = codeSigning
+        self.filesExtension = filesExtension
+        self.appGroup = appGroup
+        self.localNetworkDenied = localNetworkDenied
+        self.discoveredPhones = discoveredPhones
+        self.mcpEnabled = mcpEnabled
+        self.mcpClients = mcpClients
+        self.pairedPhones = pairedPhones
+        self.link = link
+        self.openWindows = openWindows
+        self.namedProfile = namedProfile
+    }
 }
 
 /// The os_log slice's outcome: its lines, or why there are none.
-enum DiagnosticsLogSlice: Equatable, Sendable {
+public enum DiagnosticsLogSlice: Equatable, Sendable {
     /// One line per entry: seconds before the report, category, level, message.
     case lines([String])
     /// OSLogStore refused (sandbox, test host): the error's code only.
     case unavailable(code: Int)
 }
 
-enum DiagnosticsReport {
-    static let format = 1
-    static let logWindow: TimeInterval = 15 * 60
-    static let maxLogEntries = 200
-    static let caption = "Includes versions, health status, recent state transitions and redacted logs. "
+public enum DiagnosticsReport {
+    public static let format = 1
+    public static let logWindow: TimeInterval = 15 * 60
+    public static let maxLogEntries = 200
+    public static let caption = "Includes versions, health status, recent state transitions and redacted logs. "
         + "Never includes text, names, paths or keys."
 
     /// `contigua-diagnostics-20261130T123456Z.txt`, in UTC.
-    static func fileName(at date: Date) -> String {
+    public static func fileName(at date: Date) -> String {
         "contigua-diagnostics-\(stamp(date)).txt"
     }
 
-    static func stamp(_ date: Date) -> String {
+    public static func stamp(_ date: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
         let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
@@ -203,13 +257,13 @@ enum DiagnosticsReport {
 
     /// One os_log entry as a report line; the message is redacted here, so no
     /// caller can forget to.
-    static func logLine(secondsBefore: TimeInterval, category: String, level: String, message: String) -> String {
+    public static func logLine(secondsBefore: TimeInterval, category: String, level: String, message: String) -> String {
         String(format: "-%.1fs ", max(0, secondsBefore))
             + "\(DiagnosticsToken.clean(category)) \(DiagnosticsToken.clean(level)): "
             + DiagnosticsRedactor.redact(message)
     }
 
-    static func render(snapshot s: MacDiagnosticsSnapshot, ring: DiagnosticsRingBuffer,
+    public static func render(snapshot s: MacDiagnosticsSnapshot, ring: DiagnosticsRingBuffer,
                        log: DiagnosticsLogSlice, at date: Date) -> String {
         func t(_ value: String) -> String { DiagnosticsToken.clean(value) }
         func flag(_ on: Bool) -> String { on ? "true" : "false" }

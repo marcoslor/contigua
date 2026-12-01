@@ -259,7 +259,8 @@ macos/                   SwiftPM package (macOS 26+) → Contigua.app
                          Link + DialPolicy, MCP core + UI tree, stream math
                          (VideoGeometry, H264, StreamStats, PacedPresenter),
                          input geometry, intents/controls/dock cores, Profile,
-                         pair keys (Identity)
+                         pair keys (Identity), the diagnostics report
+                         (Diagnostics)
   Sources/Contigua/      the app (imports ContiguaCore): App, Discovery/
                          DirectConnect, Session (NIO TLS), WindowManager +
                          AppWindow/StreamWindow + StreamChrome/WindowStyle,
