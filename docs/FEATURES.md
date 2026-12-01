@@ -64,7 +64,9 @@ waiting for a hands-on check on a real Mac and phone.
   edit, rename, move, make folders and delete. A delete is immediate (the phone
   has no Trash), and a copy onto an existing name is refused, never silently
   replaced. Cached files stay readable while the phone is away. Turn Contigua
-  on once in System Settings › General › Login Items & Extensions. Conflict
+  on once in System Settings › General › Login Items & Extensions. It needs a
+  copy signed with an Apple Team ID: the ad-hoc download and a local re-sign
+  show the switch dimmed with the reason (#349). Conflict
   handling, watching and verification: [docs/design/files.md](design/files.md).
 
 **The Mac knows the phone**

@@ -83,6 +83,73 @@ final class HonestSettingsTests: XCTestCase {
         }
     }
 
+    /// [FILES-4] [CONV-MAC-25] A copy whose signature has no Team ID (the
+    /// download, or its local re-sign) keeps the switch visible, off and
+    /// disabled, with its one reason, the help tag and the guide link, and
+    /// nothing in its copy suggests a restart. The page renders it in Light
+    /// and Dark.
+    func testTheFilesSwitchIsDisabledWithItsReasonForACopyWithoutATeamID() throws {
+        let view = try source("FilesViews.swift")
+        XCTAssertTrue(view.contains("Toggle(\"Show phone files in Finder\""),
+                      "the switch is always there, never hidden")
+        XCTAssertTrue(view.contains(".disabled(!controller.filesDomain.supported)"))
+        XCTAssertTrue(view.contains(".help(controller.filesDomain.availability.tooltip"))
+        XCTAssertTrue(view.contains("Text(BundleSigning.withGuide(availability.reason"),
+                      "the reason carries the signing guide link")
+
+        let expected: [(FilesBundleAvailability, String)] = [
+            (.noTeamAdHoc, "this copy is signed ad hoc."),
+            (.noTeamLocalCertificate, "this copy is signed with a local certificate."),
+        ]
+        for (availability, signedAs) in expected {
+            FilesDomainSetting.write(true, in: profile.defaults)
+            let files = FilesDomainController(profile: profile, manager: FilesDomainSeenManager(identifier: "none"),
+                                              socketPath: "/tmp/pd-honest-files.sock",
+                                              startBridge: { _ in "ok" }, stopBridge: {}, openSettings: {},
+                                              availability: availability)
+            XCTAssertFalse(files.supported, "\(availability): the switch is disabled")
+            XCTAssertFalse(files.enabled, "\(availability): the switch is off even with the setting stored on")
+            files.setEnabled(true)
+            XCTAssertFalse(files.enabled, "\(availability)")
+            XCTAssertEqual(files.state, .off, "\(availability)")
+
+            let reason = try XCTUnwrap(availability.reason)
+            XCTAssertTrue(reason.hasPrefix("Finder files needs a copy signed by an Apple developer team"), reason)
+            XCTAssertTrue(reason.contains(signedAs), reason)
+            XCTAssertTrue(reason.contains("later version"), reason)
+            XCTAssertNotNil(availability.tooltip, "\(availability) has a help tag")
+            let note = String(BundleSigning.withGuide(reason).characters)
+            XCTAssertTrue(note.hasSuffix(BundleSigning.guideTitle), "the guide follows the reason: \(note)")
+            let copy = reason + " " + (availability.tooltip ?? "")
+            XCTAssertFalse(copy.lowercased().contains("restart"), copy)
+
+            let controller = ConnectionController(options: LaunchOptions(), profile: profile)
+            controller.filesDomain = files
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                let page = GeneralSettings()
+                    .environment(controller)
+                    .frame(width: SettingsLayout.detailWidth, height: SettingsLayout.designHeight)
+                let hosting = NSHostingView(rootView: page)
+                hosting.appearance = NSAppearance(named: appearance)
+                hosting.frame = NSRect(x: 0, y: 0, width: SettingsLayout.detailWidth,
+                                       height: SettingsLayout.designHeight)
+                hosting.layoutSubtreeIfNeeded()
+                let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+                hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+                XCTAssertGreaterThan(bitmap.pixelsWide, 0, "\(availability) \(appearance.rawValue)")
+                // With CONTIGUA_CAPTURE_DIR set the page is written there for
+                // review (never into the repository).
+                if let dir = ProcessInfo.processInfo.environment["CONTIGUA_CAPTURE_DIR"],
+                   let png = bitmap.representation(using: .png, properties: [:]) {
+                    let capture = URL(fileURLWithPath: dir, isDirectory: true)
+                    try FileManager.default.createDirectory(at: capture, withIntermediateDirectories: true)
+                    let shade = appearance == .aqua ? "light" : "dark"
+                    try png.write(to: capture.appendingPathComponent("settings-files-\(availability.rawValue)-\(shade).png"))
+                }
+            }
+        }
+    }
+
     /// [SET-WIN-10] [CONV-MAC-25] Settings ▸ General's signing section shows
     /// every restricted feature, never hides one, keeps a switchable one as a
     /// dimmed switch with its reason and help tag, and links the guide once.
@@ -175,19 +242,18 @@ final class HonestSettingsTests: XCTestCase {
     }
 
     /// Error copy may say "restart" only where a restart changes the state.
-    /// Today that is the failed File Provider add (a system state) alone.
+    /// [FILES-4] None does today: a refused add or remove suggests the switch
+    /// off and on again, and no Finder-files copy mentions a restart.
     func testRestartCopyIsOnlyWhereRestartCanHelp() throws {
         let files = try source("FilesViews.swift")
         let lines = files.components(separatedBy: .newlines)
-        let restartLines = lines.enumerated().filter { $0.element.lowercased().contains("restart") }
-        XCTAssertEqual(restartLines.count, 1, "one user-facing restart sentence, no more")
-        guard let line = restartLines.first else { return }
-        let before = lines[..<line.offset].joined(separator: "\n")
-        let failed = try XCTUnwrap(before.range(of: "if controller.filesDomain.state == .failed",
-                                                options: .backwards))
-        let tail = before[failed.upperBound...]
-        XCTAssertFalse(tail.contains("if controller.filesDomain.state =="),
-                       "the restart sentence must be in the failed branch, not a later one")
+        let restartLines = lines.filter { $0.lowercased().contains("restart") }
+        XCTAssertTrue(restartLines.isEmpty, "FilesViews.swift suggests a restart: \(restartLines)")
+        let failed = try XCTUnwrap(files.range(of: "if controller.filesDomain.state == .failed"),
+                                   "a refused add or remove has its line")
+        let branch = files[failed.upperBound...].prefix(400)
+        XCTAssertTrue(branch.contains("Text(\"Finder files could not be turned on. Turn the switch off and on again.\")"),
+                      "the failed line names the next step: \(branch)")
 
         // The other views: no restart advice at all.
         for name in ["SettingsViews.swift", "DeckViews.swift", "ConnectionFailure.swift",

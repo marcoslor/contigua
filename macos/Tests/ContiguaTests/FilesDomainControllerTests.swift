@@ -320,6 +320,87 @@ final class FilesDomainControllerTests: XCTestCase {
         XCTAssertTrue(started.isEmpty)
     }
 
+    // [FILES-4] A copy without a Team ID never adds a domain, and removes the
+    // one an earlier copy of this profile left behind at launch, so Finder
+    // shows no dead location. Turning the dimmed switch on adds nothing.
+    func testACopyWithoutATeamIDRemovesALeftoverDomainAndAddsNone() {
+        for availability in [FilesBundleAvailability.noTeamAdHoc, .noTeamLocalCertificate] {
+            FilesDomainSetting.write(true, in: profile.defaults)
+            let leftover = FakeDomainManager()
+            leftover.info = FilesDomainInfo(identifier: FilesDomain.identifier(profile: profile),
+                                            displayName: "Contigua", isDisconnected: false, userEnabled: true)
+            var bridges: [String] = []
+            var stops = 0
+            let copy = FilesDomainController(
+                profile: profile, manager: leftover, socketPath: "/tmp/pd-files-test.sock",
+                startBridge: { path in
+                    bridges.append(path)
+                    return "ok"
+                }, stopBridge: { stops += 1 }, openSettings: {}, availability: availability)
+            XCTAssertFalse(copy.supported, "\(availability)")
+            XCTAssertFalse(copy.enabled, "\(availability)")
+            copy.start()
+            XCTAssertEqual(leftover.removes, [FilesDomain.identifier(profile: profile)], "\(availability)")
+            XCTAssertNil(leftover.domain(identifier: copy.identifier), "\(availability)")
+            XCTAssertEqual(.off, copy.state, "\(availability)")
+            copy.setEnabled(true)
+            copy.sessionReady(true)
+            copy.refreshDisplayName()
+            XCTAssertFalse(copy.enabled, "\(availability)")
+            XCTAssertEqual(.off, copy.state, "\(availability)")
+            XCTAssertTrue(leftover.adds.isEmpty, "\(availability)")
+            XCTAssertTrue(leftover.reconnects.isEmpty, "\(availability)")
+            XCTAssertTrue(bridges.isEmpty, "\(availability): no bridge, no group claim")
+            XCTAssertEqual(leftover.removes.count, 1, "\(availability): removed once")
+            // The stored setting is the person's: a Team-ID copy honours it later.
+            XCTAssertTrue(FilesDomainSetting.isEnabled(in: profile.defaults), "\(availability)")
+        }
+    }
+
+    // [FILES-4] With no leftover domain the launch removes nothing, and a
+    // refused removal leaves the switch off without a failure line.
+    func testACopyWithoutATeamIDWithNoLeftoverRemovesNothing() {
+        let copy = FilesDomainController(
+            profile: profile, manager: manager, socketPath: "/tmp/pd-files-test.sock",
+            startBridge: { [unowned self] path in
+                self.started.append(path)
+                return "ok"
+            }, stopBridge: {}, openSettings: {}, availability: .noTeamAdHoc)
+        copy.start()
+        XCTAssertTrue(manager.removes.isEmpty)
+        XCTAssertTrue(manager.adds.isEmpty)
+        XCTAssertEqual(.off, copy.state)
+
+        manager.info = FilesDomainInfo(identifier: copy.identifier, displayName: "Contigua",
+                                       isDisconnected: false, userEnabled: false)
+        manager.removeError = NSError(domain: "test", code: 2)
+        let refused = FilesDomainController(
+            profile: profile, manager: manager, socketPath: "/tmp/pd-files-test.sock",
+            startBridge: { _ in "ok" }, stopBridge: {}, openSettings: {},
+            availability: .noTeamLocalCertificate)
+        refused.start()
+        XCTAssertEqual(manager.removes, [copy.identifier])
+        XCTAssertEqual(.off, refused.state, "the dimmed switch carries its reason, not a failure line")
+        XCTAssertTrue(started.isEmpty)
+    }
+
+    // [FILES-4] Only the Team-ID states clean up: a missing extension, an
+    // unsigned or a translocated copy leaves the domain alone (no
+    // NSFileProviderManager call at all).
+    func testOnlyACopyWithoutATeamIDTouchesALeftoverDomain() {
+        for availability in [FilesBundleAvailability.missingExtension, .unsigned, .translocated] {
+            let other = FakeDomainManager()
+            other.info = FilesDomainInfo(identifier: FilesDomain.identifier(profile: profile),
+                                         displayName: "Contigua", isDisconnected: false, userEnabled: true)
+            let copy = FilesDomainController(
+                profile: profile, manager: other, socketPath: "/tmp/pd-files-test.sock",
+                startBridge: { _ in "ok" }, stopBridge: {}, openSettings: {}, availability: availability)
+            copy.start()
+            XCTAssertTrue(other.removes.isEmpty, "\(availability)")
+            XCTAssertTrue(other.adds.isEmpty, "\(availability)")
+        }
+    }
+
     // [FILES-4] The test-only `supported:` flag is the extension's presence.
     func testTheSupportedFlagMapsToTheAvailability() {
         XCTAssertEqual(FilesDomainController(profile: profile, supported: true).availability, .available)

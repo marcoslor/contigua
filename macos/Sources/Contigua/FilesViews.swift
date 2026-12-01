@@ -55,7 +55,7 @@ struct FilesFinderSettings: View {
                 }
             }
             if controller.filesDomain.state == .failed {
-                Text("Finder files could not be turned on. Turn the switch off and on again; if it keeps failing, restart Contigua.")
+                Text("Finder files could not be turned on. Turn the switch off and on again.")
                     .font(.subheadline)
                     .foregroundStyle(.red)
             }

@@ -25,6 +25,7 @@ The version follows [SemVer](https://semver.org/), 0.x, and lives in `VERSION`.
 ### Settings
 
 - Settings › General shows what this copy of Contigua can do. Features its signature or build can't offer (Control Center controls, Phone as a Mac camera, phone files in Finder) stay visible, dimmed, with the reason and a link to how to sign or build it.
+- Show phone files in Finder is dimmed in a copy whose signature has no Apple Team ID (the download, ad hoc or re-signed with a local certificate), and that copy removes a Finder location an earlier copy left behind. A failed add or removal no longer suggests restarting Contigua.
 
 ### Windows
 
@@ -79,7 +80,8 @@ marked "unproven" are built but have not been checked on a real Mac and phone.
 
 ### Phone files in Finder
 
-- The phone's shared storage appears as a Finder location: browse, Quick Look, copy in and out, edit, rename, move, make folders, delete.
+- Not available in the download: on macOS 15 and later it needs a copy signed by an Apple developer team (one with a Team ID), and the ad-hoc download and its local re-sign have none. It is planned for downloaded copies in a later version (#349).
+- In a Team-ID-signed copy, the phone's shared storage appears as a Finder location: browse, Quick Look, copy in and out, edit, rename, move, make folders, delete.
 - A delete is immediate and a copy onto an existing name is refused. Cached files stay readable while the phone is away.
 - Proven in a VM only; a real Mac and phone pass is still to do.
 

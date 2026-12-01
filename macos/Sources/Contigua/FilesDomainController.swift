@@ -42,20 +42,26 @@ struct FilesDomainInfo: Equatable {
 }
 
 /// Whether this app bundle can serve Finder files: the App Group and the
-/// extension bundle that `bundle.sh --with-files` adds, a signature of any
-/// kind, and a home outside App Translocation. The decision itself is a pure
-/// function (FilesBundleSupport.swift), so a fake Info dictionary, path,
-/// signature and location test it.
+/// extension bundle that `bundle.sh --with-files` adds, a signature, a home
+/// outside App Translocation, and a Team ID in that signature (FILES-4). The
+/// decision itself is a pure function (FilesBundleSupport.swift), so a fake
+/// Info dictionary, path, signature, Team ID and location test it.
 enum FilesBundleSupportCheck {
     static func availability(bundle: Bundle = .main,
                              fileManager: FileManager = .default,
-                             signing: BundleSigningKind = BundleSigning.current) -> FilesBundleAvailability {
+                             signing: BundleSigningKind = BundleSigning.current,
+                             teamIdentifier: String? = BundleSigning.currentTeamIdentifier,
+                             waivesTeamRequirement: Bool = FilesBundleSupport.waivesTeamRequirement(
+                                 environment: ProcessInfo.processInfo.environment,
+                                 variant: Bundle.main.object(forInfoDictionaryKey: "PDBuildVariant") as? String))
+        -> FilesBundleAvailability {
         let appex = bundle.bundleURL.appendingPathComponent(FilesBundleSupport.extensionPath)
         return FilesBundleSupport.availability(
             info: bundle.infoDictionary,
             extensionExists: fileManager.fileExists(atPath: appex.path),
             signing: signing,
-            isTranslocated: BundleSigning.isTranslocated(bundlePath: bundle.bundleURL.path))
+            isTranslocated: BundleSigning.isTranslocated(bundlePath: bundle.bundleURL.path),
+            hasTeamIdentifier: teamIdentifier != nil || waivesTeamRequirement)
     }
 
     static func isSupported(bundle: Bundle = .main,
@@ -134,7 +140,7 @@ final class FilesDomainController {
     /// Whether this copy can serve Finder files, and if not, why (FILES-4). A
     /// copy that can't says so and never adds a domain: "restart and try
     /// again" could not help, and a half-added domain is worse than an honest
-    /// switch.
+    /// switch. One without a Team ID also removes a domain left behind.
     let availability: FilesBundleAvailability
     /// The switch is usable only while the copy can serve Finder.
     var supported: Bool { availability == .available }
@@ -184,6 +190,7 @@ final class FilesDomainController {
         guard supported else {
             state = .off
             logUnsupported()
+            removeLeftoverDomain()
             return
         }
         guard enabled else {
@@ -256,6 +263,24 @@ final class FilesDomainController {
             } else {
                 Log.files.notice("domain: display name update failed")
             }
+        }
+    }
+
+    /// A copy without a Team ID can never serve the domain an earlier copy of
+    /// this profile added (FILES-4): remove it at launch so Finder shows no
+    /// dead location and nothing keeps claiming the App Group. The stored
+    /// setting stays, for a Team-ID copy to honour. The other unavailable
+    /// states leave the system alone: a build without the extension or a
+    /// translocated run must not take away another copy's location.
+    private func removeLeftoverDomain() {
+        guard availability == .noTeamAdHoc || availability == .noTeamLocalCertificate,
+              manager.domain(identifier: identifier) != nil else { return }
+        manager.remove(identifier: identifier) { error in
+            guard let error = error as NSError? else {
+                Log.files.notice("domain: leftover removed")
+                return
+            }
+            Log.files.notice("domain: leftover remove failed code=\(error.code, privacy: .public)")
         }
     }
 
