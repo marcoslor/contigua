@@ -147,7 +147,14 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           apksigner="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -1)"
           "$apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/apk-certs.txt"
-          got="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/apk-certs.txt" | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+          # apksigner names the first signer "Signer #1 certificate …" when the APK
+          # carries a v1 signature, and "V2 Signer: certificate …" (or V3) when it
+          # carries only the v2/v3 schemes, as the v0.2.0 build did. Read either.
+          got="$(sed -nE 's/^(Signer #1|V[0-9]+(\.[0-9]+)? Signer:) certificate SHA-256 digest: //p' "$RUNNER_TEMP/apk-certs.txt" | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+          if [ -z "$got" ]; then
+            echo "::error::apksigner printed no signer SHA-256 digest"
+            exit 1
+          fi
           want="$(printf '%s' "$WANT_SHA256" | tr -d ':' | tr 'A-F' 'a-f' | tr -d '[:space:]')"
           if [ -n "$want" ] && [ "$got" != "$want" ]; then
             echo "::error::APK signer $got is not the expected $want"
