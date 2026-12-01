@@ -341,9 +341,12 @@ jobs:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
           set -euo pipefail
+          # Not --prerelease: GitHub's sidebar and /releases/latest show only a
+          # full release, so a pre-release leaves the repo with no download
+          # link (v0.2.0). The draft is still reviewed by hand before publishing.
           gh release create "$TAG" \
             --draft \
-            --prerelease \
+            --latest \
             --title "$TAG" \
             --notes-file release-notes.md \
             dist/*.apk dist/*.dmg dist/SHA256SUMS.txt
