@@ -25,6 +25,7 @@ The version follows [SemVer](https://semver.org/), 0.x, and lives in `VERSION`.
 ### Settings
 
 - Settings › General shows what this copy of Contigua can do. Features its signature or build can't offer (Control Center controls, Phone as a Mac camera, phone files in Finder) stay visible, dimmed, with the reason and a link to how to sign or build it.
+- **Phone files in Finder is not available in the download.** On macOS 15 and later it needs a copy signed by an Apple developer team (one with a Team ID); the ad-hoc download and its local re-sign have none, so the switch is dimmed with the reason, and a Finder location an earlier copy left behind is removed. It is planned for downloaded copies in a later version (#349). A failed add or removal no longer suggests restarting Contigua.
 
 ### Windows
 

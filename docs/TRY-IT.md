@@ -67,9 +67,9 @@ asks. Then start Shizuku (step 4) and finish the onboarding.
    Step 1 matters here: a quarantined app run from any other folder is
    translocated to a temporary read-only path, where its permissions cannot
    stick.
-4. Finder files and "Open on Phone" each need their one-time switch in
-   **System Settings → General → Login Items & Extensions** (the app says so
-   when one is off).
+4. "Open on Phone" needs its one-time switch in **System Settings → General →
+   Login Items & Extensions**. Finder files can't be turned on in the download
+   yet (see the table below).
 
 ### What works without signing
 
@@ -80,16 +80,18 @@ unquarantined:
 | Behaviour | Ad-hoc DMG (the download) | Local re-sign (below) | Developer ID + notarization |
 | --- | --- | --- | --- |
 | The app launches | Yes, after **Open Anyway** or `xattr` | Yes | Yes, no prompt |
-| Finder: phone files (`Files.appex` and its App Group) | Works, after the one-time **Login Items & Extensions** switch | Works | Works |
+| Finder: phone files (`Files.appex` and its App Group) | **No.** Since macOS 15 the files App Group opens only for an app whose signature carries an Apple Team ID, and an ad-hoc signature has none (#349). Settings shows the switch dimmed with the reason; a later version brings it to the download | **No.** A local certificate has no Team ID either, so re-signing doesn't help | Yes, after the one-time **Login Items & Extensions** switch |
 | Share extension ("Open on Phone") | Works, after its one-time switch under **Login Items & Extensions → Sharing** | Works | Works |
 | Dock, Launchpad and Spotlight entries for phone apps | Works with a single `/Applications` copy (`Spotlight.swift:105` covers a second copy in a higher-provenance place) | Works | Works |
 | **Local Network** permission (#132) | **Prompts on first connect, re-prompts on update.** macOS shows the normal Local Network prompt on a clean install (verified SIP-on), so pairing and connecting work out of the box. Because an ad-hoc signature's Designated Requirement is only a `cdhash`, System Settings refuses manual `+` addition ("Missing designated requirement in app rule match executable") and each update asks again | **Persists across updates:** the certificate gives a stable Designated Requirement | Persists across updates |
 | **Control Center controls** (in progress) and **Phone as Mac camera** (#124) | **No.** Controls are opt-in and did not appear ad-hoc; Camera extensions require a Developer ID | **No** (Camera requires Developer ID; Controls are opt-in/WIP) | Camera needs Developer ID + Apple entitlement; Controls WIP |
 
-So the download covers the core app, Finder files, Share and Spotlight; the
-five-second local re-sign adds persistent Local Network access across updates;
-and an Apple Developer ID will remove the **Open Anyway** prompt and unlock
-Developer ID–gated extensions like Phone as Mac camera.
+So the download covers the core app, Share and Spotlight; the five-second
+local re-sign adds persistent Local Network access across updates; and an
+Apple Developer ID will remove the **Open Anyway** prompt and unlock what needs
+a Team ID: phone files in Finder and extensions like Phone as Mac camera.
+Finder files are planned for the download in a later version, without the App
+Group (#349).
 
 ### Local re-sign, about five seconds, no Xcode
 
@@ -386,8 +388,11 @@ PlugInKit. The first build downloads the Swift packages listed in
 `macos/Package.swift` and takes a few minutes. A failed build leaves the
 installed copy alone.
 
-Phone files in Finder are part of the install: it carries the File Provider
-extension. For a copy without it (the script warns what is missing):
+The install carries the File Provider extension for phone files in Finder,
+but macOS opens its App Group only when the signing certificate carries an
+Apple Team ID (a Developer ID or another Apple-issued certificate). With the
+local certificate above, or none, Settings shows the switch dimmed with the
+reason. For a copy without the extension (the script warns what is missing):
 
 ```bash
 cd macos && ./scripts/install.sh --without-files && open /Applications/Contigua.app
@@ -419,7 +424,9 @@ the installed app is fine.
   Finder files extension need a one-time switch in System Settings, General,
   Login Items & Extensions. The app tells you when the files one is off ("Turn
   on Contigua in System Settings > Login Items & Extensions to show phone files
-  in Finder."). Details: `docs/design/files.md`.
+  in Finder."). Finder files also need a signature with an Apple Team ID;
+  without one the switch stays dimmed and says so. Details:
+  `docs/design/files.md`.
 - **Accessibility and Screen Recording.** Building, installing, pairing and
   using the app need neither. Only the VM preparation script
   (`macos/scripts/vm-prepare.sh`) grants them, inside its own VM.
@@ -693,6 +700,11 @@ the VM, with the reason.
 - **Finder says "This copy of Contigua was built without Finder files".** The
   app was built without the files extension. Run `./scripts/install.sh` (not
   `--without-files`) and switch Contigua on in Login Items & Extensions.
+- **Settings says "Finder files needs a copy signed by an Apple developer
+  team".** macOS 15 and later open the files App Group only for a signature
+  with an Apple Team ID. The download (ad hoc) and a local re-sign have none,
+  so this can't be fixed by signing again; a later version brings Finder files
+  to the download (#349).
 - **"Open on Phone" is missing from the Share menu.** Switch it on in System
   Settings, General, Login Items & Extensions.
 - **Keys seem ignored in a window.** Click the window first.

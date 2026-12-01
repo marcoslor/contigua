@@ -10,9 +10,11 @@
 //   identifier and the certificate, and the approval stays.
 // - Control Center did not show controls from an ad-hoc signed copy.
 // - The phone-as-camera extension needs an Apple Developer ID.
-// - Finder files work with any signature, ad-hoc included, but not from an
-//   unsigned copy and not while App Translocation runs the app from a
-//   read-only quarantine copy.
+// - Finder files need a signature that carries an Apple Team ID: since
+//   macOS 15 the bridge's App Group container opens only for a
+//   Team-ID-prefixed claim, which an ad-hoc signature or a local certificate
+//   never makes (#349). They also fail from an unsigned copy and while App
+//   Translocation runs the app from a read-only quarantine copy.
 
 import ContiguaCore
 import Foundation
@@ -67,28 +69,52 @@ enum BundleSigning {
     /// Whether this copy runs translocated, read once per launch.
     static let currentTranslocated: Bool = isTranslocated(bundlePath: Bundle.main.bundleURL.path)
 
+    /// This copy's Team ID as its signature carries it, read once per launch
+    /// (FILES-4). Nil for ad hoc, a local certificate or no signature.
+    static let currentTeamIdentifier: String? = teamIdentifier(bundleURL: Bundle.main.bundleURL)
+
+    /// The Team ID in what `SecCodeCopySigningInformation` reported
+    /// (`kSecCodeInfoTeamIdentifier`). A missing or empty value is none.
+    static func teamIdentifier(in information: [String: Any]) -> String? {
+        guard let team = information[kSecCodeInfoTeamIdentifier as String] as? String,
+              !team.isEmpty else { return nil }
+        return team
+    }
+
+    /// Reads the Team ID off the bundle's static signature. Logs only whether
+    /// there is one and the status code (R-PRIV-1), never the value.
+    static func teamIdentifier(bundleURL: URL) -> String? {
+        let (status, info) = signingInformation(bundleURL: bundleURL)
+        let team = status == errSecSuccess ? teamIdentifier(in: info) : nil
+        let hasTeam = team != nil
+        Log.app.notice("bundle signing hasTeam=\(hasTeam, privacy: .public) status=\(Int(status), privacy: .public)")
+        return team
+    }
+
     /// Reads the bundle's static signature. Logs the kind and the status code
     /// only (R-PRIV-1): never the path, the identifier or a certificate.
     static func inspect(bundleURL: URL = Bundle.main.bundleURL) -> BundleSigningKind {
+        let (status, info) = signingInformation(bundleURL: bundleURL)
+        let flags = (info[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value ?? 0
+        let certificates = (info[kSecCodeInfoCertificates as String] as? [Any])?.count ?? 0
+        return logged(classify(status: status, flags: flags, certificateCount: certificates,
+                               teamIdentifier: teamIdentifier(in: info)),
+                      status: status)
+    }
+
+    /// The static signature's information, with a status that is
+    /// `errSecCSUnsigned` for code that answers without a cdhash.
+    private static func signingInformation(bundleURL: URL) -> (OSStatus, [String: Any]) {
         var staticCode: SecStaticCode?
         let created = SecStaticCodeCreateWithPath(bundleURL as CFURL, [], &staticCode)
-        guard created == errSecSuccess, let code = staticCode else {
-            return logged(classify(status: created, flags: 0, certificateCount: 0, teamIdentifier: nil),
-                          status: created)
-        }
+        guard created == errSecSuccess, let code = staticCode else { return (created, [:]) }
         var information: CFDictionary?
         let status = SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation),
                                                    &information)
         let info = (information as NSDictionary?) as? [String: Any] ?? [:]
         // Unsigned code still answers, but with no cdhash.
         let signed = info[kSecCodeInfoUnique as String] != nil
-        let readStatus: OSStatus = status != errSecSuccess ? status : (signed ? errSecSuccess : errSecCSUnsigned)
-        let flags = (info[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value ?? 0
-        let certificates = (info[kSecCodeInfoCertificates as String] as? [Any])?.count ?? 0
-        let team = info[kSecCodeInfoTeamIdentifier as String] as? String
-        return logged(classify(status: readStatus, flags: flags, certificateCount: certificates,
-                               teamIdentifier: team),
-                      status: readStatus)
+        return (status != errSecSuccess ? status : (signed ? errSecSuccess : errSecCSUnsigned), info)
     }
 
     private static func logged(_ kind: BundleSigningKind, status: OSStatus) -> BundleSigningKind {

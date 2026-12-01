@@ -155,7 +155,7 @@ work is disabled, never hidden.
    offer them, and a sentence naming the signature and whether macOS keeps its Local Network access after
    updates, ending with **How to sign or build Contigua…** while anything is held back; **Show phone files in
    Finder** is likewise dimmed with its reason and that link when this copy has no Finder extension, no
-   signature, or runs from App Translocation), **Input** (**hover over Android apps**) and **Automation**. A phone opens its page in the detail:
+   signature, runs from App Translocation, or has no Apple Team ID in its signature), **Input** (**hover over Android apps**) and **Automation**. A phone opens its page in the detail:
    a header with its icon, name, state and **In Use** or **Use This Phone** (**Pair Again…** when it no longer
    trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**), **Notifications** (**Share notifications
    and Now Playing**, **When I click a notification** with **Open on this Mac** / **Open on the phone** / **Do

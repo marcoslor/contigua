@@ -192,6 +192,13 @@ signing error appears in `log show --predicate 'subsystem ==
 Group socket (`socket group=pong`) and the App Group storage path from its
 `NSExtensionFileProviderDocumentGroup` resolves.
 
+**Superseded on macOS 15 and later (#349).** `containermanagerd` opens the App
+Group container only for a Team-ID-prefixed claim (or one a provisioning
+profile backs), so the ad-hoc download and its local re-sign are rejected and
+the bridge socket never comes up. Until a bridge without the group lands
+(0.3.0), only a copy whose signature carries a Team ID offers the switch
+(FILES-4).
+
 **E2 — pass.** The app's App Group socket bridge answers the extension; the log
 shows `socket group=pong` and every enumeration served through it.
 
@@ -1164,8 +1171,10 @@ Mac + phone pass stays with the reviewer).
 - **Settings are honest about the build.** A bundle without the App Group or
   `Contents/PlugIns/Files.appex` shows a disabled switch and "This copy of
   Contigua was built without Finder files."; the controller never tries to
-  add a domain and logs one line. Real failures say to turn the switch off and
-  on again instead of promising that a restart helps. `scripts/install.sh`
+  add a domain and logs one line. A signature without an Apple Team ID gets the
+  same dimmed switch with its own reason and removes a domain an earlier copy
+  left behind (FILES-4, #351). Real failures say to turn the switch off and
+  on again, never that a restart helps. `scripts/install.sh`
   builds the extension by default (`bundle.sh --with-files`), refuses to replace
   an installed copy whose stage has no `Contents/PlugIns/Files.appex`, asserts
   the extension after the move, and registers the installed copy and its

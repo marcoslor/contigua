@@ -5,7 +5,10 @@
 // `swift run`) must say so instead of offering a switch whose "Restart
 // Contigua" could never help. A copy that carries both still can't serve
 // Finder when it has no signature at all, or while App Translocation runs it
-// from a read-only quarantine copy; an ad-hoc signature is enough (#305).
+// from a read-only quarantine copy. On macOS 15 and later it also needs a
+// signature with an Apple Team ID: the system opens the bridge's App Group
+// container only for a Team-ID-prefixed claim, so the ad-hoc download and its
+// local re-sign never can (#349, #351).
 
 import ContiguaCore
 import Foundation
@@ -19,6 +22,10 @@ enum FilesBundleAvailability: String, Equatable, CaseIterable, Sendable {
     case translocated
     /// The bundle carries no code signature.
     case unsigned
+    /// Signed ad hoc: no Team ID, so macOS refuses the App Group.
+    case noTeamAdHoc
+    /// Signed with a certificate that has no Team ID (the local re-sign).
+    case noTeamLocalCertificate
 
     /// The sentence under the disabled switch (nil when available). Never
     /// suggests a restart: none of these states changes with one.
@@ -28,6 +35,10 @@ enum FilesBundleAvailability: String, Equatable, CaseIterable, Sendable {
         case .missingExtension: return "This copy of Contigua was built without Finder files."
         case .translocated: return "macOS is running this copy from a temporary location, so Finder can't load its files extension."
         case .unsigned: return "This copy of Contigua isn't signed, so macOS won't load its Finder files extension."
+        case .noTeamAdHoc:
+            return "Finder files needs a copy signed by an Apple developer team; this copy is signed ad hoc. It's coming to downloaded copies in a later version."
+        case .noTeamLocalCertificate:
+            return "Finder files needs a copy signed by an Apple developer team; this copy is signed with a local certificate. It's coming to downloaded copies in a later version."
         }
     }
 
@@ -41,6 +52,8 @@ enum FilesBundleAvailability: String, Equatable, CaseIterable, Sendable {
             return "Contigua was opened straight from the download, so macOS runs it from a read-only quarantine copy. Move Contigua to Applications, then open it from there."
         case .unsigned:
             return "macOS loads a File Provider extension only from a signed app. Sign this copy (a free local certificate, or even an ad-hoc signature) or download a signed build."
+        case .noTeamAdHoc, .noTeamLocalCertificate:
+            return "Since macOS 15, Finder files' shared container opens only for an app whose signature carries an Apple Team ID. An ad-hoc signature or a local certificate has none, so signing this copy again doesn't help. A build signed by an Apple developer team works today."
         }
     }
 }
@@ -64,14 +77,28 @@ enum FilesBundleSupport {
 
     /// The bundle's Finder-files state: a missing piece first (no signing
     /// helps a build without the extension), then no signature, then
-    /// translocation. An ad-hoc or certificate signature is available.
+    /// translocation, then a signature without a Team ID. Only a copy whose
+    /// signature carries a Team ID is available.
     static func availability(info: [String: Any]?,
                              extensionExists: Bool,
                              signing: BundleSigningKind,
-                             isTranslocated: Bool) -> FilesBundleAvailability {
+                             isTranslocated: Bool,
+                             hasTeamIdentifier: Bool) -> FilesBundleAvailability {
         guard supports(info: info, extensionExists: extensionExists) else { return .missingExtension }
         if signing == .unsigned { return .unsigned }
         if isTranslocated { return .translocated }
+        guard hasTeamIdentifier else {
+            return signing == .adHoc ? .noTeamAdHoc : .noTeamLocalCertificate
+        }
         return .available
+    }
+
+    /// The e2e VM's ad-hoc bundle stands in for a Team-ID copy, through the
+    /// gate that already lets it add a domain (`PD_E2E_IN_VM=1`, vm-e2e.sh).
+    /// Never for a release bundle (the download) and never for a bundle
+    /// without a variant, so no copy a person runs can be talked into it.
+    static func waivesTeamRequirement(environment: [String: String], variant: String?) -> Bool {
+        guard environment["PD_E2E_IN_VM"] == "1", let variant else { return false }
+        return variant != "release"
     }
 }
