@@ -343,10 +343,10 @@ jobs:
           set -euo pipefail
           # Not --prerelease: GitHub's sidebar and /releases/latest show only a
           # full release, so a pre-release leaves the repo with no download
-          # link (v0.2.0). The draft is still reviewed by hand before publishing.
+          # link (v0.2.0). A full release becomes Latest when it is published;
+          # the draft is still reviewed by hand before that.
           gh release create "$TAG" \
             --draft \
-            --latest \
             --title "$TAG" \
             --notes-file release-notes.md \
             dist/*.apk dist/*.dmg dist/SHA256SUMS.txt
