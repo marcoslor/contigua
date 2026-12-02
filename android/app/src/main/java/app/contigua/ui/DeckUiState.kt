@@ -115,12 +115,16 @@ data class OnboardingInput(
  * Whether a step's condition is already true. Welcome never auto-advances (its
  * action is the **Get started** button); the pair step completes as soon as one
  * Mac is paired.
+ *
+ * The notifications step completes on the grant itself: the background offer is
+ * an offer (docs/UX.md "Android app", step 3), so declining it — or having the
+ * switch on while the battery exemption is still missing — must not hold the
+ * pager on the step forever (PHONE-11, PHONE-19).
  */
 fun isOnboardingComplete(step: OnboardingStep, input: OnboardingInput): Boolean = when (step) {
     OnboardingStep.WELCOME -> false
     OnboardingStep.SHIZUKU -> input.shizukuRunning && input.shizukuGranted
-    OnboardingStep.NOTIFICATIONS ->
-        input.notificationsGranted && input.batteryRequested && input.batteryExempt
+    OnboardingStep.NOTIFICATIONS -> input.notificationsGranted
     OnboardingStep.PAIR -> input.pairedCount > 0
 }
 

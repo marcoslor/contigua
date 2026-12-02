@@ -122,6 +122,7 @@ fun OnboardingScreen(
                         onGetShizuku = onGetShizuku,
                         onOpenShizuku = onOpenShizuku,
                         onAllow = onAllowShizuku,
+                        onSkip = onFinished,
                     )
 
                     OnboardingStep.NOTIFICATIONS -> NotificationsPage(
@@ -130,6 +131,7 @@ fun OnboardingScreen(
                         onAllow = onAllowNotifications,
                         onKeepRunning = onKeepRunning,
                         onOpenBatterySettings = onOpenBatterySettings,
+                        onSkip = onFinished,
                     )
 
                     OnboardingStep.PAIR -> PairPage(onScanQr = onScanQr)
@@ -188,12 +190,25 @@ private fun WelcomePage(onGetStarted: () -> Unit) {
     }
 }
 
+/**
+ * The step's secondary way out: onboarding asks for permissions the person may
+ * refuse, so a step that is not Welcome carries one "Skip for now" under its
+ * primary control. Home then names whatever is still missing (PHONE-1, PHONE-2).
+ */
+@Composable
+private fun SkipForNow(onSkip: () -> Unit) {
+    TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.onboarding_skip))
+    }
+}
+
 @Composable
 private fun ShizukuPage(
     shizuku: ShizukuUiState,
     onGetShizuku: () -> Unit,
     onOpenShizuku: () -> Unit,
     onAllow: () -> Unit,
+    onSkip: () -> Unit,
 ) {
     PageColumn(
         iconRes = R.drawable.ic_phone_android,
@@ -251,6 +266,7 @@ private fun ShizukuPage(
 
             ShizukuUiState.READY -> Unit
         }
+        SkipForNow(onSkip)
     }
 }
 
@@ -278,6 +294,7 @@ private fun NotificationsPage(
     onAllow: () -> Unit,
     onKeepRunning: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    onSkip: () -> Unit,
 ) {
     PageColumn(
         iconRes = R.drawable.ic_notifications,
@@ -331,6 +348,7 @@ private fun NotificationsPage(
         ) {
             Text(stringResource(R.string.allow))
         }
+        SkipForNow(onSkip)
     }
 }
 

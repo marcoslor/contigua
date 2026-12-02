@@ -46,6 +46,7 @@
     <string name="onboarding_pair_body">Open Contigua on your Mac. It will find this phone.</string>
     <string name="onboarding_pair_scan">Scan QR code</string>
     <string name="onboarding_pair_waiting">Waiting for your Mac…</string>
+    <string name="onboarding_skip">Skip for now</string>
 
     <!-- home -->
     <string name="status_ready">Ready</string>

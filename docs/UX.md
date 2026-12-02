@@ -198,9 +198,13 @@ Material 3, edge-to-edge, dynamic color, light/dark.
       Permission needed (button **Allow**) → ✓ Ready. Auto-advance on ready.
    3. *Notifications* — needed for pairing prompts → **Allow** (POST_NOTIFICATIONS);
       also offers **Keep running in the background** once, with one line why (the home's
-      own words for that switch).
+      own words for that switch). The background offer is an offer, not a gate: the
+      step completes on the notification grant alone, so declining it never traps the
+      person here.
    4. *Pair your Mac* — "Open Contigua on your Mac. It will find this phone." +
       **Scan QR code** (outlined) — completes on first successful pairing.
+   Steps 2 and 3 each carry **Skip for now** under their primary button: it finishes
+   onboarding and lands on Home, whose status card names whatever is still missing.
 2. **Home**:
    - Big status card: **Ready** · "Visible to Macs on *Wi-Fi name*" / **Connected to
      *Mac name*** · "*N* windows open" / **Shizuku not running** (with fix button), or
