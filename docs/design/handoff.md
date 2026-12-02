@@ -36,7 +36,8 @@ like `window.open`, then moves the system's top task onto it.
 - **Fallback** (the move was refused or unverified): relaunch the same package
   on the display (`launchOn`, `started:"fresh"`; such a launch often *reuses*
   the task via `setLaunchDisplayId`, but state is not guaranteed): the window
-  shows "Opened fresh: the app couldn't be moved".
+  shows "Opened fresh: the app couldn't be moved" for five seconds or until
+  Esc, and that Esc never becomes the phone's Back.
 
 ## The Mac side
 

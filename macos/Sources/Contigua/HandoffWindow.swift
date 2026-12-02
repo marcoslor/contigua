@@ -74,15 +74,90 @@ final class HandoffWindowController: StreamWindowController {
         refreshBarTitle()
     }
 
-    /// The fallback launched the app fresh: a standing note in the window
-    /// (docs/PROTOCOL.md window.opened `started: "fresh"`).
+    // MARK: The fresh note (SHARE-10)
+
+    /// The words the window says when the phone had to relaunch the app
+    /// instead of moving it (SHARE-10).
+    static let freshNoticeText = "Opened fresh: the app couldn't be moved"
+
+    /// The note is five seconds old news; a test shortens it.
+    var freshNoticeHold: Duration = .seconds(5)
+    /// The hold's clock, injected (PasteFlow's pattern): tests do not wait.
+    var freshNoticeSleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+
+    private(set) var freshNoticePill: GlassPillView?
+    private var freshNoticeTask: Task<Void, Never>?
+
+    /// Whether the note is up, so Esc can tell (and a test can read it).
+    var isFreshNoticeVisible: Bool { freshNoticePill?.fadeTarget == 1 }
+
+    private var reduceMotion: Bool {
+        Motion.reduce(system: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    /// The fallback launched the app fresh: a note in the window for five
+    /// seconds, or until Esc (docs/PROTOCOL.md window.opened `started:"fresh"`).
     func showFreshNotice() {
-        let pill = GlassPillView(text: "Opened fresh: the app couldn't be moved", showsProgress: false)
-        videoView.addSubview(pill)
-        pill.alphaValue = 1
-        let size = pill.fittingSize
-        pill.frame = NSRect(x: (videoView.bounds.width - size.width) / 2, y: 24,
-                            width: size.width, height: size.height)
-        pill.autoresizingMask = [.minXMargin, .maxXMargin]
+        let pill = freshNoticePill ?? GlassPillView(text: Self.freshNoticeText,
+                                                    showsProgress: false)
+        if freshNoticePill == nil {
+            freshNoticePill = pill
+            videoView.addSubview(pill)
+            pill.alphaValue = 0
+        }
+        layoutFreshNotice()
+        pill.fade(to: 1, reduceMotion: reduceMotion)
+        scheduleFreshNoticeHide()
+    }
+
+    /// Esc, the note's own five seconds, or the window closing: the note goes.
+    func dismissFreshNotice() {
+        freshNoticeTask?.cancel()
+        freshNoticeTask = nil
+        guard let pill = freshNoticePill else { return }
+        freshNoticePill = nil
+        pill.fade(to: 0, reduceMotion: reduceMotion) { [weak self, weak pill] in
+            guard let pill, self?.freshNoticePill !== pill else { return }
+            pill.removeFromSuperview()
+        }
+    }
+
+    /// Esc over the note: it goes before it can become the phone's Back.
+    override func handleOverlayEscape() -> Bool {
+        guard isFreshNoticeVisible else { return false }
+        dismissFreshNotice()
+        return true
+    }
+
+    private func scheduleFreshNoticeHide() {
+        freshNoticeTask?.cancel()
+        let hold = freshNoticeHold
+        freshNoticeTask = Task { [weak self] in
+            guard let self else { return }
+            await self.freshNoticeSleep(hold)
+            guard !Task.isCancelled else { return }
+            self.dismissFreshNotice()
+        }
+    }
+
+    private func layoutFreshNotice() {
+        guard let freshNoticePill else { return }
+        let size = freshNoticePill.fittingSize
+        freshNoticePill.frame = NSRect(x: (videoView.bounds.width - size.width) / 2, y: 24,
+                                       width: size.width, height: size.height)
+        freshNoticePill.autoresizingMask = [.minXMargin, .maxXMargin]
+    }
+
+    override func windowWillClose(_ notification: Notification) {
+        freshNoticeTask?.cancel()
+        freshNoticeTask = nil
+        // The window is going: the note goes with it, no fade to wait out.
+        freshNoticePill?.removeFromSuperview()
+        freshNoticePill = nil
+        super.windowWillClose(notification)
+    }
+
+    deinit {
+        freshNoticeTask?.cancel()
     }
 }
