@@ -149,7 +149,7 @@ work is disabled, never hidden.
    **Add Phone…** row — then **This Mac**: **General** (launch at login, show in menu bar, share clipboard with
    your phone — off until it is turned on, and the row says in either position what travels: the text and images
    you copy here reach the phone while it is connected, and what you copy there lands here — show phone apps in
-   the Dock, **glass app icons**, default window density, **reveal controls
+   the Dock, default window density, **reveal controls
    after**, and last what this copy of Contigua can do: **Control Center controls** and **Phone as a Mac camera**
    as switches that stay visible, off and dimmed with their reason when this copy's signature or build can't
    offer them, and a sentence naming the signature and whether macOS keeps its Local Network access after
