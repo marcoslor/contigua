@@ -148,6 +148,10 @@ class DeckForegroundService : Service() {
         Thread(runnable, "contigua-clip-write").apply { isDaemon = true }
     }
     private var serviceReady = false
+
+    /** The last content posted, so a change that does not alter the text posts nothing. */
+    private var lastOngoing: OngoingUi? = null
+    private val deckListener: () -> Unit = { updateOngoing() }
     private val clientListener: (IDeckService?) -> Unit = { svc ->
         if (svc != null) onServiceReady(svc) else onServiceLost()
     }
@@ -162,10 +166,13 @@ class DeckForegroundService : Service() {
         updateShizukuState()
         DeviceStateRelay.start(this)
         ShizukuClient.addListener(clientListener)
+        // The binding's failures, the gates and Shizuku's own state all reach
+        // the ongoing notification through this one subscription (PHONE-6).
+        DeckState.addListener(deckListener)
         // Bind now and keep listening: Shizuku's server can die and come back
         // while this service runs (PHONE-20), and the machine rebinds by itself.
         ShizukuClient.attach(this)
-        startForeground(NOTIF_ONGOING, ongoingNotification("Starting…"))
+        startForeground(NOTIF_ONGOING, ongoingNotification(ongoingUi(ongoingInput())))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -176,6 +183,15 @@ class DeckForegroundService : Service() {
             ACTION_GATES -> {
                 pushGates()
                 updateAdvertising()
+                // PHONE-6: a gate toggled from the home changes what the
+                // notification may claim, so it is reposted now.
+                updateOngoing()
+            }
+            ACTION_ALLOW_CONNECTIONS -> {
+                Prefs.setAllowConnections(this, true)
+                pushGates()
+                updateAdvertising()
+                updateOngoing()
             }
             else -> {
                 updateShizukuState()
@@ -203,6 +219,7 @@ class DeckForegroundService : Service() {
     override fun onDestroy() {
         DeckState.serviceRunning = false
         DiagnosticsLog.record("service", "running", "destroy", "stopped")
+        DeckState.removeListener(deckListener)
         ShizukuClient.removeListener(clientListener)
         // Stop listening before the process keeps a binder nobody serves: with
         // the deck off, nothing may be bound (PHONE-7).
@@ -373,7 +390,7 @@ class DeckForegroundService : Service() {
         DeckState.notifyChanged()
     }
 
-    private fun handleSessionChanged(connected: Boolean, clientId: String?, macName: String?, windows: Int) {
+    internal fun handleSessionChanged(connected: Boolean, clientId: String?, macName: String?, windows: Int) {
         // Both ends of a session are "last connected": a row that comes back
         // must not keep an older time until the next pairing.
         if (clientId != null) {
@@ -404,28 +421,77 @@ class DeckForegroundService : Service() {
         )
     }
 
-    private fun ongoingNotification(text: String): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ONGOING)
+    private fun ongoingNotification(ui: OngoingUi): Notification {
+        val builder = NotificationCompat.Builder(this, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_deck)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(text)
+            .setContentText(ongoingText(ui))
             .setContentIntent(mainIntent())
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-
-    private fun updateOngoing() {
-        val text = when {
-            DeckState.connectedMac != null -> resources.getQuantityString(
-                R.plurals.notif_connected,
-                DeckState.windows,
-                DeckState.connectedMac,
-                DeckState.windows,
+        // PHONE-6: "Connections are off" is the one state the person can undo
+        // from here, and the action is the card's own Turn on.
+        if (ui.showTurnOn) {
+            builder.addAction(
+                0,
+                getString(R.string.action_turn_on),
+                PendingIntent.getService(
+                    this,
+                    REQUEST_TURN_ON,
+                    Intent(this, DeckForegroundService::class.java).setAction(ACTION_ALLOW_CONNECTIONS),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
             )
-            serviceReady && DeckState.port > 0 -> getString(R.string.notif_listening)
-            else -> getString(R.string.notif_starting)
         }
-        getSystemService(NotificationManager::class.java).notify(NOTIF_ONGOING, ongoingNotification(text))
+        return builder.build()
+    }
+
+    /** PHONE-2/PHONE-6: the same words as the card, and never a port number. */
+    private fun ongoingText(ui: OngoingUi): String = when (ui.kind) {
+        OngoingKind.CONNECTED -> resources.getQuantityString(
+            R.plurals.notif_connected,
+            ui.windows,
+            ui.macName,
+            ui.windows,
+        )
+        OngoingKind.CONNECTIONS_OFF -> getString(R.string.notif_connections_off)
+        OngoingKind.ROOT -> getString(R.string.notif_root)
+        OngoingKind.NOT_INSTALLED -> getString(R.string.notif_not_installed)
+        OngoingKind.NOT_RUNNING -> getString(R.string.notif_not_running)
+        OngoingKind.PERMISSION -> getString(R.string.notif_permission)
+        OngoingKind.NOT_ANSWERING -> getString(R.string.notif_shell_not_answering)
+        OngoingKind.READY -> getString(R.string.notif_listening)
+        OngoingKind.STARTING -> getString(R.string.notif_starting)
+    }
+
+    /** Every fact PHONE-6's precedence reads, from the one place each lives. */
+    private fun ongoingInput(): OngoingInput = OngoingInput(
+        connectedMac = DeckState.connectedMac,
+        windows = DeckState.windows,
+        allowConnections = Prefs.isAllowConnections(this),
+        serviceReady = serviceReady,
+        port = DeckState.port,
+        // A live binder means Shizuku is there, whatever the package query says.
+        shizukuInstalled = DeckState.shizukuRunning || isShizukuInstalled(),
+        shizukuRunning = DeckState.shizukuRunning,
+        permissionGranted = DeckState.shizukuGranted,
+        shellFailure = DeckState.shellFailure,
+    )
+
+    private fun isShizukuInstalled(): Boolean =
+        runCatching { packageManager.getApplicationInfo(SHIZUKU_PACKAGE, 0) }.isSuccess
+
+    /**
+     * The ongoing notification follows the state at once: called from every path
+     * that moves it (PHONE-6): the shell binding's callbacks, a session change,
+     * a gate push and the state listeners. The same content is not posted twice.
+     * `internal` so a K1 test drives these real inputs, not a copy of them.
+     */
+    internal fun updateOngoing() {
+        val ui = ongoingUi(ongoingInput())
+        if (ui == lastOngoing) return
+        lastOngoing = ui
+        getSystemService(NotificationManager::class.java).notify(NOTIF_ONGOING, ongoingNotification(ui))
     }
 
     private fun showPairingNotification(requestId: String, macName: String, code: String) {
@@ -470,6 +536,12 @@ class DeckForegroundService : Service() {
         private const val NOTIF_ONGOING = 1
         private const val NOTIF_PAIRING = 2
 
+        /** The ongoing notification's Turn on action. */
+        private const val REQUEST_TURN_ON = 3
+
+        /** The Shizuku package the phone needs; the same one DeckViewModel opens. */
+        const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+
         /** The prompt stops being answerable after two minutes (docs/DESIGN.md §2). */
         private const val PAIRING_TIMEOUT_MS = 120_000L
 
@@ -477,6 +549,8 @@ class DeckForegroundService : Service() {
         const val ACTION_DENY = "app.contigua.action.DENY"
         const val ACTION_FORGET = "app.contigua.action.FORGET"
         const val ACTION_GATES = "app.contigua.action.GATES"
+        /** The ongoing notification's one action: the same write as the card's Turn on. */
+        const val ACTION_ALLOW_CONNECTIONS = "app.contigua.action.ALLOW_CONNECTIONS"
         const val EXTRA_REQUEST_ID = "request_id"
         const val EXTRA_CLIENT_ID = "client_id"
 

@@ -249,7 +249,11 @@ Material 3, edge-to-edge, dynamic color, light/dark.
      the share sheet (PHONE-25).
    - Ongoing notification (channel **Connection status**): "Ready for your Mac"
      while listening, "Connected to *Mac name* · *N* windows" when a Mac is
-     connected (singular for one window). No port numbers.
+     connected (singular for one window), "Connections are off" with a **Turn on**
+     action while the master switch is off, and the Shizuku state by name when it
+     cannot serve ("Shizuku is running as root", "Shizuku isn't answering",
+     "Shizuku isn't installed", "Shizuku not running", "Shizuku permission
+     needed"); "Starting…" only while it has not answered yet. No port numbers.
 3. **Pairing prompt**: high-priority notification with the code and Allow/Deny, and,
    if the app is in the foreground, a floating Material card with the large code
    ("Check it matches your Mac.") — 16 dp from the sides and 16 dp above the
