@@ -277,6 +277,12 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         chrome.liveTextDragProvider = { [weak self] in self?.liveText.dragFileURL() }
         chrome.setActions(headerActions())
         refreshBarTitle()
+        // The drop target and its hint ride over the picture (SHARE-11); z
+        // above the stream, below the chrome's own controls.
+        dropTargetBorder.isHidden = true
+        videoView.layer?.addSublayer(dropTargetBorder)
+        dropHintPill.alphaValue = 0
+        videoView.addSubview(dropHintPill)
         // The overlay's setting before the first state write: the file reports it.
         videoView.showsTouches = manager.showTouches
         opening = OpeningCover(startedAt: now())
@@ -369,6 +375,11 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         videoView.onDroppedDrag = { [weak self] drag in
             guard let self else { return }
             self.manager.onDropDrag?(drag, self.dropTargetPackage)
+        }
+        // The target follows the drag (SHARE-11): the window draws it, and a
+        // drop or an exit takes it away.
+        videoView.onDragHoverChanged = { [weak self] hovering in
+            self?.setDragHover(hovering)
         }
         videoView.onPointerDown = { [weak self] in self?.resetBarFocus() }
         videoView.onTouchDotsChanged = { [weak self] in self?.writeChromeState() }
@@ -735,6 +746,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         if !fullScreen { applyChromeConfig(fullScreen: false) }
         bandPictureChanged()
         configureDwell()
+        layoutDropTarget()
         writeChromeState()
     }
 
@@ -1442,6 +1454,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         // picture would be a different size under the same overlay.
         liveText.exit(.resize)
         chrome.placeTrafficLights()
+        layoutDropTarget()
         scheduleResize(after: 0.3)
         writeChromeState()
     }
@@ -1753,6 +1766,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         line += " paused=\(isPaused ? 1 : 0) expecting=\(expectsFrames ? 1 : 0) opening=\(isOpening ? 1 : 0)"
         line += " frame_age_ms=\(frameClock.lastFrame.map { Int(((now() - $0) * 1000).rounded()) } ?? -1)"
         line += " drop_pill=\(dropPill?.fadeTarget == 1 ? "shown" : "hidden")"
+        line += " drop_hint=\(dragHintShown ? "shown" : "hidden")"
         line += " drop_refusal=\(dropFailure ?? "none")"
         line += " paste_pill=\(pastePillState) paste_button=\(pasteButtonShown ? 1 : 0)"
         line += " loading=\(openingState)"
@@ -2047,6 +2061,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         } else {
             applyPicture(.linkUp, at: time)
         }
+        // A drop is not sent to a phone that is away (SHARE-11): the target
+        // goes with the link.
+        refreshDropTarget()
         writeChromeState()
     }
 
@@ -2054,30 +2071,92 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     private var dropPill: GlassPillView?
     private var dropFailure: String?
+    /// A transfer runs (or its outcome is up): the drop hint never takes this
+    /// pill's place (FILES-14).
+    private var dropPillState: DropPillState?
+    /// The target's border, over the picture's own rounded rect (SHARE-11).
+    private let dropTargetBorder = CAShapeLayer()
+    /// The ready drag in this window's coordinate space.
+    private var dragHovering = false
+    private let dropHintPill = GlassPillView(text: "", showsProgress: false)
 
-    /// Over the last frame: "Sending report.pdf… 43 %", then the outcome.
-    /// nil hides the pill (a finished transfer fades when the state times out).
+
+    /// Over the last frame: "Sending report.pdf… 43 %", then the outcome. nil
+    /// hides the pill (a finished transfer fades when the state times out).
     /// The source refusal's closed token for the chrome state (SHARE-18).
     func setDropFailure(_ token: String?) {
         dropFailure = token
         writeChromeState()
     }
 
-    func setDropPill(_ state: (text: String, showsProgress: Bool)?) {
+    /// The person's own drop is ready to send: the picture gets a 2 pt accent
+    /// border and "Drop to send to <phone>." (SHARE-11, CONV-MAC-16).
+    func setDragHover(_ hovering: Bool) {
+        dragHovering = hovering
+        refreshDropTarget()
+    }
+
+    /// Shown while a read-able drag hovers, the phone is online and no
+    /// transfer's pill is up.
+    var dragHintShown: Bool { dropHintVisible && dropHintPill.fadeTarget != 0 }
+    /// The hint's words: the phone the drop would reach ("" while none).
+    var dragHintText: String { dropHintPill.text }
+    /// The border is drawn right now (the chrome state's evidence).
+    var dragTargetBorderShown: Bool { dragHovering && manager.linkIsDown == false }
+
+    private var dropHintVisible: Bool {
+        dragHovering && !manager.linkIsDown && dropPillState == nil && !isLinkDown
+            && dropHintLine() != nil
+    }
+
+    /// The hint's words, or nothing while there is no phone to name.
+    private func dropHintLine() -> String? {
+        let name = manager.phoneName
+        return name.isEmpty ? nil : "Drop to send to \(name)."
+    }
+
+    /// The border and the hint follow the hover, the link and the transfer's
+    /// own pill: one place draws all three (WIN-22's inset and rhythm).
+    private func refreshDropTarget() {
+        dropTargetBorder.isHidden = !dragTargetBorderShown
+        if dropHintVisible, let line = dropHintLine() {
+            dropHintPill.setText(line, showsProgress: false)
+            layoutDropHintPill()
+            dropHintPill.fade(to: 1)
+        } else {
+            dropHintPill.fade(to: 0)
+        }
+        writeChromeState()
+    }
+
+    private func layoutDropHintPill() {
+        let size = dropHintPill.fittingSize
+        dropHintPill.frame = NSRect(x: (videoView.bounds.width - size.width) / 2,
+                                    y: videoView.bounds.height - size.height - 24,
+                                    width: size.width, height: size.height)
+        dropHintPill.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin]
+    }
+
+    func setDropPill(_ state: DropPillState?) {
+        dropPillState = state
         guard let state else {
             dropPill?.fade(to: 0)
+            refreshDropTarget()
             writeChromeState()
             return
         }
-        let pill = dropPill ?? GlassPillView(text: state.text, showsProgress: state.showsProgress)
+        let pill = dropPill ?? GlassPillView(text: state.text, showsProgress: state.showsProgress,
+                                             button: state.button)
         if dropPill == nil {
             dropPill = pill
             videoView.addSubview(pill)
             pill.alphaValue = 0
         }
-        pill.setText(state.text, showsProgress: state.showsProgress)
+        pill.setText(state.text, showsProgress: state.showsProgress, button: state.button)
         layoutDropPill()
         pill.fade(to: 1)
+        // A transfer's pill is over the hint; the hint waits for it to go.
+        dropHintPill.fade(to: 0)
         writeChromeState()
     }
 
@@ -2088,6 +2167,27 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                                 y: videoView.bounds.height - size.height - 24,
                                 width: size.width, height: size.height)
         dropPill.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin]
+    }
+
+    /// The target's 2 pt accent border, inside the picture's own corners so it
+    /// reads as the picture's edge (Framed's 12 pt, square elsewhere).
+    private func layoutDropTarget() {
+        let rect = videoView.bounds.insetBy(dx: borderRadius, dy: borderRadius)
+        dropTargetBorder.frame = videoView.bounds
+        dropTargetBorder.path = CGPath(roundedRect: rect, cornerWidth: borderRadius,
+                                       cornerHeight: borderRadius, transform: nil)
+        dropTargetBorder.lineWidth = 2
+        dropTargetBorder.fillColor = nil
+        dropTargetBorder.strokeColor = NSColor.controlAccentColor.cgColor
+        // The border sits above the picture and below every pill.
+        dropTargetBorder.zPosition = 5
+        layoutDropHintPill()
+    }
+
+    /// The picture's own corner radius: Framed rounds it, the other styles do
+    /// not (StreamChrome's contentRadius rule).
+    private var borderRadius: CGFloat {
+        style == .framed && !isFullScreen ? FramedChrome.contentRadius : 0
     }
 
     // MARK: The ⌘V image pill (SHARE-16)

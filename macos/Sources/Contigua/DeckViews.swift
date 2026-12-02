@@ -53,8 +53,16 @@ struct DeckRoot: View {
         // A link dropped on the Deck opens on the phone (a .webloc file carries one too);
         // an app file (.apk, .apks, .xapk) installs on it; other files transfer
         // (docs/design/dragdrop.md). SHARE-18's image data, promises and links
-        // come through the same AppKit destination a stream window uses.
-        .background { DeckDropCatcher { drag in controller.dropDeck(drag) } }
+        // come through the same AppKit destination a stream window uses. While a
+        // read-able drag hovers, the Deck lights its own target (SHARE-11).
+        .background {
+            DeckDropCatcher(onDrop: { drag in controller.dropDeck(drag) },
+                            onHoverChanged: { hovering in controller.setDeckDragHover(hovering) })
+        }
+        .overlay {
+            DeckDropTarget(isTargeted: controller.deckDragHovering && controller.link.isOnline,
+                           phoneName: controller.activePhone.map { controller.displayName(for: $0) } ?? "")
+        }
         .task {
             // The menu bar panel is AppKit's and outside this scene; keep the
             // action that brings the Deck back after the window was closed.
@@ -81,7 +89,50 @@ struct DeckRoot: View {
     }
 }
 
+// MARK: - Drop target
+
+/// The Deck's own drop target while a read-able drag hovers (SHARE-11,
+/// CONV-MAC-16): a 2 pt accent border inside the window's edge and one glass
+/// hint over the bottom, naming the phone the drop would reach. Nothing is
+/// drawn while no drag hovers, so the Deck is untouched at rest.
+struct DeckDropTarget: View {
+    let isTargeted: Bool
+    let phoneName: String
+
+    /// The hint names the phone; with no name there is nothing to promise.
+    private var hint: String? {
+        phoneName.isEmpty ? nil : "Drop to send to \(phoneName)."
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if isTargeted {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .allowsHitTesting(false)
+                if let hint {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 8) {
+                            Text(hint).font(.caption)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .glassEffect(.regular, in: .capsule)
+                    }
+                    .padding(.bottom, 24)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+        .padding(6)
+        .animation(.easeOut(duration: 0.15), value: isTargeted)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Welcome
+
 
 struct WelcomeView: View {
     @Environment(ConnectionController.self) private var controller

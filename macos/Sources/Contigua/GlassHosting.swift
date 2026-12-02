@@ -12,6 +12,24 @@ struct GlassPillButton {
     var action: () -> Void
 }
 
+/// What a stream window's drop pill shows (FILES-14): a line, its progress
+/// spinner, and the one button that stops the transfer while it runs.
+struct DropPillState {
+    var text: String
+    var showsProgress: Bool
+    var button: GlassPillButton?
+
+    static func sending(_ text: String, cancel: @escaping () -> Void) -> DropPillState {
+        DropPillState(text: text, showsProgress: true,
+                      button: GlassPillButton(title: "Cancel", help: "Stop sending this file.",
+                                              action: cancel))
+    }
+
+    static func outcome(_ text: String) -> DropPillState {
+        DropPillState(text: text, showsProgress: false, button: nil)
+    }
+}
+
 private struct PillContent: View {
     let text: String
     let showsProgress: Bool

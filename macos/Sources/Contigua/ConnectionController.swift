@@ -2597,6 +2597,8 @@ final class ConnectionController {
     /// app bundle, a `.webloc` link and files, then the same source resolver.
     func dropDeck(_ drag: DropDrag) {
         guard !isPreview else { return }
+        // The drop ends the Deck's hover, whether or not it sends anything.
+        setDeckDragHover(false)
         let routes = DeckDropRouter.actions(drag)
         if let app = routes.install { installApk(app) }
         for link in routes.links { openLink(OpenLinkRequest(url: link.absoluteString)) }
@@ -2613,6 +2615,15 @@ final class ConnectionController {
                 openLink(OpenLinkRequest(url: url.absoluteString))
             }
         }
+    }
+
+    /// SHARE-11: a read-able drag hovers the Deck. The Deck draws its own
+    /// target while this is true and the phone is online.
+    private(set) var deckDragHovering = false
+
+    func setDeckDragHover(_ hovering: Bool) {
+        guard hovering != deckDragHovering else { return }
+        deckDragHovering = hovering
     }
 
     /// SHARE-18's entry point: D1 picks the source, the resolver materialises it
@@ -2643,7 +2654,11 @@ final class ConnectionController {
         if DropSourceOrder.choose(drag) == .files {
             beginResolvedDrop(drag.files, folder: nil, target: target)
         } else {
-            windows.setDropPill(("Sending…", true))
+            // The drag resolves before a byte moves; the pill says so and can
+            // still be stopped (FILES-14).
+            windows.setDropPill(.sending("Sending…") { [weak self] in
+                MainActor.assumeIsolated { self?.cancelDrop() }
+            })
             dropFlow.start(drag)
         }
     }
@@ -2679,17 +2694,32 @@ final class ConnectionController {
     /// The stream windows' pill mouth: the phase rendered as a line. Every
     /// phase arrives through `dropSender.onPhase`, `.idle` included, so the
     /// sender's own timeout is the only hide (a second timer here could never
-    /// see the phase it waited for).
+    /// see the phase it waited for). While a transfer runs the pill carries the
+    /// one button that stops it: a 200 MiB drop is not uncancellable from the
+    /// UI (FILES-14). The outcome pill offers nothing.
     private func syncDropPill() {
         switch dropSender.phase {
         case .idle:
             windows.setDropPill(nil)
         case .sending(let name, let fraction):
-            windows.setDropPill(name.isEmpty
-                ? ("Sending…", true)
-                : ("Sending \(name)… \(Int((fraction * 100).rounded())) %", true))
+            let line = name.isEmpty
+                ? "Sending…"
+                : "Sending \(name)… \(Int((fraction * 100).rounded())) %"
+            windows.setDropPill(.sending(line) { [weak self] in
+                MainActor.assumeIsolated { self?.cancelDrop() }
+            })
         case .finished(let text, _):
-            windows.setDropPill((text, false))
+            windows.setDropPill(.outcome(text))
+        }
+    }
+
+    /// The pill's own Cancel, and the drop flow's: one way to stop a transfer
+    /// whatever half of the gesture is running (FILES-14).
+    func cancelDrop() {
+        if dropFlow.phase == .resolving {
+            dropFlow.cancelled()
+        } else {
+            dropSender.cancel()
         }
     }
 
