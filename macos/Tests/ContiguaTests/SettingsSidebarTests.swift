@@ -83,6 +83,91 @@ final class SettingsSidebarTests: XCTestCase {
         XCTAssertEqual(step.selection, .phone("a"))
     }
 
+    // MARK: a named page (SET-WIN-03, DECK-30)
+
+    /// [DECK-30] "Phone Settings…" names the phone in use, and a window that
+    /// was closed never sees the request as a change: the mount applies it
+    /// instead of the stored page, and stores it for the next ⌘, (SET-WIN-03).
+    func testAColdWindowOpensOnThePhoneTheRequestNames() {
+        let event = SettingsSelectionMachine.mountEvent(
+            reveal: .phone("b"), stored: "general", phones: ["a", "b"], inUse: "a")
+        let step = SettingsSelectionMachine.step(from: .general, event: event)
+        XCTAssertEqual(step.selection, .phone("b"), "the named page wins over the stored one")
+        XCTAssertEqual(step.actions, [.store], "and it becomes the page ⌘, reopens")
+    }
+
+    /// Without a request the stored page still wins: ⌘,, the gear and the icon
+    /// menu restore the last page (SET-WIN-03/SET-WIN-04).
+    func testAColdWindowWithoutARequestRestoresTheStoredPage() {
+        let event = SettingsSelectionMachine.mountEvent(
+            reveal: nil, stored: "phone:a", phones: ["a", "b"], inUse: "b")
+        let step = SettingsSelectionMachine.step(from: .phone("b"), event: event)
+        XCTAssertEqual(step.selection, .phone("a"))
+        XCTAssertEqual(step.actions, [.store])
+    }
+
+    /// A request for a phone that is no longer remembered falls back to the
+    /// stored page: a cold mount never lands on a row that is not there.
+    func testAColdWindowRequestForAGonePhoneRestoresTheStoredPage() {
+        let event = SettingsSelectionMachine.mountEvent(
+            reveal: .phone("gone"), stored: "input", phones: ["a"], inUse: "a")
+        let step = SettingsSelectionMachine.step(from: .general, event: event)
+        XCTAssertEqual(step.selection, .input, "the stored Mac section, not General")
+    }
+
+    /// Already open: the request arrives as a change and runs the row click's
+    /// own transition, storing the page it chose.
+    func testAnOpenWindowChoosesThePageTheRequestNames() {
+        let step = SettingsSelectionMachine.step(from: .general,
+                                                 event: .choose(.phone("b"), phones: ["a", "b"]))
+        XCTAssertEqual(step.selection, .phone("b"))
+        XCTAssertEqual(step.actions, [.store], "the window keeps the chosen page")
+    }
+
+    /// [DECK-30] The request is spent once the window applies it, so a later
+    /// ⌘, open uses the stored page rather than the old phone (SET-WIN-04).
+    func testARevealIsSpentOnceSoALaterOpenUsesTheStoredPage() throws {
+        let profile = try makeIsolatedProfile(prefix: "settings-reveal")
+        let controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]),
+                                              profile: profile)
+        defer { controller.shutdown() }
+
+        controller.requestSettingsReveal(.phone("b"))
+        let request = try XCTUnwrap(controller.settingsRevealRequest)
+        XCTAssertEqual(request.selection, .phone("b"))
+
+        controller.consumeSettingsRevealRequest(request)
+        XCTAssertNil(controller.settingsRevealRequest, "the window took the request")
+
+        let event = SettingsSelectionMachine.mountEvent(
+            reveal: controller.settingsRevealRequest?.selection,
+            stored: SettingsSelectionStore.read(from: profile.defaults),
+            phones: ["a", "b"], inUse: "a")
+        let step = SettingsSelectionMachine.step(from: .general, event: event)
+        XCTAssertEqual(step.selection, .phone("a"),
+                       "a later ⌘, open falls back to the stored selection, not the spent request")
+    }
+
+    /// A newer request replaces one the window had not applied yet; consuming
+    /// the older token cannot clear the newer reveal.
+    func testANewerRevealReplacesAnUnappliedOneAndTheOldTokenCannotTakeIt() throws {
+        let profile = try makeIsolatedProfile(prefix: "settings-reveal2")
+        let controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]),
+                                              profile: profile)
+        defer { controller.shutdown() }
+        controller.requestSettingsReveal(.phone("a"))
+        let first = try XCTUnwrap(controller.settingsRevealRequest)
+        controller.requestSettingsReveal(.phone("b"))
+        let second = try XCTUnwrap(controller.settingsRevealRequest)
+        XCTAssertNotEqual(first.token, second.token, "each request has its own token")
+
+        controller.consumeSettingsRevealRequest(first)
+        XCTAssertEqual(controller.settingsRevealRequest, second,
+                       "the older token must not clear the newer request")
+        controller.consumeSettingsRevealRequest(second)
+        XCTAssertNil(controller.settingsRevealRequest)
+    }
+
     // MARK: choosing (SET-WIN-03)
 
     func testChoosingAPhoneThatIsNotRememberedIsIgnored() {

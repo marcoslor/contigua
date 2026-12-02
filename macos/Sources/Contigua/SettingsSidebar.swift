@@ -136,17 +136,18 @@ struct SettingsSidebarView: View {
         // The title is the page under the sidebar's selection, not the app.
         .navigationTitle(pageTitle)
         .onAppear {
-            apply(.open(stored: SettingsSelectionStore.read(from: defaults),
-                        phones: phoneIds, inUse: inUseId))
+            mount()
         }
         .onChange(of: controller.rememberedPhones.map(\.id)) { _, _ in
             apply(.phonesChanged(phones: phoneIds, inUse: inUseId))
         }
         .onChange(of: controller.settingsRevealRequest) { _, request in
             // The check's or screenshot's setup: the same choose transition a
-            // click on the row runs.
+            // click on the row runs. The window is already open here, so the
+            // request is applied as a change and then spent.
             guard let request else { return }
             apply(.choose(request.selection, phones: phoneIds))
+            controller.consumeSettingsRevealRequest(request)
         }
         .onChange(of: controller.settingsAddRequest) { _, _ in
             // The check's setup for Add Phone…: the same action the row runs.
@@ -322,6 +323,19 @@ struct SettingsSidebarView: View {
             case .addPhoneSheet: addPhone()
             }
         }
+    }
+
+    /// The window mounted. A request that was made while it was closed is not
+    /// an `onChange`: a cold sidebar draws with SwiftUI's default page first
+    /// and then applies the named page here, before any ⌘, open can restore a
+    /// stale stored selection (DECK-30).
+    private func mount() {
+        let request = controller.settingsRevealRequest
+        apply(SettingsSelectionMachine.mountEvent(
+            reveal: request?.selection,
+            stored: SettingsSelectionStore.read(from: defaults),
+            phones: phoneIds, inUse: inUseId))
+        if let request { controller.consumeSettingsRevealRequest(request) }
     }
 
     /// "Add Phone…": the Deck's own add sheet, so pairing has one flow.

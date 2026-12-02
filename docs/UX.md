@@ -65,7 +65,7 @@ work is disabled, never hidden.
    - **Phone** (a phone is paired, including while it is away): toolbar with one group packed at the left — the traffic
      lights, the connection chip (green dot · lock while locked · battery / Connecting… / Reconnecting… / Offline /
      Pair again) and the phone's name (its nickname when one is set; with 2+ phones that name is a menu of the
-     remembered phones, the one in use checked, and **Phone Settings…** opens Settings) — and one at the right: **Phone** button, the Settings gear (⌘,), then the
+     remembered phones, the one in use checked, and **Phone Settings…** opens that phone's Settings page) — and one at the right: **Phone** button, the Settings gear (⌘,), then the
      search field (macOS keeps a toolbar search at the trailing end); nothing floats in the middle between them.
      The start page, top to bottom: **Open on this Mac** (the apps with a Mac window, front window first; a click
      raises it; a small Mac-window mark on the tile), **Pinned** (up to eight, kept on this Mac per phone, from the

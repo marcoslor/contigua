@@ -600,7 +600,9 @@ struct PhoneTitleMenu: View {
                 }
             }
             Divider()
-            Button("Phone Settings…") { controller.openSettingsWindow() }
+            Button("Phone Settings…") {
+                controller.openSettingsWindow(selecting: controller.activePhone.map { .phone($0.id) })
+            }
         } label: {
             HStack(spacing: 4) {
                 Text(controller.activePhone.map { controller.displayName(for: $0) } ?? "Contigua")
