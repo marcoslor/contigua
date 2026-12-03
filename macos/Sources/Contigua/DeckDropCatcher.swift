@@ -7,20 +7,28 @@ import SwiftUI
 
 struct DeckDropCatcher: NSViewRepresentable {
     let onDrop: (DropDrag) -> Void
+    /// A read-able drag is over the Deck, or left it (SHARE-11): the Deck draws
+    /// its own drop target. One call per change, so the caller can render it.
+    var onHoverChanged: ((Bool) -> Void)?
 
     func makeNSView(context: Context) -> DropView {
-        DropView(onDrop: onDrop)
+        DropView(onDrop: onDrop, onHoverChanged: onHoverChanged)
     }
 
     func updateNSView(_ view: DropView, context: Context) {
         view.onDrop = onDrop
+        view.onHoverChanged = onHoverChanged
     }
 
     final class DropView: NSView {
         var onDrop: (DropDrag) -> Void
+        var onHoverChanged: ((Bool) -> Void)?
+        /// The Deck is lit right now, so an exit repeats nothing.
+        private(set) var isHovering = false
 
-        init(onDrop: @escaping (DropDrag) -> Void) {
+        init(onDrop: @escaping (DropDrag) -> Void, onHoverChanged: ((Bool) -> Void)? = nil) {
             self.onDrop = onDrop
+            self.onHoverChanged = onHoverChanged
             super.init(frame: .zero)
             registerForDraggedTypes([.fileURL] + DropDragReader.imageTypes
                                     + DropDragReader.promiseTypes + [.URL])
@@ -29,18 +37,42 @@ struct DeckDropCatcher: NSViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }  // unrecoverable: the view is never decoded
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil { setHover(false) }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
         override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-            DropDragReader.canRead(sender.draggingPasteboard) ? .copy : []
+            let readable = DropDragReader.canRead(sender.draggingPasteboard)
+            setHover(readable)
+            return readable ? .copy : []
         }
 
         override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
             DropDragReader.canRead(sender.draggingPasteboard) ? .copy : []
         }
 
+        override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+            setHover(false)
+        }
+
+        override func draggingEnded(_ sender: any NSDraggingInfo) {
+            setHover(false)
+        }
+
         override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+            // The drop is the end of the hover, success or not.
+            setHover(false)
             guard let drag = DropDragReader.read(sender.draggingPasteboard) else { return false }
             onDrop(drag)
             return true
+        }
+
+        /// The target's state changes once per enter or exit, whoever asks.
+        func setHover(_ hovering: Bool) {
+            guard hovering != isHovering else { return }
+            isHovering = hovering
+            onHoverChanged?(hovering)
         }
     }
 }

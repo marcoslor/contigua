@@ -278,9 +278,13 @@ final class VideoLayerView: NSView {
         }
     }
 
-    /// The window went away: the phone must not keep a hover it cannot end.
+    /// The window went away: the phone must not keep a hover it cannot end,
+    /// and the drop target goes with the window (SHARE-11).
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { inputMapper?.hoverExit() }
+        if newWindow == nil {
+            inputMapper?.hoverExit()
+            setDragHover(false)
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 
@@ -294,15 +298,40 @@ final class VideoLayerView: NSView {
 
     // MARK: File drops (docs/design/dragdrop.md)
 
+    /// A read-able drag is over the picture: the window draws its drop target
+    /// (SHARE-11). One report per change, so a caller can render it directly.
+    var onDragHoverChanged: ((Bool) -> Void)?
+    /// The target is lit right now, so an exit repeats nothing.
+    private var dragHovering = false
+
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        canReadFiles(in: sender) ? .copy : []
+        let readable = canReadFiles(in: sender)
+        setDragHover(readable)
+        return readable ? .copy : []
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
         canReadFiles(in: sender) ? .copy : []
     }
 
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        setDragHover(false)
+    }
+
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
+        setDragHover(false)
+    }
+
+    /// The target's state changes once per enter or exit, whoever asks.
+    func setDragHover(_ hovering: Bool) {
+        guard hovering != dragHovering else { return }
+        dragHovering = hovering
+        onDragHoverChanged?(hovering)
+    }
+
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        // The drop is the end of the hover, success or not.
+        setDragHover(false)
         guard let drag = DropDragReader.read(sender.draggingPasteboard) else { return false }
         Log.app.info("drop: \(drag.kind, privacy: .public) on the window")
         if let onDroppedDrag {

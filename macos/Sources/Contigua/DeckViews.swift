@@ -53,8 +53,16 @@ struct DeckRoot: View {
         // A link dropped on the Deck opens on the phone (a .webloc file carries one too);
         // an app file (.apk, .apks, .xapk) installs on it; other files transfer
         // (docs/design/dragdrop.md). SHARE-18's image data, promises and links
-        // come through the same AppKit destination a stream window uses.
-        .background { DeckDropCatcher { drag in controller.dropDeck(drag) } }
+        // come through the same AppKit destination a stream window uses. While a
+        // read-able drag hovers, the Deck lights its own target (SHARE-11).
+        .background {
+            DeckDropCatcher(onDrop: { drag in controller.dropDeck(drag) },
+                            onHoverChanged: { hovering in controller.setDeckDragHover(hovering) })
+        }
+        .overlay {
+            DeckDropTarget(isTargeted: controller.deckDragHovering && controller.link.isOnline,
+                           phoneName: controller.activePhone.map { controller.displayName(for: $0) } ?? "")
+        }
         .task {
             // The menu bar panel is AppKit's and outside this scene; keep the
             // action that brings the Deck back after the window was closed.
@@ -81,7 +89,52 @@ struct DeckRoot: View {
     }
 }
 
+// MARK: - Drop target
+
+/// The Deck's own drop target while a read-able drag hovers (SHARE-11,
+/// CONV-MAC-16): a 2 pt accent border inside the window's edge and one glass
+/// hint over the bottom, naming the phone the drop would reach. Nothing is
+/// drawn while no drag hovers, so the Deck is untouched at rest.
+struct DeckDropTarget: View {
+    let isTargeted: Bool
+    let phoneName: String
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The hint names the phone; with no name there is nothing to promise.
+    private var hint: String? {
+        phoneName.isEmpty ? nil : "Drop to send to \(phoneName)."
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if isTargeted {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .allowsHitTesting(false)
+                if let hint {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 8) {
+                            Text(hint).font(.caption)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .glassEffect(.regular, in: .capsule)
+                    }
+                    .padding(.bottom, 24)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+        .padding(6)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isTargeted)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Welcome
+
 
 struct WelcomeView: View {
     @Environment(ConnectionController.self) private var controller
@@ -266,36 +319,45 @@ struct ApkInstallView: View {
     let installer: ApkInstaller
 
     var body: some View {
-        HStack(spacing: 10) {
-            switch installer.phase {
-            case .idle:
-                EmptyView()
-            case .waiting:
-                ProgressView().controlSize(.small)
-                Text("Waiting for your phone…").font(.callout)
-            case .preparing(let name):
-                ProgressView().controlSize(.small)
-                Text("Preparing \(name)…").font(.callout)
-            case .sending(let name, let fraction):
-                Image(systemName: "arrow.down.app").foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Sending \(name) to the phone…").font(.callout)
-                    ProgressView(value: fraction).progressViewStyle(.linear)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                switch installer.phase {
+                case .idle:
+                    EmptyView()
+                case .waiting:
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for your phone…").font(.callout)
+                case .preparing(let name):
+                    ProgressView().controlSize(.small)
+                    Text("Preparing \(name)…").font(.callout)
+                case .sending(let name, let fraction):
+                    Image(systemName: "arrow.down.app").foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Sending \(name) to the phone…").font(.callout)
+                        ProgressView(value: fraction).progressViewStyle(.linear)
+                    }
+                case .installing(let name):
+                    ProgressView().controlSize(.small)
+                    Text("Installing \(name)…").font(.callout)
+                case .finished(let text, let ok):
+                    Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(ok ? .green : .orange)
+                    Text(text).font(.callout)
                 }
-            case .installing(let name):
-                ProgressView().controlSize(.small)
-                Text("Installing \(name)…").font(.callout)
-            case .finished(let text, let ok):
-                Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .foregroundStyle(ok ? .green : .orange)
-                Text(text).font(.callout)
+                Spacer(minLength: 8)
+                if installer.isBusy {
+                    Button("Cancel") { installer.cancel() }.buttonStyle(.glass).controlSize(.small)
+                } else {
+                    Button("Dismiss", systemImage: "xmark") { installer.dismiss() }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
             }
-            Spacer(minLength: 8)
-            if installer.isBusy {
-                Button("Cancel") { installer.cancel() }.buttonStyle(.glass).controlSize(.small)
-            } else {
-                Button("Dismiss", systemImage: "xmark") { installer.dismiss() }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+            // A second install's refusal sits in this card's own caption line,
+            // so nothing jumps and no second card opens (FILES-15).
+            if installer.isBusy, let notice = installer.busyNotice {
+                Text(notice)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(12)

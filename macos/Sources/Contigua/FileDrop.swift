@@ -156,6 +156,16 @@ final class FileDropSender {
     private(set) var phase: Phase = .idle
     var isBusy: Bool { if case .sending = phase { true } else { false } }
 
+    /// A refusal that reached the person without touching the running transfer
+    /// (FILES-14): a second drop's "The phone is still taking a file." or a
+    /// source that never became a file. It rides the sending pill for a few
+    /// seconds and then goes; `phase` and `onEnded` are never moved by it, so an
+    /// agent's `send_file` hears only its own drop's end (MCP-44).
+    private(set) var busyNotice: String?
+    /// The notice's own clear, cancelled by the transfer's own end.
+    private var noticeTask: Task<Void, Never>?
+    private let noticeHold: Duration
+
     /// Every phase change, the outcome's timeout included: the pill's owner is
     /// this sender, so nothing else schedules a hide.
     @ObservationIgnored var onPhase: ((Phase) -> Void)?
@@ -172,8 +182,10 @@ final class FileDropSender {
     private let sleep: @Sendable (Duration) async -> Void
 
     init(finishedHold: Duration = .seconds(5),
+         noticeHold: Duration = .seconds(5),
          sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
         self.finishedHold = finishedHold
+        self.noticeHold = noticeHold
         self.sleep = sleep
     }
 
@@ -211,21 +223,60 @@ final class FileDropSender {
     private var batchCount = 0
 
     /// A second drop while one runs: keep the running pill and its transfer.
+    /// The refusal is shown on that pill for a few seconds and logged; the
+    /// phase and `onEnded` are untouched (FILES-14, MCP-44).
     func busy() {
-        finish("The phone is still taking a file.", ok: false, outcome: .inFlight, keepState: true)
+        refuse("The phone is still taking a file.", outcome: .inFlight)
     }
 
-    /// A source that never became files (SHARE-18): the same pill, the same
-    /// five-second hide, and a closed outcome token for the log. While a file
-    /// is sending, the refusal is a second gesture's: like `busy()`, it is
-    /// logged and leaves the running transfer, its pill and its end alone, so
-    /// an agent's `send_file` hears only its own drop's end (MCP-44).
+    /// A source that never became files (SHARE-18): a closed outcome token for
+    /// the log. While a file is sending, the refusal is a second gesture's: it
+    /// is shown on the running pill and leaves the transfer, its phase and its
+    /// end alone, so an agent's `send_file` hears only its own drop's end
+    /// (MCP-44). With nothing in flight it is an ordinary outcome pill.
     func refuse(_ text: String, outcome: Outcome = .nothing) {
-        finish(text, ok: false, outcome: outcome, keepState: isBusy)
+        guard isBusy else {
+            return finish(text, ok: false, outcome: outcome)
+        }
+        Log.app.notice("drop: failed: \(outcome.kind, privacy: .public)")  // log-ok: a closed outcome token
+        showNotice(text)
+    }
+
+    /// The refusal's line over the running pill, for its few seconds. Every
+    /// notice change is a phase report, so the renderer redraws the same pill
+    /// without the sender moving its state.
+    private func showNotice(_ text: String) {
+        noticeTask?.cancel()
+        busyNotice = text
+        onPhase?(phase)
+        noticeTask = Task { [weak self] in
+            guard let self else { return }
+            await self.sleep(self.noticeHold)
+            guard !Task.isCancelled else { return }
+            self.clearNotice()
+        }
+    }
+
+    private func clearNotice() {
+        noticeTask?.cancel()
+        noticeTask = nil
+        guard busyNotice != nil else { return }
+        busyNotice = nil
+        // Only a running transfer has a pill to clear the line from.
+        if isBusy { onPhase?(phase) }
+    }
+
+    /// The transfer's own end (or a new gesture) drops a stale notice without a
+    /// second report: the phase that follows already redraws the pill.
+    private func discardNotice() {
+        noticeTask?.cancel()
+        noticeTask = nil
+        busyNotice = nil
     }
 
     func send(_ urls: [URL], session: any DropChannel, target: String? = nil) {
         guard !isBusy else { return busy() }
+        discardNotice()
         clearTask?.cancel()
         self.session = session
         self.target = target
@@ -311,6 +362,7 @@ final class FileDropSender {
 
     func cancel() {
         guard isBusy else { return }
+        discardNotice()
         cancelled = true
         if id != 0 { session?.cancelDrop(id: id) }
         finish("Transfer cancelled.", ok: false, outcome: .cancelled)
@@ -395,6 +447,9 @@ final class FileDropSender {
         // The sentence names a file and stays private; the outcome is a closed
         // token and is what the e2e reads (the privacy pass must not hide it).
         Log.app.notice("drop: \(ok ? "ok" : "failed", privacy: .public): \(outcome.kind, privacy: .public)")
+        // A refusal that was riding the pill never outlives the transfer it
+        // rode (FILES-14); a batch's middle outcome takes it away too.
+        discardNotice()
         if keepState { return }
         let fromPhone: Bool
         switch outcome {

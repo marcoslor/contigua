@@ -214,12 +214,12 @@ final class WindowManager {
 
     /// The drop pill's state on every stream window; nil hides them all. Kept
     /// here too, so a window opened mid-transfer starts with it.
-    func setDropPill(_ state: (text: String, showsProgress: Bool)?) {
+    func setDropPill(_ state: DropPillState?) {
         dropPill = state
         for controller in allControllers() { controller.setDropPill(state) }
     }
 
-    private var dropPill: (text: String, showsProgress: Bool)?
+    private var dropPill: DropPillState?
     /// The last source refusal's closed token, written into the chrome state so
     /// the e2e can name it without ever logging a message (SHARE-18).
     private var dropFailure: String?
