@@ -69,10 +69,11 @@ final class AppWindowController: StreamWindowController {
         retitle()
     }
 
-    /// Back beside Live Text, then the "+" that opens one more window of this
-    /// app (WIN-22, WIN-25): the File item's own state, so a single-window
-    /// app, the cap and an opening window dim it with the item's sentence
-    /// (WIN-27). Both hide with the bar in full screen and under the cover.
+    /// Back before Live Text, and after it the "+" that opens one more window
+    /// of this app (WIN-22, WIN-25): the File item's own state, so a
+    /// single-window app, the cap and an opening window dim it with the
+    /// item's sentence (WIN-27). The bar places them (HeaderBar.isTrailing);
+    /// both hide with the bar in full screen and under the cover.
     override func headerActions() -> [HeaderAction] {
         [backAction(),
          .newWindow(manager.newWindowItem(for: pkg, deviceId: deviceId)) { [weak self] in

@@ -475,7 +475,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// follows its app's New item, WIN-27); the bar rebuilds only on a change.
     func refreshHeaderActions() {
         let actions = headerActions()
-        guard actions.map(\.signature) != chrome.actionSignatures else { return }
+        guard HeaderBar.ordered(actions).map(\.signature) != chrome.actionSignatures else { return }
         chrome.setActions(actions)
         writeChromeState()
     }

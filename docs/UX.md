@@ -98,9 +98,10 @@ work is disabled, never hidden.
    screen and looks the same in every style: the window's own title bar, the system's, comes down with the menu bar when the pointer
    reaches the top edge, with the traffic lights and the window's title and nothing of ours. **Hide Controls** and its items are
    disabled outside Immersive. Our controls at the bar's right end are **Back** (one Android Back for that window, as ⌘[),
-   on an app window **New <App> Window** (`plus.rectangle.on.rectangle`, help "New <App> Window (⌘N)"; dimmed with the New item's own
-   sentence when the app opens one window, is at the phone's limit or still has a window opening), then **Live Text**; a frozen picture
-   or a phone that is away dims them, and they hide with the bar in full screen and under a cover. ⌘+ / ⌘− / ⌘0 and View ▸ Density
+   **Live Text** and, on an app window, after it **New <App> Window** (`plus.rectangle.on.rectangle`, help "New <App> Window (⌘N)";
+   dimmed with the New item's own sentence when the app opens one window, is at the phone's limit or still has a window opening):
+   Back · Live Text · +. A frozen picture or a phone that is away dims Back and +, and they hide with the bar in full screen and
+   under a cover. ⌘+ / ⌘− / ⌘0 and View ▸ Density
    answer on the window with a glass pill, **Density 125 %**, for 1.5 s — also at 75 % and 150 %, where the key cannot go further — and
    never on the Phone Mirror. The stream's own edges resize the window. The trackpad works like a touch screen: a two-finger scroll is a finger dragging
    (Android's own scrolling, overscroll and fling), a pinch or rotate is two fingers around the pointer, the mouse wheel stays a wheel, the mouse's side

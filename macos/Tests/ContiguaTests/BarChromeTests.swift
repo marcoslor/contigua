@@ -7,6 +7,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+import ContiguaCore
 
 final class HeaderBarModelTests: XCTestCase {
     private func phoneActions() -> [HeaderAction] {
@@ -42,6 +43,53 @@ final class HeaderBarModelTests: XCTestCase {
         XCTAssertEqual(row!.liveTextX, 900 - HeaderBar.rightInset - HeaderBar.liveTextSide)
         XCTAssertEqual(row!.actionsX + row!.actionsWidth + HeaderBar.capsuleGap, row!.liveTextX)
         XCTAssertEqual(row!.actionsX, 900 - HeaderBar.rightInset - row!.width)
+    }
+
+    /// [WIN-22] [WIN-27] An app window's row: Back · Live Text · +. Back's
+    /// capsule ends a gap before Live Text, the "+" starts a gap after it, and
+    /// the "+" ends at the right inset. The action view spans Live Text's slot.
+    func testAnAppWindowsRowIsBackThenLiveTextThenPlus() throws {
+        let item = NewWindowItem(title: "New Chrome Window", enabled: true)
+        let back = HeaderAction.back {}
+        let plus = HeaderAction.newWindow(item, perform: {})
+        // Given in any order, the bar reads leading then trailing.
+        for actions in [[back, plus], [plus, back]] {
+            XCTAssertEqual(HeaderBar.ordered(actions).map(\.kind), [.back, .newWindow])
+            XCTAssertEqual(HeaderBar.groups(actions).map { $0.map(\.kind) }, [[.back], [.newWindow]])
+            let row = try XCTUnwrap(HeaderBar.row(actions, rightEdge: 900))
+            let w = HeaderBar.buttonWidth, gap = HeaderBar.capsuleGap, side = HeaderBar.liveTextSide
+            XCTAssertEqual(row.width, w + gap + side + gap + w)
+            XCTAssertEqual(row.actionsX, 900 - HeaderBar.rightInset - row.width)
+            let origins = HeaderBar.capsuleOrigins(actions)
+            let backMaxX = row.actionsX + origins[0] + w
+            let plusMinX = row.actionsX + origins[1]
+            XCTAssertLessThan(backMaxX, row.liveTextX, "[WIN-22] Back before Live Text")
+            XCTAssertLessThan(row.liveTextX + side, plusMinX, "[WIN-27] the \"+\" after Live Text")
+            XCTAssertEqual(row.liveTextX - backMaxX, gap)
+            XCTAssertEqual(plusMinX - (row.liveTextX + side), gap)
+            XCTAssertEqual(plusMinX + w, 900 - HeaderBar.rightInset, "the \"+\" ends at the right inset")
+            XCTAssertEqual(row.actionsWidth, row.width, "the action view spans Live Text's slot")
+            XCTAssertEqual(HeaderBar.minimumWidth(for: actions) - HeaderBar.minimumWidth(for: [back]), gap + w,
+                           "the \"+\" widens the minimum by its capsule and gap")
+            // The Immersive pill follows the same rule.
+            XCTAssertEqual(DwellChrome.pillLiveTextX(actions: actions), DwellChrome.pillActionsX + w + gap)
+            XCTAssertEqual(DwellChrome.pillWidth(actions: actions),
+                           DwellChrome.pillActionsX + row.width + HeaderBar.rightInset)
+        }
+        // A trailing action alone: Live Text first, then the "+".
+        let alone = try XCTUnwrap(HeaderBar.row([plus], rightEdge: 900))
+        XCTAssertEqual(alone.liveTextX, alone.actionsX)
+        XCTAssertEqual(HeaderBar.capsuleOrigins([plus]), [HeaderBar.liveTextSide + HeaderBar.capsuleGap])
+    }
+
+    /// Without a trailing action the row is unchanged: the capsules, a gap,
+    /// Live Text last (the Phone Mirror's bar).
+    func testWithoutATrailingActionLiveTextStaysLast() throws {
+        let row = try XCTUnwrap(HeaderBar.row(phoneActions(), rightEdge: 900))
+        XCTAssertEqual(row.width, HeaderBar.rowWidth(phoneActions()) + HeaderBar.capsuleGap + HeaderBar.liveTextSide)
+        XCTAssertEqual(DwellChrome.pillLiveTextX(actions: []), DwellChrome.pillActionsX)
+        XCTAssertEqual(DwellChrome.pillWidth(actions: []),
+                       DwellChrome.pillActionsX + HeaderBar.liveTextSide + HeaderBar.rightInset)
     }
 
     func testTheSymbolsAreTheDesigns() {

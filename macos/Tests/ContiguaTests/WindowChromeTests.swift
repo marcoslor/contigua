@@ -578,9 +578,10 @@ final class StreamChromeStyleTests: XCTestCase {
 
     /// The pill holds its row with the bar's own spacing: the lights 7 pt in,
     /// the first capsule 8 pt after the zoom light, 6 pt between capsules and
-    /// the Live Text capsule 7 pt from the pill's right end — never outside
-    /// it. Before: 20 pt after the lights and Live Text 4 pt past the edge of
-    /// an app window's pill; 14 pt and 2 pt on the Phone Mirror's.
+    /// the last control 7 pt from the pill's right end — never outside it:
+    /// Live Text on the Phone Mirror, an app window's "+" after Live Text
+    /// (WIN-27). Before: 20 pt after the lights and Live Text 4 pt past the
+    /// edge of an app window's pill; 14 pt and 2 pt on the Phone Mirror's.
     func testThePillHoldsItsRowWithTheBarsSpacing() throws {
         let manager = makeManager(choose: .immersive)
         manager.styleStore.set(.immersive, forKey: WindowStyleStore.phoneKey)
@@ -607,11 +608,23 @@ final class StreamChromeStyleTests: XCTestCase {
             let first = controller.chrome.actionsFrameForTesting ?? live
             XCTAssertEqual(first.minX - zoomFrame.maxX, HeaderBar.barGap, accuracy: 0.5,
                            "\(kind) first capsule after the lights")
+            let actions = controller.chrome.actionsForTesting
             if let row = controller.chrome.actionsFrameForTesting {
-                XCTAssertEqual(live.minX - row.maxX, HeaderBar.capsuleGap, accuracy: 0.5, "\(kind) capsule gap")
+                XCTAssertEqual(live.minX - (row.minX + HeaderBar.leadingWidth(actions)), HeaderBar.capsuleGap,
+                               accuracy: 0.5, "\(kind) capsule gap before Live Text")
             }
-            XCTAssertEqual(pill.maxX - live.maxX, HeaderBar.rightInset, accuracy: 0.5,
-                           "\(kind) Live Text inside the pill's right end")
+            var last = live
+            if let plus = controller.chrome.headerButton(for: .newWindow) {
+                // [WIN-27] the app window's "+" rides after Live Text.
+                let plusFrame = controller.chrome.convert(plus.bounds, from: plus)
+                XCTAssertEqual(plusFrame.minX - live.maxX, HeaderBar.capsuleGap, accuracy: 0.5,
+                               "\(kind) \"+\" a gap after Live Text")
+                XCTAssertTrue(pill.contains(plusFrame), "\(kind) \"+\" inside the pill")
+                last = plusFrame
+            }
+            XCTAssertEqual(kind == "app", last != live, "only the app window has a control after Live Text")
+            XCTAssertEqual(pill.maxX - last.maxX, HeaderBar.rightInset, accuracy: 0.5,
+                           "\(kind) the last control inside the pill's right end")
             XCTAssertTrue(pill.contains(live), "\(kind) Live Text inside the pill")
         }
     }

@@ -1,5 +1,5 @@
 // The app window's "+" (WIN-25, WIN-27): New <App> Window on the bar after
-// Back, the File item's own state — enabled for an app that opens several
+// Live Text (Back · Live Text · +), the File item's own state — enabled for an app that opens several
 // windows, dimmed with the item's sentence otherwise, following every change
 // at once — and hidden with the bar under the cover and in full screen.
 

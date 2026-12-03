@@ -104,6 +104,38 @@ final class AppWindowBarTests: XCTestCase {
         XCTAssertNil(button.disabledReason)
     }
 
+    // MARK: The order
+
+    /// [WIN-22] [WIN-27] On a real app window the bar reads Back · Live Text ·
+    /// +, in Framed (our bar) and Compact (AppKit's title bar), a capsule gap
+    /// apart.
+    func testAnAppWindowsBarIsBackThenLiveTextThenPlus_WIN22() throws {
+        for style in [WindowStyle.framed, .compact] {
+            fixture.manager.styleStore.set(style, forKey: WindowStyleStore.key(forPackage: MultiWindowFixture.chrome.pkg))
+            let app = fixture.open()
+            defer { app.window?.close() }
+            XCTAssertEqual(app.style, style)
+            app.window?.orderFront(nil)
+            app.chrome.layoutChrome()
+            let host = try XCTUnwrap(app.chrome.liveTextButton.superview, "\(style)")
+            let backButton = try XCTUnwrap(app.chrome.headerButton(for: .back), "\(style)")
+            let plusButton = try XCTUnwrap(app.chrome.headerButton(for: .newWindow), "\(style)")
+            let back = backButton.convert(backButton.bounds, to: host)
+            let live = app.chrome.liveTextButton.frame
+            let plus = plusButton.convert(plusButton.bounds, to: host)
+            XCTAssertLessThan(back.maxX, live.minX, "[WIN-22] \(style): Back before Live Text")
+            XCTAssertLessThan(live.maxX, plus.minX, "[WIN-27] \(style): the \"+\" after Live Text")
+            XCTAssertEqual(live.minX - back.maxX, HeaderBar.capsuleGap, accuracy: 0.5, "\(style)")
+            XCTAssertEqual(plus.minX - live.maxX, HeaderBar.capsuleGap, accuracy: 0.5, "\(style)")
+            // The action view spans Live Text's slot; Live Text is above it,
+            // so its own click stays its own.
+            let order = host.subviews
+            let actionsIndex = try XCTUnwrap(order.firstIndex { backButton.isDescendant(of: $0) }, "\(style)")
+            let liveIndex = try XCTUnwrap(order.firstIndex { $0 === app.chrome.liveTextButton }, "\(style)")
+            XCTAssertGreaterThan(liveIndex, actionsIndex, "\(style): Live Text sits above the action view")
+        }
+    }
+
     // MARK: The minimum size
 
     func testTheMinimumSizeFitsTheBar_WIN22() throws {

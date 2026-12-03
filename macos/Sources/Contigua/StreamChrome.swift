@@ -774,6 +774,13 @@ final class StreamChromeView: NSView {
         for view in [actions, liveTextCapsule, liveTextButton] where view.superview !== host {
             host.addSubview(view)
         }
+        // With an action after Live Text (an app window's "+") the action view
+        // spans Live Text's slot: Live Text stays above it, so its click and
+        // its capsule are its own.
+        if let actionsIndex = host.subviews.firstIndex(of: actions),
+           let liveIndex = host.subviews.firstIndex(of: liveTextCapsule), actionsIndex > liveIndex {
+            host.addSubview(actions, positioned: .below, relativeTo: liveTextCapsule)
+        }
     }
 
     /// Where the kind's actions and Live Text ride. Positions only: show/hide
