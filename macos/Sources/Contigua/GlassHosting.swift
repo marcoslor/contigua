@@ -12,6 +12,18 @@ struct GlassPillButton {
     var action: () -> Void
 }
 
+/// The sending pill's one line (FILES-14): the file and its percentage, and,
+/// while a refusal is riding it, that reason after an em dash.
+enum DropPillText {
+    static func line(name: String, fraction: Double, notice: String?) -> String {
+        let base = name.isEmpty
+            ? "Sending…"
+            : "Sending \(name)… \(Int((fraction * 100).rounded())) %"
+        guard let notice else { return base }
+        return "\(base) — \(notice)"
+    }
+}
+
 /// What a stream window's drop pill shows (FILES-14): a line, its progress
 /// spinner, and the one button that stops the transfer while it runs.
 struct DropPillState {

@@ -6,6 +6,16 @@ import ContiguaCore
 import CryptoKit
 import Foundation
 
+/// What the installer needs from a session — the wire is a detail here, so a
+/// test drives the install's phases without a phone.
+protocol ApkChannel: AnyObject {
+    func installApk(id: UInt32, files: [[String: Any]])
+    func cancelApk(id: UInt32)
+    func sendApkData(id: UInt32, bytes: [UInt8], sent: @escaping @Sendable (Bool) -> Void)
+}
+
+extension Session: ApkChannel {}
+
 /// A part ready to stream: a plain name, the file holding it, its size and SHA-256.
 struct PreparedApkPart: Sendable {
     var name: String
@@ -71,11 +81,26 @@ final class ApkInstaller {
         }
     }
 
+    /// A second install's refusal, shown on the running install's own card for
+    /// a few seconds (FILES-15): "Wait for the current install to finish." The
+    /// running install's phase is untouched, so a refused drag never interrupts
+    /// it and never opens a second card.
+    private(set) var busyNotice: String?
+    private var noticeTask: Task<Void, Never>?
+    private let noticeHold: Duration
+    private let sleep: @Sendable (Duration) async -> Void
+
+    init(noticeHold: Duration = .seconds(5),
+         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+        self.noticeHold = noticeHold
+        self.sleep = sleep
+    }
+
     /// Frames are ≤ 1 MiB on the wire; smaller chunks keep input and video responsive.
     static let chunkSize = 256 * 1024
     private static let inFlightLimit = 4
 
-    private weak var session: Session?
+    private weak var session: (any ApkChannel)?
     private var id: UInt32 = 0
     private var displayName = ""
     private var parts: [PreparedApkPart] = []
@@ -109,15 +134,17 @@ final class ApkInstaller {
         finish("Your phone didn't connect.", ok: false, code: "wait_timeout")
     }
 
-    func install(_ url: URL, session: Session) {
+    func install(_ url: URL, session: any ApkChannel) {
         // A waiting install is this file: the phone returning starts it. Any
-        // other busy phase is a real second install.
+        // other busy phase is a real second install: it is refused in words on
+        // the running install's card, which keeps its phase (FILES-15).
         if isBusy, case .waiting = phase {
             // fall through
         } else if isBusy {
-            finish("Wait for the current install to finish.", ok: false, keepState: true)
+            showNotice("Wait for the current install to finish.", code: "busy")
             return
         }
+        discardNotice()
         clearTask?.cancel()
         displayName = url.deletingPathExtension().lastPathComponent
         phase = .preparing(displayName)
@@ -181,6 +208,7 @@ final class ApkInstaller {
 
     func cancel() {
         guard isBusy else { return }
+        discardNotice()
         cancelled = true
         if id != 0 { session?.cancelApk(id: id) }
         if case .waiting = phase {
@@ -232,6 +260,8 @@ final class ApkInstaller {
     /// private (CONV-PD-05).
     private func finish(_ text: String, ok: Bool, code: String = "local", keepState: Bool = false) {
         Log.app.notice("apk: result \(ok ? "ok" : "failed", privacy: .public): \(code, privacy: .public)")
+        // A refusal riding the card never outlives the install it rode.
+        discardNotice()
         if keepState { return }
         try? reader?.close()
         reader = nil
@@ -250,6 +280,26 @@ final class ApkInstaller {
 
     func dismiss() {
         clearTask?.cancel()
+        discardNotice()
         if !isBusy { phase = .idle }
+    }
+
+    /// The refusal's line over the running card, for its few seconds (FILES-15).
+    private func showNotice(_ text: String, code: String) {
+        Log.app.notice("apk: result failed: \(code, privacy: .public)")  // log-ok: a closed step token
+        noticeTask?.cancel()
+        busyNotice = text
+        noticeTask = Task { [weak self] in
+            guard let self else { return }
+            await self.sleep(self.noticeHold)
+            guard !Task.isCancelled else { return }
+            self.busyNotice = nil
+        }
+    }
+
+    private func discardNotice() {
+        noticeTask?.cancel()
+        noticeTask = nil
+        busyNotice = nil
     }
 }

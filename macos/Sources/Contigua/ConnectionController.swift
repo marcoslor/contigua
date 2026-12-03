@@ -2702,9 +2702,7 @@ final class ConnectionController {
         case .idle:
             windows.setDropPill(nil)
         case .sending(let name, let fraction):
-            let line = name.isEmpty
-                ? "Sending…"
-                : "Sending \(name)… \(Int((fraction * 100).rounded())) %"
+            let line = DropPillText.line(name: name, fraction: fraction, notice: dropSender.busyNotice)
             windows.setDropPill(.sending(line) { [weak self] in
                 MainActor.assumeIsolated { self?.cancelDrop() }
             })

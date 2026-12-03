@@ -317,36 +317,45 @@ struct ApkInstallView: View {
     let installer: ApkInstaller
 
     var body: some View {
-        HStack(spacing: 10) {
-            switch installer.phase {
-            case .idle:
-                EmptyView()
-            case .waiting:
-                ProgressView().controlSize(.small)
-                Text("Waiting for your phone…").font(.callout)
-            case .preparing(let name):
-                ProgressView().controlSize(.small)
-                Text("Preparing \(name)…").font(.callout)
-            case .sending(let name, let fraction):
-                Image(systemName: "arrow.down.app").foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Sending \(name) to the phone…").font(.callout)
-                    ProgressView(value: fraction).progressViewStyle(.linear)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                switch installer.phase {
+                case .idle:
+                    EmptyView()
+                case .waiting:
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for your phone…").font(.callout)
+                case .preparing(let name):
+                    ProgressView().controlSize(.small)
+                    Text("Preparing \(name)…").font(.callout)
+                case .sending(let name, let fraction):
+                    Image(systemName: "arrow.down.app").foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Sending \(name) to the phone…").font(.callout)
+                        ProgressView(value: fraction).progressViewStyle(.linear)
+                    }
+                case .installing(let name):
+                    ProgressView().controlSize(.small)
+                    Text("Installing \(name)…").font(.callout)
+                case .finished(let text, let ok):
+                    Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(ok ? .green : .orange)
+                    Text(text).font(.callout)
                 }
-            case .installing(let name):
-                ProgressView().controlSize(.small)
-                Text("Installing \(name)…").font(.callout)
-            case .finished(let text, let ok):
-                Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .foregroundStyle(ok ? .green : .orange)
-                Text(text).font(.callout)
+                Spacer(minLength: 8)
+                if installer.isBusy {
+                    Button("Cancel") { installer.cancel() }.buttonStyle(.glass).controlSize(.small)
+                } else {
+                    Button("Dismiss", systemImage: "xmark") { installer.dismiss() }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
             }
-            Spacer(minLength: 8)
-            if installer.isBusy {
-                Button("Cancel") { installer.cancel() }.buttonStyle(.glass).controlSize(.small)
-            } else {
-                Button("Dismiss", systemImage: "xmark") { installer.dismiss() }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+            // A second install's refusal sits in this card's own caption line,
+            // so nothing jumps and no second card opens (FILES-15).
+            if installer.isBusy, let notice = installer.busyNotice {
+                Text(notice)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(12)
