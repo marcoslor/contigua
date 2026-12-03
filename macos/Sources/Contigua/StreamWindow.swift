@@ -314,6 +314,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         mapper.inputSuspended = { [weak self] in self?.frozen ?? false }
         mapper.onLiveTextEscape = { [weak self] in self?.exitLiveText(.escape) }
         mapper.onStyleToggle = { [weak self] in self?.toggleStyle() }
+        // Contigua's own menu items take their chords before the phone does
+        // (MENU-15); an unclaimed ⌘ or ⌃ chord is the phone's (WIN-15).
+        mapper.menuKeyEquivalent = { event in NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false }
         mapper.send = { [weak self] command in self?.handle(command) }
         // The bar's own keys, before the phone's: ⌃Tab takes the keyboard to
         // the bar, and while it is there the bar's keys never reach the phone
@@ -444,6 +447,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     deinit {
+        densityPillTimer?.invalidate()
         stallTimer?.invalidate()
         openingTimer?.invalidate()
         settleTimer?.invalidate()
@@ -457,8 +461,31 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     var styleKey: String? { nil }
 
     /// The window kind's actions, at the bar's right end (the phone window's
-    /// Back/Home/Recents), also inside the immersive pill.
+    /// Back/Home/Recents, an app window's Back and "+"), also inside the
+    /// immersive pill.
     func headerActions() -> [HeaderAction] { [] }
+
+    /// One-click Back beside Live Text (WIN-22): the same action as ⌘[ and
+    /// Navigate ▸ Back, so the same policy freezes it (frozen or offline).
+    func backAction() -> HeaderAction {
+        .back { [weak self] in self?.navigateBack(nil) }
+    }
+
+    /// The bar's actions follow what they depend on (an app window's "+"
+    /// follows its app's New item, WIN-27); the bar rebuilds only on a change.
+    func refreshHeaderActions() {
+        let actions = headerActions()
+        guard HeaderBar.ordered(actions).map(\.signature) != chrome.actionSignatures else { return }
+        chrome.setActions(actions)
+        writeChromeState()
+    }
+
+    /// The window's minimum size in its style: the 320×240 stream floor,
+    /// widened to fit the bar's controls beside the lights (WIN-22).
+    func minimumWindowSize() -> NSSize {
+        HeaderBar.minimumWindowSize(floor: style.windowSize(stream: NSSize(width: 320, height: 240)),
+                                    actions: headerActions())
+    }
 
     /// What the bars name (Compact, Framed, full screen): an app window's app, the Mirror's phone, or
     /// an adopted app for a link/handoff; nil hides the title (WIN-68).
@@ -482,6 +509,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         chrome.openingCover.onClose = { [weak self] in self?.window?.close() }
         openingPhase = opening.phase(at: now())
         showOpeningPhase()
+        // The cover is a frozen mode from the open (WIN-11): the bar's
+        // phone-side controls (an app window's Back and "+") start dimmed.
+        chrome.setFrozen(frozen)
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tickOpeningCover() }
         }
@@ -542,6 +572,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         updateFrozen()
         tickFrameWatchdog()
         run(actions)
+        // A window that has stopped opening frees its app's "+" on every
+        // window of that app (WIN-27's "Opening on your phone…").
+        manager.refreshNewWindowActions()
     }
 
     /// Cancel on the slow cover: closing the window cancels the open on the
@@ -675,8 +708,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
             writeChromeState()
         case .press(let index):
             guard let action = chrome.barAction(at: index),
-                  HeaderActionPolicy.isEnabled(action.kind, frozen: frozen,
-                                               offline: phoneControlsOffline) else { return }
+                  HeaderActionPolicy.state(action, frozen: frozen,
+                                           offline: phoneControlsOffline).enabled else { return }
             Log.video.notice("bar focus: press \(index, privacy: .public)")
             action.perform()
         case nil:
@@ -2311,14 +2344,18 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         guard next != density else {
             // At the clamp the press cannot change anything, and a request
             // equal to the last one re-attached the phone's encoder for nothing
-            // (the 10-27 burst). The press is a no-op: nothing is sent.
+            // (the 10-27 burst). The press is a no-op: nothing is sent (WIN-37),
+            // but the pill still says where the window is, so the key never
+            // feels dead.
             Log.video.info("density press: the window is at the clamp, nothing to send")
+            showDensityPill()
             return
         }
         // MCP-101: the person's own density change on this window hands a
         // phone-shape window back before the re-send below asks at WIN-5's size.
         agentShapeEvent(.densityChange)
         manager.setDensity(next, forPackage: pkg)
+        showDensityPill()
     }
 
     /// ⌘0: back to the Settings default (the app's override is cleared).
@@ -2331,6 +2368,52 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         guard let pkg = densityPackage else { return }
         agentShapeEvent(.densityChange)  // MCP-101, as in adjustDensity
         manager.setDensity(value, forPackage: pkg)
+        showDensityPill()
+    }
+
+    // MARK: Density pill (WIN-10)
+
+    private let densityPill = GlassPillView(text: "", showsProgress: false)
+    private var densityPillTimer: Timer?
+    /// The pill's words while it is up ("Density 125 %"), nil while hidden:
+    /// the tests' evidence that a press was answered.
+    private(set) var densityPillText: String?
+
+    /// A density press or pick on this window: a short glass pill names the
+    /// value the window shows now, for `DensityPill.duration`; another press
+    /// restarts the clock. Nothing for a window whose dpi ignores density
+    /// (the Phone Mirror, CONV-MAC-05) or that has no app yet.
+    func showDensityPill() {
+        guard DensityPill.shows(usesDensity: usesDensity, package: densityPackage) else { return }
+        let text = DensityPill.text(density)
+        densityPillText = text
+        if densityPill.superview == nil {
+            densityPill.alphaValue = 0
+            videoView.addSubview(densityPill)
+        }
+        densityPill.setText(text, showsProgress: false)
+        let size = densityPill.fittingSize
+        densityPill.frame = NSRect(x: (videoView.bounds.width - size.width) / 2,
+                                   y: (videoView.bounds.height - size.height) / 2,
+                                   width: size.width, height: size.height)
+        densityPill.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        densityPill.fade(to: 1, reduceMotion: dropReduceMotion)
+        densityPillTimer?.invalidate()
+        let timer = Timer(timeInterval: DensityPill.duration, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.hideDensityPill() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        densityPillTimer = timer
+    }
+
+    /// The pill's time is up (or the test's clock says so): it fades, at once
+    /// under Reduce Motion (CONV-MAC-22).
+    func hideDensityPill() {
+        densityPillTimer?.invalidate()
+        densityPillTimer = nil
+        guard densityPillText != nil else { return }
+        densityPillText = nil
+        densityPill.fade(to: 0, reduceMotion: dropReduceMotion)
     }
 
     /// The app's override or the Settings default changed: the phone gets the
@@ -2418,5 +2501,25 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         case .resetDensity:
             resetDensity()
         }
+    }
+}
+
+/// The density pill's rules (WIN-10): its words, how long it stays and which
+/// windows show it. Pure, so the tests pin them without a window.
+enum DensityPill {
+    /// How long the pill stays after the last press or pick.
+    static let duration: TimeInterval = 1.5
+
+    /// "Density 125 %": the value the window shows now, in the menu's own
+    /// spaced percent.
+    static func text(_ density: Double) -> String {
+        "Density \(Int((density * 100).rounded())) %"
+    }
+
+    /// Only a window whose dpi follows density and that knows its app: never
+    /// the Phone Mirror (CONV-MAC-05), never a link window before its app.
+    static func shows(usesDensity: Bool, package: String?) -> Bool {
+        guard usesDensity, let package else { return false }
+        return !package.isEmpty
     }
 }

@@ -219,7 +219,11 @@ using the phone with fingers.
 
 - **The bar's geometry (BarGeometry).** 14 pt traffic lights, 7 pt in from
   the left, the top and the bottom, in a 28 pt bar; the 28 pt Live Text button
-  mirrors them 7 pt in from the right, centred on the lights' line. The
+  mirrors them 7 pt in from the right, centred on the lights' line, with the
+  window kind's capsules before it (an app window's Back, the Mirror's four).
+  On an app window the "+" capsule rides after Live Text and takes the 7 pt
+  right inset, a 6 pt capsule gap after it: Back · Live Text · +
+  (`HeaderBar.isTrailing`). The
   Immersive pill and the covers' top row use these numbers; Compact's title
   bar is AppKit's own, at the system's height. Framed's taller bar is 38 pt with the same 14 pt lights 12 pt in from the
   left and top, and our controls 12 pt in from the right. Under the opening

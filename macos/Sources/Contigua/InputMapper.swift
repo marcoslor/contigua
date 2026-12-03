@@ -47,6 +47,64 @@ final class InputMapper {
     ]
 
     static let metaStateCommand: UInt32 = 0x3000 // META_CTRL_ON | META_CTRL_LEFT_ON
+    static let metaStateShift: UInt32 = 0x41 // META_SHIFT_ON | META_SHIFT_LEFT_ON
+
+    /// The physical keys an unmapped ⌘ or ⌃ chord reaches the phone with
+    /// (WIN-15): the letters, the digits, the punctuation the shortcut table
+    /// does not own and the non-printable keys, as Android KEYCODE_*. A chord
+    /// on any other key stays on the Mac.
+    static let chordKeyMap: [UInt16: UInt32] = keyMap.merging(chordOnlyKeys) { mapped, _ in mapped }
+
+    /// The printable half of `chordKeyMap` (macOS key code → Android KEYCODE_*).
+    private static let chordOnlyKeys: [UInt16: UInt32] = [
+        0: 29, 11: 30, 8: 31, 2: 32, 14: 33, 3: 34, 5: 35, 4: 36, 34: 37, 38: 38,
+        40: 39, 37: 40, 46: 41, 45: 42, 31: 43, 35: 44, 12: 45, 15: 46, 1: 47, 17: 48,
+        32: 49, 9: 50, 13: 51, 7: 52, 16: 53, 6: 54,             // A–Z
+        29: 7, 18: 8, 19: 9, 20: 10, 21: 11, 23: 12, 22: 13, 26: 14, 28: 15, 25: 16, // 0–9
+        30: 72,  // ]
+        42: 73,  // \
+        41: 74,  // ;
+        39: 75,  // '
+        44: 76,  // /
+        47: 56,  // .
+        43: 55,  // ,
+        49: 62,  // Space
+    ]
+
+    /// The ⌘ chords that stay Contigua's even when no enabled menu item takes
+    /// them (a disabled item, a window-scoped key; WIN-15, UX.md's table):
+    /// File, Window, View, Phone and the app menu's own keys, by the key they
+    /// type. ⇧ chords on these letters are the table's too (⇧⌘N, ⇧⌘H, ⇧⌘C).
+    static let localCommandKeys: Set<String> = ["w", "m", "q", ",", "h", "n", "`", "p", "k",
+                                                 "+", "=", "-", "0", "["]
+    /// ⇧⌘ chords the table owns on keys that are the phone's unshifted
+    /// (⇧⌘T Live Text, ⇧⌘C Open on Mac, ⇧⌘V Share Instead).
+    static let localShiftCommandKeys: Set<String> = ["t", "c", "v"]
+    /// ⌃ keys that stay the Mac's: ⌃Tab moves the keyboard to the bar (MIRROR-13).
+    static let localControlKeys: Set<UInt16> = [48]
+
+    /// The KEY an unmapped ⌘ or ⌃ chord sends (WIN-15), or nil when the chord
+    /// stays on the Mac: META_CTRL_ON (⇧ adds META_SHIFT_ON), so ⌘T and ⌃T both
+    /// reach the app as Ctrl+T. A chord with ⌥, or with ⌃ and ⌘ together
+    /// (⌃⌘F is full screen), a key the table owns and an unmapped key are
+    /// never sent. Pure: the menu's claim comes before it (MENU-15).
+    static func chordKey(keyCode: UInt16, characters: String?,
+                         flags: NSEvent.ModifierFlags) -> KeyEvent? {
+        let command = flags.contains(.command)
+        let control = flags.contains(.control)
+        guard command || control, !(command && control), !flags.contains(.option) else { return nil }
+        let shift = flags.contains(.shift)
+        let typed = characters?.lowercased() ?? ""
+        if command {
+            if localCommandKeys.contains(typed) { return nil }
+            if shift, localShiftCommandKeys.contains(typed) { return nil }
+        } else if localControlKeys.contains(keyCode) {
+            return nil
+        }
+        guard let code = chordKeyMap[keyCode] else { return nil }
+        return KeyEvent(action: 0, keycode: code,
+                        metaState: metaStateCommand | (shift ? metaStateShift : 0))
+    }
 
     /// Which Android nav action a mouse-button press maps to (NSEvent
     /// buttonNumber for otherMouseDown): the middle button (2) is home, the
@@ -136,6 +194,13 @@ final class InputMapper {
     /// A transient overlay's own key before the phone's (the paste pill's Esc):
     /// true consumes it.
     var overlayKey: ((NSEvent) -> Bool)?
+    /// The menu bar's chance at a chord before the phone gets it (MENU-15):
+    /// true when one of Contigua's own items took it. The window passes the
+    /// main menu's `performKeyEquivalent`; nil asks nothing.
+    var menuKeyEquivalent: ((NSEvent) -> Bool)?
+    /// The forwarded chords still down, by the Mac key: the release sends the
+    /// same Android key and meta, even after ⌘ was let go first.
+    private var heldChords: [UInt16: KeyEvent] = [:]
 
     private var scrollMapping = ScrollMapping()
     private var gestures = TrackpadGestures()
@@ -601,6 +666,12 @@ final class InputMapper {
             onStyleToggle?()
             return
         }
+        if flags.contains(.command), flags.contains(.control) {
+            // ⌃⌘F (full screen) and the system's ⌃⌘ chords stay the Mac's: the
+            // menu may take one, the phone never sees it (WIN-15).
+            _ = menuKeyEquivalent?(event)
+            return
+        }
         if flags.contains(.command) {
             // Phone mode: ⇧⌘H = home, ⌘↑ = recents. ⇧⌘H is not ⌘H: no clash
             // with the app menu's Hide.
@@ -672,7 +743,7 @@ final class InputMapper {
                 flushText()
                 send?(.resetDensity)
             default:
-                break
+                forwardChord(event)
             }
             return
         }
@@ -680,6 +751,11 @@ final class InputMapper {
             guard escapeAllowed() else { return }
             flushText()
             send?(.nav("back"))
+            return
+        }
+        if flags.contains(.control) {
+            // ⌃C, ⌃D, ⌃Z in a terminal or an editor: the phone's (WIN-15).
+            forwardChord(event)
             return
         }
         if let code = Self.keyMap[event.keyCode] {
@@ -697,6 +773,15 @@ final class InputMapper {
         // a bar key stuck down.
         if barKeyUp?(event) == true { return }
         guard !suspended else { return }
+        // A forwarded chord releases exactly what went down (WIN-15).
+        if let down = heldChords.removeValue(forKey: event.keyCode) {
+            send?(.key(KeyEvent(action: 1, keycode: down.keycode, metaState: down.metaState)))
+            return
+        }
+        // A ⌃⌘ chord, or ⌃Tab, never went down on the phone, so it has nothing
+        // to release.
+        if event.modifierFlags.contains(.command), event.modifierFlags.contains(.control) { return }
+        if event.modifierFlags.contains(.control), Self.localControlKeys.contains(event.keyCode) { return }
         // The style switch's key never reached the phone on the way down, so
         // its release must not either.
         if event.modifierFlags.contains(.command), event.modifierFlags.contains(.option),
@@ -706,6 +791,19 @@ final class InputMapper {
         } else if event.modifierFlags.contains(.command), let code = Self.metaKeyMap[event.keyCode] {
             send?(.key(KeyEvent(action: 1, keycode: code, metaState: Self.metaStateCommand)))
         }
+    }
+
+    /// An unmapped ⌘ or ⌃ chord (WIN-15): Contigua's menu items take theirs
+    /// first (MENU-15), the table's local keys stay on the Mac, and the rest
+    /// reach the phone as Ctrl chords. A held key repeats its down.
+    private func forwardChord(_ event: NSEvent) {
+        if heldChords[event.keyCode] == nil, menuKeyEquivalent?(event) == true { return }
+        guard let key = heldChords[event.keyCode]
+                ?? Self.chordKey(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
+                                 flags: event.modifierFlags) else { return }
+        flushText()
+        heldChords[event.keyCode] = key
+        send?(.key(key))
     }
 
     // MARK: Text batching
@@ -735,6 +833,11 @@ final class InputMapper {
         sendTrackpad(gestures.cancel())
         if pointerGesture != nil { finishGesture(cancelled: true) }
         if hoverActive { sendHover(.exit, nx: hoverLastPoint.nx, ny: hoverLastPoint.ny) }
+        // A chord still down is released, or the app would keep Ctrl held.
+        for down in heldChords.values {
+            send?(.key(KeyEvent(action: 1, keycode: down.keycode, metaState: down.metaState)))
+        }
+        heldChords.removeAll()
         textFlush?.cancel()
         textFlush = nil
         pendingText = ""
