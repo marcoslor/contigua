@@ -1,10 +1,12 @@
-// One `ui.*` request at a time per phone (MCP-9, PROTOCOL.md "UI tree" item
-// 6): `ui.tree`, `ui.settle` and, later, `ui.press` and `ui.type` wait their
-// turn here in arrival order across every client, so the phone never answers
-// `busy` to the Mac. It takes over #162's per-session serialisation of
-// `ui.tree` (F6). The caller is answered by its own bound, queueing included;
-// a request that went out keeps the queue until the phone answers it or its
-// own wait ends, even after its caller gave up.
+// One instantaneous `ui.*` request at a time per phone (MCP-9, PROTOCOL.md
+// "UI tree" item 6): `ui.tree`, `ui.press` and `ui.type` wait their turn here
+// in arrival order across every client, so the phone never answers `busy` to
+// the Mac. It takes over #162's per-session serialisation of `ui.tree` (F6).
+// `ui.settle` is not in it: its wait is idle on the phone, so it is
+// serialised per window instead (`PhoneSettleQueues`, MCP-115), one queue of
+// this same kind per stream. The caller is answered by its own bound, queueing
+// included; a request that went out keeps the queue until the phone answers it
+// or its own wait ends, even after its caller gave up.
 
 import Foundation
 
@@ -129,6 +131,42 @@ public final class PhoneReadQueue {
         }
     }
 
+    /// Nothing running and nothing queued.
+    public var isIdle: Bool { !running && waiting.isEmpty }
+
+    public init() {}
+}
+
+/// `ui.settle` serialised per window (MCP-9, MCP-115, PROTOCOL.md "UI tree"
+/// item 6): one `PhoneReadQueue` per stream, so a window's settles go one at a
+/// time in arrival order across every client and the phone never answers
+/// `busy`, while settles on other windows, and the instantaneous requests in
+/// the phone-wide queue, run beside them. Each stream has its own display on
+/// the phone, the key the phone serialises settles by. A queue is dropped
+/// once it is idle.
+@MainActor
+public final class PhoneSettleQueues {
+    private var queues: [UInt32: PhoneReadQueue] = [:]
+
+    /// Run `body`, one `ui.settle` for `stream`, when that stream's earlier
+    /// settles have finished; bounded as `PhoneReadQueue.run(until:)` is.
+    public func run<T>(stream: UInt32, until: ContinuousClock.Instant,
+                       _ body: @escaping @MainActor () async throws -> T) async throws -> T {
+        queues = queues.filter { $0.key == stream || !$0.value.isIdle }
+        let queue = queues[stream] ?? PhoneReadQueue()
+        queues[stream] = queue
+        return try await queue.run(until: until, body)
+    }
+
+    /// The session ended: every queued settle, on every window, fails unsent.
+    /// The running ones fail through the settle broker.
+    public func fail(_ error: Error) {
+        for queue in queues.values { queue.fail(error) }
+    }
+
+    /// The streams whose queue is not idle (tests).
+    public var busyStreams: Set<UInt32> { Set(queues.filter { !$0.value.isIdle }.keys) }
+
     public init() {}
 }
 
@@ -193,8 +231,9 @@ public final class UISettleBroker {
     private var waiters: [Int: CheckedContinuation<UISettleReply, Error>] = [:]
 
     /// Waits the phone's own bound, `timeoutMs` + `grace`, even when its
-    /// caller gave up sooner: the phone's read queue stays held until then
-    /// (MCP-9).
+    /// caller gave up sooner: the window's settle queue stays held until then
+    /// (MCP-9). Settles of several windows wait at once, each paired by its
+    /// own `seq` (MCP-115).
     public func settle(stream: UInt32, quietMs: Int, timeoutMs: Int, grace: TimeInterval = UISettleBroker.grace,
                 send: (Int) -> Void) async throws -> UISettleReply {
         seq += 1

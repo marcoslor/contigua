@@ -1656,6 +1656,9 @@ def cmd_ui_settle(client, args):
     else:
         raise DeckError("no window.opened within %ss" % args.wait)
 
+    if args.concurrent:
+        return _ui_settle_concurrent(client, args)
+
     started = time.monotonic()
     request = {"t": "ui.settle", "stream": stream, "seq": 1,
                "quietMs": args.quiet_ms, "timeoutMs": args.timeout_ms}
@@ -1687,6 +1690,60 @@ def cmd_ui_settle(client, args):
                                 % (msg.get("code"), msg.get("message", "")))
             return 0
     raise DeckError("no ui.settle reply within %ss" % args.wait)
+
+
+def _ui_settle_concurrent(client, args):
+    """MCP-115: with the mirror (stream 1) open, open an app window (stream 2,
+    its own display), then send at once a settle on stream 1 (seq 1), a second
+    settle on stream 1 (seq 2: busy, same display), a settle on stream 2 (seq
+    3: runs beside seq 1) and a ui.tree of stream 2 (seq 4: never waits on a
+    settle). Prints one line per reply, in arrival order."""
+    client.send_json({"t": "window.open", "stream": 2, "w": args.w, "h": args.h,
+                      "dpi": args.dpi, "pkg": "com.android.settings"})
+    deadline = time.time() + args.wait
+    while time.time() < deadline:
+        frame = client.recv(0.25)
+        if frame is TIMEOUT:
+            continue
+        if frame is None:
+            raise DeckError("phone closed before the second window.opened")
+        if frame.type != proto.TYPE_JSON:
+            continue
+        msg = proto.unpack_json(frame)
+        if msg.get("t") == "error":
+            raise DeckError("phone error %s: %s" % (msg.get("code"), msg.get("message", "")))
+        if msg.get("t") == "window.opened" and msg.get("stream") == 2:
+            break
+    else:
+        raise DeckError("no window.opened for stream 2 within %ss" % args.wait)
+
+    started = time.monotonic()
+    for stream, seq in ((1, 1), (1, 2), (2, 3)):
+        client.send_json({"t": "ui.settle", "stream": stream, "seq": seq,
+                          "quietMs": args.quiet_ms, "timeoutMs": args.timeout_ms})
+    client.send_json({"t": "ui.tree", "stream": 2, "seq": 4})
+    want = {("ui.settle", 1), ("ui.settle", 2), ("ui.settle", 3), ("ui.tree", 4)}
+    deadline = time.time() + args.wait
+    while want and time.time() < deadline:
+        frame = client.recv(0.25)
+        if frame is TIMEOUT:
+            continue
+        if frame is None:
+            raise DeckError("phone closed during the concurrent settles")
+        if frame.type != proto.TYPE_JSON:
+            continue
+        msg = proto.unpack_json(frame)
+        key = (msg.get("t"), msg.get("seq"))
+        if key not in want:
+            continue
+        want.discard(key)
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        print("%s stream=%s seq=%s ok=%s settled=%s code=%s elapsed_ms=%d" % (
+            msg.get("t"), msg.get("stream"), msg.get("seq"), msg.get("ok"),
+            msg.get("settled"), msg.get("code"), elapsed_ms))
+    if want:
+        raise DeckError("no reply within %ss for %s" % (args.wait, sorted(want)))
+    return 0
 
 
 def cmd_wake(client, args):
@@ -3257,6 +3314,9 @@ def build_parser():
     sp.add_argument("--wait", type=float, default=5.0, help="seconds to wait for the reply")
     sp.add_argument("--no-stream", action="store_true", dest="no_stream",
                     help="send ui.settle without a stream and print the failure's stream and code")
+    sp.add_argument("--concurrent", action="store_true",
+                    help="MCP-115: settle two windows' displays at once, a busy second settle "
+                         "on one, and a ui.tree of the other while they settle")
 
     sp = sub.add_parser("latency", help="ping round-trip latency", **spp)
     sp.add_argument("--count", type=int, default=20)

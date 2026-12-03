@@ -202,9 +202,11 @@ class UiTreeSessionTest : SessionFixture() {
     }
 
     @Test
-    fun testOneUiRequestAtATime() { // [MCP-9] [MCP-81]
-        // A ui.tree arriving while a settle runs is refused busy (PROTOCOL.md
-        // "UI tree" item 6), and so is a second settle; after it, a read runs.
+    fun testOneUiRequestAtATime() { // [MCP-9] [MCP-81] [MCP-115]
+        // A second settle on the display a settle watches is refused busy
+        // (PROTOCOL.md "UI tree" item 6), but a ui.tree is not: the settle's
+        // wait is idle and holds no read (MCP-115). Two reads at once are
+        // still busy (WIN79_onUiTreeAnswersBusy).
         val release = CountDownLatch(1)
         val source = SettleSource(release = release)
         connect(uiTree = source)
@@ -213,16 +215,123 @@ class UiTreeSessionTest : SessionFixture() {
         assertTrue("the settle is running", source.started.await(2, TimeUnit.SECONDS))
         send(mapOf("t" to "ui.tree", "stream" to 1, "seq" to 2))
         val tree = readUntil("ui.tree")
-        assertEquals(false, tree["ok"])
-        assertEquals("busy", tree["code"])
+        assertEquals(true, tree["ok"])
         send(mapOf("t" to "ui.settle", "stream" to 1, "seq" to 3))
         val second = readUntil("ui.settle")
         assertEquals(3L, (second["seq"] as Number).toLong())
         assertEquals("busy", second["code"])
         release.countDown()
         assertEquals(1L, (readUntil("ui.settle")["seq"] as Number).toLong())
-        send(mapOf("t" to "ui.tree", "stream" to 1, "seq" to 4))
-        assertEquals(true, readUntil("ui.tree")["ok"])
+        // The display is free again: a new settle on it runs.
+        send(mapOf("t" to "ui.settle", "stream" to 1, "seq" to 4))
+        val third = readUntil("ui.settle")
+        assertEquals(4L, (third["seq"] as Number).toLong())
+        assertEquals(true, third["ok"])
+    }
+
+    /**
+     * A source whose settle blocks per display until the test releases that
+     * display, and whose [cancel] releases every display (the session's end).
+     */
+    private class PerDisplaySource : UiTreeSource {
+        val started = java.util.concurrent.ConcurrentHashMap<Int, CountDownLatch>()
+        val releases = java.util.concurrent.ConcurrentHashMap<Int, CountDownLatch>()
+        val returned = java.util.concurrent.ConcurrentHashMap<Int, CountDownLatch>()
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile var cancelled = false
+
+        fun started(display: Int) = started.getOrPut(display) { CountDownLatch(1) }
+        fun release(display: Int) = releases.getOrPut(display) { CountDownLatch(1) }
+        fun returned(display: Int) = returned.getOrPut(display) { CountDownLatch(1) }
+
+        override fun dump(displayId: Int, size: IntSize): UiTree.Answer {
+            reads.incrementAndGet()
+            return UiTree.Answer.Tree(emptyList())
+        }
+
+        override fun settle(displayId: Int, quietMs: Long, timeoutMs: Long, arrivedAt: Long, owner: Any): SettleAnswer {
+            started(displayId).countDown()
+            release(displayId).await(5, TimeUnit.SECONDS)
+            returned(displayId).countDown()
+            return if (cancelled) SettleAnswer.Cancelled else SettleAnswer.Settled(displayId.toLong(), 0)
+        }
+
+        override fun cancel(owner: Any) {
+            cancelled = true
+            releases.keys.toList().forEach { release(it).countDown() }
+        }
+    }
+
+    /** Opens stream 1 (the mirror, display 0) and stream 2 (an app, its own display); returns stream 2's display. */
+    private fun openTwoDisplays(): Int {
+        openPhoneMirror(640, 480)
+        send(mapOf("t" to "window.open", "stream" to 2, "w" to 400, "h" to 800, "dpi" to 160, "pkg" to "com.android.settings"))
+        readUntil("window.opened")
+        val display = platform.opens.last { it.stream == 2 }.displayId
+        assertTrue("the app window has its own display", display != 0)
+        return display
+    }
+
+    @Test
+    fun testTwoDisplaysSettleAtOnce() { // [MCP-115]
+        // Settles on two displays run at once; each answers its own seq when
+        // its own display settles. A second settle on a busy display is busy.
+        val source = PerDisplaySource()
+        connect(uiTree = source)
+        val appDisplay = openTwoDisplays()
+        send(mapOf("t" to "ui.settle", "stream" to 1, "seq" to 1, "quietMs" to 300, "timeoutMs" to 2_000))
+        send(mapOf("t" to "ui.settle", "stream" to 2, "seq" to 2, "quietMs" to 300, "timeoutMs" to 2_000))
+        assertTrue("display 0 settles", source.started(0).await(2, TimeUnit.SECONDS))
+        assertTrue("the app's display settles beside it", source.started(appDisplay).await(2, TimeUnit.SECONDS))
+        send(mapOf("t" to "ui.settle", "stream" to 2, "seq" to 3))
+        val busy = readUntil("ui.settle")
+        assertEquals(3L, (busy["seq"] as Number).toLong())
+        assertEquals("busy", busy["code"])
+        // The app's display settles first: its answer is stream 2's seq 2.
+        source.release(appDisplay).countDown()
+        val second = readUntil("ui.settle")
+        assertEquals(2L, (second["stream"] as Number).toLong())
+        assertEquals(2L, (second["seq"] as Number).toLong())
+        assertEquals(true, second["settled"])
+        source.release(0).countDown()
+        val first = readUntil("ui.settle")
+        assertEquals(1L, (first["stream"] as Number).toLong())
+        assertEquals(1L, (first["seq"] as Number).toLong())
+    }
+
+    @Test
+    fun testATreeOnDisplayBRunsWhileDisplayASettles() { // [MCP-115]
+        // An idle settle on the mirror's display never blocks a ui.tree of
+        // the app's display (MCP-115): the read answers ok, not busy.
+        val source = PerDisplaySource()
+        connect(uiTree = source)
+        openTwoDisplays()
+        send(mapOf("t" to "ui.settle", "stream" to 1, "seq" to 1, "quietMs" to 300, "timeoutMs" to 2_000))
+        assertTrue("display 0 settles", source.started(0).await(2, TimeUnit.SECONDS))
+        send(mapOf("t" to "ui.tree", "stream" to 2, "seq" to 2))
+        val tree = readUntil("ui.tree")
+        assertEquals(2L, (tree["seq"] as Number).toLong())
+        assertEquals(true, tree["ok"])
+        assertEquals(1, source.reads.get())
+        source.release(0).countDown()
+        assertEquals(1L, (readUntil("ui.settle")["seq"] as Number).toLong())
+    }
+
+    @Test
+    fun testSessionEndStopsEveryWatch() { // [MCP-81] [MCP-115]
+        // The session's end cancels both displays' watches at once, well
+        // before their timeouts.
+        val source = PerDisplaySource()
+        connect(uiTree = source)
+        val appDisplay = openTwoDisplays()
+        send(mapOf("t" to "ui.settle", "stream" to 1, "seq" to 1, "quietMs" to 300, "timeoutMs" to 10_000))
+        send(mapOf("t" to "ui.settle", "stream" to 2, "seq" to 2, "quietMs" to 300, "timeoutMs" to 10_000))
+        assertTrue(source.started(0).await(2, TimeUnit.SECONDS))
+        assertTrue(source.started(appDisplay).await(2, TimeUnit.SECONDS))
+        session!!.close()
+        assertTrue("display 0's watch ends", source.returned(0).await(3, TimeUnit.SECONDS))
+        assertTrue("the app display's watch ends", source.returned(appDisplay).await(3, TimeUnit.SECONDS))
+        assertTrue(source.cancelled)
     }
 
     @Test

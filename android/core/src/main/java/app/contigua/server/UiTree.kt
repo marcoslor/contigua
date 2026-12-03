@@ -642,14 +642,16 @@ fun interface UiTreeSource {
      * or [timeoutMs] passes (docs/PROTOCOL.md "UI tree" item 7). [arrivedAt] is
      * the request's arrival on the session's clock (`SystemClock.uptimeMillis`
      * in the service): `waitedMs` and the deadline count from it. [owner] is
-     * the session, so [cancel] ends only its own watch. Blocking: the session
-     * calls it off the reader thread. A source that cannot listen to
+     * the session, so [cancel] ends only its own watches. Blocking: the session
+     * calls it off the reader thread, once per display at a time, while
+     * settles on other displays and [dump] may run beside it (MCP-115): the
+     * idle wait holds no read lock. A source that cannot listen to
      * accessibility events answers `not_available`.
      */
     fun settle(displayId: Int, quietMs: Long, timeoutMs: Long, arrivedAt: Long, owner: Any): SettleAnswer =
         SettleAnswer.Failure(UiCodes.NOT_AVAILABLE, "This phone cannot watch the display.")
 
-    /** [owner]'s session ended: its watch stops listening and answers [SettleAnswer.Cancelled]. */
+    /** [owner]'s session ended: every watch it runs stops listening and answers [SettleAnswer.Cancelled]. */
     fun cancel(owner: Any) {}
 }
 

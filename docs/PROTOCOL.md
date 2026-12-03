@@ -1735,12 +1735,17 @@ for it.
 5. Text is on-screen content: it travels in this message and into the tool result, never
    into a log line. The phone logs the stream, display, layer and node counts and the
    duration; the Mac logs the tool name, its duration, its outcome code and the window id.
-6. **One `ui.*` request at a time.** `ui.tree`, `ui.settle`, `ui.press` and `ui.type`
-   share item 4's rule: one per session. The phone answers a second one while the first runs
-   with `ok: false`, `busy`; the Mac queues its own requests so it never sends one
-   (docs/specs/mcp.md MCP-9). The Mac waits at most its read deadline past the request's own
-   time (for `ui.settle`, its `timeoutMs`; for `ui.type`, 10 ms per code point of its text,
-   item 10).
+6. **One instantaneous `ui.*` request at a time; one `ui.settle` per display.** `ui.tree`,
+   `ui.press` and `ui.type` share item 4's rule: one per session. The phone answers a second
+   one while the first runs with `ok: false`, `busy`. A `ui.settle` is not one of them: its
+   wait is idle, so it never makes a `ui.tree`, `ui.press` or `ui.type` busy, and settles on
+   different displays run at the same time, each answering its own `seq`. Only a second
+   `ui.settle` on a display one of the session's settles already watches answers `busy`.
+   The Mac queues its own requests so it never sends one the phone would refuse: the
+   instantaneous ones one at a time per phone, `ui.settle` one at a time per window
+   (docs/specs/mcp.md MCP-9, MCP-115). The Mac waits at most its read deadline past the
+   request's own time (for `ui.settle`, its `timeoutMs`; for `ui.type`, 10 ms per code point
+   of its text, item 10).
 7. **`ui.settle`.** Mac → `{"t":"ui.settle","stream":N,"seq":S,"quietMs":Q,"timeoutMs":T}`,
    `Q` 100–2000 and `T` 200–10000 (the MCP tools send 300 and 2000); a value outside its
    range is clamped, and then `Q` is clamped to at most `T`. The phone listens to `UiAutomation`'s accessibility events and counts
@@ -1751,7 +1756,7 @@ for it.
    not know; an event whose window that refresh no longer lists counts when the read before it
    placed the window on the display, so a window removed from the display is a change); every
    other event type is ignored. The connection asks for no event type at all
-   while no watch runs, and for only these five while one does. A display listed with no window, or not listed yet, is still opening: it counts as loading at the start and at every check, and its first window is a counted change. When no counted event came for
+   while no watch runs on any display, and for only these five while at least one does. A display listed with no window, or not listed yet, is still opening: it counts as loading at the start and at every check, and its first window is a counted change. When no counted event came for
    `Q` ms it checks the display for a loading signal (item 9's `loading`) and answers only
    when there is none, else watches on and checks again after every later quiet period; at
    `T` ms it answers whatever the state. The reply is
@@ -1760,9 +1765,11 @@ for it.
    only when `settled` is false: `"loading"` (the last check found a loading signal and no
    change came after it) or `"changes"`; `waitedMs` from the request's arrival; `events` the
    counted events. The whole request answers by its arrival + `T` + 2.5 s, under the Mac's
-   `T` + 5 s. A session that ends during its watch, or before its watch starts — the phone still
-   connecting, or no `ui.tree` or `ui.settle` has started the watch thread yet — stops it, and
-   nothing is sent. The watch starts when the phone reads the request: input frames sent
+   `T` + 5 s. Each display's watch is its own (item 6); all of them share the one connection's
+   event listener, whose mask is on while any watch listens. A session that ends during its
+   watches, or before a watch starts — the phone still connecting, or no `ui.tree` or
+   `ui.settle` has started the watch thread yet — stops every one of them, and nothing is
+   sent. The watch starts when the phone reads the request: input frames sent
    before it on the session's ordered reliable lane have been injected by then. A watch that
    cannot happen answers
    `{"t":"ui.settle","stream":N,"seq":S,"ok":false,"code":C,"message":"…"}` with `no_window`,

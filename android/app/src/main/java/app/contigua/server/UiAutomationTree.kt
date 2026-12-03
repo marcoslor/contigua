@@ -51,8 +51,12 @@ internal class UiAutomationTree(private val log: (String) -> Unit) : UiTreeSourc
      */
     private val ended: MutableSet<Any> = Collections.newSetFromMap(WeakHashMap())
     /**
-     * One read or action at a time. Internal so the JVM tests can hold it:
-     * the person's typing waits on it for [FOCUS_WAIT_MS] only (WIN-80).
+     * One read or action at a time: a `ui.tree` read, a press, a typing, a
+     * settle's loading check. Held only for those instantaneous operations,
+     * never across a settle's quiet or timeout wait, so a settle on one
+     * display never blocks a read of another (MCP-115). Internal so the JVM
+     * tests can hold it: the person's typing waits on it for [FOCUS_WAIT_MS]
+     * only (WIN-80).
      */
     internal val readLock = ReentrantLock()
 
@@ -271,9 +275,17 @@ internal class UiAutomationTree(private val log: (String) -> Unit) : UiTreeSourc
             return out
         }
 
-        override fun loading(displayId: Int, stale: () -> Boolean): Boolean? {
+        /**
+         * Under [readLock], like a read: the check is a short walk, and with
+         * settles on several displays (MCP-115) it must not clear the node
+         * cache under another display's `ui.tree`. The quiet and timeout
+         * waits around it hold no lock.
+         */
+        override fun loading(displayId: Int, stale: () -> Boolean): Boolean? = readLock.withLock {
+            // A change dropped this check while it waited for the lock: its answer is ignored.
+            if (stale()) return@withLock false
             val automation = synchronized(lock) { automation } ?: throw IllegalStateException("no connection")
-            return loadingOn(automation, displayId, stale)
+            loadingOn(automation, displayId, stale)
         }
 
         override fun setEventTypes(mask: Int) {

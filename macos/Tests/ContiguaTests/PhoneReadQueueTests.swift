@@ -1,6 +1,6 @@
-// One `ui.*` request at a time per phone, in arrival order across clients
-// (MCP-9): the phone never sees a second request while one runs, so no client
-// sees its `busy`.
+// One instantaneous `ui.*` request at a time per phone, and one `ui.settle`
+// at a time per window, in arrival order across clients (MCP-9, MCP-115): the
+// phone never sees a request it would answer `busy`, so no client sees it.
 
 import XCTest
 @testable import Contigua
@@ -45,30 +45,112 @@ final class PhoneReadQueueTests: XCTestCase {
         XCTAssertTrue(b.ok)
     }
 
-    func testASettleAndATreeShareTheQueue_MCP9() async throws {
+    /// [MCP-9] [MCP-115] A window's settle never holds the phone's read
+    /// queue: a tree read of that window goes out while the settle waits.
+    func testASettleNeverHoldsTheReadQueue_MCP115() async throws {
         let queue = PhoneReadQueue()
+        let settleQueues = PhoneSettleQueues()
         let trees = UITreeBroker()
         let settles = UISettleBroker()
         var sent: [String] = []
         let settle = Task {
-            try await queue.run {
+            try await settleQueues.run(stream: 3, until: .now + .seconds(60)) {
                 try await settles.settle(stream: 3, quietMs: 300, timeoutMs: 2000, grace: 5) {
                     sent.append("settle\($0)")
                 }
             }
         }
+        await yieldALot()
         let tree = Task {
             try await queue.run { try await trees.read(stream: 3, timeout: 5) { sent.append("tree\($0)") } }
         }
         await yieldALot()
-        XCTAssertEqual(sent, ["settle1"])
-        settles.reply(settled(seq: 1))
-        await yieldALot()
-        XCTAssertEqual(sent, ["settle1", "tree1"])
+        XCTAssertEqual(sent, ["settle1", "tree1"], "the read went out while the settle waits")
         trees.reply(reply(seq: 1))
+        _ = try await tree.value
+        settles.reply(settled(seq: 1))
         let answer = try await settle.value
         XCTAssertTrue(answer.settled)
-        _ = try await tree.value
+    }
+
+    /// [MCP-115] Window B (stream 4) reads and settles while window A's
+    /// (stream 3) settle still waits; a second settle on A waits its turn
+    /// behind A's first, so the phone never meets a same-display `busy`. Each
+    /// reply is paired by its own `seq`, whatever order they come in.
+    func testWindowBReadsAndSettlesWhileWindowASettles_MCP115() async throws {
+        let queue = PhoneReadQueue()
+        let settleQueues = PhoneSettleQueues()
+        let trees = UITreeBroker()
+        let settles = UISettleBroker()
+        var sent: [String] = []
+        func settle(_ stream: UInt32) -> Task<UISettleReply, Error> {
+            Task {
+                try await settleQueues.run(stream: stream, until: .now + .seconds(60)) {
+                    try await settles.settle(stream: stream, quietMs: 300, timeoutMs: 2000, grace: 5) {
+                        sent.append("settle\(stream)#\($0)")
+                    }
+                }
+            }
+        }
+        let a1 = settle(3)
+        await yieldALot()
+        let a2 = settle(3)
+        await yieldALot()
+        let tree = Task {
+            try await queue.run { try await trees.read(stream: 4, timeout: 5) { sent.append("tree4#\($0)") } }
+        }
+        await yieldALot()
+        let b = settle(4)
+        await yieldALot()
+        XCTAssertEqual(sent, ["settle3#1", "tree4#1", "settle4#2"], "A's second settle waits; B's read and settle go")
+        XCTAssertEqual(settleQueues.busyStreams, [3, 4])
+        trees.reply(reply(seq: 1, stream: 4))
+        let read = try await tree.value
+        XCTAssertTrue(read.ok)
+        // B's settle answers first, by its own seq, while A's still waits.
+        settles.reply(UISettleReply(seq: 2, stream: 4, ok: true, settled: true, waitedMs: 310, events: 1,
+                                    reason: nil, code: nil))
+        let bAnswer = try await b.value
+        XCTAssertEqual(bAnswer.stream, 4)
+        XCTAssertEqual(bAnswer.waitedMs, 310)
+        settles.reply(settled(seq: 1))
+        let aAnswer = try await a1.value
+        XCTAssertEqual(aAnswer.stream, 3)
+        await yieldALot()
+        XCTAssertEqual(sent.last, "settle3#3", "A's second settle goes once its first is answered")
+        settles.reply(settled(seq: 3))
+        _ = try await a2.value
+        await yieldALot()
+        XCTAssertEqual(settleQueues.busyStreams, [])
+    }
+
+    /// [MCP-115] The link's loss fails every window's settle: the ones out
+    /// through the broker, the ones queued behind them unsent.
+    func testALinkLossFailsEveryWindowsSettle_MCP115() async {
+        let settleQueues = PhoneSettleQueues()
+        let settles = UISettleBroker()
+        var sent: [String] = []
+        func settle(_ stream: UInt32) -> Task<UISettleReply, Error> {
+            Task {
+                try await settleQueues.run(stream: stream, until: .now + .seconds(60)) {
+                    try await settles.settle(stream: stream, quietMs: 300, timeoutMs: 2000, grace: 5) {
+                        sent.append("settle\(stream)#\($0)")
+                    }
+                }
+            }
+        }
+        let a = settle(3)
+        let b = settle(4)
+        await yieldALot()
+        let queued = settle(3)
+        await yieldALot()
+        settleQueues.fail(UITreeError.notConnected)
+        settles.fail(.notConnected)
+        for task in [a, b, queued] {
+            let result = await task.result
+            XCTAssertThrowsError(try result.get()) { XCTAssertEqual($0 as? UITreeError, .notConnected) }
+        }
+        XCTAssertEqual(sent, ["settle3#1", "settle4#2"], "a settle queued behind a lost link is never sent")
     }
 
     func testALateSettleReplyIsIgnored_MCP9() async throws {

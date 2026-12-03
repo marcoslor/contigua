@@ -86,8 +86,9 @@ public enum MCPWaitOutcome {
 }
 
 /// The clock, the reads and the settle, in milliseconds on one clock. Every
-/// call carries `untilMs`, the call's own bound (MCP-8); reads and settles
-/// take their turn in the phone's read queue (MCP-9).
+/// call carries `untilMs`, the call's own bound (MCP-8); reads take their
+/// turn in the phone's read queue and settles in the window's settle queue
+/// (MCP-9, MCP-115).
 @MainActor
 public protocol MCPWaitEnvironment: AnyObject {
     func nowMs() -> Int
@@ -184,7 +185,7 @@ public enum MCPWaitRunner {
 
         case .settle:
             // PROTOCOL.md "UI tree" §7 caps one settle at 10 s: chain them,
-            // each its own turn in the read queue, until one settles or less
+            // each its own turn in the window's settle queue, until one settles or less
             // than 200 ms of timeoutMs is left (MCP-111). The first is always
             // sent: the floor applies only to the chained ones.
             let end = start + timeoutMs

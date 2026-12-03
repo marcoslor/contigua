@@ -2847,9 +2847,12 @@ class Session(object):
         self.sock = conn
         self.addr = addr
         self._on_end = on_end
-        # One ui.* request at a time (PROTOCOL.md "UI tree" item 6): a settle
-        # holds it until it answers.
-        self._ui_busy = False
+        # One ui.settle per display at a time (PROTOCOL.md "UI tree" item 6,
+        # MCP-115): the displays whose settle has not answered yet. Settles on
+        # other displays run beside it, and ui.tree, ui.press and ui.type
+        # (answered at once here) never wait on one.
+        self._ui_settling = set()
+        self._ui_settling_lock = threading.Lock()
         # ui.tree reads this session made (--tree-variant's second read differs).
         self._tree_reads = 0
         # The latest ui.tree reply's rows by `k`, for ui.press (item 8).
@@ -5501,13 +5504,6 @@ class Session(object):
             return
         stream = msg.get("stream")
         seq = msg.get("seq")
-        if self._ui_busy:
-            reply = {"t": "ui.tree", "stream": stream, "ok": False, "code": "busy",
-                     "message": "The last accessibility request is still running."}
-            if seq is not None:
-                reply["seq"] = seq
-            self._send(reply)
-            return
         window = self.windows.get(stream)
         w = window.w if window is not None else SCREEN_W
         h = window.h if window is not None else SCREEN_H
@@ -5695,9 +5691,6 @@ class Session(object):
         if stream is None or self.windows.get(stream) is None:
             refuse("no_window", "There is no window %r." % (stream,))
             return
-        if self._ui_busy:
-            refuse("busy", "The last accessibility request is still running.")
-            return
         node = self._tree_latest.get(msg.get("k"))
         if node is None:
             refuse("gone", "That element is no longer on the screen.")
@@ -5777,9 +5770,6 @@ class Session(object):
         if stream is None or self.windows.get(stream) is None:
             refuse("no_window")
             return
-        if self._ui_busy:
-            refuse("busy")
-            return
         refusal = mode_value(self.phone.args, "type_refuse", self.UI_TYPE_SENTENCES)
         if refusal:
             # A field that takes no set text and a call that already cleared
@@ -5821,9 +5811,16 @@ class Session(object):
             self._send_ui_settle(stream, seq, {"ok": False, "code": "no_window",
                                                "message": "There is no window %r." % (stream,)})
             return
-        if self._ui_busy:
+        # One settle per display (item 6, MCP-115): a second on the same
+        # display is busy; one on another display runs beside it.
+        display = window.display_id
+        with self._ui_settling_lock:
+            busy = display in self._ui_settling
+            if not busy:
+                self._ui_settling.add(display)
+        if busy:
             self._send_ui_settle(stream, seq, {"ok": False, "code": "busy",
-                                               "message": "The last accessibility request is still running."})
+                                               "message": "A settle on this display is still running."})
             return
         # Item 7's clamps: timeoutMs 200-10000, quietMs 100-2000 and then at
         # most timeoutMs (MCP-81). The answer time is --settle-ms; a display
@@ -5843,10 +5840,10 @@ class Session(object):
             delay, settled, events, reason = int(self.phone.args.settle_ms), True, 0, None
 
         start = time.monotonic()
-        self._ui_busy = True
 
         def send():
-            self._ui_busy = False
+            with self._ui_settling_lock:
+                self._ui_settling.discard(display)
             waited = int((time.monotonic() - start) * 1000)
             body = {"ok": True, "settled": settled, "waitedMs": waited, "events": events}
             if reason is not None:
