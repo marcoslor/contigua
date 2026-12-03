@@ -45,10 +45,10 @@ Find Apps · Framed / Compact / Immersive (⌥⌘F cycles) · Hide Controls › 
 125 %, 150 %, the current one checked; 125 % until the person picks another) · Density › (Default, the other percentages, Larger ⌘+, Smaller ⌘−, Actual Size ⌘0) · the
 system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · Turn Off Phone
 Screen · Do Not Disturb · Ring Phone / Stop Ringing · Install APK…. **Navigate** holds Back · Home · Recents, **Window** the
-standard items, the system's window group and Next Window ⌘`, and **Help** holds only **Export Diagnostics…** (there is no help book). **File** is
+standard items, the system's window group, Next Window ⌘` and Keep on Top ⌥⌘T, and **Help** holds only **Export Diagnostics…** (there is no help book). **File** is
 Add Phone… ⇧⌘N · **New <App> Window** ⌘N · Close ⌘W · Close All ⌥⌘W. The Dock icon's own menu (a right-click on it)
 offers **Find Apps** and **Phone Mirror**, with Phone Mirror disabled while the phone is away. The items that act on a stream
-window — Framed/Compact/Immersive, Hide Controls, Show Touches, Live Text, Density and Navigate's three — are off and disabled whenever
+window — Framed/Compact/Immersive, Hide Controls, Show Touches, Live Text, Density, Keep on Top and Navigate's three — are off and disabled whenever
 a window that is not a stream window (the Deck, Settings, a sheet) has the keyboard, and unchecked where they carry a mark.
 A control that cannot
 work is disabled, never hidden.
@@ -349,6 +349,24 @@ with two or more open is named **<App> — <task label>**; a lone window keeps
 - A phone that refuses one anyway closes the window that asked and the Deck says
   **Close a <App> window to open another.**
 
+### Keep on Top
+
+**Window ▸ Keep on Top** (⌥⌘T) keeps the key stream window — an app, a link or
+handoff window, or the Phone Mirror — above the Mac's other windows, so a chat
+or a monitor stays in sight while you work in another app. Its checkmark is that
+window's own; the Deck, Settings and sheets never float, and with one of them key
+the item is disabled.
+
+- The choice is remembered per app (and once for the Phone Mirror) and comes
+  back the next time that app's window opens; another open window of the same
+  app keeps its own.
+- Full screen still wins: entering the system's full screen lays the window
+  flat, and leaving it puts it back on top. A full-screen Space of another app
+  still covers it.
+- The help tag says what it does not do: **Keeps this window above your other
+  windows. A full-screen Space still covers it. While it stays visible it keeps
+  streaming; hidden or minimised, it pauses.**
+
 ### Installing an app
 
 - Phone ▸ **Install APK…** (or Open With / the "Install on Phone" Service) shows
@@ -416,6 +434,7 @@ Every keyboard shortcut the app defines (CONV-MAC-06). The first cell of each ro
 | ⌃⌘F | Enter / Exit Full Screen (one hidden View item; fn‑F is the shown system shortcut) | View |
 | ⌘N | New <App> Window: one more window of the key window's app | File |
 | ⌘` | Next Window: the next window of the key window's app, wrapping | Window |
+| ⌥⌘T | Keep on Top: the key stream window stays above other windows (not over a full-screen Space) | Window |
 | ⌘F | Find in the Deck: focus and select the search field (the field's help tag names the key) | Deck |
 | ⌘1–⌘9 | Open the first nine visible tiles in reading order (the sections included) | Deck |
 | ⌘, | Settings | Icon menu, Deck |

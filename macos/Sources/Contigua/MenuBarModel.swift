@@ -75,6 +75,8 @@ struct MenuSnapshot: Equatable {
     /// Window ▸ Next Window ⌘`: enabled only while the key app has two or more
     /// windows open (WIN-29, WIN-30).
     var nextWindowEnabled = false
+    /// Window ▸ Keep on Top: the key stream window's choice (WIN-81, MENU-19).
+    var keepOnTop = false
     var phone = Phone()
 
     init() {}
@@ -95,6 +97,7 @@ struct MenuSnapshot: Equatable {
         densityPackage = stream.densityPackage
         densityOverride = stream.densityOverride
         settingsDensity = stream.settingsDensity
+        keepOnTop = stream.keepOnTop
         self.phone = phone
     }
 }

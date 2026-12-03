@@ -4,6 +4,7 @@
 // phone", not for one app.
 
 import AppKit
+import ContiguaCore
 
 final class HandoffWindowController: StreamWindowController {
     /// The window's subject until the phone reports the top app ("Open Current App on Mac").
@@ -30,6 +31,9 @@ final class HandoffWindowController: StreamWindowController {
     /// The handoff window shows one app once the phone names it; that app's
     /// remembered style applies.
     override var styleKey: String? { pkg.map { WindowStyleStore.key(forPackage: $0) } }
+
+    /// And that package's Keep on Top (WIN-81); nothing before it is known.
+    override var keepOnTopKey: String? { KeepOnTopStore.key(forPackage: pkg) }
 
     /// The bar names the adopted app once the phone reports one; before that
     /// it shows nothing — never the placeholder subject (WIN-68).
@@ -69,6 +73,7 @@ final class HandoffWindowController: StreamWindowController {
         manager.noteAdoptedPackage(pkg, stream: stream)
         reapplyStoredStyle()
         reapplyStoredDensity()
+        reapplyStoredKeepOnTop()
         refreshBarTitle()
     }
 

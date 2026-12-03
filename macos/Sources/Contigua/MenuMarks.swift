@@ -62,8 +62,9 @@ enum MenuMarks {
 
     /// The menus whose items carry a mark or a title that follows the window.
     /// Window's own items are AppKit's (the next-window flag is written below,
-    /// and full screen is the system's: MENU-4, MENU-7).
-    static let menus = ["View", "Navigate"]
+    /// and full screen is the system's: MENU-4, MENU-7); its one marked item
+    /// of ours is Keep on Top (MENU-19).
+    static let menus = ["View", "Navigate", "Window"]
 
     /// The Density item that names the Settings default: its own title carries
     /// the percentage, so a rule addresses it by this marker and the applier
@@ -157,6 +158,12 @@ enum MenuMarks {
                 // a cover) and a down link disable them.
                 edits.append(.enable([item.title],
                                      state.hasStream && !state.frozen && !state.phoneOffline))
+            case ("Window", KeepOnTopCopy.title):
+                // The key stream window's own choice; with the Deck, Settings
+                // or a sheet key (or none) it is off and disabled, whatever a
+                // window behind it chose (MENU-19, WIN-81).
+                edits.append(.mark([item.title], state.hasStream && state.keepOnTop))
+                edits.append(.enable([item.title], state.hasStream))
             default:
                 break
             }

@@ -64,7 +64,8 @@ final class WindowManager {
     /// the package that displays the link. pkg, stream.
     var onAppWindowOpened: ((String, UInt32) -> Void)?
 
-    /// Test hook (`--float-windows`): new stream windows float above other apps.
+    /// Test hook (`--float-windows`): new stream windows float above other apps
+    /// whatever their Keep on Top choice (WIN-81); full screen still clears it.
     var floatWindows = false
     /// Where the stream windows write their header state (e2e), if anywhere.
     var chromeStateFile: URL?
@@ -258,6 +259,7 @@ final class WindowManager {
         hasTrackpad = TrackpadPresence.anyTrackpad()
         styleStore = WindowStyleStore(defaults: defaults)
         densityStore = WindowDensityStore(defaults: defaults)
+        keepOnTopStore = KeepOnTopStore(defaults: defaults)
         StreamMenuState.shared.showTouches = ShowTouchesDefault.resolve(
             hasTrackpad: hasTrackpad, stored: defaults.object(forKey: Self.showTouchesKey) as? Bool)
         StreamMenuState.shared.settingsDensity = WindowDensity.value(in: defaults)
@@ -304,6 +306,15 @@ final class WindowManager {
 
     /// The per-package density overrides (WindowDensityStore), same scheme.
     let densityStore: WindowDensityStore
+
+    /// The per-package Keep on Top choices and the Phone Mirror's (WIN-81).
+    let keepOnTopStore: KeepOnTopStore
+
+    /// Window ▸ Keep on Top (⌥⌘T) for the key stream window; nothing with the
+    /// Deck, Settings or a sheet key (MENU-19).
+    func toggleKeyWindowKeepOnTop() {
+        keyStreamController?.toggleKeepOnTop()
+    }
 
     /// Fired when a density override is added, changed or cleared (Settings →
     /// General lists them).
@@ -1105,6 +1116,7 @@ final class WindowManager {
             frames.removeObject(forKey: key)
         }
         densityStore.clearAll()
+        keepOnTopStore.clearAll()
         StreamMenuState.shared.showTouches = false
         StreamMenuState.shared.handle(.reset)
         StreamMenuState.shared.settingsDensity = WindowDensity.value(in: frames)
