@@ -27,7 +27,7 @@ class ConnectionsMachineTest {
     // ---- reading the stored values ----------------------------------------
 
     @Test
-    fun `[PHONE-29] the stored values read as on, off or paused`() {
+    fun `PHONE-29 the stored values read as on, off or paused`() {
         assertEquals(ConnectionsState.On, ConnectionsState.read(true, 0))
         assertEquals(ConnectionsState.Off, ConnectionsState.read(false, 0))
         assertEquals(paused, ConnectionsState.read(false, later))
@@ -36,14 +36,14 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-29] only on lets a Mac in, so a pause is off to the shell`() {
+    fun `PHONE-29 only on lets a Mac in, so a pause is off to the shell`() {
         assertTrue(ConnectionsState.On.allowsConnections)
         assertFalse(ConnectionsState.Off.allowsConnections)
         assertFalse(paused.allowsConnections)
     }
 
     @Test
-    fun `[PHONE-29] log tokens carry no time`() {
+    fun `PHONE-29 log tokens carry no time`() {
         assertEquals("on", ConnectionsState.On.describe())
         assertEquals("off", ConnectionsState.Off.describe())
         assertEquals("paused", paused.describe())
@@ -56,12 +56,12 @@ class ConnectionsMachineTest {
     // ---- On ------------------------------------------------------------------
 
     @Test
-    fun `[PHONE-29] on - turn on changes nothing`() {
+    fun `PHONE-29 on - turn on changes nothing`() {
         assertEquals(ConnectionsStep(ConnectionsState.On, emptyList()), step(ConnectionsState.On, ConnectionsEvent.TurnOn))
     }
 
     @Test
-    fun `[PHONE-28] on - turn off stores off and publishes, so Disconnect drops the session`() {
+    fun `PHONE-28 on - turn off stores off and publishes, so Disconnect drops the session`() {
         assertEquals(
             ConnectionsStep(ConnectionsState.Off, listOf(Store(false, 0), Publish)),
             step(ConnectionsState.On, ConnectionsEvent.TurnOff),
@@ -69,7 +69,7 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-29] on - a pause stores its end, arms the alarm and publishes`() {
+    fun `PHONE-29 on - a pause stores its end, arms the alarm and publishes`() {
         assertEquals(
             ConnectionsStep(paused, listOf(Store(false, later), ArmResume(later), Publish)),
             step(ConnectionsState.On, ConnectionsEvent.Pause(later, now)),
@@ -77,7 +77,7 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-29] on - a pause that already ended is ignored`() {
+    fun `PHONE-29 on - a pause that already ended is ignored`() {
         assertEquals(
             ConnectionsStep(ConnectionsState.On, emptyList()),
             step(ConnectionsState.On, ConnectionsEvent.Pause(now, now)),
@@ -89,14 +89,14 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-29] on - due changes nothing`() {
+    fun `PHONE-29 on - due changes nothing`() {
         assertEquals(ConnectionsStep(ConnectionsState.On, emptyList()), step(ConnectionsState.On, ConnectionsEvent.Due(later)))
     }
 
     // ---- Off -----------------------------------------------------------------
 
     @Test
-    fun `[PHONE-28] off - turn on stores on and publishes, which is Disconnect's Undo`() {
+    fun `PHONE-28 off - turn on stores on and publishes, which is Disconnect's Undo`() {
         assertEquals(
             ConnectionsStep(ConnectionsState.On, listOf(Store(true, 0), Publish)),
             step(ConnectionsState.Off, ConnectionsEvent.TurnOn),
@@ -104,12 +104,12 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-29] off - turn off changes nothing`() {
+    fun `PHONE-29 off - turn off changes nothing`() {
         assertEquals(ConnectionsStep(ConnectionsState.Off, emptyList()), step(ConnectionsState.Off, ConnectionsEvent.TurnOff))
     }
 
     @Test
-    fun `[PHONE-29] off - a pause never shortens the person's off`() {
+    fun `PHONE-29 off - a pause never shortens the person's off`() {
         assertEquals(
             ConnectionsStep(ConnectionsState.Off, emptyList()),
             step(ConnectionsState.Off, ConnectionsEvent.Pause(later, now)),
@@ -117,14 +117,14 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-29] off - due changes nothing`() {
+    fun `PHONE-29 off - due changes nothing`() {
         assertEquals(ConnectionsStep(ConnectionsState.Off, emptyList()), step(ConnectionsState.Off, ConnectionsEvent.Due(later)))
     }
 
     // ---- PausedUntil ---------------------------------------------------------
 
     @Test
-    fun `[PHONE-29] paused - turn on now cancels the alarm and turns on`() {
+    fun `PHONE-29 paused - turn on now cancels the alarm and turns on`() {
         assertEquals(
             ConnectionsStep(ConnectionsState.On, listOf(CancelResume, Store(true, 0), Publish)),
             step(paused, ConnectionsEvent.TurnOn),
@@ -132,7 +132,7 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-29] paused - turn off makes it off for good`() {
+    fun `PHONE-29 paused - turn off makes it off for good`() {
         assertEquals(
             ConnectionsStep(ConnectionsState.Off, listOf(CancelResume, Store(false, 0), Publish)),
             step(paused, ConnectionsEvent.TurnOff),
@@ -140,7 +140,7 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-29] paused - a new pause moves the end and the alarm`() {
+    fun `PHONE-29 paused - a new pause moves the end and the alarm`() {
         val tomorrow = later + 10 * ConnectionsMachine.HOUR_MS
         assertEquals(
             ConnectionsStep(
@@ -152,19 +152,19 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-29] paused - a pause that already ended is ignored`() {
+    fun `PHONE-29 paused - a pause that already ended is ignored`() {
         assertEquals(ConnectionsStep(paused, emptyList()), step(paused, ConnectionsEvent.Pause(now, now)))
     }
 
     @Test
-    fun `[PHONE-29] paused - due at or after the end turns connections on`() {
+    fun `PHONE-29 paused - due at or after the end turns connections on`() {
         val back = ConnectionsStep(ConnectionsState.On, listOf(CancelResume, Store(true, 0), Publish))
         assertEquals(back, step(paused, ConnectionsEvent.Due(later)))
         assertEquals(back, step(paused, ConnectionsEvent.Due(later + 5 * 60_000)))
     }
 
     @Test
-    fun `[PHONE-29] paused - an early due re-arms the alarm and stays paused`() {
+    fun `PHONE-29 paused - an early due re-arms the alarm and stays paused`() {
         // A reboot clears every alarm; the boot, resume and start checks arm it again.
         assertEquals(
             ConnectionsStep(paused, listOf(ArmResume(later))),
@@ -175,12 +175,12 @@ class ConnectionsMachineTest {
     // ---- pause lengths -------------------------------------------------------
 
     @Test
-    fun `[PHONE-29] one hour is sixty minutes from now`() {
+    fun `PHONE-29 one hour is sixty minutes from now`() {
         assertEquals(now + 3_600_000L, ConnectionsMachine.pauseEnd(PauseLength.ONE_HOUR, now, ZoneId.of("UTC")))
     }
 
     @Test
-    fun `[PHONE-29] until tomorrow ends at eight in the morning on the next day`() {
+    fun `PHONE-29 until tomorrow ends at eight in the morning on the next day`() {
         val zone = ZoneId.of("Europe/Lisbon")
         for (hour in listOf(0, 7, 8, 13, 23)) {
             val at = ZonedDateTime.of(2026, 12, 3, hour, 30, 0, 0, zone).toInstant().toEpochMilli()
@@ -190,7 +190,7 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-29] until tomorrow follows a daylight saving change`() {
+    fun `PHONE-29 until tomorrow follows a daylight saving change`() {
         // 2026-03-29 is the spring-forward night in Lisbon: the end is 08:00 local, not +24 h.
         val zone = ZoneId.of("Europe/Lisbon")
         val at = ZonedDateTime.of(2026, 3, 28, 22, 0, 0, 0, zone).toInstant().toEpochMilli()
@@ -202,7 +202,7 @@ class ConnectionsMachineTest {
     // ---- the Quick Settings tile ---------------------------------------------
 
     @Test
-    fun `[PHONE-27] the tile is active only while connections are on`() {
+    fun `PHONE-27 the tile is active only while connections are on`() {
         assertEquals(TileUi(TileKind.ON), ConnectionsTile.ui(ConnectionsState.On))
         assertTrue(ConnectionsTile.ui(ConnectionsState.On).active)
         assertEquals(TileUi(TileKind.OFF), ConnectionsTile.ui(ConnectionsState.Off))
@@ -212,14 +212,14 @@ class ConnectionsMachineTest {
     }
 
     @Test
-    fun `[PHONE-27] a tap turns on connections off and off connections on`() {
+    fun `PHONE-27 a tap turns on connections off and off connections on`() {
         assertEquals(ConnectionsEvent.TurnOff, ConnectionsTile.tap(ConnectionsState.On, securelyLocked = false))
         assertEquals(ConnectionsEvent.TurnOn, ConnectionsTile.tap(ConnectionsState.Off, securelyLocked = false))
         assertEquals(ConnectionsEvent.TurnOn, ConnectionsTile.tap(paused, securelyLocked = false))
     }
 
     @Test
-    fun `[PHONE-27] on a locked phone the tile only turns connections off`() {
+    fun `PHONE-27 on a locked phone the tile only turns connections off`() {
         assertEquals(ConnectionsEvent.TurnOff, ConnectionsTile.tap(ConnectionsState.On, securelyLocked = true))
         assertNull(ConnectionsTile.tap(ConnectionsState.Off, securelyLocked = true))
         assertNull(ConnectionsTile.tap(paused, securelyLocked = true))

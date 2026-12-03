@@ -325,7 +325,7 @@ class HomeScreenTest {
     )
 
     @Test
-    fun `[PHONE-28] the connected card disconnects with a four second undo`() {
+    fun `PHONE-28 the connected card disconnects with a four second undo`() {
         val calls = mutableListOf<String>()
         quick(connected(), disconnects = calls)
         compose.mainClock.autoAdvance = false
@@ -339,7 +339,7 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `[PHONE-28] the live Mac's overflow offers disconnect above forget`() {
+    fun `PHONE-28 the live Mac's overflow offers disconnect above forget`() {
         val calls = mutableListOf<String>()
         quick(connected(), disconnects = calls)
         compose.onNodeWithContentDescription("More options for Studio Mac")
@@ -354,7 +354,7 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `[PHONE-28] a Mac that is not connected offers no disconnect`() {
+    fun `PHONE-28 a Mac that is not connected offers no disconnect`() {
         quick(connected())
         compose.onNodeWithContentDescription("More options for Mac mini")
             .performSemanticsAction(SemanticsActions.OnClick)
@@ -365,13 +365,13 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `[PHONE-28] a home with no live Mac offers no disconnect`() {
+    fun `PHONE-28 a home with no live Mac offers no disconnect`() {
         quick(state(enabled = true).copy(paired = listOf(PairedMacUi("c2", "Mac mini", 5))))
         compose.onNodeWithText("Disconnect").assertDoesNotExist()
     }
 
     @Test
-    fun `[PHONE-29] a pause says when connections come back and turns on now`() {
+    fun `PHONE-29 a pause says when connections come back and turns on now`() {
         val actions = mutableListOf<AttentionKind>()
         val paused = state(enabled = true, allowConnections = false).let {
             it.copy(
@@ -389,7 +389,7 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `[PHONE-29] the overflow offers both pauses while connections are on`() {
+    fun `PHONE-29 the overflow offers both pauses while connections are on`() {
         val pauses = mutableListOf<app.contigua.app.PauseLength>()
         quick(state(enabled = true), pauses = pauses)
         compose.onNodeWithContentDescription("More options").performSemanticsAction(SemanticsActions.OnClick)
@@ -407,7 +407,7 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `[PHONE-29] no pause is offered while connections are off`() {
+    fun `PHONE-29 no pause is offered while connections are off`() {
         quick(state(enabled = true, allowConnections = false))
         compose.onNodeWithContentDescription("More options").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()

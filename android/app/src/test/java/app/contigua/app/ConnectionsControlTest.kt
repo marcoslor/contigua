@@ -45,7 +45,7 @@ class ConnectionsControlTest {
     }
 
     @Test
-    fun `[PHONE-29] a pause stores off with its end and arms one inexact alarm`() {
+    fun `PHONE-29 a pause stores off with its end and arms one inexact alarm`() {
         val before = System.currentTimeMillis()
 
         val state = ConnectionsControl.pause(ctx, PauseLength.ONE_HOUR)
@@ -55,7 +55,7 @@ class ConnectionsControlTest {
         assertTrue(until >= before + ConnectionsMachine.HOUR_MS)
         assertFalse(Prefs.isAllowConnections(ctx))
         assertEquals(until, Prefs.connectionsOffUntil(ctx))
-        val alarm = alarms.peekNextScheduledAlarm()
+        val alarm = checkNotNull(alarms.peekNextScheduledAlarm())
         assertEquals(1, alarms.scheduledAlarms.size)
         assertEquals(until, alarm.triggerAtMs)
         assertEquals(AlarmManager.RTC_WAKEUP, alarm.type)
@@ -63,7 +63,7 @@ class ConnectionsControlTest {
     }
 
     @Test
-    fun `[PHONE-29] turn on now ends the pause and cancels the alarm`() {
+    fun `PHONE-29 turn on now ends the pause and cancels the alarm`() {
         ConnectionsControl.pause(ctx, PauseLength.UNTIL_TOMORROW)
 
         assertEquals(ConnectionsState.On, ConnectionsControl.send(ctx, ConnectionsEvent.TurnOn))
@@ -74,7 +74,7 @@ class ConnectionsControlTest {
     }
 
     @Test
-    fun `[PHONE-29] the switch turned off during a pause is off for good`() {
+    fun `PHONE-29 the switch turned off during a pause is off for good`() {
         ConnectionsControl.pause(ctx, PauseLength.ONE_HOUR)
 
         assertEquals(ConnectionsState.Off, ConnectionsControl.send(ctx, ConnectionsEvent.TurnOff))
@@ -85,7 +85,7 @@ class ConnectionsControlTest {
     }
 
     @Test
-    fun `[PHONE-29] the resume broadcast after the end turns connections on`() {
+    fun `PHONE-29 the resume broadcast after the end turns connections on`() {
         // A pause that ended a minute ago, as a late alarm finds it.
         Prefs.setConnections(ctx, false, System.currentTimeMillis() - 60_000)
 
@@ -99,7 +99,7 @@ class ConnectionsControlTest {
     }
 
     @Test
-    fun `[PHONE-29] an early check re-arms the alarm a reboot cleared`() {
+    fun `PHONE-29 an early check re-arms the alarm a reboot cleared`() {
         val until = System.currentTimeMillis() + ConnectionsMachine.HOUR_MS
         Prefs.setConnections(ctx, false, until)
         assertNull(alarms.peekNextScheduledAlarm())
@@ -108,11 +108,11 @@ class ConnectionsControlTest {
 
         assertEquals(ConnectionsState.PausedUntil(until), state)
         assertFalse(Prefs.isAllowConnections(ctx))
-        assertEquals(until, alarms.peekNextScheduledAlarm().triggerAtMs)
+        assertEquals(until, checkNotNull(alarms.peekNextScheduledAlarm()).triggerAtMs)
     }
 
     @Test
-    fun `[PHONE-29] a check with no pause changes nothing`() {
+    fun `PHONE-29 a check with no pause changes nothing`() {
         Prefs.setAllowConnections(ctx, false)
 
         assertEquals(ConnectionsState.Off, ConnectionsControl.checkDue(ctx))
@@ -122,13 +122,13 @@ class ConnectionsControlTest {
     }
 
     @Test
-    fun `[PHONE-29] the resume receiver is not exported`() {
+    fun `PHONE-29 the resume receiver is not exported`() {
         val info = ctx.packageManager.getReceiverInfo(ComponentName(ctx, ConnectionsResumeReceiver::class.java), 0)
         assertFalse(info.exported)
     }
 
     @Test
-    fun `[PHONE-27] only the system binds the quick settings tile`() {
+    fun `PHONE-27 only the system binds the quick settings tile`() {
         val info = ctx.packageManager.getServiceInfo(
             ComponentName(ctx, ConnectionsTileService::class.java),
             PackageManager.GET_META_DATA,

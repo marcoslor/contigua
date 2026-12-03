@@ -79,7 +79,7 @@ class UiStateTest {
     }
 
     @Test
-    fun `[PHONE-29] a pause is connections off and carries its end`() {
+    fun `PHONE-29 a pause is connections off and carries its end`() {
         val status = mapStatus(readyInput.copy(allowConnections = false, connectionsPausedUntil = 42L))
         assertEquals(
             DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.CONNECTIONS_OFF, pausedUntilMs = 42L),
