@@ -121,7 +121,7 @@ final class NotifyMacTests: XCTestCase {
             code: false, category: "pd.n.0123456789abcdef",
             facts: NotifyBannerFacts(alert: true, banners: 1, presented: 1, quiet: 0))
         XCTAssertEqual(line, "notify post id=k1 pkg=com.whatsapp titleLen=13 bodyLen=19 thread=phone-1"
-            + " actions=0 reply=0 code=0 ongoing=0 category=pd.n.0123456789abcdef"
+            + " actions=0 reply=0 code=0 ongoing=0 category=pd.n.0123456789abcdef link=0"
             + " alert=1 banners=1 presented=1 quiet=0")
         XCTAssertFalse(line.contains("Design"))
         XCTAssertFalse(line.contains("slides"))

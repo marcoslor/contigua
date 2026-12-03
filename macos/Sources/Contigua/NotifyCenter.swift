@@ -474,13 +474,13 @@ enum NotifyMapping {
     /// Field sizes and counts only — never the text itself (privacy). The
     /// category id is a hash of the shape, so the e2e can see the counts.
     static func record(posted n: PhoneNotification, title: String, body: String,
-                       thread: String, code: Bool, category: String,
+                       thread: String, code: Bool, link: Bool = false, category: String,
                        composed: String? = nil, facts: NotifyBannerFacts,
                        image: NotifyImageInfo? = nil) -> String {
         let reply = n.actions.contains { $0.reply } ? 1 : 0
         var line = "notify post id=\(n.id) pkg=\(n.pkg) titleLen=\(title.count) bodyLen=\(body.count)"
             + " thread=\(thread) actions=\(n.actions.count) reply=\(reply) code=\(code ? 1 : 0)"
-            + " ongoing=\(n.ongoing ? 1 : 0) category=\(category)"
+            + " ongoing=\(n.ongoing ? 1 : 0) category=\(category) link=\(link ? 1 : 0)"
         if let composed { line += " " + composed }
         line += " " + facts.record
         if n.live != nil { line += " live=1" }
@@ -542,6 +542,9 @@ enum NotifyMapping {
 
     static func record(copied id: String, len: Int) -> String { "notify copy id=\(id) len=\(len)" }
 
+    /// Open link was pressed (NOTIFY-24): the id only, never the URL.
+    static func record(openedLink id: String) -> String { "notify openlink id=\(id)" }
+
     static func record(muted pkg: String, phone: String) -> String {
         "notify muted pkg=\(pkg) phone=\(phone)"
     }
@@ -557,6 +560,7 @@ enum NotifyBannerAction: Equatable {
     case open
     case dismiss
     case copyCode
+    case openLink
     case button(Int)
     case reply(Int, String?)
 
@@ -564,6 +568,7 @@ enum NotifyBannerAction: Equatable {
         if identifier == UNNotificationDefaultActionIdentifier { return .open }
         if identifier == UNNotificationDismissActionIdentifier { return .dismiss }
         if identifier == NotifyCategoryRegistry.copyCodeAction { return .copyCode }
+        if identifier == NotifyCategoryRegistry.openLinkAction { return .openLink }
         if identifier.hasPrefix(NotifyCategoryRegistry.buttonPrefix),
            let index = Int(identifier.dropFirst(NotifyCategoryRegistry.buttonPrefix.count)) {
             return .button(index)
@@ -577,13 +582,13 @@ enum NotifyBannerAction: Equatable {
 }
 
 /// The category id is a hash of the notification's shape (button titles, reply,
-/// code), never of its text; the registered set is a bounded LRU.
+/// code, an Open link), never of its text; the registered set is a bounded LRU.
 enum NotifyCategories {
     static let maxRegistered = 64
 
-    static func identifier(titles: [String], reply: Bool, code: Bool) -> String {
+    static func identifier(titles: [String], reply: Bool, code: Bool, link: Bool = false) -> String {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for field in titles + [reply ? "r" : "-", code ? "c" : "-"] {
+        for field in titles + [reply ? "r" : "-", code ? "c" : "-", link ? "l" : "-"] {
             for byte in field.utf8 {
                 hash ^= UInt64(byte)
                 hash = hash &* 0x0000_0100_0000_01b3
@@ -598,6 +603,7 @@ enum NotifyCategories {
 /// Builds and bounds the phone notification categories (docs/design/notify.md).
 final class NotifyCategoryRegistry {
     static let copyCodeAction = "pd.copy"
+    static let openLinkAction = "pd.link"
     static let buttonPrefix = "pd.a."
     static let replyPrefix = "pd.r."
 
@@ -610,11 +616,12 @@ final class NotifyCategoryRegistry {
     var count: Int { categories.count }
 
     /// The identifier for this notification's shape, registering it when new.
-    func category(for notification: PhoneNotification, hasCode: Bool) -> String {
+    func category(for notification: PhoneNotification, hasCode: Bool, hasLink: Bool = false) -> String {
         let identifier = NotifyCategories.identifier(
             titles: notification.actions.map(\.title),
             reply: notification.actions.contains { $0.reply },
             code: hasCode,
+            link: hasLink,
         )
         if categories[identifier] != nil {
             if let index = order.firstIndex(of: identifier) {
@@ -625,7 +632,7 @@ final class NotifyCategoryRegistry {
         }
         categories[identifier] = build(identifier: identifier,
                                        actions: notification.actions,
-                                       hasCode: hasCode)
+                                       hasCode: hasCode, hasLink: hasLink)
         order.append(identifier)
         while order.count > NotifyCategories.maxRegistered {
             let oldest = order.removeFirst()
@@ -639,7 +646,8 @@ final class NotifyCategoryRegistry {
         order.compactMap { categories[$0] }
     }
 
-    private func build(identifier: String, actions: [NotifyActionInfo], hasCode: Bool) -> UNNotificationCategory {
+    private func build(identifier: String, actions: [NotifyActionInfo], hasCode: Bool,
+                       hasLink: Bool) -> UNNotificationCategory {
         var unActions: [UNNotificationAction] = actions.map { action in
             if action.reply {
                 return UNTextInputNotificationAction(
@@ -659,6 +667,11 @@ final class NotifyCategoryRegistry {
         if hasCode {
             unActions.append(UNNotificationAction(identifier: Self.copyCodeAction,
                                                   title: "Copy code", options: []))
+        }
+        // NOTIFY-24: after Copy code, only when `NotifyBannerExtras` left room.
+        if hasLink {
+            unActions.append(UNNotificationAction(identifier: Self.openLinkAction,
+                                                  title: "Open link", options: []))
         }
         // `.customDismissAction` makes a banner clear reach didReceive.
         return UNNotificationCategory(identifier: identifier,
@@ -685,6 +698,8 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     var onAction: ((NotifyClick, Int, String?) -> Void)?
     /// Copy code was pressed (the id names the notification).
     var onCopy: ((String) -> Void)?
+    /// Open link was pressed (the id names the notification, NOTIFY-24).
+    var onOpenLink: ((String) -> Void)?
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse,
@@ -712,6 +727,9 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
             case .copyCode:
                 let copy = onCopy ?? { _ in }
                 DispatchQueue.main.async { copy(id) }
+            case .openLink:
+                let openLink = onOpenLink ?? { _ in }
+                DispatchQueue.main.async { openLink(id) }  // gcd: the main-queue hop every banner response above takes
             case .button(let index):
                 let action = onAction ?? { _, _, _ in }
                 DispatchQueue.main.async { action(click, index, nil) }
@@ -761,6 +779,9 @@ final class NotifyCenter {
     let categories = NotifyCategoryRegistry()
     /// Replaceable in tests so no private pasteboard is touched.
     var copyService = CodeCopy(pasteboard: SystemCodePasteboard())
+    /// Open link's one effect (NOTIFY-24): the Mac's default browser.
+    /// Replaceable in tests so nothing is opened.
+    var openURL: @MainActor (URL) -> Void = { url in _ = NSWorkspace.shared.open(url) }
     /// The menu bar's live rows, updated in place (docs/design/notify.md).
     private(set) var liveStore = NotifyLiveStore()
     /// Called whenever the live rows change, so the controller can publish them.
@@ -793,6 +814,8 @@ final class NotifyCenter {
         var text: String?
         var actions: [NotifyActionInfo]
         var code: String?
+        /// The one web link, kept only while the banner offers Open link.
+        var link: URL?
         var ongoing: Bool
         var live: NotifyLive?
         var requestId: String?
@@ -807,6 +830,8 @@ final class NotifyCenter {
         var title: String
         var body: String
         var category: String
+        /// The banner offers Open link (NOTIFY-24); the record says so.
+        var link: Bool
         var image: (info: NotifyImageInfo, data: Data)?
         var work: DispatchWorkItem
         /// A banner for this id already existed when the post arrived.
@@ -873,6 +898,7 @@ final class NotifyCenter {
         router.onDismiss = { [weak self] click in self?.onDismiss?(click) }
         router.onAction = { [weak self] click, index, text in self?.onAction?(click, index, text) }
         router.onCopy = { [weak self] id in _ = self?.performCopy(id: id) }
+        router.onOpenLink = { [weak self] id in _ = self?.performOpenLink(id: id) }
         categories.onUpdate = { [weak self] phoneCategories in self?.register(phoneCategories) }
         UNUserNotificationCenter.current().delegate = router
         register([])
@@ -893,6 +919,12 @@ final class NotifyCenter {
         let (title, body) = NotifyMapping.content(n, phoneName: phoneName, phonesPaired: phonesPaired,
                                                   labelFor: labelFor)
         let code = NotifyCode.find(title: n.title, text: n.text)
+        // NOTIFY-24: the Mac's own buttons after the phone's; Open link only
+        // while the phone's actions and Copy code leave room.
+        let found = NotifyLink.find(title: n.title, text: n.text)
+        let extras = NotifyBannerExtras.plan(phoneActions: n.actions.count, hasCode: code != nil,
+                                             hasLink: found != nil)
+        let link = extras.openLink ? found : nil
         // A Live Update: the first post banners, later ones update the row in
         // place and never banner again (docs/design/notify.md).
         var outcome: NotifyLiveOutcome?
@@ -913,15 +945,19 @@ final class NotifyCenter {
                                    ongoing: n.ongoing, actions: n.actions, live: n.live),
                  click: NotifyClick(id: n.id, pkg: n.pkg, phoneId: phoneId),
                  code: code,
+                 link: link,
                  requestId: requestId(phoneId: phoneId, id: n.id))
         let shape = NotifyCategories.identifier(
             titles: n.actions.map(\.title),
             reply: n.actions.contains { $0.reply },
             code: code != nil,
+            link: link != nil,
         )
         // Nothing reaches Notification Center in share-log mode, but the post
         // still waits its hold so the line can carry the picture that follows.
-        let category = log == nil ? categories.category(for: n, hasCode: code != nil) : shape
+        let category = log == nil
+            ? categories.category(for: n, hasCode: code != nil, hasLink: link != nil)
+            : shape
         let requestId = requestId(phoneId: phoneId, id: n.id)
         // A post inside the hold of one still waiting supersedes it (NOTIFY-19):
         // it inherits that post's delivery state and alerts if either did, so a
@@ -941,7 +977,7 @@ final class NotifyCenter {
             self?.deliver(id: n.id)
         }
         pending[n.id] = PendingPost(notification: delivered, phoneId: phoneId, phoneName: phoneName,
-                                    title: title, body: body, category: category,
+                                    title: title, body: body, category: category, link: link != nil,
                                     image: nil, work: work, replacesDelivered: replacesDelivered)
         if hold > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: work)
@@ -1019,6 +1055,7 @@ final class NotifyCenter {
         record(NotifyMapping.record(posted: post.notification, title: post.title, body: post.body,
                                     thread: thread, code: NotifyCode.find(title: post.notification.title,
                                                                                  text: post.notification.text) != nil,
+                                    link: post.link,
                                     category: post.category, composed: composition.record,
                                     facts: NotifyBannerFacts(alert: post.notification.alert,
                                                              banners: requestIds[id] == nil ? 0 : 1,
@@ -1245,14 +1282,27 @@ final class NotifyCenter {
         return true
     }
 
+    /// A real Open link press (NOTIFY-24): the remembered link opens in the
+    /// Mac's default browser. Nothing is sent to the phone, nothing is put on
+    /// the pasteboard, and the record carries the id only. False when the id
+    /// is unknown or its banner offered no Open link.
+    @discardableResult
+    func performOpenLink(id: String) -> Bool {
+        guard let known = known[id], let link = known.link else { return false }
+        record(NotifyMapping.record(openedLink: id))
+        openURL(link)
+        return true
+    }
+
     /// The per-app mute dropped a post before it was shown.
     func recordMuted(pkg: String, phoneId: String) {
         record(NotifyMapping.record(muted: pkg, phone: phoneId))
     }
 
-    private func remember(_ n: PhoneNotification, click: NotifyClick, code: String?, requestId: String) {
+    private func remember(_ n: PhoneNotification, click: NotifyClick, code: String?, link: URL?,
+                          requestId: String) {
         known[n.id] = Known(click: click, title: n.title, text: n.text,
-                            actions: n.actions, code: code, ongoing: n.ongoing,
+                            actions: n.actions, code: code, link: link, ongoing: n.ongoing,
                             live: n.live, requestId: requestId)
         knownOrder.removeAll { $0 == n.id }
         knownOrder.append(n.id)

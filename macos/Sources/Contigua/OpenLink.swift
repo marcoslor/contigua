@@ -115,4 +115,47 @@ final class LinkService: NSObject {
         }
         AppEnvironment.shared.controller.installApk(file)
     }
+
+    /// "Send to Phone" for any file Finder hands over (SHARE-20): the same
+    /// route a drop on the Deck takes, so a lone app file installs and the
+    /// rest go through the drop transfer with its cap, busy and offline rules.
+    @MainActor @objc
+    func sendToPhone(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        let controller = AppEnvironment.shared.controller
+        if let refusal = SendToPhoneService.send(pasteboard, drop: { controller.dropFiles($0, target: $1) }) {
+            error.pointee = refusal as NSString
+        }
+    }
+}
+
+/// The Finder "Send to Phone" Service's pure half (SHARE-20): which of the
+/// selection's items travel, and the one hand-off into the drop path.
+enum SendToPhoneService {
+    /// What Services shows when the selection held no regular file.
+    static let nothingToSend = "Only files can be sent to the phone."
+
+    /// The selection's regular files, in order: file URLs only, never a folder
+    /// (the drop transfer sends files, one at a time).
+    static func files(in urls: [URL]) -> [URL] {
+        urls.filter { url in
+            guard url.isFileURL, !url.hasDirectoryPath else { return false }
+            let directory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+            return !directory
+        }
+    }
+
+    /// Reads the selection and hands it to `drop` with no target, as a drop on
+    /// the Deck does (SHARE-11/17). Returns the refusal for Services when
+    /// nothing could be sent; no dialog of its own.
+    @MainActor
+    static func send(_ pasteboard: NSPasteboard, drop: ([URL], String?) -> Void) -> String? {
+        let urls = (pasteboard.readObjects(forClasses: [NSURL.self],
+                                           options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        let selected = files(in: urls)
+        guard !selected.isEmpty else { return nothingToSend }
+        // R-PRIV-1: a count, never a name or a path.
+        Log.app.info("send to phone service: \(selected.count, privacy: .public) file(s)")
+        drop(selected, nil)
+        return nil
+    }
 }
