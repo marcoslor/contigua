@@ -54,6 +54,14 @@ private final class FakeDomainManager: FilesDomainManaging {
         signals.append(identifier)
         completion(signalError)
     }
+
+    var visibleRoot: URL?
+    private(set) var rootAsks: [String] = []
+
+    func userVisibleRoot(identifier: String) async -> URL? {
+        rootAsks.append(identifier)
+        return visibleRoot
+    }
 }
 
 @MainActor
@@ -63,6 +71,7 @@ final class FilesDomainControllerTests: XCTestCase {
     private var started: [String] = []
     private var stopped = 0
     private var openedSettings = 0
+    private var openedURLs: [URL] = []
     private var controller: FilesDomainController!
 
     override func setUp() async throws {
@@ -76,6 +85,7 @@ final class FilesDomainControllerTests: XCTestCase {
         started = []
         stopped = 0
         openedSettings = 0
+        openedURLs = []
         rebuild()
     }
 
@@ -92,11 +102,62 @@ final class FilesDomainControllerTests: XCTestCase {
             },
             stopBridge: { [unowned self] in self.stopped += 1 },
             openSettings: { [unowned self] in self.openedSettings += 1 },
+            openURL: { [unowned self] url in self.openedURLs.append(url) },
             supported: true)
     }
 
     override func tearDown() async throws {
         FilesDomainSetting.write(false, in: profile.defaults)
+    }
+
+    // MARK: Open in Finder (FILES-37)
+
+    /// [FILES-37] While the switch is on, Open in Finder opens the domain's
+    /// user-visible root, and the hint names the sidebar location.
+    func testOpenInFinderOpensTheVisibleRootWhileOn() async {
+        FilesDomainSetting.write(true, in: profile.defaults)
+        manager.info = FilesDomainInfo(identifier: FilesDomain.identifier(profile: profile),
+                                       displayName: "Contigua", isDisconnected: false,
+                                       userEnabled: true)
+        let root = URL(fileURLWithPath: "/tmp/pd-files-root")
+        manager.visibleRoot = root
+        rebuild()
+        controller.start()
+        XCTAssertEqual(.on, controller.state)
+        let opened = await controller.openInFinder()
+        XCTAssertTrue(opened)
+        XCTAssertEqual([root], openedURLs)
+        XCTAssertEqual([FilesDomain.identifier(profile: profile)], manager.rootAsks)
+        XCTAssertEqual(controller.openInFinderHint,
+                       "Find it in the Finder sidebar under Locations as \u{201C}Contigua\u{201D}.")
+    }
+
+    /// [FILES-37] Off, or waiting for the System Settings switch: nothing to
+    /// open, and the system is not asked.
+    func testOpenInFinderDoesNothingUnlessOn() async {
+        manager.visibleRoot = URL(fileURLWithPath: "/tmp/pd-files-root")
+        controller.start()
+        let whileOff = await controller.openInFinder()
+        XCTAssertFalse(whileOff)
+        controller.setEnabled(true)
+        XCTAssertEqual(.needsSwitch, controller.state)
+        let whileSwitch = await controller.openInFinder()
+        XCTAssertFalse(whileSwitch)
+        XCTAssertTrue(openedURLs.isEmpty)
+        XCTAssertTrue(manager.rootAsks.isEmpty)
+    }
+
+    /// [FILES-37] A system that can't say where the root is opens nothing.
+    func testOpenInFinderWithNoVisibleRootOpensNothing() async {
+        FilesDomainSetting.write(true, in: profile.defaults)
+        manager.info = FilesDomainInfo(identifier: FilesDomain.identifier(profile: profile),
+                                       displayName: "Contigua", isDisconnected: false,
+                                       userEnabled: true)
+        rebuild()
+        controller.start()
+        let opened = await controller.openInFinder()
+        XCTAssertFalse(opened)
+        XCTAssertTrue(openedURLs.isEmpty)
     }
 
     func testTheSettingOffMeansNoDomain() {

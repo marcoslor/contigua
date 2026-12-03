@@ -45,6 +45,11 @@ struct FilesFinderSettings: View {
             } else {
                 FilesUnavailableNote(availability: controller.filesDomain.availability)
             }
+            if controller.filesDomain.state == .on {
+                FilesOpenInFinderRow(hint: controller.filesDomain.openInFinderHint) {
+                    Task { await controller.filesDomain.openInFinder() }
+                }
+            }
             if controller.filesDomain.needsSwitch {
                 Text("Turn on Contigua in System Settings › Login Items & Extensions, then come back. Finder stays empty until then.")
                     .font(.subheadline)
@@ -59,6 +64,25 @@ struct FilesFinderSettings: View {
                     .font(.subheadline)
                     .foregroundStyle(.red)
             }
+        }
+    }
+}
+
+/// While the switch is on: where the phone appears and the one button that
+/// goes there (FILES-37).
+struct FilesOpenInFinderRow: View {
+    let hint: String
+    let open: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(hint)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Open in Finder", action: open)
+                .help("Open the phone's files in a Finder window.")
         }
     }
 }

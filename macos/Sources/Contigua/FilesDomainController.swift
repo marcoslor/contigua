@@ -80,6 +80,13 @@ protocol FilesDomainManaging: AnyObject {
     /// Re-enumerates the working set: the only container a replicated extension
     /// may signal (NSFileProviderManager.h, design "S5 round 3").
     func signalWorkingSet(identifier: String, completion: @escaping (Error?) -> Void)
+    /// Where Finder shows the domain's root (the CloudStorage location); nil
+    /// when the system can't say.
+    func userVisibleRoot(identifier: String) async -> URL?
+}
+
+extension FilesDomainManaging {
+    func userVisibleRoot(identifier: String) async -> URL? { nil }
 }
 
 /// A manager that reports this profile's domain as already added (`--files-domain-seen`,
@@ -154,6 +161,7 @@ final class FilesDomainController {
     private let startBridge: (String) -> String
     private let stopBridge: () -> Void
     private let openSettings: () -> Void
+    private let openURL: (URL) -> Void
     private var sessionUp = false
     private var addedLocally = false
     private var loggedUnsupported = false
@@ -167,6 +175,7 @@ final class FilesDomainController {
          startBridge: ((String) -> String)? = nil,
          stopBridge: (() -> Void)? = nil,
          openSettings: (() -> Void)? = nil,
+         openURL: ((URL) -> Void)? = nil,
          supported: Bool? = nil,
          availability: FilesBundleAvailability? = nil) {
         self.profile = profile
@@ -182,6 +191,28 @@ final class FilesDomainController {
         self.openSettings = openSettings ?? {
             if let url = FilesDomainSetting.systemSettingsURL { NSWorkspace.shared.open(url) }
         }
+        self.openURL = openURL ?? { NSWorkspace.shared.open($0) }
+    }
+
+    /// The Finder sidebar's name for this domain: "Contigua (<phone>)".
+    var locationName: String { FilesDomain.displayName(profile: profile) }
+
+    /// The helper line under the switch while it is on (FILES-37).
+    var openInFinderHint: String {
+        "Find it in the Finder sidebar under Locations as \u{201C}\(locationName)\u{201D}."
+    }
+
+    /// Open in Finder (FILES-37): opens the domain's root in a Finder window,
+    /// only while the switch is on. False when nothing was opened.
+    @discardableResult
+    func openInFinder() async -> Bool {
+        guard state == .on else { return false }
+        guard let url = await manager.userVisibleRoot(identifier: identifier), state == .on else {
+            Log.files.notice("domain: open in finder no_url")
+            return false
+        }
+        openURL(url)
+        return true
     }
 
     /// Called once at launch (and from the e2e hook's add): brings the domain in
@@ -456,6 +487,15 @@ final class SystemFilesDomainManager: FilesDomainManaging {
     func signalWorkingSet(identifier: String, completion: @escaping (Error?) -> Void) {
         guard let manager = manager(identifier) else { return completion(nil) }
         manager.signalEnumerator(for: .workingSet, completionHandler: completion)
+    }
+
+    func userVisibleRoot(identifier: String) async -> URL? {
+        guard let manager = manager(identifier) else { return nil }
+        return await withCheckedContinuation { continuation in
+            manager.getUserVisibleURL(for: .rootContainer) { url, _ in
+                continuation.resume(returning: url)
+            }
+        }
     }
 
     private func domainObject(_ identifier: String) -> NSFileProviderDomain? {

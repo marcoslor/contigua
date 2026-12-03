@@ -1,3 +1,4 @@
+import SwiftUI
 import UserNotifications
 import XCTest
 @testable import Contigua
@@ -86,38 +87,156 @@ final class NotifyLiveMacTests: XCTestCase {
                                   live: live(progress: 0.3), now: base), .banner)
     }
 
-    // MARK: menu bar text
+    // MARK: Live row text (LIVE-11, PANEL-15)
 
-    func testLiveRowCarriesTheChipAndATextProgressBar() {
+    /// [LIVE-11] [PANEL-15] The row reads app · state word · relative age; the
+    /// progress is drawn, never spelled in characters.
+    func testLiveRowReadsAppStateAndAge() {
         let item = NotifyLiveItem(id: "l1", pkg: "com.uber", label: "Uber", chip: "4 min",
                                   progress: 0.6, chrono: nil, countDown: false, updated: base)
-        XCTAssertEqual(NotifyLiveText.menuTitle(item, now: base), "Uber — 4 min ▮▮▮▮▮▮▯▯▯▯")
+        XCTAssertEqual(NotifyLiveText.menuTitle(item, now: base), "Uber · 4 min · now")
+        XCTAssertFalse(NotifyLiveText.menuTitle(item, now: base).contains("▮"))
         // No label: the package names the row.
         var bare = item
         bare.label = nil
-        XCTAssertTrue(NotifyLiveText.menuTitle(bare, now: base).hasPrefix("com.uber — "))
+        XCTAssertEqual(NotifyLiveText.menuTitle(bare, now: base), "com.uber · 4 min · now")
     }
 
+    /// [PANEL-15] A row with no chip, chronometer or progress still has its
+    /// state word: never the bare app name.
+    func testABareRowStillSaysLive() {
+        let item = NotifyLiveItem(id: "l1", pkg: "com.uber", label: "Uber", chip: nil,
+                                  progress: nil, chrono: nil, countDown: false, updated: base)
+        XCTAssertEqual(NotifyLiveText.menuTitle(item, now: base.addingTimeInterval(125)),
+                       "Uber · Live · 2m ago")
+        var empty = item
+        empty.chip = ""
+        XCTAssertEqual(NotifyLiveText.menuTitle(empty, now: base), "Uber · Live · now")
+    }
+
+    /// [PANEL-15] The age is the notification centre's words, counted from
+    /// the first post, not the latest update.
+    func testTheAgeCountsFromTheFirstPost() {
+        XCTAssertEqual(NotifyLiveText.age(since: base, now: base.addingTimeInterval(59)), "now")
+        XCTAssertEqual(NotifyLiveText.age(since: base, now: base.addingTimeInterval(60)), "1m ago")
+        XCTAssertEqual(NotifyLiveText.age(since: base, now: base.addingTimeInterval(3 * 3600)), "3h ago")
+        XCTAssertEqual(NotifyLiveText.age(since: base, now: base.addingTimeInterval(2 * 86_400)), "2d ago")
+        XCTAssertEqual(NotifyLiveText.age(since: base, now: base.addingTimeInterval(-5)), "now")
+        let store = NotifyLiveStore()
+        _ = store.post(id: "l1", pkg: "com.uber", label: "Uber", live: live(chip: "4 min"), now: base)
+        _ = store.post(id: "l1", pkg: "com.uber", label: "Uber", live: live(chip: "3 min"),
+                       now: base.addingTimeInterval(180))
+        let item = store.item("l1")!
+        XCTAssertEqual(item.started, base)
+        XCTAssertEqual(NotifyLiveText.menuTitle(item, now: base.addingTimeInterval(180)),
+                       "Uber · 3 min · 3m ago")
+        // A coalesced update keeps the first post's time through the flush too.
+        _ = store.post(id: "l1", pkg: "com.uber", label: "Uber", live: live(chip: "2 min"),
+                       now: base.addingTimeInterval(180.5))
+        let flushed = store.flush(now: base.addingTimeInterval(181.5))
+        XCTAssertEqual(flushed.first?.started, base)
+    }
+
+    /// [LIVE-11] A chronometer is the state word, in its own direction.
     func testAChronometerRunsInItsOwnDirection() {
         let chrono = base.addingTimeInterval(65)
         let down = NotifyLiveItem(id: "l1", pkg: "com.uber", label: "Uber", chip: nil,
                                   progress: nil, chrono: chrono, countDown: true, updated: base)
-        XCTAssertEqual(NotifyLiveText.menuTitle(down, now: base), "Uber — 1:05")
+        XCTAssertEqual(NotifyLiveText.menuTitle(down, now: base), "Uber · 1:05 · now")
         // Countdown passed zero: it stays at 0:00 rather than going negative.
         XCTAssertEqual(NotifyLiveText.clock(chrono, countDown: true,
                                             now: base.addingTimeInterval(120)), "0:00")
         let up = NotifyLiveItem(id: "l1", pkg: "com.uber", label: "Uber", chip: nil,
                                 progress: nil, chrono: base, countDown: false, updated: base)
-        XCTAssertEqual(NotifyLiveText.menuTitle(up, now: base.addingTimeInterval(3723)),
-                       "Uber — 1:02:03")
+        XCTAssertEqual(NotifyLiveText.state(up, now: base.addingTimeInterval(3723)), "1:02:03")
     }
 
-    func testTheProgressBarClampsAndRounds() {
-        XCTAssertEqual(NotifyLiveText.progressBar(0), "▯▯▯▯▯▯▯▯▯▯")
-        XCTAssertEqual(NotifyLiveText.progressBar(1), "▮▮▮▮▮▮▮▮▮▮")
-        XCTAssertEqual(NotifyLiveText.progressBar(2), "▮▮▮▮▮▮▮▮▮▮")
-        XCTAssertEqual(NotifyLiveText.progressBar(-1), "▯▯▯▯▯▯▯▯▯▯")
-        XCTAssertEqual(NotifyLiveText.progressBar(0.44).filter { $0 == "▮" }.count, 4)
+    /// [LIVE-11] The drawn bar's fill clamps to 0…1 and VoiceOver reads it as
+    /// a percentage.
+    @MainActor
+    func testTheProgressClampsAndReadsAsAPercentage() {
+        XCTAssertEqual(NotifyLiveText.fraction(-1), 0)
+        XCTAssertEqual(NotifyLiveText.fraction(0.44), 0.44)
+        XCTAssertEqual(NotifyLiveText.fraction(2), 1)
+        XCTAssertEqual(NotifyLiveText.percent(0.6), "60 %")
+        XCTAssertEqual(NotifyLiveText.percent(1.4), "100 %")
+        let full = LiveProgressFill(fraction: 0.5).path(in: CGRect(x: 0, y: 0, width: 200, height: 2))
+        XCTAssertEqual(full.boundingRect.width, 100, accuracy: 0.5)
+        XCTAssertTrue(LiveProgressFill(fraction: 0).path(in: CGRect(x: 0, y: 0, width: 200, height: 2)).isEmpty)
+        let over = LiveProgressFill(fraction: 3).path(in: CGRect(x: 0, y: 0, width: 200, height: 2))
+        XCTAssertEqual(over.boundingRect.width, 200, accuracy: 0.5)
+    }
+
+    // MARK: ended rows (LIVE-13 slice)
+
+    /// [LIVE-13] An ended row stays, muted, for 60 s with its end time, then
+    /// leaves; it is in memory only and leaves the live set at once.
+    func testAnEndedRowIsHeldForAMinute() {
+        let store = NotifyLiveStore()
+        _ = store.post(id: "l1", pkg: "com.uber", label: "Uber", live: live(chip: "Delivered"), now: base)
+        let endedAt = base.addingTimeInterval(30)
+        XCTAssertTrue(store.end("l1", now: endedAt))
+        XCTAssertTrue(store.items.isEmpty, "the live set drops it at once")
+        XCTAssertEqual(store.closing.map(\.id), ["l1"])
+        XCTAssertEqual(store.closing.first?.ended, endedAt)
+        XCTAssertEqual(store.nextClosingDue, endedAt.addingTimeInterval(60))
+        XCTAssertFalse(store.pruneClosing(now: endedAt.addingTimeInterval(59)))
+        XCTAssertEqual(store.closing.count, 1)
+        XCTAssertTrue(store.pruneClosing(now: endedAt.addingTimeInterval(60)))
+        XCTAssertTrue(store.closing.isEmpty)
+        XCTAssertNil(store.nextClosingDue)
+        // Ending what is not live holds nothing.
+        XCTAssertFalse(store.end("l9", now: endedAt))
+        XCTAssertTrue(store.closing.isEmpty)
+    }
+
+    /// [LIVE-13] The same activity posting again is live again, not ended;
+    /// clearing (disconnect, switch off) drops the held rows too.
+    func testARepostOrAClearDropsTheEndedRow() {
+        let store = NotifyLiveStore()
+        _ = store.post(id: "l1", pkg: "com.uber", label: "Uber", live: live(chip: "4 min"), now: base)
+        store.end("l1", now: base.addingTimeInterval(1))
+        XCTAssertEqual(store.post(id: "l1", pkg: "com.uber", label: "Uber",
+                                  live: live(chip: "3 min"), now: base.addingTimeInterval(2)), .banner)
+        XCTAssertTrue(store.closing.isEmpty)
+        store.end("l1", now: base.addingTimeInterval(3))
+        XCTAssertEqual(store.closing.count, 1)
+        store.clear()
+        XCTAssertTrue(store.closing.isEmpty)
+    }
+
+    /// [LIVE-13] "Uber · Delivered · ended 12:40": the app, its last chip and
+    /// the end time.
+    func testTheEndedRowNamesItsEndTime() {
+        let utc = TimeZone(identifier: "UTC")!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        let ended = calendar.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 12, minute: 40))!
+        let item = NotifyLiveItem(id: "l1", pkg: "com.uber", label: "Uber", chip: "Delivered",
+                                  progress: 1, chrono: nil, countDown: false, updated: base,
+                                  started: base, ended: ended)
+        let locale = Locale(identifier: "en_GB")
+        XCTAssertEqual(NotifyLiveText.endedTitle(item, locale: locale, timeZone: utc),
+                       "Uber · Delivered · ended 12:40")
+        var bare = item
+        bare.chip = nil
+        bare.label = nil
+        XCTAssertEqual(NotifyLiveText.endedTitle(bare, locale: locale, timeZone: utc),
+                       "com.uber · ended 12:40")
+    }
+
+    /// [PANEL-15] The card's ended rows leave out one dismissed while live and
+    /// one that is live again.
+    func testTheCardsEndedRowsSkipDismissedAndLiveOnes() {
+        let one = NotifyLiveItem(id: "n1", pkg: "a", label: "A", chip: nil, progress: nil,
+                                 chrono: nil, countDown: false, updated: base, ended: base)
+        let two = NotifyLiveItem(id: "n2", pkg: "b", label: "B", chip: nil, progress: nil,
+                                 chrono: nil, countDown: false, updated: base, ended: base)
+        var liveTwo = two
+        liveTwo.ended = nil
+        XCTAssertEqual(PhonePanelLiveRows.ended([one, two], live: [], dismissed: []).map(\.id), ["n1", "n2"])
+        XCTAssertEqual(PhonePanelLiveRows.ended([one, two], live: [], dismissed: ["n1"]).map(\.id), ["n2"])
+        XCTAssertEqual(PhonePanelLiveRows.ended([one, two], live: [liveTwo], dismissed: []).map(\.id), ["n1"])
     }
 
     // MARK: the wire's live object

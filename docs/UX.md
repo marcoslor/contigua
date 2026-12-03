@@ -119,9 +119,10 @@ work is disabled, never hidden.
 3. **Menu bar panel**: a click on the status item opens a Control Center-style card — the phone's symbol, its
    name (with two or more phones the name is a checkmark pop-up and the card keeps its width), the link as a dot plus
    words, a lock while it is locked and the battery; away from the phone, the last-seen line. Below: one full-width
-   **Sound** module (speaker, "Sound", the phone's %, the volume slider), the 2×2 modules **Focus** (Do Not Disturb /
+   **Sound** module (speaker, "Sound", the phone's %, the volume slider, and "Plays on this Mac" while a phone window plays its sound here), the 2×2 modules **Focus** (Do Not Disturb /
    Off), **Ringer**, **Ring Phone** / **Stop Ringing** (Plays a sound / Ringing), **Turn Off Screen** (Screen on /
-   Screen off), **Now playing** with the chosen app when several apps play, one **Live** row per notification each
+   Screen off), **Now playing** with the chosen app when several apps play, one **Live** row per notification (app · state · age, a
+   thin drawn progress bar, an ended row muted for a minute) each
    with its own **Dismiss** (it hides that row on the Mac only), **Open <App> on Mac** ⇧⌘C only while the phone
    reports an app in front ("Open Current App on Mac" with a generic icon when the app list does not know it), and one
    **WINDOWS** row (**Phone Mirror** ⌘P · **Apps** ⌘K). **Install APK…** is not on the card: it stays in the Phone

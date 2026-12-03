@@ -187,6 +187,9 @@ final class SystemCodePasteboard: CodePasteboard {
 /// that same item (a changeCount check, so a later copy is never destroyed).
 final class CodeCopy {
     static let lifetime: TimeInterval = 90
+    /// The Deck's one transient line after a copy (NOTIFY-10): the pasteboard
+    /// item is concealed, so without it the copy would be silent.
+    static let confirmation = "Code copied. It clears in \(Int(lifetime)) seconds."
 
     private let pasteboard: CodePasteboard
     private let schedule: (TimeInterval, @escaping () -> Void) -> Void

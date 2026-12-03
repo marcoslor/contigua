@@ -274,8 +274,9 @@ later posts for that id update the item in place and never banner again,
 recorded as `notify live id=… progress=<0|1..10 bucket> chip=<len> chrono=0|1
 countDown=0|1` in the share log. `notify.remove` (or a disconnect) removes both
 the banner and the item. The menu bar extra's **Live on <phone>** section lists
-the items with the app label, the chip, and either a ten-cell text progress bar
-or the running chronometer, computed when the menu opens; a click runs the same
+the items as "app · state · age" (the chip, else the running chronometer, else
+"Live"), with a 2 pt drawn progress bar under the words, computed when the
+menu opens; an ended item stays muted for 60 s with its end time; a click runs the same
 route a banner click runs (`notify.open`). Nothing about the items goes to the
 host's Notification Center in e2e (`--share-log` records instead).
 

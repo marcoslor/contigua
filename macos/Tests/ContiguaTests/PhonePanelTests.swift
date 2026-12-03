@@ -325,6 +325,18 @@ final class PhonePanelTests: XCTestCase {
     }
 
 
+    /// [PANEL-13] The Sound module's passive route line: "Plays on this Mac"
+    /// only while the Mac captures the phone's sound and the link is up.
+    func testTheSoundRouteLineShowsOnlyWhileTheMacPlays() {
+        var state = PhoneControlsState()
+        state.connection = .online
+        XCTAssertNil(state.soundRoute, "no capture: no line")
+        state.audioOnMac = true
+        XCTAssertEqual(state.soundRoute, "Plays on this Mac")
+        state.connection = .reconnecting
+        XCTAssertNil(state.soundRoute, "away: the line goes with the link")
+    }
+
     // MARK: - The panel's geometry (the review's shots, 2026-10-21)
 
     /// The panel in a real window at its intended width, laid out: the same
