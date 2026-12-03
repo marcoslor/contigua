@@ -21,6 +21,9 @@
     <string name="pairing_title">Pair with %1$s?</string>
     <string name="pairing_text">Code %1$s</string>
     <string name="pairing_hint">Check it matches your Mac.</string>
+    <string name="pairing_expires_in">Expires in %1$s</string>
+    <string name="pairing_code_a11y">Pairing code %1$s</string>
+    <string name="pairing_notify_off_hint">Notifications are off, so this request shows only while Contigua is open.</string>
     <string name="allow">Allow</string>
     <string name="deny">Deny</string>
 
@@ -81,6 +84,8 @@
     <string name="status_shell_not_answering">Shizuku isn\'t answering</string>
     <string name="status_shell_not_answering_body">Contigua can\'t reach Shizuku. Try again restarts Contigua\'s connection.</string>
     <string name="status_shizuku_root_failed">Shizuku is running as root</string>
+    <string name="status_not_visible">Not visible to Macs</string>
+    <string name="status_not_visible_body">Contigua couldn\'t announce this phone on %1$s. Try again, or check that your Mac is on the same network.</string>
     <string name="status_shizuku_root_failed_body">Contigua couldn\'t switch to the shell user. Start Shizuku with Wireless debugging instead.</string>
     <string name="action_open_shizuku">Open Shizuku</string>
     <string name="action_allow">Allow</string>
@@ -131,6 +136,8 @@
     <string name="qr_repair">Contigua updated its connection security — pair from the Mac\'s Pair screen again.</string>
     <string name="qr_waiting">Scanned %1$s — waiting for it to connect…</string>
     <string name="qr_paired">Paired with %1$s.</string>
+    <string name="qr_pending">Waiting for %1$s to finish pairing…</string>
+    <string name="qr_pending_left">%1$s left</string>
     <string name="qr_scan_failed">Couldn\'t scan the code.</string>
 
     <!-- phone-mode launcher -->

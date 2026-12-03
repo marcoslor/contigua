@@ -50,6 +50,8 @@ class ShareActivity : Activity() {
         }
         val images = (item as? ShareItem.Images<Uri>)?.let { open(it) }.orEmpty()
         val app = applicationContext
+        // SHARE-15: a large image takes a while; say so before the activity goes.
+        ShareIntent.sendingToast(item, images.map { it.size })?.let { toast(app, it) }
         finish()
         val service = AtomicReference<IDeckService?>()
         val bound = CountDownLatch(1)
@@ -63,7 +65,11 @@ class ShareActivity : Activity() {
                 .onFailure { Log.i(TAG, "share failed: ${failureClasses(it)}") }  // log-ok: exception classes only
                 .getOrDefault(ShareStatus.NO_SESSION)
             Log.i(TAG, "share ${item::class.simpleName}: status $status")
-            toast(app, ShareIntent.message(status, item))
+            val message = ShareIntent.message(status, item)
+            toast(app, message)
+            // SHARE-15: the toast is gone in seconds; a failure also stays in
+            // the shade until the next share reaches the Mac.
+            if (ShareIntent.notifiesFailure(status)) ShareNotice.failed(app, message) else ShareNotice.succeeded(app)
         }, "contigua-share").start()
     }
 

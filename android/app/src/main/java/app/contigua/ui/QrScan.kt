@@ -11,20 +11,33 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 /**
- * Opens the Google code-scanner UI and hands back the raw QR text (or null when
- * the user cancels / scanning fails).
+ * How a scan ended (docs/specs/pairing.md PAIR-17): the person backing out of
+ * the scanner is not an error and says nothing; a scanner that failed, or a
+ * code with no text, says "Couldn't scan the code.".
  */
+sealed interface QrScanResult {
+    data class Scanned(val raw: String) : QrScanResult
+    data object Cancelled : QrScanResult
+    data object Failed : QrScanResult
+}
+
+/** A scanner success with no text is a failed scan, not a cancel. */
+fun scannedResult(raw: String?): QrScanResult =
+    if (raw.isNullOrEmpty()) QrScanResult.Failed else QrScanResult.Scanned(raw)
+
+/** Opens the Google code-scanner UI and hands back how the scan ended. */
 @Composable
-fun rememberQrScanLauncher(onResult: (String?) -> Unit): () -> Unit {
+fun rememberQrScanLauncher(onResult: (QrScanResult) -> Unit): () -> Unit {
     val context = LocalContext.current
     val latestOnResult by rememberUpdatedState(onResult)
     val scanner = remember(context) { codeScanner(context) }
     return remember(scanner) {
         {
             scanner.startScan()
-                .addOnSuccessListener { barcode -> latestOnResult(barcode.rawValue) }
-                .addOnCanceledListener { latestOnResult(null) }
-                .addOnFailureListener { latestOnResult(null) }
+                .addOnSuccessListener { barcode -> latestOnResult(scannedResult(barcode.rawValue)) }
+                .addOnCanceledListener { latestOnResult(QrScanResult.Cancelled) }
+                .addOnFailureListener { latestOnResult(QrScanResult.Failed) }
+            Unit
         }
     }
 }

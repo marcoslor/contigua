@@ -144,7 +144,13 @@ class DeckForegroundService : Service() {
         runCatching { ShizukuClient.current()?.clipImageDone(id, ok) }
     }
 
-    private val nsd by lazy { NsdAdvertiser(this) }
+    private val nsd by lazy {
+        NsdAdvertiser(this) { state ->
+            // PHONE-26: the card reads this; only GaveUp says "Not visible to Macs".
+            DeckState.advertising = state
+            DeckState.notifyChanged()
+        }
+    }
     private val clipWriter = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "contigua-clip-write").apply { isDaemon = true }
     }
@@ -188,6 +194,8 @@ class DeckForegroundService : Service() {
                 // notification may claim, so it is reposted now.
                 updateOngoing()
             }
+            // PHONE-26: the app came back or the person tapped Try again.
+            ACTION_READVERTISE -> if (Prefs.isAllowConnections(this) && DeckState.port > 0) nsd.kick()
             ACTION_ALLOW_CONNECTIONS -> {
                 Prefs.setAllowConnections(this, true)
                 pushGates()
@@ -383,7 +391,10 @@ class DeckForegroundService : Service() {
     }
 
     private fun handlePaired(clientId: String, name: String, macFp: String) {
-        Prefs.addPaired(this, Prefs.PairedMac(clientId, name, macFp, System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        Prefs.addPaired(this, Prefs.PairedMac(clientId, name, macFp, now))
+        // PAIR-17: the home says "Paired with <Mac>." once, whichever flow paired.
+        DeckState.lastPaired = DeckState.PairedEvent(clientId, name, now)
         // A QR scan that landed in a pairing is consumed: drop the one-time secret.
         Prefs.clearPendingQr(this)
         DeckState.paired = Prefs.paired(this)
@@ -534,7 +545,8 @@ class DeckForegroundService : Service() {
 
     companion object {
         private const val TAG = "ContiguaApp"
-        private const val CHANNEL_ONGOING = "deck"
+        /** The "Connection status" channel; a failed share posts on it too (SHARE-15). */
+        internal const val CHANNEL_ONGOING = "deck"
         private const val CHANNEL_PAIRING = "pairing"
         private const val NOTIF_ONGOING = 1
         private const val NOTIF_PAIRING = 2
@@ -552,6 +564,8 @@ class DeckForegroundService : Service() {
         const val ACTION_DENY = "app.contigua.action.DENY"
         const val ACTION_FORGET = "app.contigua.action.FORGET"
         const val ACTION_GATES = "app.contigua.action.GATES"
+        /** PHONE-26: register the advertisement again now (app resumed, Try again). */
+        const val ACTION_READVERTISE = "app.contigua.action.READVERTISE"
         /** The ongoing notification's one action: the same write as the card's Turn on. */
         const val ACTION_ALLOW_CONNECTIONS = "app.contigua.action.ALLOW_CONNECTIONS"
         const val EXTRA_REQUEST_ID = "request_id"
@@ -560,6 +574,16 @@ class DeckForegroundService : Service() {
         fun start(context: android.content.Context) {
             val intent = Intent(context, DeckForegroundService::class.java)
             context.startForegroundService(intent)
+        }
+
+        /**
+         * PHONE-26: register the advertisement again if it is not confirmed;
+         * a running service only, like [gatesChanged].
+         */
+        fun readvertise(context: android.content.Context) {
+            if (!DeckState.serviceRunning) return
+            val intent = Intent(context, DeckForegroundService::class.java).setAction(ACTION_READVERTISE)
+            runCatching { context.startService(intent) }
         }
 
         /** A gate changed: push it to the server and fix the advertisement. */
