@@ -159,10 +159,45 @@ final class DragTargetHighlightTests: XCTestCase {
 
         controller.setDragHover(true)
         XCTAssertTrue(controller.dragHintShown)
+        XCTAssertTrue(controller.dragTargetBorderShown)
         controller.setLinkDown(true)
         XCTAssertFalse(controller.dragHintShown, "an offline window offered a drop")
+        XCTAssertFalse(controller.dragTargetBorderShown, "an offline window kept its border")
         controller.setLinkDown(false)
         XCTAssertTrue(controller.dragHintShown, "the hover came back with the link")
+        XCTAssertTrue(controller.dragTargetBorderShown)
+        controller.setDragHover(false)
+    }
+
+    /// [SHARE-11] Removing the Deck's drop view from its window clears any
+    /// active hover.
+    func testTheDeckCatcherClearsHoverWhenRemovedFromWindow() {
+        var hover: [Bool] = []
+        let view = DeckDropCatcher.DropView(onDrop: { _ in }, onHoverChanged: { hover.append($0) })
+        _ = view.draggingEntered(fileDrag())
+        XCTAssertEqual([true], hover)
+        view.viewWillMove(toWindow: nil)
+        XCTAssertEqual([true, false], hover, "closing the Deck left its drop target lit")
+    }
+
+    /// [SHARE-11] The target's 2 pt border tracks the picture's outer edge
+    /// (inset by 1 pt, half its stroke), even in Framed style.
+    func testTheDropTargetBorderSitsFlushInsideThePicture() {
+        let manager = makeManager()
+        manager.styleStore.set(.framed, forKey: WindowStyleStore.key(forPackage: "com.example.app"))
+        let controller = AppWindowController(stream: 1, pkg: "com.example.app", activity: nil,
+                                             label: "Example", manager: manager)
+        defer { controller.window?.close() }
+
+        XCTAssertEqual(controller.style, .framed)
+        controller.setDragHover(true)
+        let bounds = controller.dropTargetBorderBounds
+        let picture = controller.videoView.bounds
+        XCTAssertGreaterThan(picture.width, 40)
+        XCTAssertEqual(bounds.minX, 1, accuracy: 0.5)
+        XCTAssertEqual(bounds.minY, 1, accuracy: 0.5)
+        XCTAssertEqual(bounds.width, picture.width - 2, accuracy: 0.5)
+        XCTAssertEqual(bounds.height, picture.height - 2, accuracy: 0.5)
         controller.setDragHover(false)
     }
 

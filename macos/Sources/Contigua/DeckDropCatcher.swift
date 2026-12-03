@@ -37,6 +37,11 @@ struct DeckDropCatcher: NSViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }  // unrecoverable: the view is never decoded
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil { setHover(false) }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
         override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
             let readable = DropDragReader.canRead(sender.draggingPasteboard)
             setHover(readable)

@@ -2112,7 +2112,13 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// The hint's words: the phone the drop would reach ("" while none).
     var dragHintText: String { dropHintPill.text }
     /// The border is drawn right now (the chrome state's evidence).
-    var dragTargetBorderShown: Bool { dragHovering && manager.linkIsDown == false }
+    var dragTargetBorderShown: Bool { dragHovering && !manager.linkIsDown && !isLinkDown }
+    /// The target border's drawn path bounds (empty when hidden/unlaid).
+    var dropTargetBorderBounds: CGRect { dropTargetBorder.path?.boundingBoxOfPath ?? .zero }
+
+    private var dropReduceMotion: Bool {
+        Motion.reduce(system: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
 
     private var dropHintVisible: Bool {
         dragHovering && !manager.linkIsDown && dropPillState == nil && !isLinkDown
@@ -2128,13 +2134,15 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// The border and the hint follow the hover, the link and the transfer's
     /// own pill: one place draws all three (WIN-22's inset and rhythm).
     private func refreshDropTarget() {
+        if dragTargetBorderShown { layoutDropTarget() }
         dropTargetBorder.isHidden = !dragTargetBorderShown
+        let reduce = dropReduceMotion
         if dropHintVisible, let line = dropHintLine() {
             dropHintPill.setText(line, showsProgress: false)
             layoutDropHintPill()
-            dropHintPill.fade(to: 1)
+            dropHintPill.fade(to: 1, reduceMotion: reduce)
         } else {
-            dropHintPill.fade(to: 0)
+            dropHintPill.fade(to: 0, reduceMotion: reduce)
         }
         writeChromeState()
     }
@@ -2149,8 +2157,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     func setDropPill(_ state: DropPillState?) {
         dropPillState = state
+        let reduce = dropReduceMotion
         guard let state else {
-            dropPill?.fade(to: 0)
+            dropPill?.fade(to: 0, reduceMotion: reduce)
             refreshDropTarget()
             writeChromeState()
             return
@@ -2164,9 +2173,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         }
         pill.setText(state.text, showsProgress: state.showsProgress, button: state.button)
         layoutDropPill()
-        pill.fade(to: 1)
+        pill.fade(to: 1, reduceMotion: reduce)
         // A transfer's pill is over the hint; the hint waits for it to go.
-        dropHintPill.fade(to: 0)
+        dropHintPill.fade(to: 0, reduceMotion: reduce)
         writeChromeState()
     }
 
@@ -2182,15 +2191,21 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// The target's 2 pt accent border, inside the picture's own corners so it
     /// reads as the picture's edge (Framed's 12 pt, square elsewhere).
     private func layoutDropTarget() {
-        let rect = videoView.bounds.insetBy(dx: borderRadius, dy: borderRadius)
+        let inset: CGFloat = 1
         dropTargetBorder.frame = videoView.bounds
-        dropTargetBorder.path = CGPath(roundedRect: rect, cornerWidth: borderRadius,
-                                       cornerHeight: borderRadius, transform: nil)
         dropTargetBorder.lineWidth = 2
         dropTargetBorder.fillColor = nil
         dropTargetBorder.strokeColor = NSColor.controlAccentColor.cgColor
         // The border sits above the picture and below every pill.
         dropTargetBorder.zPosition = 5
+        if videoView.bounds.width > inset * 2, videoView.bounds.height > inset * 2 {
+            let rect = videoView.bounds.insetBy(dx: inset, dy: inset)
+            let radius = min(max(0, borderRadius - inset), rect.width / 2, rect.height / 2)
+            dropTargetBorder.path = CGPath(roundedRect: rect, cornerWidth: radius,
+                                           cornerHeight: radius, transform: nil)
+        } else {
+            dropTargetBorder.path = nil
+        }
         layoutDropHintPill()
     }
 

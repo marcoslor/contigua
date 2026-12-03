@@ -99,6 +99,8 @@ struct DeckDropTarget: View {
     let isTargeted: Bool
     let phoneName: String
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     /// The hint names the phone; with no name there is nothing to promise.
     private var hint: String? {
         phoneName.isEmpty ? nil : "Drop to send to \(phoneName)."
@@ -125,7 +127,7 @@ struct DeckDropTarget: View {
             }
         }
         .padding(6)
-        .animation(.easeOut(duration: 0.15), value: isTargeted)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isTargeted)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
