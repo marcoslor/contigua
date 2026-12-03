@@ -24,45 +24,42 @@ struct FilesFinderPromptLine: View {
     }
 }
 
-/// Settings › General: the toggle, what it does, and the switch prompt with the
-/// deep link and a re-check for after the person flips it. A copy that can't
-/// serve Finder keeps the switch, dimmed and off, with its one reason, a help
-/// tag that says what macOS needs, and the guide to sign or build it (FILES-4).
+/// Settings › General: when this build and signature can serve Finder, the
+/// toggle, what it does, and the switch prompt with the deep link and a
+/// re-check for after the person flips it (FILES-1, FILES-3, FILES-37). When
+/// this copy can't serve Finder (FILES-4), the unified bottom section explains
+/// why instead of keeping a disabled switch here.
 struct FilesFinderSettings: View {
     @Environment(ConnectionController.self) private var controller
 
     var body: some View {
-        Section {
-            Toggle("Show phone files in Finder", isOn: Binding(
-                get: { controller.filesDomain.enabled },
-                set: { controller.filesDomain.setEnabled($0) }))
-                .disabled(!controller.filesDomain.supported)
-                .help(controller.filesDomain.availability.tooltip ?? "")
-            if controller.filesDomain.supported {
+        if controller.filesDomain.supported {
+            Section {
+                Toggle("Show phone files in Finder", isOn: Binding(
+                    get: { controller.filesDomain.enabled },
+                    set: { controller.filesDomain.setEnabled($0) }))
                 Text("The phone's storage appears as a location in Finder: browse, open, copy in and out, rename and delete. Deleting there deletes on the phone right away (no Trash). The phone stays awake only while you browse.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-            } else {
-                FilesUnavailableNote(availability: controller.filesDomain.availability)
-            }
-            if controller.filesDomain.state == .on {
-                FilesOpenInFinderRow(hint: controller.filesDomain.openInFinderHint) {
-                    Task { await controller.filesDomain.openInFinder() }
+                if controller.filesDomain.state == .on {
+                    FilesOpenInFinderRow(hint: controller.filesDomain.openInFinderHint) {
+                        Task { await controller.filesDomain.openInFinder() }
+                    }
                 }
-            }
-            if controller.filesDomain.needsSwitch {
-                Text("Turn on Contigua in System Settings › Login Items & Extensions, then come back. Finder stays empty until then.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 8) {
-                    Button("Open System Settings") { controller.filesDomain.openSystemSettings() }
-                    Button("Check again") { controller.filesDomain.refresh() }
+                if controller.filesDomain.needsSwitch {
+                    Text("Turn on Contigua in System Settings › Login Items & Extensions, then come back. Finder stays empty until then.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Button("Open System Settings") { controller.filesDomain.openSystemSettings() }
+                        Button("Check again") { controller.filesDomain.refresh() }
+                    }
                 }
-            }
-            if controller.filesDomain.state == .failed {
-                Text("Finder files could not be turned on. Turn the switch off and on again.")
-                    .font(.subheadline)
-                    .foregroundStyle(.red)
+                if controller.filesDomain.state == .failed {
+                    Text("Finder files could not be turned on. Turn the switch off and on again.")
+                        .font(.subheadline)
+                        .foregroundStyle(.red)
+                }
             }
         }
     }
@@ -84,21 +81,6 @@ struct FilesOpenInFinderRow: View {
             Button("Open in Finder", action: open)
                 .help("Open the phone's files in a Finder window.")
         }
-    }
-}
-
-/// The unavailable switch's reason with the guide as an inline link, under
-/// the switch (CONV-MAC-26); one line, so General still fits (SET-WIN-07).
-/// Takes the state as a value so a test can render each one.
-struct FilesUnavailableNote: View {
-    let availability: FilesBundleAvailability
-
-    var body: some View {
-        Text(BundleSigning.withGuide(availability.reason ?? ""))
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .help(availability.tooltip ?? "")
     }
 }
 

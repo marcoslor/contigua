@@ -55,47 +55,53 @@ final class HonestSettingsTests: XCTestCase {
         XCTAssertEqual(unsupported.state, .off)
     }
 
-    /// The Settings row: the toggle carries the capability as its disabled
-    /// condition, and the unsupported branch explains it without a restart.
-    /// The sentences live in the pure model (FilesBundleAvailability, FILES-4)
-    /// so every unavailable state is checked, not only the missing extension.
+    /// [FILES-4] [SET-WIN-10] When this copy cannot serve Finder (missing
+    /// extension or missing signature/location), Finder files leaves the top
+    /// section completely and appears inside "Not available in this build"
+    /// without a disabled switch or a second guide link, and without suggesting
+    /// a restart.
     func testTheFilesSwitchIsDisabledWithAReasonForABuildWithoutTheExtension() throws {
         let view = try source("FilesViews.swift")
-        XCTAssertTrue(view.contains(".disabled(!controller.filesDomain.supported)"),
-                      "the Finder-files toggle must be disabled when the build lacks the extension")
-        XCTAssertTrue(view.contains(".help(controller.filesDomain.availability.tooltip"),
-                      "the disabled toggle carries a help tag saying what macOS needs")
-        let note = try XCTUnwrap(view.range(of: "FilesUnavailableNote(availability: controller.filesDomain.availability)"),
-                                 "the unsupported branch must say why")
-        let branchStart = try XCTUnwrap(view.range(of: "} else {", options: .backwards,
-                                        range: view.startIndex..<note.lowerBound))
-        let branch = view[branchStart.upperBound..<note.upperBound]
-        XCTAssertFalse(branch.lowercased().contains("restart"),
-                       "a missing build feature cannot be fixed by restarting")
-        XCTAssertTrue(view.contains("Text(BundleSigning.withGuide(availability.reason"),
-                      "the note shows the state's reason with the signing guide's link")
-        XCTAssertEqual(FilesBundleAvailability.missingExtension.reason,
-                       "This copy of Contigua was built without Finder files.")
+        XCTAssertTrue(view.contains("if controller.filesDomain.supported"),
+                      "the top Finder-files section renders only when supported")
+        XCTAssertFalse(view.contains(".disabled(!controller.filesDomain.supported)"),
+                       "unavailable Finder files must move to the unified bottom section instead of showing a disabled switch")
+        XCTAssertFalse(view.contains("FilesUnavailableNote"),
+                       "the separate Finder unavailable note with a duplicate guide link must be gone")
+
+        let settings = try source("SettingsViews.swift")
+        XCTAssertTrue(settings.contains("filesAvailability: controller.filesDomain.availability"),
+                      "GeneralSettings feeds Finder availability into the unified bottom section")
+
+        let items = SigningFeatureCapabilities(signing: .developerID)
+            .unavailableItems(filesAvailability: .missingExtension)
+        let finder = try XCTUnwrap(items.first)
+        XCTAssertEqual(finder.title, "Show phone files in Finder")
+        XCTAssertEqual(finder.status, "Not included")
+        XCTAssertEqual(finder.reason, "This copy of Contigua was built without Finder files.")
+        XCTAssertEqual(finder.tooltip, FilesBundleAvailability.missingExtension.tooltip)
+
         for state in FilesBundleAvailability.allCases where state != .available {
-            let copy = (state.reason ?? "") + " " + (state.tooltip ?? "")
+            let copy = (state.statusLabel ?? "") + " " + (state.reason ?? "") + " " + (state.tooltip ?? "")
             XCTAssertFalse(copy.lowercased().contains("restart"),
                            "\(state): a build or signing state cannot be fixed by restarting")
         }
     }
 
-    /// [FILES-4] [CONV-MAC-25] A copy whose signature has no Team ID (the
-    /// download, or its local re-sign) keeps the switch visible, off and
-    /// disabled, with its one reason, the help tag and the guide link, and
-    /// nothing in its copy suggests a restart. The page renders it in Light
-    /// and Dark.
+    /// [FILES-4] [SET-WIN-10] [CONV-MAC-25] A copy whose signature has no Team ID
+    /// (the download, or its local re-sign) omits the active Finder section at
+    /// the top, refuses to enable the controller, and shows "Show phone files in
+    /// Finder" (`Needs Team ID`) inside the bottom "Not available in this build"
+    /// section with its one reason, help tag and the single footer guide link,
+    /// without suggesting a restart. The page renders it in Light and Dark.
     func testTheFilesSwitchIsDisabledWithItsReasonForACopyWithoutATeamID() throws {
         let view = try source("FilesViews.swift")
         XCTAssertTrue(view.contains("Toggle(\"Show phone files in Finder\""),
-                      "the switch is always there, never hidden")
-        XCTAssertTrue(view.contains(".disabled(!controller.filesDomain.supported)"))
-        XCTAssertTrue(view.contains(".help(controller.filesDomain.availability.tooltip"))
-        XCTAssertTrue(view.contains("Text(BundleSigning.withGuide(availability.reason"),
-                      "the reason carries the signing guide link")
+                      "the working toggle stays in FilesViews when Finder files are supported")
+        XCTAssertTrue(view.contains("if controller.filesDomain.supported"),
+                      "Finder files are hidden from the top section when unavailable")
+        XCTAssertFalse(view.contains("BundleSigning.withGuide("),
+                       "FilesViews must not render a duplicate signing guide link")
 
         let expected: [(FilesBundleAvailability, String)] = [
             (.noTeamAdHoc, "this copy is signed ad hoc."),
@@ -107,8 +113,8 @@ final class HonestSettingsTests: XCTestCase {
                                               socketPath: "/tmp/pd-honest-files.sock",
                                               startBridge: { _ in "ok" }, stopBridge: {}, openSettings: {},
                                               availability: availability)
-            XCTAssertFalse(files.supported, "\(availability): the switch is disabled")
-            XCTAssertFalse(files.enabled, "\(availability): the switch is off even with the setting stored on")
+            XCTAssertFalse(files.supported, "\(availability): the copy cannot serve Finder")
+            XCTAssertFalse(files.enabled, "\(availability): the switch stays off even with the setting stored on")
             files.setEnabled(true)
             XCTAssertFalse(files.enabled, "\(availability)")
             XCTAssertEqual(files.state, .off, "\(availability)")
@@ -117,14 +123,22 @@ final class HonestSettingsTests: XCTestCase {
             XCTAssertTrue(reason.hasPrefix("Finder files needs a copy signed by an Apple developer team"), reason)
             XCTAssertTrue(reason.contains(signedAs), reason)
             XCTAssertTrue(reason.contains("later version"), reason)
+            XCTAssertEqual(availability.statusLabel, "Needs Team ID")
             XCTAssertNotNil(availability.tooltip, "\(availability) has a help tag")
-            let note = String(BundleSigning.withGuide(reason).characters)
-            XCTAssertTrue(note.hasSuffix(BundleSigning.guideTitle), "the guide follows the reason: \(note)")
-            let copy = reason + " " + (availability.tooltip ?? "")
+            let copy = (availability.statusLabel ?? "") + " " + reason + " " + (availability.tooltip ?? "")
             XCTAssertFalse(copy.lowercased().contains("restart"), copy)
+
+            let capabilities = SigningFeatureCapabilities(
+                signing: availability == .noTeamAdHoc ? .adHoc : .localCertificate)
+            XCTAssertTrue(capabilities.showsGuide(filesAvailability: availability))
+            let items = capabilities.unavailableItems(filesAvailability: availability)
+            XCTAssertEqual(items.first?.title, "Show phone files in Finder")
+            XCTAssertEqual(items.first?.status, "Needs Team ID")
+            XCTAssertEqual(items.first?.reason, reason)
 
             let controller = ConnectionController(options: LaunchOptions(), profile: profile)
             controller.filesDomain = files
+            controller.signingCapabilities = capabilities
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 let page = GeneralSettings()
                     .environment(controller)
@@ -150,63 +164,108 @@ final class HonestSettingsTests: XCTestCase {
         }
     }
 
-    /// [SET-WIN-10] [CONV-MAC-25] Settings ▸ General's signing section shows
-    /// every restricted feature, never hides one, keeps a switchable one as a
-    /// dimmed switch with its reason and help tag, and links the guide once.
+    /// [SET-WIN-10] [CONV-MAC-21] [CONV-MAC-25] Settings ▸ General groups all
+    /// unavailable capabilities under "Not available in this build" as uniform
+    /// non-toggle status rows with reasons, help tags and VoiceOver grouping,
+    /// and links the signing guide once in the footer.
     func testTheSigningRestrictionsSectionIsHonest() throws {
         let view = try source("SettingsViews.swift")
-        XCTAssertTrue(view.contains("SigningRestrictionsSection(capabilities: controller.signingCapabilities)"),
+        XCTAssertTrue(view.contains("if controller.filesDomain.supported {\n                FilesFinderSettings()"),
+                      "General shows the Finder section at the top only while supported")
+        XCTAssertTrue(view.contains("SigningRestrictionsSection("),
                       "General shows the section")
-        XCTAssertTrue(view.contains("ForEach(SigningFeatureCapabilities.switchable"),
-                      "every switchable restricted feature has a row, available or not")
-        XCTAssertTrue(view.contains("Toggle(isOn: .constant(false))"))
-        XCTAssertTrue(view.contains(".disabled(true)"))
-        XCTAssertTrue(view.contains(".help(availability.tooltip"))
+        XCTAssertTrue(view.contains("filesAvailability: controller.filesDomain.availability"))
+        XCTAssertTrue(view.contains("spotlightGuidance: controller.spotlight.state.settingsGuidance"))
+        XCTAssertTrue(view.contains("Text(\"Not available in this build\")"),
+                      "all unavailable items live under one uniform header")
+        XCTAssertTrue(view.contains("UnavailableFeatureRow(item: item)"))
+        XCTAssertTrue(view.contains("LabeledContent(item.title, value: item.status)"))
+        XCTAssertTrue(view.contains("Text(item.reason)"))
+        XCTAssertTrue(view.contains(".help(item.tooltip ?? \"\")"))
+        XCTAssertTrue(view.contains(".accessibilityElement(children: .combine)"))
+        XCTAssertFalse(view.contains("Toggle(isOn: .constant(false))"),
+                       "unavailable build capabilities must not use fake disabled switches")
+        XCTAssertFalse(view.contains("RestrictedFeatureRow"),
+                       "the old per-feature disabled-switch row must be gone")
         XCTAssertTrue(view.contains("BundleSigning.withGuide(capabilities.summary)"),
                       "the section's sentence carries the guide while anything is restricted")
-        XCTAssertTrue(view.contains("capabilities.showsGuide"))
+        XCTAssertTrue(view.contains("capabilities.showsGuide(filesAvailability: filesAvailability)"))
         let files = try source("FilesViews.swift")
         XCTAssertTrue(files.contains("SwiftUI.Link(BundleSigning.guideTitle, destination: BundleSigning.guideURL)"),
                       "the Deck's guide is a native link to docs/TRY-IT.md")
         XCTAssertTrue(files.contains(".accessibilityHint(BundleSigning.guideHelp)"))
     }
 
-    /// [SET-WIN-10] [CONV-MAC-20] The section, the unavailable Finder note and
-    /// the Local Network advice render in Light and Dark. With
-    /// `CONTIGUA_CAPTURE_DIR` set the two General pages are written there as
+    /// [SET-WIN-10] [CONV-MAC-20] The unified "Not available in this build"
+    /// section (with Finder + Spotlight unavailable, ad-hoc footer-only, and
+    /// fully supported Developer ID variants) renders cleanly in Light and
+    /// Dark. With `CONTIGUA_CAPTURE_DIR` set the pages are written there as
     /// PNGs for review (never into the repository).
     func testTheRestrictedRowsRenderInLightAndDark() throws {
         let controller = ConnectionController(options: LaunchOptions(), profile: profile)
-        controller.signingCapabilities = SigningFeatureCapabilities(signing: .adHoc, hasControlsExtension: false)
-        controller.filesDomain = FilesDomainController(profile: profile, availability: .translocated)
+        controller.signingCapabilities = SigningFeatureCapabilities(signing: .adHoc)
+        controller.filesDomain = FilesDomainController(profile: profile, manager: FilesDomainSeenManager(identifier: "none"),
+                                                       socketPath: "/tmp/pd-honest-files-render.sock",
+                                                       startBridge: { _ in "ok" }, stopBridge: {}, openSettings: {},
+                                                       availability: .translocated)
         let capture = ProcessInfo.processInfo.environment["CONTIGUA_CAPTURE_DIR"].map {
             URL(fileURLWithPath: $0, isDirectory: true)
         }
         if let capture {
             try FileManager.default.createDirectory(at: capture, withIntermediateDirectories: true)
         }
-        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let page = GeneralSettings()
-                .environment(controller)
-                .frame(width: SettingsLayout.detailWidth, height: SettingsLayout.designHeight)
-            let hosting = NSHostingView(rootView: page)
-            hosting.appearance = NSAppearance(named: appearance)
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsLayout.detailWidth, height: SettingsLayout.designHeight),
-                                  styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: appearance)
-            window.contentView = hosting
-            hosting.layoutSubtreeIfNeeded()
-            hosting.displayIfNeeded()
-            let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            XCTAssertGreaterThan(bitmap.pixelsWide, 0, name)
-            XCTAssertGreaterThan(bitmap.pixelsHigh, 0, name)
-            if let capture, let png = bitmap.representation(using: .png, properties: [:]) {
-                try png.write(to: capture.appendingPathComponent("settings-\(name).png"))
+        func render(_ root: some View, fileName: String) throws {
+            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                let hosting = NSHostingView(rootView: root)
+                hosting.appearance = NSAppearance(named: appearance)
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsLayout.detailWidth, height: SettingsLayout.designHeight),
+                                      styleMask: [.borderless], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.appearance = NSAppearance(named: appearance)
+                window.contentView = hosting
+                hosting.layoutSubtreeIfNeeded()
+                hosting.displayIfNeeded()
+                let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+                hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+                XCTAssertGreaterThan(bitmap.pixelsWide, 0, "\(fileName) \(name)")
+                XCTAssertGreaterThan(bitmap.pixelsHigh, 0, "\(fileName) \(name)")
+                if let capture, let png = bitmap.representation(using: .png, properties: [:]) {
+                    try png.write(to: capture.appendingPathComponent("\(fileName)-\(name).png"))
+                }
+                window.close()
             }
-            window.close()
         }
+        try render(
+            GeneralSettings()
+                .environment(controller)
+                .frame(width: SettingsLayout.detailWidth, height: SettingsLayout.designHeight),
+            fileName: "settings")
+
+        // Finder Needs Team ID + Spotlight Unavailable in the unified section.
+        let bothUnavailable = Form {
+            SigningRestrictionsSection(
+                capabilities: SigningFeatureCapabilities(signing: .localCertificate),
+                filesAvailability: .noTeamLocalCertificate,
+                spotlightGuidance: SpotlightIndexer.unavailableGuidance)
+        }
+        .formStyle(.grouped)
+        .frame(width: SettingsLayout.detailWidth, height: SettingsLayout.designHeight)
+        try render(bothUnavailable, fileName: "settings-both-unavailable")
+
+        // Supported Finder files at the top with a fully signed Developer ID
+        // build (nothing unavailable at the bottom).
+        let supportedController = ConnectionController(options: LaunchOptions(), profile: profile)
+        supportedController.signingCapabilities = SigningFeatureCapabilities(signing: .developerID)
+        supportedController.filesDomain = FilesDomainController(
+            profile: profile, manager: FilesDomainSeenManager(identifier: "none"),
+            socketPath: "/tmp/pd-honest-files-supported.sock",
+            startBridge: { _ in "ok" }, stopBridge: {}, openSettings: {},
+            availability: .available)
+        try render(
+            GeneralSettings()
+                .environment(supportedController)
+                .frame(width: SettingsLayout.detailWidth, height: SettingsLayout.designHeight),
+            fileName: "settings-finder-supported")
     }
 
     /// MCP is off by default; while off, Settings offers the switch and the
@@ -242,8 +301,9 @@ final class HonestSettingsTests: XCTestCase {
     }
 
     /// [SET-WIN-10] [SPOT-2] When CoreSpotlight refuses this launch's index,
-    /// Settings ▸ General says so in the same section as the other restricted
-    /// capabilities, with the one single-copy fix; a healthy index draws no row.
+    /// Settings ▸ General says so in the same "Not available in this build"
+    /// section as the other unavailable capabilities, with the one single-copy
+    /// fix; a healthy index draws no row.
     func testTheSpotlightUnavailableRowIsHonest() throws {
         let guidance = SpotlightIndexer.unavailableGuidance
         XCTAssertTrue(guidance.contains("remove the other copies of Contigua.app"), guidance)
@@ -255,10 +315,23 @@ final class HonestSettingsTests: XCTestCase {
         XCTAssertNil(SpotlightIndexState.verified(found: 2).settingsGuidance)
 
         let settings = try source("SettingsViews.swift")
-        XCTAssertTrue(settings.contains("controller.spotlight.state.settingsGuidance"),
-                      "the section shows the index's own health")
-        XCTAssertTrue(settings.contains("LabeledContent(\"Spotlight for phone apps\""),
-                      "the row names the capability")
+        XCTAssertTrue(settings.contains("spotlightGuidance: controller.spotlight.state.settingsGuidance"),
+                      "the unified section receives the index's own health")
+        let capabilities = SigningFeatureCapabilities(signing: .developerID)
+        let withSpotlightError = capabilities.unavailableItems(
+            filesAvailability: .available,
+            spotlightGuidance: SpotlightIndexState.unavailable(announced: true).settingsGuidance)
+        XCTAssertEqual(withSpotlightError, [
+            UnavailableFeatureItem(
+                id: "spotlight",
+                title: "Spotlight for phone apps",
+                status: "Unavailable",
+                reason: guidance,
+                tooltip: nil),
+        ])
+        XCTAssertTrue(capabilities.unavailableItems(
+            filesAvailability: .available,
+            spotlightGuidance: SpotlightIndexState.verified(found: 2).settingsGuidance).isEmpty)
         let spotlight = try source("Spotlight.swift")
         XCTAssertTrue(spotlight.contains("SpotlightIndexer.unavailableGuidance"),
                       "the one sentence is shared by the log and the row")

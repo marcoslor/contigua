@@ -91,19 +91,30 @@ final class FilesBundleSupportTests: XCTestCase {
         XCTAssertFalse(FilesBundleSupport.waivesTeamRequirement(environment: [:], variant: "dev"))
     }
 
-    // [FILES-4] [CONV-PD-02] Every unavailable state has a reason and a help
-    // tag, neither suggests a restart, and the available state has neither.
+    // [FILES-4] [CONV-PD-02] Every unavailable state has a status label, a
+    // reason and a help tag, neither suggests a restart, and the available state
+    // has none.
     func testEveryUnavailableStateSaysWhyWithoutARestart() {
+        XCTAssertNil(FilesBundleAvailability.available.statusLabel)
         XCTAssertNil(FilesBundleAvailability.available.reason)
         XCTAssertNil(FilesBundleAvailability.available.tooltip)
         for state in FilesBundleAvailability.allCases where state != .available {
+            let status = state.statusLabel ?? ""
             let reason = state.reason ?? ""
             let tooltip = state.tooltip ?? ""
+            XCTAssertFalse(status.isEmpty, "\(state)")
             XCTAssertFalse(reason.isEmpty, "\(state)")
             XCTAssertFalse(tooltip.isEmpty, "\(state)")
+            XCTAssertFalse(status.lowercased().contains("restart"), status)
             XCTAssertFalse(reason.lowercased().contains("restart"), reason)
             XCTAssertFalse(tooltip.lowercased().contains("restart"), tooltip)
         }
+        XCTAssertEqual(FilesBundleSupport.settingTitle, "Show phone files in Finder")
+        XCTAssertEqual(FilesBundleAvailability.missingExtension.statusLabel, "Not included")
+        XCTAssertEqual(FilesBundleAvailability.translocated.statusLabel, "Move to Applications")
+        XCTAssertEqual(FilesBundleAvailability.unsigned.statusLabel, "Not signed")
+        XCTAssertEqual(FilesBundleAvailability.noTeamAdHoc.statusLabel, "Needs Team ID")
+        XCTAssertEqual(FilesBundleAvailability.noTeamLocalCertificate.statusLabel, "Needs Team ID")
         XCTAssertEqual(FilesBundleAvailability.missingExtension.reason,
                        "This copy of Contigua was built without Finder files.")
         XCTAssertTrue(FilesBundleAvailability.translocated.tooltip?.contains("Move Contigua to Applications") == true)

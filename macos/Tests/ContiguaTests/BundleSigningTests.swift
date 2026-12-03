@@ -123,10 +123,8 @@ final class BundleSigningTests: XCTestCase {
 
     // MARK: Restricted features (CONV-PD-02, CONV-MAC-25)
 
-    private func capabilities(_ signing: BundleSigningKind, controls: Bool = true,
-                              camera: Bool = false) -> SigningFeatureCapabilities {
-        SigningFeatureCapabilities(signing: signing, hasControlsExtension: controls,
-                                   hasCameraExtension: camera)
+    private func capabilities(_ signing: BundleSigningKind) -> SigningFeatureCapabilities {
+        SigningFeatureCapabilities(signing: signing)
     }
 
     // [SET-WIN-10]
@@ -137,9 +135,11 @@ final class BundleSigningTests: XCTestCase {
             if state.available {
                 XCTAssertNil(state.reason)
                 XCTAssertNil(state.tooltip)
+                XCTAssertNil(state.statusLabel)
             } else {
                 XCTAssertNotNil(state.reason)
                 XCTAssertEqual(state.tooltip, SigningFeatureCapabilities.localNetworkTooltip)
+                XCTAssertNotNil(state.statusLabel)
             }
         }
         XCTAssertEqual(capabilities(.adHoc).availability(of: .localNetworkPersistence).reason,
@@ -149,53 +149,69 @@ final class BundleSigningTests: XCTestCase {
         XCTAssertTrue(SigningFeatureCapabilities.localNetworkTooltip.contains("about 5 seconds, no Xcode"))
     }
 
-    // [SET-WIN-10]
-    func testControlCenterControlsNeedTheExtensionAndACertificate() {
-        let missing = capabilities(.developerID, controls: false).availability(of: .controlCenterControls)
-        XCTAssertFalse(missing.available)
-        XCTAssertEqual(missing.reason, "This copy of Contigua was built without Control Center controls.",
-                       "a build without the extension says so before any signature")
-        for signing in [BundleSigningKind.adHoc, .unsigned] {
-            let state = capabilities(signing).availability(of: .controlCenterControls)
-            XCTAssertFalse(state.available, "\(signing)")
-            XCTAssertEqual(state.reason, "Control Center doesn't show controls from a copy signed ad hoc.")
-            XCTAssertNotNil(state.tooltip)
-        }
-        XCTAssertEqual(capabilities(.localCertificate).availability(of: .controlCenterControls), .ok)
-        XCTAssertEqual(capabilities(.developerID).availability(of: .controlCenterControls), .ok)
-    }
-
-    // [SET-WIN-10]
-    func testPhoneAsCameraNeedsADeveloperID() {
-        for signing in [BundleSigningKind.localCertificate, .adHoc, .unsigned] {
-            let state = capabilities(signing, camera: true).availability(of: .phoneAsCamera)
-            XCTAssertFalse(state.available, "\(signing)")
-            XCTAssertEqual(state.reason, "Requires an Apple Developer ID signature.")
-            XCTAssertNotNil(state.tooltip)
-        }
-        let noExtension = capabilities(.developerID).availability(of: .phoneAsCamera)
-        XCTAssertFalse(noExtension.available, "no build of main carries the camera extension yet")
-        XCTAssertEqual(noExtension.reason, "This copy of Contigua was built without the camera extension.")
-        XCTAssertEqual(capabilities(.developerID, camera: true).availability(of: .phoneAsCamera), .ok)
-    }
-
-    /// Every restricted row is listed (never hidden), and the guide shows
-    /// exactly while something is restricted.
-    // [CONV-PD-02]
+    /// Only shipped signing-restricted features appear in RestrictedFeature
+    /// (unshipped Control Center controls and camera are omitted), and the
+    /// guide shows whenever signing or Finder files is restricted.
+    // [CONV-PD-02] [SET-WIN-10]
     func testEveryRestrictionIsListedWithItsGuide() {
-        XCTAssertEqual(capabilities(.adHoc).restricted,
-                       [.localNetworkPersistence, .controlCenterControls, .phoneAsCamera])
-        XCTAssertEqual(capabilities(.unsigned, controls: false).restricted,
-                       [.localNetworkPersistence, .controlCenterControls, .phoneAsCamera])
-        XCTAssertEqual(capabilities(.localCertificate).restricted, [.phoneAsCamera])
-        XCTAssertEqual(capabilities(.localCertificate, controls: false).restricted,
-                       [.controlCenterControls, .phoneAsCamera])
-        XCTAssertEqual(capabilities(.developerID, camera: true).restricted, [])
+        XCTAssertEqual(capabilities(.adHoc).restricted, [.localNetworkPersistence])
+        XCTAssertEqual(capabilities(.unsigned).restricted, [.localNetworkPersistence])
+        XCTAssertEqual(capabilities(.localCertificate).restricted, [])
+        XCTAssertEqual(capabilities(.developerID).restricted, [])
         XCTAssertTrue(capabilities(.adHoc).showsGuide)
-        XCTAssertFalse(capabilities(.developerID, camera: true).showsGuide)
+        XCTAssertTrue(capabilities(.unsigned).showsGuide)
+        XCTAssertFalse(capabilities(.localCertificate).showsGuide)
+        XCTAssertFalse(capabilities(.developerID).showsGuide)
         XCTAssertEqual(RestrictedFeature.allCases.map(\.title),
-                       ["Keep Local Network access after updates", "Control Center controls",
-                        "Phone as a Mac camera"])
+                       ["Keep Local Network access after updates"])
+    }
+
+    // [SET-WIN-10] [FILES-4] [SPOT-2] Unavailable shipped features (Finder
+    // files and refused Spotlight) unify into one list with short status
+    // labels, unshipped features never appear, and `showsGuide(filesAvailability:)`
+    // turns on if either signing or Finder needs explanation.
+    func testUnavailableItemsUnifyFinderAndSpotlightWithoutUnshippedFeatures() {
+        let adHoc = capabilities(.adHoc)
+        let adHocItems = adHoc.unavailableItems(
+            filesAvailability: .noTeamAdHoc,
+            spotlightGuidance: SpotlightIndexer.unavailableGuidance)
+        XCTAssertEqual(adHocItems.map(\.title), [
+            "Show phone files in Finder",
+            "Spotlight for phone apps",
+        ])
+        XCTAssertEqual(adHocItems.map(\.status), [
+            "Needs Team ID",
+            "Unavailable",
+        ])
+        XCTAssertEqual(adHocItems[0].reason, FilesBundleAvailability.noTeamAdHoc.reason)
+        XCTAssertEqual(adHocItems[0].tooltip, FilesBundleAvailability.noTeamAdHoc.tooltip)
+        XCTAssertEqual(adHocItems[1].reason, SpotlightIndexer.unavailableGuidance)
+        XCTAssertNil(adHocItems[1].tooltip)
+        XCTAssertTrue(adHoc.showsGuide(filesAvailability: .noTeamAdHoc))
+        XCTAssertTrue(adHoc.showsGuide(filesAvailability: .available))
+
+        // Local certificate with no Team ID shows only Finder files in the
+        // unavailable list, and still shows the guide because Finder is restricted.
+        let localCert = capabilities(.localCertificate)
+        XCTAssertEqual(localCert.unavailableItems(filesAvailability: .noTeamLocalCertificate).map(\.title), [
+            "Show phone files in Finder",
+        ])
+        XCTAssertTrue(localCert.showsGuide(filesAvailability: .noTeamLocalCertificate))
+
+        // Developer ID with Finder missing shows Finder + guide; with Finder
+        // available and Spotlight healthy, nothing is unavailable and no guide shows.
+        let fullDev = capabilities(.developerID)
+        XCTAssertTrue(fullDev.showsGuide(filesAvailability: .missingExtension))
+        XCTAssertTrue(fullDev.unavailableItems(filesAvailability: .available).isEmpty)
+        XCTAssertFalse(fullDev.showsGuide(filesAvailability: .available))
+
+        // Status labels never suggest a restart.
+        for signing in BundleSigningKind.allCases {
+            let status = capabilities(signing).availability(of: .localNetworkPersistence).statusLabel
+            if let status {
+                XCTAssertFalse(status.lowercased().contains("restart"), status)
+            }
+        }
     }
 
     // [SET-WIN-10] The section's sentence names the signature and what it
@@ -208,7 +224,6 @@ final class BundleSigningTests: XCTestCase {
                        "This copy is signed with a local certificate, so macOS keeps its Local Network access after updates.")
         XCTAssertEqual(capabilities(.developerID).summary,
                        "This copy is signed with a Developer ID, so macOS keeps its Local Network access after updates.")
-        XCTAssertEqual(SigningFeatureCapabilities.switchable, [.controlCenterControls, .phoneAsCamera])
         let line = BundleSigning.withGuide("Sentence.")
         XCTAssertEqual(String(line.characters), "Sentence. " + BundleSigning.guideTitle)
         let links = line.runs.compactMap(\.link)
@@ -220,13 +235,11 @@ final class BundleSigningTests: XCTestCase {
     // [CONV-PD-02]
     func testNoRestrictionCopySuggestsARestart() {
         for signing in BundleSigningKind.allCases {
-            for controls in [false, true] {
-                let model = capabilities(signing, controls: controls)
-                for feature in RestrictedFeature.allCases {
-                    let state = model.availability(of: feature)
-                    for copy in [state.reason, state.tooltip].compactMap({ $0 }) {
-                        XCTAssertFalse(copy.lowercased().contains("restart"), copy)
-                    }
+            let model = capabilities(signing)
+            for feature in RestrictedFeature.allCases {
+                let state = model.availability(of: feature)
+                for copy in [state.reason, state.tooltip].compactMap({ $0 }) {
+                    XCTAssertFalse(copy.lowercased().contains("restart"), copy)
                 }
             }
         }
