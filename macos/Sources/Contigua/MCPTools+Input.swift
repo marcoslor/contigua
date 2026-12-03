@@ -94,13 +94,16 @@ extension MCPToolHost {
 
     /// T13 (MCP-92, MCP-109): the text goes to the phone as `ui.type`, never
     /// as the `text` message, and neither clipboard is touched (MCP-110).
-    /// `did` never carries the text: its length, `clear`, `submit`, and the
-    /// phone's `entry` and `via`.
-    func typeText(window id: Int, text: String, clear: Bool, submit: Bool,
+    /// With `ref` the element is pressed first, in the same call (MCP-113);
+    /// a refused press types nothing. `did` never carries the text: its
+    /// `ref`, length, `clear`, `submit`, and the phone's `entry` and `via`.
+    func typeText(window id: Int, text: String, ref: String?, clear: Bool, submit: Bool,
                   wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
-        try await act(id, wait: wait, observe: observe, path: .type,
+        try await act(id, wait: wait, observe: observe, ref: ref,
+                      path: ref == nil ? .type : .pressThenType,
                       typing: MCPTyping(text: text, clear: clear, submit: submit),
-                      did: { MCPActDid.type(characters: text.unicodeScalars.count, clear: clear, submit: submit) },
+                      did: { MCPActDid.type(ref: ref, characters: text.unicodeScalars.count,
+                                            clear: clear, submit: submit) },
                       input: { _ in })
     }
 
@@ -244,6 +247,9 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         return frameAtSend
     }
     private var frameAtSend: [String: Any]?
+    /// MCP-113: the latest snapshot the ref's press was resolved from, carried
+    /// into the type that follows as `on.snapshot`.
+    private var pressSnapshot: Int?
     private var refusalError: MCPToolError?
 
     private let client: MCPClientID?
@@ -333,7 +339,14 @@ final class MCPHostActEnvironment: MCPActEnvironment {
                                                      expect: expect, now: reply.now, coveredBy: reply.coveredBy)
             return .pressFailed(code)
         case .reply(let reply):
-            didNow = MCPActDid.press(ref: ref, holdMs: holdMs, reply: reply, snapshot: snapshot)
+            if let typing {
+                // MCP-113: the press only focuses the field; `did` is the type's.
+                pressSnapshot = snapshot
+                didNow = MCPActDid.type(ref: ref, characters: typing.text.unicodeScalars.count,
+                                        clear: typing.clear, submit: typing.submit, snapshot: snapshot)
+            } else {
+                didNow = MCPActDid.press(ref: ref, holdMs: holdMs, reply: reply, snapshot: snapshot)
+            }
             return .pressOK
         }
     }
@@ -365,8 +378,10 @@ final class MCPHostActEnvironment: MCPActEnvironment {
             refusalError = MCPToolError.typeRefusal(code: code, window: id, clear: typing.clear)
             return .typeFailed(code)
         }
-        didNow = MCPActDid.type(characters: reply.characters ?? typing.text.unicodeScalars.count,
-                                clear: typing.clear, submit: typing.submit)
+        didNow = MCPActDid.type(ref: ref,
+                                characters: reply.characters ?? typing.text.unicodeScalars.count,
+                                clear: typing.clear, submit: typing.submit,
+                                snapshot: ref == nil ? nil : pressSnapshot)
         // A phone always names both; "unknown"/"keys" only stand in for a torn reply.
         return .typeOK(entry: reply.entry ?? "unknown", via: reply.via ?? "keys")
     }
@@ -458,9 +473,14 @@ struct MCPActDid {
     }
 
     /// Never the text: only how many characters, in code points (MCP-14, MCP-92).
-    static func type(characters: Int, clear: Bool, submit: Bool) -> MCPActDid {
-        MCPActDid(object: ["action": "type", "characters": characters, "clear": clear,
-                           "submit": submit], snapshot: nil)
+    /// `ref` is the element the call pressed first (MCP-113); `snapshot` is the
+    /// latest tree the ref was resolved from, as a ref tap's `on.snapshot`.
+    static func type(ref: String? = nil, characters: Int, clear: Bool, submit: Bool,
+                     snapshot: Int? = nil) -> MCPActDid {
+        var object: [String: Any] = ["action": "type", "characters": characters, "clear": clear,
+                                     "submit": submit]
+        if let ref { object["ref"] = ref }
+        return MCPActDid(object: object, snapshot: snapshot)
     }
 
     /// `ignored`: home or recents in an app window, which sent nothing (MCP-94).

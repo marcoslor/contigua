@@ -32,9 +32,11 @@ public struct MCPActMachine: Equatable {
     public static let openBoundMs = 10_000
 
     /// How the input reaches the phone: as input frames (a point, a key, a
-    /// swipe, and S1's ref tap), as `ui.press` (T10) or as `ui.type` (T13).
+    /// swipe, and S1's ref tap), as `ui.press` (T10), as `ui.type` (T13), or
+    /// as both: `type_text` with a `ref` presses the element first, then types
+    /// into it (MCP-113).
     public enum Path: Equatable {
-        case input, press, type
+        case input, press, type, pressThenType
     }
 
     public enum State: Equatable {
@@ -247,7 +249,7 @@ public struct MCPActMachine: Equatable {
             switch condition {
             case .live:
                 switch path {
-                case .press:
+                case .press, .pressThenType:
                     state = .pressing
                     return [.sendPress]
                 case .type:
@@ -265,6 +267,11 @@ public struct MCPActMachine: Equatable {
             return finish(.fail(code))
 
         case (.pressing, .pressOK):
+            if path == .pressThenType {
+                // MCP-113: the field is focused; the text goes out next.
+                state = .typing
+                return [.sendType]
+            }
             state = .sent
             return []
         case (.pressing, .pressFailed(let why)):

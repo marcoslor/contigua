@@ -463,6 +463,66 @@ final class MCPToolHostTests: XCTestCase {
         XCTAssertTrue(fixture.sent("text").isEmpty, "type_text sent a text message")
     }
 
+    /// [MCP-113] `type_text {window, text, ref}` presses the field first, then
+    /// types into it: one `ui.press` with the ref's key, one `ui.type` with the
+    /// text, and `did` carries the ref, the count and how it typed, never the
+    /// text. `on.snapshot` is the tree the ref came from.
+    @MainActor
+    func testTypeTextWithRefPressesThenTypes_MCP113() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let window = try await fixture.liveWindow()
+        let id = Int(window.stream)
+        let (tree, _) = await fixture.call("ui_tree", ["window": id])
+        XCTAssertEqual(tree["isError"] as? Bool, false, "ui_tree failed: \(tree)")
+
+        let text = "caf\u{E9}"
+        let (answer, logLines) = await fixture.call("type_text", [
+            "window": id, "text": text, "ref": "e9", "clear": true,
+        ])
+        XCTAssertEqual(answer["isError"] as? Bool, false, "type_text failed: \(answer)")
+        let presses = fixture.sent("ui.press")
+        XCTAssertEqual(presses.count, 1, "one ui.press: \(fixture.sentTypes())")
+        XCTAssertEqual(presses.first?.int("k"), 9)
+        let types = fixture.sent("ui.type")
+        XCTAssertEqual(types.count, 1, "one ui.type: \(fixture.sentTypes())")
+        XCTAssertEqual(types.first?.string("text"), text)
+        XCTAssertTrue(fixture.sent("text").isEmpty, "type_text sent a text message")
+
+        let structured = try XCTUnwrap(answer["structuredContent"] as? [String: Any])
+        let did = try XCTUnwrap(structured["did"] as? [String: Any])
+        XCTAssertEqual(did as NSDictionary, [
+            "action": "type", "ref": "e9", "characters": 4, "clear": true, "submit": false,
+            "entry": "replaced", "via": "set_text",
+        ] as NSDictionary)
+        let on = try XCTUnwrap(structured["on"] as? [String: Any])
+        XCTAssertTrue(on["snapshot"] is Int, "on.snapshot is not the ref's tree: \(on)")
+        for line in logLines {
+            XCTAssertFalse(line.contains(text), "the log line carried the text: \(line)")
+            XCTAssertFalse(line.contains("caf"), "the log line carried the text: \(line)")
+        }
+    }
+
+    /// [MCP-113] A press the phone refuses types nothing: `stale_ref`,
+    /// `off_screen` and `covered` each keep their code and send no `ui.type`.
+    @MainActor
+    func testTypeTextWithRefPressRefusalTypesNothing_MCP113() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        let (tree, _) = await fixture.call("ui_tree", ["window": id])
+        XCTAssertEqual(tree["isError"] as? Bool, false, "ui_tree failed: \(tree)")
+        for (phone, code) in [("gone", "stale_ref"), ("off_screen", "off_screen"),
+                              ("covered", "covered")] {
+            fixture.pressFailure = phone
+            let (answer, _) = await fixture.call("type_text",
+                                                 ["window": id, "text": "secret", "ref": "e9"])
+            XCTAssertEqual(error(answer)?["code"] as? String, code, "\(phone): \(answer)")
+            XCTAssertEqual(fixture.sent("ui.press").count, 1, phone)
+            XCTAssertEqual(fixture.sent("ui.type").count, 0, "\(phone) typed something")
+        }
+    }
+
     // MARK: press_key and close_window (plan T2)
 
     /// [MCP-94] home and recents act only in the Phone Mirror (WIN-47): in an
@@ -1193,7 +1253,7 @@ final class TypeTextFixture {
             self.record(message, from: connection)
             if !self.held(message, on: connection) {
                 Self.answer(message, on: connection, treeFailure: self.treeFailure, nodes: self.treeNodes,
-                            apps: self.phoneApps)
+                            apps: self.phoneApps, pressFailure: self.pressFailure)
             }
         }
     }
@@ -1204,6 +1264,22 @@ final class TypeTextFixture {
         set { lock.lock(); failure = newValue; lock.unlock() }
     }
     nonisolated(unsafe) private var failure: String?
+
+    /// When set, the fake answers every `ui.press` with this failure code
+    /// (MCP-113): a refused ref press types nothing.
+    var pressFailure: String? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return pressCode
+        }
+        set {
+            lock.lock()
+            pressCode = newValue
+            lock.unlock()
+        }
+    }
+    nonisolated(unsafe) private var pressCode: String?
 
     nonisolated private func record(_ message: JSONMessage, from connection: FakeServer.Connection) {
         lock.lock(); received.append(message); phone = connection; lock.unlock()
@@ -1247,7 +1323,7 @@ final class TypeTextFixture {
         lock.unlock()
         for (message, connection) in due {
             Self.answer(message, on: connection, treeFailure: treeFailure, nodes: treeNodes,
-                        apps: phoneApps)
+                        apps: phoneApps, pressFailure: pressFailure)
         }
     }
 
@@ -1276,13 +1352,22 @@ final class TypeTextFixture {
 
     nonisolated private static func answer(_ message: JSONMessage, on connection: FakeServer.Connection,
                                            treeFailure: String?, nodes: [[String: Any]],
-                                           apps: [[String: Any]]) {
+                                           apps: [[String: Any]], pressFailure: String?) {
         if message.t == "apps.list" {
             connection.sendJSON(["t": "apps", "apps": apps])
             return
         }
         guard let stream = message.int("stream"), let seq = message.int("seq") else { return }
         switch message.t {
+        case "ui.press":
+            if let pressFailure {
+                connection.sendJSON(["t": "ui.press", "stream": stream, "seq": seq, "ok": false,
+                                     "code": pressFailure])
+            } else {
+                connection.sendJSON(["t": "ui.press", "stream": stream, "seq": seq, "ok": true,
+                                     "box": [0, 0, 100, 100], "at": [0.5, 0.5],
+                                     "role": "EditText"])
+            }
         case "ui.type":
             let clear = message.bool("clear") == true
             connection.sendJSON(["t": "ui.type", "stream": stream, "seq": seq, "ok": true,

@@ -143,6 +143,97 @@ final class MCPActMachineTests: XCTestCase {
         XCTAssertEqual(actions, [.fail("phone_offline")])
     }
 
+    /// MCP-113: a `type_text` with a `ref` presses the element first and types
+    /// only after the phone's `press.ok`; the type's own rows are unchanged.
+    func testTypeByRefPressesThenTypes_MCP113() {
+        var (state, actions, m) = step(machine(.queued, path: .pressThenType), .turn(.live))
+        XCTAssertEqual(state, .pressing)
+        XCTAssertEqual(actions, [.sendPress])
+        (state, actions, m) = step(m, .pressOK)
+        XCTAssertEqual(state, .typing)
+        XCTAssertEqual(actions, [.sendType])
+        (state, actions, m) = step(m, .typeOK(entry: "inserted", via: "keys"))
+        XCTAssertEqual(state, .settling(1))
+        XCTAssertEqual(actions, [.sendSettle(req: 1, quietMs: 300, timeoutMs: 2000)])
+        XCTAssertEqual(m.entry, "inserted")
+        XCTAssertEqual(m.via, "keys")
+        (state, actions, m) = step(m, .settleReply(req: 1, settled: true, waitedMs: 412, reason: nil))
+        XCTAssertEqual(state, .observing(2))
+        XCTAssertEqual(actions, [.sendTree(req: 2)])
+        (state, actions, _) = step(m, .treeReply(req: 2, "T"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.answer(M.Answer(settle: settled412, tree: "T",
+                                                  entry: "inserted", via: "keys"))])
+    }
+
+    /// MCP-113: a refused press types nothing, whatever the refusal.
+    func testTypeByRefPressRefusalTypesNothing_MCP113() {
+        let cases = [("gone", "stale_ref"), ("not_visible", "stale_ref"),
+                     ("changed", "stale_ref"), ("off_screen", "off_screen"),
+                     ("covered", "covered"), ("failed", "failed")]
+        for (phone, code) in cases {
+            var (state, actions, m) = step(machine(.queued, path: .pressThenType), .turn(.live))
+            XCTAssertEqual(state, .pressing, phone)
+            (state, actions, m) = step(m, .pressFailed(phone))
+            XCTAssertEqual(state, .done, phone)
+            XCTAssertEqual(actions, [.fail(code)], phone)
+            XCTAssertFalse(actions.contains(.sendType), phone)
+        }
+    }
+
+    /// MCP-113, MCP-84: a deadline while the ref press is out answers
+    /// `timeout` and holds the turn; when the phone answers `press.ok` the
+    /// text is not sent.
+    func testTypeByRefDeadlineWhilePressingDrains_MCP113() {
+        var (state, actions, m) = step(machine(.pressing, path: .pressThenType), .deadline(waitedMs: nil))
+        XCTAssertEqual(state, .draining)
+        XCTAssertEqual(actions, [.fail("timeout")])
+        (state, actions, m) = step(m, .pressOK)
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [])
+    }
+
+    /// MCP-113, MCP-84: a client that leaves while the ref press is out gets
+    /// no answer and its turn drains until the phone answers; nothing is typed.
+    func testTypeByRefClientGoneWhilePressingDrains_MCP113() {
+        var (state, actions, m) = step(machine(.pressing, path: .pressThenType), .clientGone)
+        XCTAssertEqual(state, .draining)
+        XCTAssertEqual(actions, [])
+        (state, actions, m) = step(m, .deadline(waitedMs: nil))
+        XCTAssertEqual(state, .draining)
+        XCTAssertEqual(actions, [])
+        (state, actions, m) = step(m, .pressFailed("gone"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [])
+    }
+
+    /// MCP-113, MCP-85: the window closing or the link dropping while the ref
+    /// press is out fails the call before any text is sent.
+    func testTypeByRefWindowClosedWhilePressingFailsNoWindow_MCP113() {
+        let (closedState, closedActions, _) = step(machine(.pressing, path: .pressThenType),
+                                                   .windowClosed(reason: "app_exited", by: "phone"))
+        XCTAssertEqual(closedState, .done)
+        XCTAssertEqual(closedActions, [.fail("no_window")])
+        let (lostState, lostActions, _) = step(machine(.pressing, path: .pressThenType), .linkLost)
+        XCTAssertEqual(lostState, .done)
+        XCTAssertEqual(lostActions, [.fail("phone_offline")])
+    }
+
+    /// MCP-113: once the text is out, its deadline and the window's close walk
+    /// the Typing rows exactly as a ref-less `type_text` does.
+    func testTypeByRefDeadlineWhileTypingDrains_MCP113() {
+        var (state, actions, m) = step(machine(.typing, path: .pressThenType), .deadline(waitedMs: nil))
+        XCTAssertEqual(state, .draining)
+        XCTAssertEqual(actions, [.fail("timeout")])
+        (state, actions, m) = step(m, .typeOK(entry: "inserted", via: "keys"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [])
+        let (closedState, closedActions, _) = step(machine(.typing, path: .pressThenType),
+                                                   .windowClosed(reason: "app_exited", by: "phone"))
+        XCTAssertEqual(closedState, .done)
+        XCTAssertEqual(closedActions, [.fail("no_window")])
+    }
+
     /// The phone's `ui.type` codes that are no closed MCP code (`busy`) fail
     /// `failed`; the closed ones keep their code ([MCP-109], [MCP-6]).
     func testATypeRefusalMapsToAClosedCode_MCP109() {

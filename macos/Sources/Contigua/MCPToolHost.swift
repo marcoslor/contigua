@@ -85,9 +85,9 @@ struct MCPToolHost {
             case .swipeDirection(let window, let direction, let ref, let ms, let wait, let observe):
                 return .answer(try await swipe(window: window, direction: direction, ref: ref, ms: ms,
                                                wait: wait, observe: observe))
-            case .typeText(let window, let text, let clear, let submit, let wait, let observe):
-                return .answer(try await typeText(window: window, text: text, clear: clear, submit: submit,
-                                                  wait: wait, observe: observe))
+            case .typeText(let window, let text, let clear, let submit, let ref, let wait, let observe):
+                return .answer(try await typeText(window: window, text: text, ref: ref, clear: clear,
+                                                  submit: submit, wait: wait, observe: observe))
             case .pressKey(let window, let key, let wait, let observe):
                 return .answer(try await pressKey(window: window, key: key, wait: wait, observe: observe))
             case .inputProbe(let window, let x, let y, let width, let height):

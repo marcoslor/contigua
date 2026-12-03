@@ -67,6 +67,45 @@ def suite(args):
                  and e["msg"].get("t") == "text"]
         report(not texts, "[MCP-92] MCP type_text sends no text message (%d)" % len(texts))
 
+        # [MCP-113] A ref presses its field first, then types: one ui.press of
+        # the ref's key and one ui.type, and did carries the ref.
+        tree = client.text("ui_tree", {"window": window})
+        field = next((n for n in (tree.get("nodes") or []) if n.get("ref") == "e9"), None)
+        start = time.time()
+        reply = client.tool("type_text", {"window": window, "ref": "e9", "text": "abc",
+                                          "observe": "none"}, timeout=30)
+        time.sleep(0.5)
+        answer = reply.get("structuredContent") or {}
+        did = answer.get("did") or {}
+        rows = since(args.events, start, window)
+        presses = [e for e in rows if e.get("ev") == "rx" and isinstance(e.get("msg"), dict)
+                   and e["msg"].get("t") == "ui.press"]
+        types = [e for e in rows if e.get("ev") == "rx" and isinstance(e.get("msg"), dict)
+                 and e["msg"].get("t") == "ui.type"]
+        report(field is not None and not reply.get("isError") and did.get("action") == "type"
+               and did.get("ref") == "e9" and did.get("characters") == 3,
+               "[MCP-113] MCP type_text with a ref answers did.ref and how it typed (%s)"
+               % sorted(did.items()))
+        report(len(presses) == 1 and presses[0]["msg"].get("k") == 9 and len(types) == 1,
+               "[MCP-113] MCP type_text with a ref presses its field once, then types once "
+               "(%d press, %d type)" % (len(presses), len(types)))
+
+        # [MCP-113] A ref the phone no longer has fails stale_ref and types
+        # nothing.
+        mode(args, "tree-variant")
+        client.text("ui_tree", {"window": window})
+        client.text("ui_tree", {"window": window})
+        start = time.time()
+        reply = client.tool("type_text", {"window": window, "ref": "e2", "text": "abc",
+                                          "observe": "none"}, timeout=30)
+        time.sleep(0.5)
+        types = [e for e in since(args.events, start, window) if e.get("ev") == "rx"
+                 and isinstance(e.get("msg"), dict) and e["msg"].get("t") == "ui.type"]
+        report(error_of(reply).get("code") == "stale_ref" and not types,
+               "[MCP-113] MCP type_text with a stale ref fails stale_ref and types nothing (%s)"
+               % error_of(reply).get("code"))
+        mode(args)
+
         # [MCP-109] The phone's refusal is the tool's closed code and sentence.
         mode(args, "type-refuse=not_supported")
         start = time.time()

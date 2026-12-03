@@ -46,7 +46,13 @@ final class FakeActEnvironment: MCPActEnvironment {
         shared?.lines.append("\(name).pressed")
         return pressEvent
     }
-    func sendType() async -> MCPActMachine.Event { .typeOK(entry: "inserted", via: "keys") }
+    func sendType() async -> MCPActMachine.Event {
+        log.append("\(name).type")
+        shared?.lines.append("\(name).type")
+        return typeEvent
+    }
+    /// What the phone answers its `ui.type` with (MCP-113).
+    var typeEvent: MCPActMachine.Event = .typeOK(entry: "inserted", via: "keys")
 
     func settle(quietMs: Int, timeoutMs: Int, until: ContinuousClock.Instant) async -> MCPSettleResult {
         log.append("\(name).settle")
@@ -192,6 +198,30 @@ final class WindowActQueueTests: XCTestCase {
                                              env: a, ref: true)
         XCTAssertEqual(outcome, .fail("stale_ref"))
         XCTAssertEqual(a.log, [])
+    }
+
+    /// [MCP-113] A type by ref presses the field and only then types, once,
+    /// before the one settle.
+    func testTypeByRefPressesThenTypes_MCP113() async {
+        let a = FakeActEnvironment(name: "A")
+        let outcome = await MCPActRunner.run(
+            MCPActMachine(path: .pressThenType, wait: .settle, observe: .none),
+            window: 3, queue: WindowActQueue(), deadline: .seconds(5), env: a, ref: true)
+        XCTAssertEqual(outcome, .answer(MCPActMachine.Answer(
+            settle: MCPActMachine.Settle(state: "settled", waitedMs: 300),
+            entry: "inserted", via: "keys")))
+        XCTAssertEqual(a.log, ["A.press", "A.type", "A.settle"])
+    }
+
+    /// [MCP-113] A refused ref press types nothing and sends no settle.
+    func testTypeByRefPressRefusalSendsNoType_MCP113() async {
+        let a = FakeActEnvironment(name: "A")
+        a.pressEvent = .pressFailed("covered")
+        let outcome = await MCPActRunner.run(
+            MCPActMachine(path: .pressThenType, wait: .settle, observe: .tree),
+            window: 3, queue: WindowActQueue(), deadline: .seconds(5), env: a, ref: true)
+        XCTAssertEqual(outcome, .fail("covered"))
+        XCTAssertEqual(a.log, ["A.press"])
     }
 
     func testAWindowNotLiveSendsNothing_MCP85() async {

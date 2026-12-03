@@ -124,8 +124,9 @@ public enum MCPCall: Equatable {
     /// MCP-90: through the centre of the ref's box, else the window's.
     case swipeDirection(window: Int, direction: MCPSwipeDirection, ref: String?, ms: Int,
                         wait: MCPWait = .settle, observe: MCPObserve = .tree)
+    /// MCP-113: with `ref`, the element is pressed first, then typed into.
     case typeText(window: Int, text: String, clear: Bool = false, submit: Bool = false,
-                  wait: MCPWait = .settle, observe: MCPObserve = .tree)
+                  ref: String? = nil, wait: MCPWait = .settle, observe: MCPObserve = .tree)
     case pressKey(window: Int, key: MCPKey, wait: MCPWait = .settle, observe: MCPObserve = .tree)
     /// P0 (pmaxx): tap, then time the first displayed frame that changed.
     case inputProbe(window: Int, x: Double, y: Double, width: Double?, height: Double?)
@@ -145,7 +146,7 @@ extension MCPCall {
              .wait(let window, _, _, _),
              .tap(let window, _, _, _, _, _), .tapRef(let window, _, _, _, _),
              .swipe(let window, _, _, _, _, _, _, _), .swipeDirection(let window, _, _, _, _, _),
-             .typeText(let window, _, _, _, _, _), .pressKey(let window, _, _, _),
+             .typeText(let window, _, _, _, _, _, _), .pressKey(let window, _, _, _),
              .inputProbe(let window, _, _, _, _):
             return window
         }
@@ -346,11 +347,13 @@ public enum MCPTools {
                     "ms": duration(2000, default: MCPTools.defaultSwipeMs), "wait": wait, "observe": observe,
                 ], required: ["window"])),
         MCPTool(name: .typeText,
-                description: "Type text into the window's focused field at the cursor: what is there stays, and entry in the answer says inserted. clear: true replaces the field's text instead (entry: replaced); submit: true presses Enter after. The phone's clipboard is never used. Tap the field first if nothing is focused.",
+                description: "Type text into the window's focused field at the cursor: what is there stays, and entry in the answer says inserted. clear: true replaces the field's text instead (entry: replaced); submit: true presses Enter after. Pass ref to press that element first, in the same call: a ref whose element is gone, off screen or covered is refused and nothing is typed. The phone's clipboard is never used. Tap the field first if nothing is focused.",
                 schema: object([
                     "window": window,
                     "text": ["type": "string", "minLength": 1, "maxLength": 2000,
                              "description": "1 to 2000 characters, counted as Unicode code points (the phone's unit)."],
+                    "ref": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
+                            "description": "Element ref from ui_tree, e.g. \"e5\". Press that element first, then type into it."],
                     "clear": ["type": "boolean",
                               "description": "Replace the field's text instead of inserting at the cursor."],
                     "submit": ["type": "boolean", "description": "Press Enter after the text."],
@@ -592,7 +595,7 @@ public enum MCPOutputSchemas {
         var envelope = actEnvelope
         var properties = envelope["properties"] as? [String: Any] ?? [:]
         properties["did"] = object([
-            "action": string, "characters": integer, "clear": boolean, "submit": boolean,
+            "action": string, "ref": string, "characters": integer, "clear": boolean, "submit": boolean,
             "entry": ["type": "string", "enum": ["inserted", "replaced", "unknown"]],
             "via": ["type": "string", "enum": ["keys", "set_text"]],
         ], required: ["action", "characters", "clear", "submit"])
@@ -990,6 +993,7 @@ public enum MCPArguments {
                              text: try string(args, "text", maximum: 2000),
                              clear: try boolean(args, "clear", default: false),
                              submit: try boolean(args, "submit", default: false),
+                             ref: args["ref"] != nil ? try key(args, "ref") : nil,
                              wait: try wait(args), observe: try observe(args))
         case .pressKey:
             let window = try integer(args, "window", minimum: 1, maximum: 1_000_000)
