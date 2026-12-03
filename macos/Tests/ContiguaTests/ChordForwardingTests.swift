@@ -19,11 +19,16 @@ final class ChordForwardingTests: XCTestCase {
     private let ctrl = InputMapper.metaStateCommand
     private let ctrlShift = InputMapper.metaStateCommand | InputMapper.metaStateShift
 
-    private func keyEvent(_ type: NSEvent.EventType = .keyDown, _ keyCode: UInt16, _ characters: String,
+    private func keyEvent(_ type: NSEvent.EventType, _ keyCode: UInt16, _ characters: String,
                           flags: NSEvent.ModifierFlags = [], isARepeat: Bool = false) -> NSEvent {
         NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0,
                          windowNumber: 0, context: nil, characters: characters,
                          charactersIgnoringModifiers: characters, isARepeat: isARepeat, keyCode: keyCode)!
+    }
+
+    private func keyEvent(_ keyCode: UInt16, _ characters: String,
+                          flags: NSEvent.ModifierFlags = [], isARepeat: Bool = false) -> NSEvent {
+        keyEvent(.keyDown, keyCode, characters, flags: flags, isARepeat: isARepeat)
     }
 
     /// A mapper whose menu takes the chords in `menuTakes` (by the key typed),
