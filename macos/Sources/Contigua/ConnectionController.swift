@@ -438,9 +438,30 @@ final class ConnectionController {
 
     /// The panel's Settings… row: the Deck's own scene opener (the responder
     /// action alone does nothing while the app is not active).
-    func openSettingsWindow() {
+    ///
+    /// `selecting` names the page to show before the window opens (DECK-30's
+    /// "Phone Settings…"). A nil page is ⌘,, the gear and the icon menu: the
+    /// window restores the page this profile stored (SET-WIN-03/04).
+    func openSettingsWindow(selecting page: SettingsSelection? = nil) {
+        if let page { requestSettingsReveal(page) }
         settingsRequest += 1
         NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
+    /// A page the next open (or the open window) shows instead of the stored
+    /// one; the token makes each request distinct, so asking for the same
+    /// phone twice still reaches the view.
+    func requestSettingsReveal(_ page: SettingsSelection) {
+        settingsRevealToken += 1
+        settingsRevealRequest = SettingsReveal(selection: page, token: settingsRevealToken)
+    }
+
+    /// The sidebar applied the request it was shown: the request is spent, so
+    /// a later ⌘, open falls back to the stored selection. A stale token (a
+    /// newer request replaced it) leaves the newer one alone.
+    func consumeSettingsRevealRequest(_ request: SettingsReveal) {
+        guard settingsRevealRequest?.token == request.token else { return }
+        settingsRevealRequest = nil
     }
 
     /// The Deck popover's open request: bumped by the e2e's `deckpanel` verb
@@ -4929,8 +4950,7 @@ final class ConnectionController {
             guard let raw = arguments.first, let page = SettingsSelection(storeValue: raw) else {
                 return "settings-select needs general|input|automation|phone:ID"
             }
-            settingsRevealToken += 1
-            settingsRevealRequest = SettingsReveal(selection: page, token: settingsRevealToken)
+            requestSettingsReveal(page)
             return nil
         case "settings-report":
             // What the window renders (the e2e's assertions; a read of the real

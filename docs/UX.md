@@ -65,7 +65,7 @@ work is disabled, never hidden.
    - **Phone** (a phone is paired, including while it is away): toolbar with one group packed at the left — the traffic
      lights, the connection chip (green dot · lock while locked · battery / Connecting… / Reconnecting… / Offline /
      Pair again) and the phone's name (its nickname when one is set; with 2+ phones that name is a menu of the
-     remembered phones, the one in use checked, and **Phone Settings…** opens Settings) — and one at the right: **Phone** button, the Settings gear (⌘,), then the
+     remembered phones, the one in use checked, and **Phone Settings…** opens that phone's Settings page) — and one at the right: **Phone** button, the Settings gear (⌘,), then the
      search field (macOS keeps a toolbar search at the trailing end); nothing floats in the middle between them.
      The start page, top to bottom: **Open on this Mac** (the apps with a Mac window, front window first; a click
      raises it; a small Mac-window mark on the tile), **Pinned** (up to eight, kept on this Mac per phone, from the
@@ -149,7 +149,7 @@ work is disabled, never hidden.
    **Add Phone…** row — then **This Mac**: **General** (launch at login, show in menu bar, share clipboard with
    your phone — off until it is turned on, and the row says in either position what travels: the text and images
    you copy here reach the phone while it is connected, and what you copy there lands here — show phone apps in
-   the Dock, **glass app icons**, default window density, **reveal controls
+   the Dock, default window density, **reveal controls
    after**, and last what this copy of Contigua can do: **Control Center controls** and **Phone as a Mac camera**
    as switches that stay visible, off and dimmed with their reason when this copy's signature or build can't
    offer them, and a sentence naming the signature and whether macOS keeps its Local Network access after

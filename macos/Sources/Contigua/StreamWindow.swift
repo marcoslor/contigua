@@ -63,6 +63,12 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// This window's ⌘V image flow (SHARE-16); one per window.
     private(set) var pasteFlow: PasteFlow?
 
+    /// Esc over one of this window's standing overlays, after the paste pill
+    /// (SHARE-16). Returns true when the window took the key, so Esc does not
+    /// become the phone's Back. The handoff's "Opened fresh" notice overrides
+    /// it (SHARE-10); every other window draws no overlay of its own.
+    func handleOverlayEscape() -> Bool { false }
+
     /// Where this window's density override lives (WindowDensityStore).
     var densityKey: String? { densityPackage.flatMap { WindowDensityStore.key(forPackage: $0) } }
 
@@ -356,10 +362,14 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         }
         // Esc leaves the paste pill before it can become the phone's Back.
         mapper.overlayKey = { [weak self] event in
-            guard let self, event.keyCode == InputMapper.keyCodeEscape,
-                  self.pasteFlow?.isPillVisible == true else { return false }
-            self.pasteFlow?.dismiss()
-            return true
+            guard let self, event.keyCode == InputMapper.keyCodeEscape else { return false }
+            if self.pasteFlow?.isPillVisible == true {
+                self.pasteFlow?.dismiss()
+                return true
+            }
+            // The window's own standing notice (the handoff's "Opened fresh",
+            // SHARE-10) takes Esc next; only a window that draws one answers.
+            return self.handleOverlayEscape()
         }
         mapper.secondaryClick = { [weak self] in self?.manager.secondaryClick ?? .longPress }
         videoView.onDroppedFiles = { [weak self] urls in
