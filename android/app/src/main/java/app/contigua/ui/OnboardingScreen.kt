@@ -220,12 +220,6 @@ private fun ShizukuPage(
         Spacer(Modifier.height(24.dp))
         OutlinedCard(modifier = Modifier.fillMaxWidth()) {
             ListItem(
-                headlineContent = {
-                    Text(
-                        text = stringResource(shizukuStatusLabel(shizuku)),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                },
                 leadingContent = {
                     Icon(
                         painter = painterResource(shizukuStatusIcon(shizuku)),
@@ -238,7 +232,12 @@ private fun ShizukuPage(
                     )
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            )
+            ) {
+                Text(
+                    text = stringResource(shizukuStatusLabel(shizuku)),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
         }
         if (shizuku == ShizukuUiState.NOT_RUNNING) {
             Spacer(Modifier.height(24.dp))

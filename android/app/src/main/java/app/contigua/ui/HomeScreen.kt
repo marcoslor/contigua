@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -295,7 +296,6 @@ private fun KeepRunningRow(
         KeepRunningState.ON_RESTRICTED -> stringResource(R.string.home_keep_running_restricted)
     }
     ListItem(
-        headlineContent = { Text(stringResource(R.string.home_keep_running)) },
         supportingContent = {
             Column {
                 Text(supporting)
@@ -321,7 +321,9 @@ private fun KeepRunningRow(
             onValueChange = onToggle,
             role = androidx.compose.ui.semantics.Role.Switch,
         ),
-    )
+    ) {
+        Text(stringResource(R.string.home_keep_running))
+    }
 }
 
 @Composable
@@ -333,7 +335,6 @@ private fun SwitchRow(
     supporting: String? = null,
 ) {
     ListItem(
-        headlineContent = { Text(headline) },
         supportingContent = supporting?.let { text -> { Text(text) } },
         trailingContent = {
             Switch(checked = checked, onCheckedChange = null, enabled = enabled)
@@ -344,7 +345,9 @@ private fun SwitchRow(
             onValueChange = onToggle,
             role = androidx.compose.ui.semantics.Role.Switch,
         ),
-    )
+    ) {
+        Text(headline)
+    }
 }
 
 @Composable
@@ -547,20 +550,19 @@ private fun PairedMacRow(
         }
     }
 
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                runForget()
-                true
-            } else {
-                false
-            }
-        },
-    )
+    val dismissState = rememberSwipeToDismissBoxState()
+    // Only the end-to-start anchor exists (enableDismissFromStartToEnd = false), so no
+    // veto is needed. The callback is kept stable: SwipeToDismissBox relaunches onDismiss
+    // whenever the lambda changes, which would forget the Mac twice while the row is settled.
+    val currentRunForget by rememberUpdatedState { runForget() }
+    val onDismiss: (SwipeToDismissBoxValue) -> Unit = remember {
+        { value: SwipeToDismissBoxValue -> if (value == SwipeToDismissBoxValue.EndToStart) currentRunForget() }
+    }
 
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = false,
+        onDismiss = onDismiss,
         backgroundContent = {
             Box(
                 modifier = Modifier
@@ -581,7 +583,6 @@ private fun PairedMacRow(
         var menuOpen by remember { mutableStateOf(false) }
         ListItem(
             leadingContent = { Icon(painterResource(R.drawable.ic_laptop_mac), contentDescription = null) },
-            headlineContent = { Text(mac.name) },
             supportingContent = {
                 when {
                     mac.connected -> Text(
@@ -610,7 +611,9 @@ private fun PairedMacRow(
                     }
                 }
             },
-        )
+        ) {
+            Text(mac.name)
+        }
     }
     HorizontalDivider(
         Modifier.padding(
