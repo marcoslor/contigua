@@ -116,8 +116,15 @@ struct NotifyBannerFacts: Equatable {
 /// the one-per-second rule (docs/design/notify.md). Pure, so the rules are
 /// unit-tested; the caller owns the banner and the recording.
 final class NotifyLiveStore {
+    /// How long an ended row stays, muted, before it leaves (LIVE-13, PANEL-15):
+    /// a row never vanishes mid-glance.
+    static let closingHold: TimeInterval = 60
+
     let interval: TimeInterval
     private(set) var items: [NotifyLiveItem] = []
+    /// Ended rows, newest last, each with its `ended` time; memory only and
+    /// cleared with the rest.
+    private(set) var closing: [NotifyLiveItem] = []
     private var lastApplied: [String: Date] = [:]
     private var pending: [String: NotifyLiveItem] = [:]
 
@@ -131,15 +138,20 @@ final class NotifyLiveStore {
     /// per second (the newest state wins; [flush] delivers what waited).
     func post(id: String, pkg: String, label: String?, live: NotifyLive,
               now: Date) -> NotifyLiveOutcome {
-        let item = NotifyLiveItem(id: id, pkg: pkg, label: label, chip: live.chip,
+        var item = NotifyLiveItem(id: id, pkg: pkg, label: label, chip: live.chip,
                                   progress: live.progress, chrono: live.chrono,
                                   countDown: live.countDown, updated: now)
+        // The same activity posting again is live again, not ended.
+        closing.removeAll { $0.id == id }
         guard let index = items.firstIndex(where: { $0.id == id }) else {
+            item.started = now
             items.append(item)
             lastApplied[id] = now
             pending.removeValue(forKey: id)
             return .banner
         }
+        // The row's age counts from its first post, not its latest update.
+        item.started = items[index].started
         if let last = lastApplied[id], now.timeIntervalSince(last) < interval {
             pending[id] = item
             return .coalesced
@@ -169,18 +181,39 @@ final class NotifyLiveStore {
         return applied
     }
 
-    /// The activity ended (the phone removed it): the row goes away.
+    /// The activity ended (the phone removed it): the row leaves the live set
+    /// and stays muted in `closing` for `closingHold`.
     @discardableResult
-    func end(_ id: String) -> Bool {
+    func end(_ id: String, now: Date = Date()) -> Bool {
         pending.removeValue(forKey: id)
         lastApplied.removeValue(forKey: id)
         guard let index = items.firstIndex(where: { $0.id == id }) else { return false }
-        items.remove(at: index)
+        var gone = items.remove(at: index)
+        gone.ended = now
+        closing.removeAll { $0.id == id }
+        closing.append(gone)
         return true
+    }
+
+    /// Drops the ended rows whose hold is over; true when one left.
+    @discardableResult
+    func pruneClosing(now: Date) -> Bool {
+        let before = closing.count
+        closing.removeAll { item in
+            guard let ended = item.ended else { return true }
+            return now.timeIntervalSince(ended) >= Self.closingHold
+        }
+        return closing.count != before
+    }
+
+    /// When the oldest ended row is due to leave; nil with none.
+    var nextClosingDue: Date? {
+        closing.compactMap(\.ended).min().map { $0.addingTimeInterval(Self.closingHold) }
     }
 
     func clear() {
         items.removeAll()
+        closing.removeAll()
         pending.removeAll()
         lastApplied.removeAll()
     }
@@ -189,13 +222,20 @@ final class NotifyLiveStore {
     var hasPending: Bool { !pending.isEmpty }
 }
 
-/// How a live row reads in the menu bar: label, chip or running chronometer, and
-/// a ten-cell text progress bar (a menu item cannot draw a control).
-enum NotifyLiveText {    static let cells = 10
+/// How a Live row reads (LIVE-11, PANEL-15): the app, a state word (the chip,
+/// else the running chronometer, else "Live") and the relative age, one line;
+/// the progress is drawn under it, never spelled in characters. An ended row
+/// reads "<app> · <chip> · ended 12:40".
+enum NotifyLiveText {
+    static let liveWord = "Live"
+    static let separator = " · "
 
-    static func progressBar(_ progress: Double) -> String {
-        let filled = Int((min(1, max(0, progress)) * Double(cells)).rounded())
-        return String(repeating: "▮", count: filled) + String(repeating: "▯", count: cells - filled)
+    /// The progress clamped to 0…1, the width the drawn bar fills.
+    static func fraction(_ progress: Double) -> Double { min(1, max(0, progress)) }
+
+    /// "40 %": the bar as words, for VoiceOver (CONV-MAC-23).
+    static func percent(_ progress: Double) -> String {
+        "\(Int((fraction(progress) * 100).rounded())) %"
     }
 
     /// "1:05" / "1:02:03": a chronometer's distance from now, in its direction.
@@ -205,14 +245,42 @@ enum NotifyLiveText {    static let cells = 10
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
-    /// The row's title: app label (else package), then the live detail.
+    /// The relative age, as the notification centre words it: "now", "5m ago",
+    /// "2h ago", "3d ago".
+    static func age(since: Date, now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(since)))
+        if seconds < 60 { return "now" }
+        if seconds < 3600 { return "\(seconds / 60)m ago" }
+        if seconds < 86_400 { return "\(seconds / 3600)h ago" }
+        return "\(seconds / 86_400)d ago"
+    }
+
+    /// The state word: the chip, else the chronometer, else "Live".
+    static func state(_ item: NotifyLiveItem, now: Date) -> String {
+        if let chip = item.chip, !chip.isEmpty { return chip }
+        if let chrono = item.chrono { return clock(chrono, countDown: item.countDown, now: now) }
+        return liveWord
+    }
+
+    /// The live row's title: never the bare app name.
     static func menuTitle(_ item: NotifyLiveItem, now: Date) -> String {
         let name = item.label ?? item.pkg
-        var parts: [String] = []
+        return [name, state(item, now: now), age(since: item.started ?? item.updated, now: now)]
+            .joined(separator: separator)
+    }
+
+    /// The ended row's title: the app, its last chip and the end time.
+    static func endedTitle(_ item: NotifyLiveItem, locale: Locale = .current,
+                           timeZone: TimeZone = .current) -> String {
+        var parts = [item.label ?? item.pkg]
         if let chip = item.chip, !chip.isEmpty { parts.append(chip) }
-        else if let chrono = item.chrono { parts.append(clock(chrono, countDown: item.countDown, now: now)) }
-        if let progress = item.progress { parts.append(progressBar(progress)) }
-        return parts.isEmpty ? name : "\(name) — \(parts.joined(separator: " "))"
+        if let ended = item.ended {
+            var style = Date.FormatStyle(date: .omitted, time: .shortened)
+            style.locale = locale
+            style.timeZone = timeZone
+            parts.append("ended \(ended.formatted(style))")
+        }
+        return parts.joined(separator: separator)
     }
 }
 
@@ -323,6 +391,10 @@ struct NotifyLiveItem: Identifiable, Equatable {
     var chrono: Date?
     var countDown: Bool
     var updated: Date
+    /// The first post of this activity; the row's age counts from it.
+    var started: Date? = nil
+    /// Set once the activity ended: the row stays muted for a minute.
+    var ended: Date? = nil
 }
 
 
@@ -681,6 +753,9 @@ final class NotifyCenter {
     /// `notify.action` (button or reply) and `notify.dismiss` reach the session.
     var onAction: ((NotifyClick, Int, String?) -> Void)?
     var onDismiss: ((NotifyClick) -> Void)?
+    /// A code reached the pasteboard: the Deck says so in one transient line
+    /// (`CodeCopy.confirmation`, NOTIFY-10). Never carries the code.
+    var onCopied: (() -> Void)?
 
     var router = NotificationRouter()
     let categories = NotifyCategoryRegistry()
@@ -690,6 +765,11 @@ final class NotifyCenter {
     private(set) var liveStore = NotifyLiveStore()
     /// Called whenever the live rows change, so the controller can publish them.
     var onLiveChange: (([NotifyLiveItem]) -> Void)?
+    /// The ended rows still held (`NotifyLiveStore.closingHold`), published
+    /// with every live change.
+    var onLiveClosingChange: (([NotifyLiveItem]) -> Void)?
+    /// Takes the ended rows away once their minute is over.
+    private var closingPrune: Task<Void, Never>?
 
     /// How long a post waits for the `notify.image` that follows it. 0 in tests
     /// and in `--share-log` mode (nothing reaches Notification Center there, so
@@ -995,6 +1075,8 @@ final class NotifyCenter {
         pending.removeAll()
         liveFlush?.cancel()
         liveFlush = nil
+        closingPrune?.cancel()
+        closingPrune = nil
         liveStore.clear()
         publishLive()
         for (_, url) in attachments { try? FileManager.default.removeItem(at: url) }
@@ -1030,7 +1112,27 @@ final class NotifyCenter {
     }
 
     /// A picture was refused, dropped as late, or a live item updated/ended.
-    private func publishLive() { onLiveChange?(liveStore.items) }
+    private func publishLive() {
+        onLiveChange?(liveStore.items)
+        onLiveClosingChange?(liveStore.closing)
+        scheduleClosingPrune()
+    }
+
+    /// One sleeping task while an ended row is held: it wakes when the oldest
+    /// is due, drops what is over and sleeps again for the next.
+    private func scheduleClosingPrune() {
+        guard closingPrune == nil, let due = liveStore.nextClosingDue else { return }
+        closingPrune = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, due.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self else { return }
+            self.closingPrune = nil
+            if self.liveStore.pruneClosing(now: Date()) {
+                self.publishLive()
+            } else {
+                self.scheduleClosingPrune()
+            }
+        }
+    }
 
     private func requestId(phoneId: String, id: String) -> String {
         phoneId.isEmpty ? "pd.\(id)" : "pd.\(phoneId).\(id)"
@@ -1139,6 +1241,7 @@ final class NotifyCenter {
         guard let known = known[id], let code = known.code else { return false }
         let len = copyService.copy(code)
         record(NotifyMapping.record(copied: id, len: len))
+        onCopied?()
         return true
     }
 

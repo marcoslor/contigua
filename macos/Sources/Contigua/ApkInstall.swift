@@ -121,7 +121,7 @@ final class ApkInstaller {
     /// silent wait (FILES-16). `install` replaces it when the link returns.
     func wait(for url: URL) {
         clearTask?.cancel()
-        displayName = url.deletingPathExtension().lastPathComponent
+        displayName = url.lastPathComponent
         phase = .waiting(displayName)
         cancelled = false
         self.session = nil
@@ -146,7 +146,7 @@ final class ApkInstaller {
         }
         discardNotice()
         clearTask?.cancel()
-        displayName = url.deletingPathExtension().lastPathComponent
+        displayName = url.lastPathComponent
         phase = .preparing(displayName)
         Log.app.notice("apk: preparing \(url.lastPathComponent, privacy: .private)")
         self.session = session
@@ -301,5 +301,34 @@ final class ApkInstaller {
         noticeTask?.cancel()
         noticeTask = nil
         busyNotice = nil
+    }
+}
+
+/// The install's one line wherever it is shown — the Deck's card, the panel's
+/// row and the menu bar's item (FILES-16, docs/UX.md "Installing an app"):
+/// "Waiting for your phone…", "Sending x.apk… 40 %", "Installing x.apk…".
+enum ApkInstallText {
+    static func line(_ phase: ApkInstaller.Phase) -> String? {
+        switch phase {
+        case .idle: return nil
+        case .waiting: return "Waiting for your phone…"
+        case .preparing(let name): return "Preparing \(name)…"
+        case .sending(let name, let fraction): return "Sending \(name)… \(percent(fraction)) %"
+        case .installing(let name): return "Installing \(name)…"
+        case .finished(let text, _): return text
+        }
+    }
+
+    /// The percentage, clamped to 0…100 and rounded like the drop pill's.
+    static func percent(_ fraction: Double) -> Int {
+        Int((min(1, max(0, fraction)) * 100).rounded())
+    }
+
+    /// The panel's and menu bar's item: the phase while one runs, else the verb.
+    static func menuTitle(_ phase: ApkInstaller.Phase) -> String {
+        switch phase {
+        case .idle, .finished: return "Install APK…"
+        case .waiting, .preparing, .sending, .installing: return line(phase) ?? "Install APK…"
+        }
     }
 }

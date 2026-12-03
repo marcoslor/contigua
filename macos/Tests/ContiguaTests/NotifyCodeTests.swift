@@ -134,4 +134,39 @@ final class NotifyCodeTests: XCTestCase {
         writer.clear()
         XCTAssertNil(pasteboard.string(forType: .string))
     }
+
+    // MARK: the Deck's line (NOTIFY-10)
+
+    /// [NOTIFY-10] A concealed copy is never silent: one Deck transient line
+    /// says so, and it never carries the code.
+    func testTheConfirmationSaysTheCodeWasCopiedAndWhenItClears() {
+        XCTAssertEqual(CodeCopy.confirmation, "Code copied. It clears in 90 seconds.")
+    }
+
+    /// [NOTIFY-10] Copy code tells the Deck once per copy; a notification with
+    /// no code copies nothing and says nothing.
+    @MainActor
+    func testACopyAsksForTheDeckLineOnce() {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notify-copy-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let center = NotifyCenter()
+        center.log = url
+        center.hold = 0
+        let pasteboard = FakePasteboard()
+        center.copyService = CodeCopy(pasteboard: pasteboard) { _, _ in }
+        var lines = 0
+        center.onCopied = { lines += 1 }
+        center.post(PhoneNotification(id: "c1", pkg: "com.bank", when: nil,
+                                      title: "Bank", text: "Your verification code is 482913"),
+                    phoneId: "phone-1", phoneName: "Nicky", phonesPaired: 1, labelFor: { _ in nil })
+        center.post(PhoneNotification(id: "c2", pkg: "com.chat", when: nil,
+                                      title: "Chat", text: "See you at noon"),
+                    phoneId: "phone-1", phoneName: "Nicky", phonesPaired: 1, labelFor: { _ in nil })
+        XCTAssertTrue(center.performCopy(id: "c1"))
+        XCTAssertEqual(pasteboard.text, "482913")
+        XCTAssertEqual(lines, 1)
+        XCTAssertFalse(center.performCopy(id: "c2"))
+        XCTAssertEqual(lines, 1, "no code: no copy and no line")
+    }
 }
