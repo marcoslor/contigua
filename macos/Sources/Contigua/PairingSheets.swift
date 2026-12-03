@@ -50,13 +50,13 @@ struct CodeSheet: View {
         .frame(width: 400)
     }
 
-    /// After 20 s of waiting the prompt may be invisible on the phone because
-    /// its notifications are off: say so, once the wait is long enough.
+    /// PAIR-6: after 20 s with the code up, the prompt may be invisible on the
+    /// phone because its notifications are off: say so. Never while dialling.
     @ViewBuilder
     private var slowHint: some View {
-        if let started = controller.pairingStartedAt {
+        if let clock = controller.slowHintClock {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                if let hint = PairingCopy.slowHint(after: context.date.timeIntervalSince(started)) {
+                if let hint = PairingSlowHintClock.hint(clock, state: state, at: context.date) {
                     Text(hint)
                         .font(.caption)
                         .foregroundStyle(.orange)
@@ -80,12 +80,10 @@ struct CodeSheet: View {
     private var line: some View {
         switch state {
         case .contacting:
-            VStack(spacing: 6) {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Contacting \(displayName)…").font(.callout).foregroundStyle(.secondary)
-                }
-                slowHint
+            // PAIR-6: no notifications hint here; nothing is on the phone yet.
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Contacting \(displayName)…").font(.callout).foregroundStyle(.secondary)
             }
         case .comparing:
             VStack(spacing: 6) {
@@ -148,6 +146,12 @@ struct CodeSheet: View {
         case .timedOut, .unreachable, .refused:
             HStack(spacing: 8) {
                 Button("Cancel") { controller.sheet = nil }.buttonStyle(.glass)
+                // PAIR-14: a remembered phone's last address found nothing; a
+                // reinstalled phone shows up under a new id in the add sheet.
+                if PairingDial.offersAddPhone(controller.pairingDial, state: state) {
+                    Button(PairingCopy.addPhone) { controller.addPhoneInsteadOfPairing() }
+                        .buttonStyle(.glass)
+                }
                 Button("Try again") { controller.retryPairing() }
                     .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)

@@ -107,4 +107,73 @@ final class PairingFlowTests: XCTestCase {
             return false
         }, "\(controller.link)")
     }
+
+    private var unreachable: Bool {
+        if case .pairing(_, .unreachable) = controller.link { return true }
+        return false
+    }
+
+    /// PAIR-6/PAIR-5 (#379): the hint's clock runs only while the code is up;
+    /// a dropped pairing stops it and Try again's dial starts with none.
+    func testTheSlowHintClockRunsOnlyWhileComparing_PAIR6_PAIR5() throws {
+        controller.connectManually(host: "127.0.0.1", port: server.port)
+        XCTAssertNil(controller.slowHintClock, "no clock while dialling")
+        XCTAssertTrue(spin { comparing }, "never reached the code: \(controller.link)")
+        let code = try XCTUnwrap(brain.lastCode)
+        XCTAssertEqual(controller.slowHintClock?.code, PairingCodeV2.codeHex(code))
+
+        server.stop()
+        XCTAssertTrue(spin { unreachable }, "\(controller.link)")
+        XCTAssertNil(controller.slowHintClock, "a failure stops the clock")
+        controller.retryPairing()
+        guard case .pairing(_, .contacting) = controller.link else { return XCTFail("\(controller.link)") }
+        XCTAssertNil(controller.slowHintClock, "Try again dials with no clock running")
+    }
+
+    /// PAIR-14/PAIR-33/PAIR-34 (#380): Pair again on a phone that is not
+    /// discovered dials its last address; a reinstalled phone is not there any
+    /// more, so the unreachable sheet offers Add Phone…, which ends the
+    /// pairing and opens the add-phone sheet instead of looping on Try again.
+    func testAStaleLastAddressOffersAddPhone_PAIR14_PAIR33_PAIR34() throws {
+        let dead = try FakeServer(trustingClientPem: controller.identity.certPem)
+        let deadPort = dead.port
+        dead.stop()
+        let old = PhoneRef(id: "old-1", name: "Pixel 8", model: "G9S9B")
+        controller.remembered.remember(old)
+        controller.cache.store(CachedAddress(host: "127.0.0.1", port: deadPort), deviceId: "old-1")
+        XCTAssertTrue(controller.discovered.isEmpty)
+
+        controller.pairAgain(for: try XCTUnwrap(controller.remembered.phone(id: "old-1")))
+        XCTAssertEqual(controller.sheet, .code)
+        XCTAssertEqual(controller.pairingDial, .lastAddress)
+        XCTAssertTrue(spin { unreachable }, "\(controller.link)")
+        guard case .pairing(_, let state) = controller.link else { return XCTFail("\(controller.link)") }
+        XCTAssertTrue(PairingDial.offersAddPhone(controller.pairingDial, state: state))
+
+        // Try again keeps the same dial (and so the same way out).
+        controller.retryPairing()
+        XCTAssertEqual(controller.pairingDial, .lastAddress)
+        XCTAssertTrue(spin { unreachable }, "\(controller.link)")
+
+        controller.addPhoneInsteadOfPairing()
+        XCTAssertEqual(controller.sheet, .addPhone)
+        XCTAssertNil(controller.addPhoneTarget, "the reinstalled phone has a new id: no old target to mark")
+        XCTAssertNil(controller.pairingDial, "the pairing ended")
+        if case .pairing = controller.link { XCTFail("still pairing: \(controller.link)") }
+    }
+
+    /// PAIR-14 (#380): a typed address that cannot be reached keeps Cancel and
+    /// Try again only; Add Phone… is for a remembered phone's stale address.
+    func testATypedAddressDoesNotOfferAddPhone_PAIR14() throws {
+        let dead = try FakeServer(trustingClientPem: controller.identity.certPem)
+        let deadPort = dead.port
+        dead.stop()
+        controller.connectManually(host: "127.0.0.1", port: deadPort)
+        XCTAssertEqual(controller.pairingDial, .typedAddress)
+        XCTAssertTrue(spin { unreachable }, "\(controller.link)")
+        guard case .pairing(_, let state) = controller.link else { return XCTFail("\(controller.link)") }
+        XCTAssertFalse(PairingDial.offersAddPhone(controller.pairingDial, state: state))
+        controller.addPhoneInsteadOfPairing()
+        XCTAssertEqual(controller.sheet, .code, "no way out where none is offered")
+    }
 }

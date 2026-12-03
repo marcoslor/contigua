@@ -135,6 +135,60 @@ public enum PairingCopy {
     public static func slowHint(after elapsed: TimeInterval) -> String? {
         elapsed >= slowHintAfter ? slowHint : nil
     }
+
+    /// PAIR-14: the way out of a dial to a remembered phone's last address
+    /// that found nothing there (a reinstalled phone has a new id and port).
+    public static let addPhone = "Add Phone…"
+}
+
+/// PAIR-6: the clock behind the 20 s notifications-off hint. It counts only
+/// while a code is up for the person to compare: never while the Mac is still
+/// dialling, and afresh for every code a retry puts up.
+public struct PairingSlowHintClock: Equatable, Sendable {
+    /// The code the clock runs for; a new code starts a new clock.
+    public let code: String
+    public let since: Date
+
+    public init(code: String, since: Date) {
+        self.code = code
+        self.since = since
+    }
+
+    /// The clock once the sheet's pairing state is `state`: it starts when a
+    /// code goes up, keeps running while that same code is up, and stops on
+    /// any other state (contacting, a retry, a failure, the end of pairing).
+    public static func after(_ clock: PairingSlowHintClock?, state: Pairing?, now: Date) -> PairingSlowHintClock? {
+        guard case .comparing(let code)? = state else { return nil }
+        if let clock, clock.code == code { return clock }
+        return PairingSlowHintClock(code: code, since: now)
+    }
+
+    /// The hint the sheet shows for `state` at `now`: only while comparing
+    /// this clock's code, and only from the 20 s mark.
+    public static func hint(_ clock: PairingSlowHintClock?, state: Pairing?, at now: Date) -> String? {
+        guard let clock, case .comparing(let code)? = state, code == clock.code else { return nil }
+        return PairingCopy.slowHint(after: now.timeIntervalSince(clock.since))
+    }
+}
+
+/// Where the pairing sheet's dial was aimed (PAIR-14, PAIR-35).
+public enum PairingDial: Equatable, Sendable {
+    /// A phone seen on the network now (an mDNS record).
+    case discovered
+    /// An address the person typed (Connect manually…).
+    case typedAddress
+    /// A remembered phone's last welcome address, dialled because the phone
+    /// was not seen on the network (Pair again, PAIR-14).
+    case lastAddress
+
+    /// PAIR-14/33/34: a dial to a remembered phone's last address that could
+    /// not reach anything may be a stale address (the phone was reinstalled
+    /// and now has a new id and port), so the sheet offers Add Phone… beside
+    /// Cancel and Try again. Every other state and dial keeps its own buttons.
+    public static func offersAddPhone(_ dial: PairingDial?, state: Pairing?) -> Bool {
+        guard dial == .lastAddress, case .unreachable? = state else { return false }
+        return true
+    }
 }
 
 public enum Link: Equatable {

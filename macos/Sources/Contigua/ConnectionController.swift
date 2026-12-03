@@ -412,8 +412,9 @@ final class ConnectionController {
     /// `--debug-dnd on|off`, run when the first state shows the phone's support.
     private var pendingDebugDnd: Bool?
     private(set) var pairingSucceeded = false
-    /// When the pairing sheet went up: the 20 s hint counts from here (PAIR-6).
-    private(set) var pairingStartedAt: Date?
+    /// PAIR-6: when the code went up; the 20 s hint counts from here, only
+    /// while comparing, and afresh for each code a retry puts up.
+    private(set) var slowHintClock: PairingSlowHintClock?
     private(set) var qr: QRPairingState?
     private(set) var welcomeSeen: Bool
     private(set) var searchedLong = false
@@ -646,7 +647,22 @@ final class ConnectionController {
     private enum PairingTarget {
         case discovered(DiscoveredPhone)
         case manual(host: String, port: UInt16)
+        /// A remembered phone's last welcome address, dialled by Pair again
+        /// because the phone was not discovered (PAIR-14).
+        case lastAddress(host: String, port: UInt16)
+
+        var dial: PairingDial {
+            switch self {
+            case .discovered: return .discovered
+            case .manual: return .typedAddress
+            case .lastAddress: return .lastAddress
+            }
+        }
     }
+
+    /// Where the pairing sheet's dial was aimed, while a pairing runs
+    /// (PAIR-14): the sheet reads it for its Add Phone… way out.
+    var pairingDial: PairingDial? { pairingTarget?.dial }
 
     private struct QRProbe {
         let session: Session
@@ -1088,7 +1104,7 @@ final class ConnectionController {
         } else if let cached = cache.address(forDeviceId: ref.id) {
             forgetPinForPairAgain(ref)
             addPhoneTarget = nil
-            beginPairing(.manual(host: cached.host, port: cached.port), ref: ref)
+            beginPairing(.lastAddress(host: cached.host, port: cached.port), ref: ref)
         } else {
             addPhoneTarget = ref
             sheet = .addPhone
@@ -1115,7 +1131,22 @@ final class ConnectionController {
 
     func retryPairing() {
         guard case .pairing(let ref, _) = link, let target = pairingTarget else { return }
+        // PAIR-6: a retry dials again; its hint waits for its own code.
+        slowHintClock = nil
         beginPairing(target, ref: ref)
+    }
+
+    /// PAIR-14: the way out of a dial to a stale last address. The pairing
+    /// ends as Cancel would (the remembered phone keeps its Pair again) and
+    /// the add-phone sheet opens, so a reinstalled phone, which advertises a
+    /// new id, can be paired from its new row.
+    func addPhoneInsteadOfPairing() {
+        guard case .pairing(_, let state) = link,
+              PairingDial.offersAddPhone(pairingDial, state: state) else { return }
+        Log.app.notice("ui: pairing-sheet add-phone")
+        cancelPairing()
+        addPhoneTarget = nil
+        sheet = .addPhone
     }
 
     func cancelPairing() {
@@ -2906,10 +2937,10 @@ final class ConnectionController {
         if let step = result.transition { recordDiagnostics(step, current: result.affectsCurrent) }
         guard result.affectsCurrent else { return }
         if case .pairing = link, qr == nil { sheet = .code }
-        if isPairing {
-            if pairingStartedAt == nil { pairingStartedAt = Date() }
+        if case .pairing(_, let state) = link {
+            slowHintClock = PairingSlowHintClock.after(slowHintClock, state: state, now: Date())
         } else {
-            pairingStartedAt = nil
+            slowHintClock = nil
         }
         if result.currentLinkLost {
             windows.linkLost()
@@ -3161,7 +3192,7 @@ final class ConnectionController {
             id = phone.deviceId
             endpoint = .service(phone.endpoint, pinnedTo: phone.interface)
             known = phone.deviceId
-        case .manual(let host, let port):
+        case .manual(let host, let port), .lastAddress(let host, let port):
             id = "hook:pair-\(host):\(port)"
             endpoint = .hostPort(host: host, port: port)
             known = nil
