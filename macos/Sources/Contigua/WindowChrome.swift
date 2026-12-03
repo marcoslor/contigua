@@ -10,6 +10,7 @@
 // contrast test renders off screen.
 
 import AppKit
+import ContiguaCore
 
 /// What a bar action does, which fixes its symbol, its group and whether Live
 /// Text freezes it.
@@ -19,6 +20,9 @@ enum HeaderActionKind: String, CaseIterable {
     case recents
     case liveText
     case cameraSwitch
+    /// An app window's "+": one more window of its app (WIN-25, WIN-27). It
+    /// carries its own reason when the app cannot open another.
+    case newWindow
     /// A window kind's own action with its own symbol; frozen by Live Text too.
     case custom
 }
@@ -43,16 +47,25 @@ struct HeaderAction {
     let kind: HeaderActionKind
     let symbol: String
     let help: String
+    /// Why this action cannot act right now, whatever the picture's state
+    /// (the New item's own sentence, WIN-27); nil while it may. The bar dims
+    /// the button and its tooltip and help tag say this sentence.
+    let unavailableReason: String?
     let perform: () -> Void
 
     /// The symbol and tooltip come from the kind; `custom` passes its own.
     init(kind: HeaderActionKind, customSymbol: String? = nil, help: String? = nil,
-         perform: @escaping () -> Void) {
+         unavailableReason: String? = nil, perform: @escaping () -> Void) {
         self.kind = kind
         self.symbol = customSymbol ?? HeaderBar.symbol(for: kind) ?? "circle"
         self.help = help ?? HeaderBar.help(for: kind)
+        self.unavailableReason = unavailableReason
         self.perform = perform
     }
+
+    /// What the bar compares to tell a changed action set from the same one:
+    /// the words and the reason (a "+" that becomes available is a change).
+    var signature: String { help + "\u{1F}" + (unavailableReason ?? "") }
 
     static func back(_ perform: @escaping () -> Void) -> HeaderAction {
         HeaderAction(kind: .back, perform: perform)
@@ -70,10 +83,21 @@ struct HeaderAction {
         HeaderAction(kind: .cameraSwitch, perform: perform)
     }
 
+    /// An app window's "+" from its app's New item (WIN-25, WIN-27): "New
+    /// <App> Window (⌘N)", dimmed with the item's own sentence while the app
+    /// opens one window, is at the cap or still has a window opening. An item
+    /// with no app to name (the app list has not arrived) is dimmed too.
+    static func newWindow(_ item: NewWindowItem, perform: @escaping () -> Void) -> HeaderAction {
+        HeaderAction(kind: .newWindow, help: "\(item.title) (⌘N)",
+                     unavailableReason: item.enabled ? nil : (item.help ?? ""),
+                     perform: perform)
+    }
+
     var group: HeaderActionGroup {
         switch kind {
         case .back, .home, .recents: return .navigation
         case .cameraSwitch: return .camera
+        case .newWindow: return .custom("newwindow")
         case .liveText: return .custom("livetext")
         case .custom: return .custom(help)
         }
@@ -87,6 +111,7 @@ struct HeaderAction {
         case .custom: return "Connect your phone to turn off its screen."
         case .liveText: return ""
         case .cameraSwitch: return "Connect your phone to switch cameras."
+        case .newWindow: return "Connect your phone to open another window."
         }
     }
 }
@@ -109,6 +134,20 @@ enum HeaderActionPolicy {
     /// frozen with the buttons.
     static func allowsPhoneShortcut(frozen: Bool, offline: Bool = false) -> Bool {
         !frozen && !offline
+    }
+
+    /// One button's enablement and the sentence its tooltip and help tag say
+    /// while dimmed: the link's reason first (nothing can be sent), then the
+    /// action's own (the New item's, WIN-27), which stays true under a frozen
+    /// picture too. A frozen button with no reason of its own says its help.
+    static func state(_ action: HeaderAction, frozen: Bool,
+                      offline: Bool) -> (enabled: Bool, reason: String?) {
+        let allowed = isEnabled(action.kind, frozen: frozen, offline: offline)
+        if !allowed, offline { return (false, action.offlineReason) }
+        if let own = action.unavailableReason, action.kind != .liveText {
+            return (false, own.isEmpty ? nil : own)
+        }
+        return (allowed, nil)
     }
 }
 
@@ -133,6 +172,7 @@ enum HeaderBar {
         case .recents: return "rectangle.stack"
         case .liveText: return "text.viewfinder"
         case .cameraSwitch: return "arrow.triangle.2.circlepath.camera"
+        case .newWindow: return "plus.rectangle.on.rectangle"
         case .custom: return nil
         }
     }
@@ -144,6 +184,7 @@ enum HeaderBar {
         case .recents: return "Recents"
         case .liveText: return "Live Text"
         case .cameraSwitch: return "Switch Camera"
+        case .newWindow: return "New Window (⌘N)"
         case .custom: return ""
         }
     }
@@ -215,6 +256,13 @@ enum HeaderBar {
         let lightsEnd = BarGeometry.lightInset + 2 * BarGeometry.lightSpacing + BarGeometry.lightSide
         let width = row(actions, rightEdge: 0)?.width ?? liveTextSide
         return lightsEnd + barGap + width + rightInset
+    }
+
+    /// A stream window's minimum size: the stream's own floor in its style,
+    /// widened to the bar's minimum width when its controls need more room
+    /// (WIN-22). The height is the floor's.
+    static func minimumWindowSize(floor: NSSize, actions: [HeaderAction]) -> NSSize {
+        NSSize(width: max(floor.width, minimumWidth(for: actions)), height: floor.height)
     }
 
     /// The capsule's material: a light, almost opaque fill in light
@@ -432,7 +480,8 @@ final class HeaderBarView: NSView {
     /// The actions changed (a window kind's own set), or the mode did: rebuild
     /// the capsules and dim the frozen kinds. One place decides: the policy.
     func setActions(_ actions: [HeaderAction], liveTextActive: Bool) {
-        guard actions.map(\.help) != self.actions.map(\.help) || liveTextActive != self.liveTextActive else {
+        guard actions.map(\.signature) != self.actions.map(\.signature)
+                || liveTextActive != self.liveTextActive else {
             applyEnabled()
             return
         }
@@ -471,10 +520,10 @@ final class HeaderBarView: NSView {
 
     private func applyEnabled() {
         for button in buttons {
-            button.isEnabled = HeaderActionPolicy.isEnabled(button.action.kind,
-                                                            frozen: frozen || liveTextActive,
-                                                            offline: offline)
-            button.disabledReason = !button.isEnabled && offline ? button.action.offlineReason : nil
+            let state = HeaderActionPolicy.state(button.action, frozen: frozen || liveTextActive,
+                                                 offline: offline)
+            button.isEnabled = state.enabled
+            button.disabledReason = state.reason
         }
         applyFocus()
     }

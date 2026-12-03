@@ -97,7 +97,12 @@ work is disabled, never hidden.
    screen is macOS's own View item (**Enter Full Screen** / **Exit Full Screen**, fn‑F, ⌃⌘F or the green light); the stream fills the
    screen and looks the same in every style: the window's own title bar, the system's, comes down with the menu bar when the pointer
    reaches the top edge, with the traffic lights and the window's title and nothing of ours. **Hide Controls** and its items are
-   disabled outside Immersive. The stream's own edges resize the window. The trackpad works like a touch screen: a two-finger scroll is a finger dragging
+   disabled outside Immersive. Our controls at the bar's right end are **Back** (one Android Back for that window, as ⌘[),
+   on an app window **New <App> Window** (`plus.rectangle.on.rectangle`, help "New <App> Window (⌘N)"; dimmed with the New item's own
+   sentence when the app opens one window, is at the phone's limit or still has a window opening), then **Live Text**; a frozen picture
+   or a phone that is away dims them, and they hide with the bar in full screen and under a cover. ⌘+ / ⌘− / ⌘0 and View ▸ Density
+   answer on the window with a glass pill, **Density 125 %**, for 1.5 s — also at 75 % and 150 %, where the key cannot go further — and
+   never on the Phone Mirror. The stream's own edges resize the window. The trackpad works like a touch screen: a two-finger scroll is a finger dragging
    (Android's own scrolling, overscroll and fling), a pinch or rotate is two fingers around the pointer, the mouse wheel stays a wheel, the mouse's side
    **Back** button (button 3) sends Android Back to that window once per press — never repeated while held, nothing on release, and never a touch —
    while **Forward** (button 4) does nothing for now, and three or more
@@ -370,7 +375,7 @@ Every keyboard shortcut the app defines (CONV-MAC-06). The first cell of each ro
 | ⇧⌘N | Add Phone… | File |
 | ⌘K | Find Apps | View |
 | ⌥⌘F | Cycle the window style (Framed → Compact → Immersive) | View |
-| ⌃Tab | Move the keyboard into the Phone Mirror's bar; ←/→, Tab, Return and Esc act there | Phone Mirror |
+| ⌃Tab | Move the keyboard into a stream window's bar (the Phone Mirror's, an app window's Back and New Window); ←/→, Tab, Return and Esc act there | Stream windows |
 | ⇧⌘T | Live Text | View |
 | ⌘+ | Larger: the Deck's icon size, or the window's density | View, Deck |
 | ⌘− | Smaller: the Deck's icon size, or the window's density | View, Deck |
@@ -389,3 +394,7 @@ Every keyboard shortcut the app defines (CONV-MAC-06). The first cell of each ro
 | ⌘Q | Quit Contigua | Icon menu, app menu |
 | ↩ | Default button: Find my phone, Try again | Deck, pairing sheets |
 | ⎋ | Cancel button: Cancel, Done | Pairing sheets |
+
+In a stream window every other ⌘ or ⌃ chord goes to the menu bar first; one that no item takes reaches the phone's app as a Ctrl chord
+(⌘T and ⌃T are both Ctrl+T, ⇧ is kept), so the app's own shortcuts work (WIN-15, MENU-15). The table's chords keep their meaning
+there (⌘[ is Back; ⌘A, ⌘C, ⌘F, ⌘X, ⌘Z and ⌘V stay the phone's edit keys), and every ⌥ chord, every ⌃⌘ chord and ⌃Tab stay on the Mac.

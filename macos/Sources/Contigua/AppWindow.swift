@@ -65,8 +65,26 @@ final class AppWindowController: StreamWindowController {
         appLabel = label
         super.init(stream: stream, contentSize: Self.defaultContentSize, manager: manager,
                    styleKey: WindowStyleStore.key(forPackage: pkg))
-        window?.minSize = style.windowSize(stream: NSSize(width: 320, height: 240))
+        window?.minSize = minimumWindowSize()
         retitle()
+    }
+
+    /// Back beside Live Text, then the "+" that opens one more window of this
+    /// app (WIN-22, WIN-25): the File item's own state, so a single-window
+    /// app, the cap and an opening window dim it with the item's sentence
+    /// (WIN-27). Both hide with the bar in full screen and under the cover.
+    override func headerActions() -> [HeaderAction] {
+        [backAction(),
+         .newWindow(manager.newWindowItem(for: pkg, deviceId: deviceId)) { [weak self] in
+             self?.openAnotherWindow()
+         }]
+    }
+
+    /// The "+": the same call File ▸ New <App> Window makes, for this
+    /// window's app on this window's phone; the item's rule decides, so a
+    /// disabled "+" can send nothing (WIN-27).
+    func openAnotherWindow() {
+        manager.openAdditional(pkg: pkg, deviceId: deviceId)
     }
 
     @available(*, unavailable)

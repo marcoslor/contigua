@@ -288,7 +288,7 @@ final class StreamChromeWindowTests: XCTestCase {
         let state = try String(contentsOf: file, encoding: .utf8)
         XCTAssertNotNil(state.range(of: #" video=\d+,\d+,\d+,\d+\n$"#, options: .regularExpression),
                         "the picture rect is reported")
-        XCTAssertEqual(withoutVideo(state), "style=compact lights=shown pill=hidden title_visible=no lights_managed=appkit fullscreen=no clicks=0 touches=\(manager.showTouches ? "on" : "off") dot_count=0 collection=0 collection_none=0 can_fullscreen=1 screen=on overlay=0 secure=0 panel_off=0 panel_pill=0 panel_pill_failed=0 panel_click_at=0 panel_glyph_at=0 panel_requests=0 stall=0 stall_overlay=0 stall_icon=0 stills=0 paused=0 expecting=0 opening=0 frame_age_ms=-1 drop_pill=hidden drop_hint=hidden drop_refusal=none paste_pill=hidden paste_button=0 loading=0 cover_phase=0 cover_buttons=none cover_visible=1 bar_offline=0 bar_enabled=none bar_focus=none bar_title=1 bar_title_rect=X key=0 responder_video=1 frame=\(frame) video_gap=0\n")
+        XCTAssertEqual(withoutVideo(state), "style=compact lights=shown pill=hidden title_visible=no lights_managed=appkit fullscreen=no clicks=0 touches=\(manager.showTouches ? "on" : "off") dot_count=0 collection=0 collection_none=0 can_fullscreen=1 screen=on overlay=0 secure=0 panel_off=0 panel_pill=0 panel_pill_failed=0 panel_click_at=0 panel_glyph_at=0 panel_requests=0 stall=0 stall_overlay=0 stall_icon=0 stills=0 paused=0 expecting=0 opening=0 frame_age_ms=-1 drop_pill=hidden drop_hint=hidden drop_refusal=none paste_pill=hidden paste_button=0 loading=0 cover_phase=0 cover_buttons=none cover_visible=1 bar_offline=0 bar_enabled=back bar_focus=none bar_title=1 bar_title_rect=X key=0 responder_video=1 frame=\(frame) video_gap=0\n")
     }
 
     func testCloseAndMinimiseWork() throws {
@@ -384,8 +384,11 @@ final class StreamChromeWindowTests: XCTestCase {
         XCTAssertEqual(phone.videoView.frame.size, stream)
         XCTAssertEqual(phone.chrome.actionCount, 4,
                        "back, home, recents and Turn Off Phone Screen on the phone window's bar only")
-        XCTAssertEqual(AppWindowController(stream: 2, pkg: "a", activity: nil, label: "A", manager: manager)
-            .chrome.actionCount, 0)
+        // [WIN-22] [WIN-27] An app window's bar holds Back and its "+", never
+        // Home, Recents or the panel control.
+        let app = AppWindowController(stream: 2, pkg: "a", activity: nil, label: "A", manager: manager)
+        defer { app.window?.close() }
+        XCTAssertEqual(app.chrome.actionsForTesting.map(\.kind), [.back, .newWindow])
     }
 
     /// The opening cover is a frozen mode: no input to the phone until the

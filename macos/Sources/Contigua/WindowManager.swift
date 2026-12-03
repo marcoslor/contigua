@@ -193,12 +193,14 @@ final class WindowManager {
     private func publishLinkPhase() {
         guard linkPhase != linkClock.phase else { return }
         linkPhase = linkClock.phase
+        refreshNewWindowActions()
         onChange?()
     }
 
     /// `state.maxWindows`: the phone's cap, 4 when it sends none (WIN-32).
     func setMaxWindows(_ value: Int?) {
         maxWindows = max(1, value ?? Self.defaultMaxWindows)
+        refreshNewWindowActions()
         onChange?()
     }
 
@@ -357,6 +359,8 @@ final class WindowManager {
         guard let controller = NSApp.keyWindow?.windowController as? StreamWindowController,
               let pkg = controller.densityPackage else { return }
         setDensity(value, forPackage: pkg)
+        // The pick is answered on the window like a key press (WIN-10).
+        controller.showDensityPill()
     }
 
     /// View ▸ Density ▸ Larger / Smaller: one ⌘+/⌘− step on the key stream
@@ -821,6 +825,18 @@ final class WindowManager {
         for app in appWindows() { app.retitle() }
         for controller in allControllers() where !(controller is AppWindowController) {
             controller.retitle()
+        }
+        // Every path that changes the window set or the app list retitles;
+        // the "+" on each app window follows the same changes (WIN-27).
+        refreshNewWindowActions()
+    }
+
+    /// Each app window's "+" from its app's New item (WIN-25, WIN-27): the
+    /// window set, the app list, the cap, the link and an opening window all
+    /// change it. A window whose actions did not change keeps its bar.
+    func refreshNewWindowActions() {
+        for controller in allControllers() where controller is AppWindowController {
+            controller.refreshHeaderActions()
         }
     }
 
