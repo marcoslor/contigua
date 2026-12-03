@@ -1685,7 +1685,9 @@ for it.
      centre as 0..1 of the display's input space (the same coordinates TOUCH and the MCP
      `tap` tool take), and the states that are true: `click`, `edit`, `scroll`, `check`
      (true **or** false, only when the node is checkable), `sel`, `focus` (only in the
-     active layer, item 9), `disabled`, `pwd`.
+     active layer, item 9), `disabled`, `pwd`, and `clipped` when the display, a
+     scrollable ancestor or the platform clipped the node's box (its `box` is already the clipped part, so
+     a reader knows only part of it is shown, item 9).
    - A node whose box does not intersect the display — or the visible viewport of a
      scrollable ancestor that holds it, which clips its descendants as the display does —
      that is not visible to the user, or whose visible part is under 8×8 px is `off`.
@@ -1839,6 +1841,14 @@ for it.
    - **`hint`, `hintText`.** A row whose node `isShowingHintText` carries `hint: true` and
      the hint's words as `hintText` (its text when the node reports no hint), and no `text`;
      a field holding content carries `text` and neither hint key.
+   - **`clipped`.** `true` on a visible row whose own `box` is strictly clipped by the
+     display or by the visible viewport of a scrollable ancestor that holds it — its `box`
+     in this reply is smaller than the node's own bounds (MCP-116). The platform cuts a
+     node's screen bounds to its parents before the phone reads them, so the phone also
+     marks a row whose screen bounds are narrower or shorter than the view's own drawn size
+     (its bounds in its parent): a row half out of a list arrives already cut. Absent when the node is
+     wholly inside that box, and on an `off` row, which is out of the reply or already
+     marked `off` on an `offscreen` read.
    - **`active` on a layer; `focus`.** Exactly the layer with input focus
      (`AccessibilityWindowInfo.isFocused`) carries `active: true`, and none when no layer has
      it; a layer carries no `focused`. `focus` is sent only on the row of the node with input

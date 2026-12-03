@@ -617,6 +617,30 @@ final class MCPToolHostTests: XCTestCase {
         XCTAssertNotNil(frame["seq"] as? Int)
     }
 
+    /// [MCP-116] A `root` the fresh read does not name is `stale_ref`: the
+    /// sentence names the ref, the window and the snapshot, and nothing is
+    /// pressed.
+    @MainActor
+    func testARootTheReadDoesNotNameIsStale_MCP116() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let window = try await fixture.liveWindow()
+        fixture.treeNodes = [
+            ["i": 0, "k": 2, "role": "Button", "text": "Continue", "click": true,
+             "box": [100, 1400, 980, 1600], "at": [0.5, 0.64]],
+        ]
+        let id = Int(window.stream)
+        let (answer, _) = await fixture.call("ui_tree", ["window": id, "root": "e99"])
+        XCTAssertEqual(answer["isError"] as? Bool, true, "\(answer)")
+        let failure = try XCTUnwrap(error(answer))
+        XCTAssertEqual(failure["code"] as? String, "stale_ref")
+        let snapshot = try XCTUnwrap(fixture.controller.uiTreeLatestSnapshot(stream: window.stream))
+        XCTAssertEqual(failure["snapshot"] as? Int, snapshot)
+        XCTAssertEqual(failure["message"] as? String,
+                       "e99 is not in window \(id)'s latest tree (snapshot \(snapshot)): root must name a row from this read. Call ui_tree and use a ref from it.")
+        XCTAssertEqual(fixture.touches, 0, "a refused root pressed something")
+    }
+
     /// [MCP-61] An offline phone fails `screenshot` with `phone_offline` before
     /// its ref is judged: a ref the window's tree never named is not `stale_ref`.
     @MainActor

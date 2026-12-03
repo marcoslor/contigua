@@ -69,6 +69,9 @@ public struct UITree: Equatable {
         public var hintText: String? = nil
         /// A scrollable's left-out rows `[before, after]` (MCP-106).
         public var hidden: [Int]? = nil
+        /// The display or a scrollable ancestor clips the node, so only part of
+        /// it is on screen (MCP-116).
+        public var clipped: Bool = false
 
         /// One row, from a wire reply or from a tree already encoded as an
         /// answer (`encoded()`): a row has one parser (MCP-74, MCP-75).
@@ -114,7 +117,8 @@ public struct UITree: Equatable {
                         covered: covered,
                         hint: raw["hint"] as? Bool ?? false,
                         hintText: raw["hintText"] as? String,
-                        hidden: Self.integers(raw["hidden"]).flatMap { $0.count == 2 ? $0 : nil })
+                        hidden: Self.integers(raw["hidden"]).flatMap { $0.count == 2 ? $0 : nil },
+                        clipped: raw["clipped"] as? Bool ?? false)
         }
 
         /// An array of numbers as integers: JSON arrives as `NSNumber`, a tree
@@ -313,6 +317,8 @@ public struct UITree: Equatable {
                 let hint: Bool?
                 let hintText: String?
                 let hidden: [Int]?
+                /// MCP-116: the display or a scrollable clips the node.
+                let clipped: Bool?
             }
 
             let window: Int
@@ -362,7 +368,8 @@ public struct UITree: Equatable {
                          covered: node.covered,
                          hint: node.hint ? true : nil,
                          hintText: node.hintText,
-                         hidden: node.hidden)
+                         hidden: node.hidden,
+                         clipped: node.clipped ? true : nil)
             },
             note: note,
             loading: loading ? true : nil,

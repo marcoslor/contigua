@@ -8,6 +8,7 @@ showing its hint, and a list with three rows on screen and five below it.
 Run it through driver.py (`--suite read`).
 """
 
+import json
 import time
 
 from common import MCP, events, report
@@ -89,6 +90,57 @@ def suite(args):
         answer = none.get("structuredContent") or {}
         report(not none.get("isError") and answer.get("nodes") == [] and answer.get("matched") == 0,
                "[MCP-75] MCP ui_tree {find} with no match answers nodes [] and matched 0, not an error")
+
+        # [MCP-116] root keeps one subtree, in the tree, the text view and find;
+        # a root the read does not name is stale, and one that is no key is an
+        # argument error.
+        listing_ref = listing.get("ref")
+        scoped = client.text("ui_tree", {"window": window, "root": listing_ref})
+        scoped_refs = [n.get("ref") for n in scoped.get("nodes") or []]
+        report(scoped_refs == [listing_ref, "e12", "e13", "e14"],
+               "[MCP-116] MCP ui_tree {root} keeps the list and its rows only (%s)" % scoped_refs)
+        scoped_view = client.text("ui_tree", {"window": window, "root": listing_ref, "format": "text"})
+        scoped_lines = (scoped_view.get("text") or "").split("\n")
+        report(len(scoped_lines) == 4 and scoped_lines[1] == "Row 1 [e12 TextView]"
+               and not any("Continue" in line for line in scoped_lines),
+               "[MCP-116] MCP ui_tree {root, format: text} reads the subtree only (%s)" % scoped_lines)
+        inside = client.text("ui_tree", {"window": window, "root": listing_ref, "find": "row 3"})
+        # find reads the off-screen rows too (MCP-106), so the subtree's total
+        # is its on-screen 4 rows plus the list's hidden ones.
+        subtree_total = 4 + hidden[0] + hidden[1]
+        report([n.get("ref") for n in inside.get("nodes") or []] == ["e14"]
+               and inside.get("matched") == 1 and inside.get("total") == subtree_total,
+               "[MCP-116] MCP ui_tree {root, find} searches only the subtree and counts it")
+        outside = client.text("ui_tree", {"window": window, "root": listing_ref, "find": "continue"})
+        report(outside.get("nodes") == [] and outside.get("matched") == 0
+               and outside.get("total") == subtree_total,
+               "[MCP-116] MCP ui_tree {root, find} never reaches a row outside the subtree")
+        missing_root = client.tool("ui_tree", {"window": window, "root": "e999"})
+        failure = json.loads(((missing_root.get("content") or [{}])[0].get("text")) or "{}").get("error") or {}
+        report(missing_root.get("isError") and failure.get("code") == "stale_ref"
+               and "e999" in (failure.get("message") or "")
+               and "window %d" % window in (failure.get("message") or "")
+               and "snapshot" in (failure.get("message") or ""),
+               "[MCP-116] MCP ui_tree {root} on a ref the read does not name fails stale_ref")
+        try:
+            client.text("ui_tree", {"window": window, "root": "s1e5"})
+            report(False, "MCP ui_tree by a root that is no key must fail")
+        except RuntimeError as error:
+            report("-32602" in str(error) and "root must look like e12" in str(error),
+                   "[MCP-116] MCP ui_tree {root} that is no key fails -32602")
+
+        # [MCP-116] A partly clipped row says clipped; a whole one does not, and
+        # the text view prints the state.
+        mode(args, "clipped-tree")
+        marked = client.text("ui_tree", {"window": window})
+        marked_view = client.text("ui_tree", {"window": window, "format": "text"})
+        mode(args)
+        clipped = [n for n in marked.get("nodes") or [] if n.get("clipped")]
+        whole = by_text(marked, "Continue") or {}
+        report(len(clipped) == 1 and clipped[0].get("text") == "Clipped row"
+               and not whole.get("clipped")
+               and "Clipped row [e40 TextView clipped]" in (marked_view.get("text") or "").split("\n"),
+               "[MCP-116] MCP ui_tree marks a partly clipped row clipped, and the text view says so")
 
         # [MCP-82] observe: "text" answers the text view in place of the tree.
         waited = client.text("wait", {"window": window, "ms": 50, "observe": "text"})

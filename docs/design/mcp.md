@@ -135,7 +135,7 @@ that names the next step. Extra fields depend on the code:
 | `phone_offline` | the phone in use is connecting, reconnecting or offline; nothing was sent or queued | <phone> is not connected. Wait until phone_status says connected, then try again. | — |
 | `no_window` | the window is not open | No window <id>. Call list_windows to see what is open. — or, when it closed recently: Window <id> closed <n> s ago: <reason sentence>. Call list_windows to see what is open. | `window`, `closed` when it closed recently (MCP-53) |
 | `not_ready` | the window is `opening` or `stalled` (also `open_app` with `newWindow` while the app's window is still opening, naming that window), or the app list has not arrived | Window <id> is <opening \| stalled>: it takes no input until its picture is live. Call list_windows, or try again in a moment. — or, for `open_app` naming a window that is still opening: Window <id> is still opening. Call wait on it, then try again. — or: The phone's app list has not arrived yet; try again in a few seconds. — or, for `ui_tree` on a display with nothing to read yet: Window <id> has nothing on screen to read yet: its app may still be opening. Try again in a moment. | `window`, `state` |
-| `stale_ref` | `tap`: the ref's element is gone or not visible, or now reads differently from the label this client was given (#188), or the window has had no tree read; `screenshot`: the ref is not in the window's latest tree | gone or not visible: <ref> is no longer on window <id>: the screen changed after its latest tree (snapshot <m>). Call ui_tree and use a ref from it. — relabelled: <ref> now reads "<now>", not "<expect>". Call ui_tree and use the ref it gives. — no read since the window opened or the phone reconnected: <ref> names nothing: this window has had no tree read since it opened or since the phone reconnected. Call ui_tree first. — `screenshot` only: <ref> is not in the window's latest tree (s<m>). Use a ref from that tree, or call ui_tree again. | `window`, `ref`, `snapshot` (the latest) when there is one, `now` when relabelled |
+| `stale_ref` | `tap`: the ref's element is gone or not visible, or now reads differently from the label this client was given (#188), or the window has had no tree read; `screenshot`: the ref is not in the window's latest tree; `ui_tree`: `root` is not in the fresh read (MCP-116) | gone or not visible: <ref> is no longer on window <id>: the screen changed after its latest tree (snapshot <m>). Call ui_tree and use a ref from it. — relabelled: <ref> now reads "<now>", not "<expect>". Call ui_tree and use the ref it gives. — no read since the window opened or the phone reconnected: <ref> names nothing: this window has had no tree read since it opened or since the phone reconnected. Call ui_tree first. — `screenshot` only: <ref> is not in the window's latest tree (s<m>). Use a ref from that tree, or call ui_tree again. — `ui_tree`'s `root`: <ref> is not in window <id>'s latest tree (snapshot <m>): root must name a row from this read. Call ui_tree and use a ref from it. | `window`, `ref`, `snapshot` (the latest) when there is one, `now` when relabelled |
 | `off_screen` | the ref's node is off the display (MCP-106) | <ref> is off screen: scroll it into view and read the tree again. | `window`, `ref`, `snapshot` (the latest) when there is one |
 | `covered` | the ref's element is under another one at the press (MCP-89) | <ref> is covered by <cover ref \| another window>, so nothing was pressed. Close or move what covers it, then call ui_tree. | `window`, `ref`, `snapshot`, `coveredBy` (a ref or `"window"`) |
 | `no_field` | `type_text` needs a focused field and none has input focus (MCP-109) | Window <id> has no focused text field. Tap the field first. | `window` |
@@ -209,7 +209,7 @@ window) or `"window"` (MCP-100, "A window an agent opens" below).
 | `list_windows` | — | Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs. |
 | `close_window` | `window`, `force`? | Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened needs force: true. |
 | `screenshot` | `window`, `ref`?, `wait`?, `ocr`?, `grid`? | A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px. A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. ocr: true reads the picture's text on this Mac and answers every line in ocr with its box and at, a tap point in 0..1 of the window; grid: true draws a labelled 0.1-step grid on the returned picture, in the same 0..1 space tap takes. |
-| `ui_tree` | `window`, `wait`? (default `"none"`), `format`? (`"tree"`/`"text"`), `find`? | What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. format: "text" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window. |
+| `ui_tree` | `window`, `wait`? (default `"none"`), `format`? (`"tree"`/`"text"`), `find`?, `root`? | What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A node only partly on screen says clipped: true. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. root keeps only that element's subtree: it and every node under it, in reading order. format: "text" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window. |
 | `wait` | `window`, one of `ms` (1–30000), `text` (+ `gone`?), `id` (+ `gone`?), `any` (1–16 of `{text?}` or `{id?}`, each (+ `gone`?)), or `settle: true`; `timeoutMs`? (≤ 30000, default 10000), `observe`? | Wait on a window: for ms milliseconds, until text or a view id appears on it (with gone: true, until it disappears), until any of several conditions (any) is met, or with settle: true until it stops changing and nothing on it is loading, at most timeoutMs; if timeoutMs ends first, reason says whether it was still loading. Use this instead of sleeping or re-reading the tree as a clock. |
 | `tap` | `window`, `ref` or `x`+`y`, `holdMs`? (1–3000), `wait`?, `observe`? | Tap an element by its ref from ui_tree (preferred), or a point x, y (0..1 of the window); holdMs makes it a long press. A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. A ref whose element is off screen or covered is refused too, and nothing is pressed. The answer names what was pressed (its role and label). By default the call waits for the screen to settle and returns the new tree. |
 | `swipe` | `window`, `direction` (+ `ref`?) or `x1`,`y1`,`x2`,`y2`; `ms`? (1–2000, default 300), `wait`?, `observe`? | Swipe in a window. direction is the way the finger moves (swipe up to see what is further down), through the centre of ref's element or of the window; or give the points x1,y1 to x2,y2. By default the call waits for the screen to settle and returns the new tree. |
@@ -306,8 +306,9 @@ open with no first frame at the 10 s bound answers `state: "opening"`,
 Rows are WIN-79's (`i`, `ref`, `p`, `l`, `role`, `text`,
 `desc`, `id`, `box`, `at`, `off`, `click`, `edit`, `scroll`, `check`, `sel`,
 `focus`, `disabled`, `pwd`), plus `heading` and `covered` (MCP-72, MCP-73),
-`loading` (MCP-103), `hint` and `hintText` (MCP-104) and a scrollable's
-`hidden: [before, after]` (MCP-106). `size` is the pixel space of `box`; `at` is
+`loading` (MCP-103), `hint` and `hintText` (MCP-104), a scrollable's
+`hidden: [before, after]` (MCP-106) and `clipped: true` on a node the display,
+a scrollable or the platform clips (MCP-116). `size` is the pixel space of `box`; `at` is
 TOUCH's 0..1 input space. A layer is one of the display's Android windows;
 `active` marks the one with input focus, and `focus` is only ever on a node of
 that layer (MCP-105). `omitted` counts the off-screen nodes left out;
@@ -319,6 +320,18 @@ answer adds `"matched": 1, "total": 87`:
 
 A ref is `e<k>`, the phone's key for the node (MCP-71): it works for as long as
 the node is on screen, across reads, and the phone resolves it at the press.
+A node only partly on screen carries `clipped: true` (MCP-116).
+
+With `root` (a ref, MCP-116), `nodes` holds only that node and the rows under
+it, in reading order, for `format: "tree"` and `format: "text"` alike; with
+`find` too, the search, `matched` and `total` cover only that subtree, while
+`in` may name the scrollable above it that holds an off-screen match. The rest
+of the answer — `snapshot`, `size`, `layers`, `omitted` — is the read's. A
+`root` the fresh read does not name fails `stale_ref`
+(`e12 is not in window 3's latest tree (snapshot 6): root must name a row from
+this read. Call ui_tree and use a ref from it.`), and one that is not `e` and
+digits, or names more than 2147483647, fails `-32602` (`root must look like
+e12: use a ref from ui_tree`).
 
 `format: "text"`:
 
@@ -327,6 +340,10 @@ the node is on screen, across reads, and the phone resolves it at the press.
  "format": "text",
  "text": "# Ada Lovelace\nSearch Wikipedia (hint) [e7 EditText edit focus]\n[e20 RecyclerView scroll, 0 before, 41 after]\nRead more [e9 Button, covered by e31]"}
 ```
+
+A clipped row says so among its bracket's states, before `off` (which a
+clipped row never is), and is bracketed even when it neither acts nor is off:
+`[e12 Button clipped]`.
 
 ### `screenshot` (MCP-60…64)
 

@@ -49,6 +49,7 @@ class UiTreeTest {
         visibleToUser: Boolean = true,
         hasRange: Boolean = true,
         sized: Boolean = !box.empty,
+        own: IntSize? = null,
     ): UiTree.Node = UiTree.Node(
         role = role,
         text = text,
@@ -68,6 +69,7 @@ class UiTreeTest {
         hasRange = hasRange,
         children = children,
         sized = sized,
+        own = own,
     )
 
     @Test
@@ -569,6 +571,47 @@ class UiTreeTest {
         assertEquals("milk", milk["text"])
         assertFalse(milk.containsKey("hint"))
         assertFalse(milk.containsKey("hintText"))
+    }
+
+    /**
+     * MCP-116: a visible node the display or its scrollable's viewport clips is
+     * marked `clipped: true`, so a sliver never reads as the whole control; a
+     * node wholly on screen omits it, and an `off` node never carries it.
+     */
+    @Test
+    fun testAPartiallyClippedNodeSaysSo_MCP116() {
+        // Half off the display's left edge.
+        val edge = node(role = "android.widget.Button", text = "Edge", clickable = true,
+            box = UiTree.Box(-50, 100, 200, 300))
+        // Wholly inside the display and inside nothing else, its box its whole size.
+        val inside = node(role = "android.widget.Button", text = "Inside", clickable = true,
+            box = UiTree.Box(100, 400, 200, 500), own = IntSize(100, 100))
+        // A real phone cuts the box to the list before the walk reads it: a
+        // 156-pixel row at the list's bottom edge arrives 56 high, inside every
+        // bound, and is still clipped (the emulator's Settings list, 2026-12-04).
+        val cut = node(role = "android.widget.LinearLayout", text = "Cut", clickable = true,
+            box = UiTree.Box(0, 1_141, 590, 1_197), own = IntSize(590, 156))
+        // A card scrolled halfway out of its list's top.
+        val card = node(role = "android.view.View", text = "Card 1", clickable = true,
+            box = UiTree.Box(0, 72, 590, 224))
+        // Wholly below the display: left out, or `off` on an `offscreen` read.
+        val away = node(role = "android.widget.TextView", text = "Below",
+            box = UiTree.Box(0, 2_100, 1_000, 2_200))
+        val list = node(role = "androidx.recyclerview.widget.RecyclerView", scrollable = true,
+            box = UiTree.Box(0, 208, 590, 1_197), children = listOf(card, cut))
+
+        val rows = nodes(reply(listOf(layer(edge, inside, list, away))))
+        assertEquals(true, rows.single { it["text"] == "Edge" }["clipped"])
+        assertFalse(rows.single { it["text"] == "Inside" }.containsKey("clipped"))
+        assertEquals(true, rows.single { it["text"] == "Card 1" }["clipped"])
+        assertEquals(true, rows.single { it["text"] == "Cut" }["clipped"])
+        assertNull(rows.singleOrNull { it["text"] == "Below" })
+
+        // The off row is not `clipped` when an `offscreen` read sends it.
+        val all = nodes(reply(listOf(layer(edge, inside, list, away)), offscreen = true))
+        val off = all.single { it["text"] == "Below" }
+        assertEquals(true, off["off"])
+        assertFalse(off.containsKey("clipped"))
     }
 
     @Test

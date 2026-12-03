@@ -222,6 +222,17 @@ extension MCPToolError {
         }
     }
 
+    /// MCP-116: `ui_tree`'s `root` names no row in the fresh read. The screen
+    /// changed, so the ref is stale: name it, the window and the read.
+    public static func rootMissing(ref: String, window id: Int, snapshot: Int?) -> MCPToolError {
+        var fields: [String: Any] = ["window": id, "ref": ref]
+        if let snapshot { fields["snapshot"] = snapshot }
+        let read = snapshot.map { " (snapshot \($0))" } ?? ""
+        return MCPToolError(.staleRef,
+                            "\(ref) is not in window \(id)'s latest tree\(read): root must name a row from this read. Call ui_tree and use a ref from it.",
+                            fields)
+    }
+
     public static func tapRefusal(_ resolution: UITreeResolution, ref: String, window id: Int) -> MCPToolError? {
         switch resolution {
         case .placed(_, let placed):
