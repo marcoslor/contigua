@@ -459,6 +459,22 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut(KeyEquivalent("`"), modifiers: [.command])
             .disabled(!menu.nextWindowEnabled)
+            // Window ▸ Keep on Top ⌥⌘T (MENU-19, WIN-81): the key stream
+            // window floats above the Mac's other windows, remembered for its
+            // app or the Phone Mirror. Checked from the key stream window and
+            // disabled with the Deck, Settings or a sheet key; MenuMarks
+            // writes both when the menu opens. The pick toggles the window's
+            // own value, never this snapshot's. The help tag says what it
+            // cannot do: a full-screen Space covers it, and it pauses hidden.
+            Toggle(isOn: Binding(
+                get: { menu.keepOnTop },
+                set: { _ in controller.windows.toggleKeyWindowKeepOnTop() })) {
+                Label(KeepOnTopCopy.title, systemImage: "pin")
+            }
+            .keyboardShortcut("t", modifiers: [.command, .option])
+            .disabled(!menu.hasStream)
+            .help(KeepOnTopCopy.help)
+            .accessibilityHint(KeepOnTopCopy.help)
         }
         // Help has no help book and the app has no public issue tracker, so its
         // one item is Export Diagnostics… (MENU-1, SET-WIN-11), the app's only

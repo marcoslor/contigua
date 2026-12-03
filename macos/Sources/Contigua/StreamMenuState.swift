@@ -25,11 +25,13 @@ struct StreamMenuValues: Equatable {
     var panelOff = false
     var densityPackage: String?
     var densityOverride: Double?
+    /// Window ▸ Keep on Top: the window's own choice (WIN-81, MENU-19).
+    var keepOnTop = false
 
     init(stream: UInt32, style: WindowStyle = .standard, liveText: Bool = false,
          frozen: Bool = false, phoneOffline: Bool = false, phoneWindow: Bool = false,
          panelOff: Bool = false, densityPackage: String? = nil,
-         densityOverride: Double? = nil) {
+         densityOverride: Double? = nil, keepOnTop: Bool = false) {
         self.stream = stream
         self.style = style
         self.liveText = liveText
@@ -39,6 +41,7 @@ struct StreamMenuValues: Equatable {
         self.panelOff = panelOff
         self.densityPackage = densityPackage
         self.densityOverride = densityOverride
+        self.keepOnTop = keepOnTop
     }
 }
 
@@ -172,6 +175,7 @@ final class StreamMenuState {
     var panelOff: Bool { machine.values?.panelOff ?? false }
     var densityPackage: String? { machine.values?.densityPackage }
     var densityOverride: Double? { machine.values?.densityOverride }
+    var keepOnTop: Bool { machine.values?.keepOnTop ?? false }
 
     // MARK: Driving the machine
 

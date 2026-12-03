@@ -27,6 +27,9 @@ final class AppWindowController: StreamWindowController {
     /// This window's style is remembered for the app it shows.
     override var styleKey: String? { WindowStyleStore.key(forPackage: pkg) }
 
+    /// And its Keep on Top (WIN-81).
+    override var keepOnTopKey: String? { KeepOnTopStore.key(forPackage: pkg) }
+
     /// So is its density override.
     override var densityPackage: String? { pkg }
 

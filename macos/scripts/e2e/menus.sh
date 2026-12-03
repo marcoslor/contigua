@@ -28,7 +28,7 @@ import json, re, sys
 APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Show Touches",
              "Live Text", "Framed", "Compact", "Immersive", "Hide Controls", "Density",
              "Turn Off Phone Screen", "Do Not Disturb", "Ring Phone", "Install APK…",
-             "Back", "Home", "Recents", "Export Diagnostics…"]
+             "Back", "Home", "Recents", "Keep on Top", "Export Diagnostics…"]
 # SwiftUI items often have no target at all (nil action target); an item the
 # app installed with AppKit carries one of the app's own classes.
 SYSTEM_OWNERS = {"MenuItemCallback", "SwiftUIMenu", "NSMenu", "NSWindow", "NSApplication",
