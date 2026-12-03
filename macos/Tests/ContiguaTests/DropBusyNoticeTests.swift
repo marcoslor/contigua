@@ -236,26 +236,62 @@ final class ApkBusyNoticeTests: XCTestCase {
     /// A tiny stored zip carrying `AndroidManifest.xml`: the one shape the
     /// installer accepts as an app (FILES-17).
     private func writableApk(name: String) throws -> URL {
-        var out = Data()
-        func le16(_ v: Int) -> Data { withUnsafeBytes(of: UInt16(v).littleEndian) { Data($0) } }
-        func le32(_ v: Int) -> Data { withUnsafeBytes(of: UInt32(v).littleEndian) { Data($0) } }
-        let path = "AndroidManifest.xml"
-        let body = Data(repeating: 3, count: 32)
-        let nameBytes = Data(path.utf8)
-        let local: [Data] = [le32(0x0403_4b50), le16(20), le16(0), le16(0), le32(0), le32(0),
-                             le32(body.count), le32(body.count), le16(nameBytes.count), le16(0),
-                             nameBytes, body]
-        let central: [Data] = [le32(0x0201_4b50), le16(20), le16(20), le16(0), le16(0), le32(0), le32(0),
-                               le32(body.count), le32(body.count), le16(nameBytes.count), le16(0), le16(0),
-                               le16(0), le16(0), le32(0), le32(0), nameBytes]
-        local.forEach { out.append($0) }
-        let start = out.count
-        central.forEach { out.append($0) }
-        let end: [Data] = [le32(0x0605_4b50), le16(0), le16(0), le16(1), le16(1),
-                           le32(central.reduce(0) { $0 + $1.count }), le32(start), le16(0)]
-        end.forEach { out.append($0) }
+        var bytes: [UInt8] = []
+        func appendLE16(_ value: Int) {
+            bytes.append(UInt8(value & 0xff))
+            bytes.append(UInt8((value >> 8) & 0xff))
+        }
+        func appendLE32(_ value: UInt32) {
+            bytes.append(UInt8(value & 0xff))
+            bytes.append(UInt8((value >> 8) & 0xff))
+            bytes.append(UInt8((value >> 16) & 0xff))
+            bytes.append(UInt8((value >> 24) & 0xff))
+        }
+        let nameBytes = Array("AndroidManifest.xml".utf8)
+        let body = [UInt8](repeating: 3, count: 32)
+        appendLE32(0x0403_4b50)
+        appendLE16(20)
+        appendLE16(0)
+        appendLE16(0)
+        appendLE16(0)
+        appendLE16(0)
+        appendLE32(0)
+        appendLE32(UInt32(body.count))
+        appendLE32(UInt32(body.count))
+        appendLE16(nameBytes.count)
+        appendLE16(0)
+        bytes.append(contentsOf: nameBytes)
+        bytes.append(contentsOf: body)
+        let cdStart = bytes.count
+        appendLE32(0x0201_4b50)
+        appendLE16(20)
+        appendLE16(20)
+        appendLE16(0)
+        appendLE16(0)
+        appendLE16(0)
+        appendLE16(0)
+        appendLE32(0)
+        appendLE32(UInt32(body.count))
+        appendLE32(UInt32(body.count))
+        appendLE16(nameBytes.count)
+        appendLE16(0)
+        appendLE16(0)
+        appendLE16(0)
+        appendLE16(0)
+        appendLE32(0)
+        appendLE32(0)
+        bytes.append(contentsOf: nameBytes)
+        let cdSize = bytes.count - cdStart
+        appendLE32(0x0605_4b50)
+        appendLE16(0)
+        appendLE16(0)
+        appendLE16(1)
+        appendLE16(1)
+        appendLE32(UInt32(cdSize))
+        appendLE32(UInt32(cdStart))
+        appendLE16(0)
         let url = dir.appendingPathComponent(name)
-        try out.write(to: url)
+        try Data(bytes).write(to: url)
         return url
     }
 
