@@ -1,7 +1,9 @@
 // The bar's controls: the window kind's actions (the phone window's Back /
 // Home / Recents, the camera window's switch) and the Live Text button sit in
 // Liquid Glass capsules at the bar's right end, like a macOS toolbar item
-// group. One capsule per group; buttons keep their 32x28 pt hit area.
+// group. One capsule per group; buttons keep their 32x28 pt hit area. The
+// leading actions sit before Live Text and the trailing ones (an app window's
+// "+") after it: Back · Live Text · + (WIN-22, WIN-27).
 //
 // Everything the tests pin is pure: which actions share a capsule, the symbol
 // each kind draws, and whether a kind is enabled in Live Text mode. The views
@@ -10,6 +12,7 @@
 // contrast test renders off screen.
 
 import AppKit
+import ContiguaCore
 
 /// What a bar action does, which fixes its symbol, its group and whether Live
 /// Text freezes it.
@@ -19,6 +22,9 @@ enum HeaderActionKind: String, CaseIterable {
     case recents
     case liveText
     case cameraSwitch
+    /// An app window's "+": one more window of its app (WIN-25, WIN-27). It
+    /// carries its own reason when the app cannot open another.
+    case newWindow
     /// A window kind's own action with its own symbol; frozen by Live Text too.
     case custom
 }
@@ -43,16 +49,25 @@ struct HeaderAction {
     let kind: HeaderActionKind
     let symbol: String
     let help: String
+    /// Why this action cannot act right now, whatever the picture's state
+    /// (the New item's own sentence, WIN-27); nil while it may. The bar dims
+    /// the button and its tooltip and help tag say this sentence.
+    let unavailableReason: String?
     let perform: () -> Void
 
     /// The symbol and tooltip come from the kind; `custom` passes its own.
     init(kind: HeaderActionKind, customSymbol: String? = nil, help: String? = nil,
-         perform: @escaping () -> Void) {
+         unavailableReason: String? = nil, perform: @escaping () -> Void) {
         self.kind = kind
         self.symbol = customSymbol ?? HeaderBar.symbol(for: kind) ?? "circle"
         self.help = help ?? HeaderBar.help(for: kind)
+        self.unavailableReason = unavailableReason
         self.perform = perform
     }
+
+    /// What the bar compares to tell a changed action set from the same one:
+    /// the words and the reason (a "+" that becomes available is a change).
+    var signature: String { help + "\u{1F}" + (unavailableReason ?? "") }
 
     static func back(_ perform: @escaping () -> Void) -> HeaderAction {
         HeaderAction(kind: .back, perform: perform)
@@ -70,10 +85,21 @@ struct HeaderAction {
         HeaderAction(kind: .cameraSwitch, perform: perform)
     }
 
+    /// An app window's "+" from its app's New item (WIN-25, WIN-27): "New
+    /// <App> Window (⌘N)", dimmed with the item's own sentence while the app
+    /// opens one window, is at the cap or still has a window opening. An item
+    /// with no app to name (the app list has not arrived) is dimmed too.
+    static func newWindow(_ item: NewWindowItem, perform: @escaping () -> Void) -> HeaderAction {
+        HeaderAction(kind: .newWindow, help: "\(item.title) (⌘N)",
+                     unavailableReason: item.enabled ? nil : (item.help ?? ""),
+                     perform: perform)
+    }
+
     var group: HeaderActionGroup {
         switch kind {
         case .back, .home, .recents: return .navigation
         case .cameraSwitch: return .camera
+        case .newWindow: return .custom("newwindow")
         case .liveText: return .custom("livetext")
         case .custom: return .custom(help)
         }
@@ -87,6 +113,7 @@ struct HeaderAction {
         case .custom: return "Connect your phone to turn off its screen."
         case .liveText: return ""
         case .cameraSwitch: return "Connect your phone to switch cameras."
+        case .newWindow: return "Connect your phone to open another window."
         }
     }
 }
@@ -109,6 +136,20 @@ enum HeaderActionPolicy {
     /// frozen with the buttons.
     static func allowsPhoneShortcut(frozen: Bool, offline: Bool = false) -> Bool {
         !frozen && !offline
+    }
+
+    /// One button's enablement and the sentence its tooltip and help tag say
+    /// while dimmed: the link's reason first (nothing can be sent), then the
+    /// action's own (the New item's, WIN-27), which stays true under a frozen
+    /// picture too. A frozen button with no reason of its own says its help.
+    static func state(_ action: HeaderAction, frozen: Bool,
+                      offline: Bool) -> (enabled: Bool, reason: String?) {
+        let allowed = isEnabled(action.kind, frozen: frozen, offline: offline)
+        if !allowed, offline { return (false, action.offlineReason) }
+        if let own = action.unavailableReason, action.kind != .liveText {
+            return (false, own.isEmpty ? nil : own)
+        }
+        return (allowed, nil)
     }
 }
 
@@ -133,6 +174,7 @@ enum HeaderBar {
         case .recents: return "rectangle.stack"
         case .liveText: return "text.viewfinder"
         case .cameraSwitch: return "arrow.triangle.2.circlepath.camera"
+        case .newWindow: return "plus.rectangle.on.rectangle"
         case .custom: return nil
         }
     }
@@ -144,16 +186,36 @@ enum HeaderBar {
         case .recents: return "Recents"
         case .liveText: return "Live Text"
         case .cameraSwitch: return "Switch Camera"
+        case .newWindow: return "New Window (⌘N)"
         case .custom: return ""
         }
     }
 
+    /// An action that rides after Live Text: an app window's "+" (WIN-27).
+    /// Every other action sits before it.
+    static func isTrailing(_ kind: HeaderActionKind) -> Bool { kind == .newWindow }
+
+    static func leading(_ actions: [HeaderAction]) -> [HeaderAction] {
+        actions.filter { !isTrailing($0.kind) }
+    }
+
+    static func trailing(_ actions: [HeaderAction]) -> [HeaderAction] {
+        actions.filter { isTrailing($0.kind) }
+    }
+
+    /// The bar's reading order: the leading actions, then the trailing ones.
+    static func ordered(_ actions: [HeaderAction]) -> [HeaderAction] {
+        leading(actions) + trailing(actions)
+    }
+
     /// Consecutive actions in the same group share a capsule; a different
-    /// group starts a new one, in order.
+    /// group starts a new one, in reading order. A leading and a trailing
+    /// action never share one: Live Text sits between them.
     static func groups(_ actions: [HeaderAction]) -> [[HeaderAction]] {
         var result: [[HeaderAction]] = []
-        for action in actions {
-            if let last = result.last, last.first?.group == action.group {
+        for action in ordered(actions) {
+            if let last = result.last, let first = last.first, first.group == action.group,
+               isTrailing(first.kind) == isTrailing(action.kind) {
                 result[result.count - 1].append(action)
             } else {
                 result.append([action])
@@ -166,26 +228,61 @@ enum HeaderBar {
         CGFloat(max(buttonCount, 0)) * buttonWidth
     }
 
-    /// The action capsules only: their widths plus the gaps between them.
-    static func rowWidth(_ actions: [HeaderAction]) -> CGFloat {
+    /// One side's capsules: their widths plus the gaps between them.
+    private static func capsulesWidth(_ actions: [HeaderAction]) -> CGFloat {
         let capsules = groups(actions)
         return capsules.reduce(0) { $0 + capsuleWidth(buttonCount: $1.count) }
             + CGFloat(max(capsules.count - 1, 0)) * capsuleGap
     }
 
-    /// Where one group's capsule starts (the view runs left to right).
+    /// The leading capsules and the gaps between them (before Live Text).
+    static func leadingWidth(_ actions: [HeaderAction]) -> CGFloat { capsulesWidth(leading(actions)) }
+
+    /// The trailing capsules and the gaps between them (after Live Text).
+    static func trailingWidth(_ actions: [HeaderAction]) -> CGFloat { capsulesWidth(trailing(actions)) }
+
+    /// Where the Live Text capsule starts, from the action view's left edge:
+    /// after the leading capsules and a gap, or at the start with none.
+    static func liveTextOffset(_ actions: [HeaderAction]) -> CGFloat {
+        leading(actions).isEmpty ? 0 : leadingWidth(actions) + capsuleGap
+    }
+
+    /// The action view's width: the leading capsules and, with trailing ones,
+    /// Live Text's slot, a gap and the trailing capsules (the view spans the
+    /// slot; Live Text's own capsule is drawn over it).
+    static func rowWidth(_ actions: [HeaderAction]) -> CGFloat {
+        let trail = trailing(actions)
+        guard !trail.isEmpty else { return leadingWidth(actions) }
+        return liveTextOffset(actions) + liveTextSide + capsuleGap + capsulesWidth(trail)
+    }
+
+    /// The whole row's width, Live Text included: the span from the first
+    /// control to the last.
+    static func span(_ actions: [HeaderAction]) -> CGFloat {
+        trailing(actions).isEmpty ? liveTextOffset(actions) + liveTextSide : rowWidth(actions)
+    }
+
+    /// Where one group's capsule starts in the action view (left to right);
+    /// the first trailing capsule starts a gap after Live Text's slot.
     static func capsuleOrigins(_ actions: [HeaderAction]) -> [CGFloat] {
         var x: CGFloat = 0
+        var pastLiveText = false
         return groups(actions).map { group in
+            if !pastLiveText, let first = group.first, isTrailing(first.kind) {
+                x = liveTextOffset(actions) + liveTextSide + capsuleGap
+                pastLiveText = true
+            }
             let origin = x
             x += capsuleWidth(buttonCount: group.count) + capsuleGap
             return origin
         }
     }
 
-    /// The bar's whole row: the action capsules, a gap, and the Live Text
-    /// capsule, ending `rightInset` from the right edge. nil while the window
-    /// has no actions and no Live Text button (full screen).
+    /// The bar's whole row: the leading capsules, a gap, the Live Text
+    /// capsule and, after another gap, the trailing capsules, ending
+    /// `rightInset` from the right edge. `actionsX`/`actionsWidth` are the
+    /// action view's frame, which spans Live Text's slot when there are
+    /// trailing actions.
     struct Row: Equatable {
         var actionsX: CGFloat
         var actionsWidth: CGFloat
@@ -195,13 +292,10 @@ enum HeaderBar {
 
     static func row(_ actions: [HeaderAction], rightEdge: CGFloat,
                     rightInset: CGFloat = HeaderBar.rightInset) -> Row? {
-        let actionsWidth = rowWidth(actions)
-        let hasActions = !actions.isEmpty
-        let width = (hasActions ? actionsWidth + capsuleGap : 0) + liveTextSide
+        let width = span(actions)
         let start = rightEdge - rightInset - width
-        let actionsX = start
-        let liveTextX = start + (hasActions ? actionsWidth + capsuleGap : 0)
-        return Row(actionsX: actionsX, actionsWidth: actionsWidth, liveTextX: liveTextX, width: width)
+        return Row(actionsX: start, actionsWidth: rowWidth(actions),
+                   liveTextX: start + liveTextOffset(actions), width: width)
     }
 
     /// The gap between the traffic lights and the row's first capsule.
@@ -215,6 +309,13 @@ enum HeaderBar {
         let lightsEnd = BarGeometry.lightInset + 2 * BarGeometry.lightSpacing + BarGeometry.lightSide
         let width = row(actions, rightEdge: 0)?.width ?? liveTextSide
         return lightsEnd + barGap + width + rightInset
+    }
+
+    /// A stream window's minimum size: the stream's own floor in its style,
+    /// widened to the bar's minimum width when its controls need more room
+    /// (WIN-22). The height is the floor's.
+    static func minimumWindowSize(floor: NSSize, actions: [HeaderAction]) -> NSSize {
+        NSSize(width: max(floor.width, minimumWidth(for: actions)), height: floor.height)
     }
 
     /// The capsule's material: a light, almost opaque fill in light
@@ -432,7 +533,10 @@ final class HeaderBarView: NSView {
     /// The actions changed (a window kind's own set), or the mode did: rebuild
     /// the capsules and dim the frozen kinds. One place decides: the policy.
     func setActions(_ actions: [HeaderAction], liveTextActive: Bool) {
-        guard actions.map(\.help) != self.actions.map(\.help) || liveTextActive != self.liveTextActive else {
+        // The bar keeps its reading order: leading actions, then trailing.
+        let actions = HeaderBar.ordered(actions)
+        guard actions.map(\.signature) != self.actions.map(\.signature)
+                || liveTextActive != self.liveTextActive else {
             applyEnabled()
             return
         }
@@ -471,10 +575,10 @@ final class HeaderBarView: NSView {
 
     private func applyEnabled() {
         for button in buttons {
-            button.isEnabled = HeaderActionPolicy.isEnabled(button.action.kind,
-                                                            frozen: frozen || liveTextActive,
-                                                            offline: offline)
-            button.disabledReason = !button.isEnabled && offline ? button.action.offlineReason : nil
+            let state = HeaderActionPolicy.state(button.action, frozen: frozen || liveTextActive,
+                                                 offline: offline)
+            button.isEnabled = state.enabled
+            button.disabledReason = state.reason
         }
         applyFocus()
     }

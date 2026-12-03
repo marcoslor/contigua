@@ -9,7 +9,16 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 object DeckState {
 
-    data class PendingPairing(val requestId: String, val macName: String, val code: String)
+    data class PendingPairing(
+        val requestId: String,
+        val macName: String,
+        val code: String,
+        /** When the prompt arrived; it answers `pair_timeout` 120 s later (PHONE-8). */
+        val receivedAtMs: Long = System.currentTimeMillis(),
+    )
+
+    /** A pairing that just finished, for the home's "Paired with <Mac>." (PAIR-17). */
+    data class PairedEvent(val clientId: String, val macName: String, val atMs: Long)
 
     @Volatile var enabled: Boolean = false
     @Volatile var shizukuRunning: Boolean = false
@@ -23,6 +32,12 @@ object DeckState {
     @Volatile var windows: Int = 0
     @Volatile var paired: List<Prefs.PairedMac> = emptyList()
     @Volatile var pending: PendingPairing? = null
+
+    /** The last finished pairing; the UI shows it once (PAIR-17). */
+    @Volatile var lastPaired: PairedEvent? = null
+
+    /** PHONE-26: the mDNS advertisement's state; [NsdState.GaveUp] is "Not visible to Macs". */
+    @Volatile var advertising: NsdState = NsdState.Idle
 
     /** R-8/D-4: the sentence for a refused Mac version; null until a refusal. */
     @Volatile var versionSentence: String? = null

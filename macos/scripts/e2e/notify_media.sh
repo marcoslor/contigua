@@ -792,8 +792,10 @@ if ":" not in first["pd-l2"]["title"]:
     print("pd-l2 has no clock:", first["pd-l2"]["title"]); sys.exit(1)
 if not (0 <= first["pd-l1"]["progress"] < second["pd-l1"]["progress"] <= 1):
     print("pd-l1 did not advance:", first["pd-l1"]["progress"], second["pd-l1"]["progress"]); sys.exit(1)
-if "▮" not in first["pd-l1"]["title"] or "▯" not in first["pd-l1"]["title"]:
-    print("no text progress bar:", first["pd-l1"]["title"]); sys.exit(1)
+# LIVE-11/PANEL-15: app · state word · age; the progress is drawn, not text.
+title = first["pd-l1"]["title"]
+if title.count(" · ") != 2 or "▮" in title or "▯" in title:
+    print("not app · state · age:", len(title)); sys.exit(1)
 if "pd-l1" in third or "pd-l1" in fourth:
     print("the ended item is still listed:", sorted(third), sorted(fourth)); sys.exit(1)
 PY

@@ -20,9 +20,8 @@ fun DeckApp(deck: DeckViewModel) {
     val snackbarMessage by deck.snackbar.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val scanQr = rememberQrScanLauncher { raw ->
-        if (raw == null) deck.onQrScanFailed() else deck.onQrScanned(raw)
-    }
+    // PAIR-17: a cancelled scan says nothing; only a failure is reported.
+    val scanQr = rememberQrScanLauncher(deck::onQrScanResult)
     val notificationsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { deck.onNotificationPermissionResult() }
@@ -55,6 +54,7 @@ fun DeckApp(deck: DeckViewModel) {
             onForgetAll = deck::forgetAllMacs,
             onPairNew = scanQr,
             onExportDiagnostics = deck::exportDiagnostics,
+            onCancelPendingQr = deck::cancelPendingQr,
             snackbarHostState = snackbarHostState,
         )
     } else {
@@ -75,6 +75,11 @@ fun DeckApp(deck: DeckViewModel) {
     }
 
     state.pending?.let { pending ->
-        PairingDialog(pending = pending, onAnswer = deck::answerPairing)
+        PairingDialog(
+            pending = pending,
+            onAnswer = deck::answerPairing,
+            // PAIR-6: with notifications off this card is the only prompt.
+            notificationsOff = !state.notificationsGranted,
+        )
     }
 }

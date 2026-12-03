@@ -20,6 +20,8 @@ import app.contigua.app.DeckForegroundService
 import app.contigua.app.DeckState
 import app.contigua.app.DiagnosticsExport
 import app.contigua.app.KeepRunningAction
+import app.contigua.app.NsdMachine
+import app.contigua.app.PairingCountdown
 import app.contigua.app.Prefs
 import app.contigua.app.QrPairing
 import app.contigua.app.ShellFailure
@@ -68,6 +70,13 @@ class DeckViewModel(
 
     /** Forget All is rotating the identity off the main thread: list empty now. */
     private var forgettingAll = false
+
+    /**
+     * PAIR-17: the last pairing whose "Paired with <Mac>." this ViewModel has
+     * shown. It starts at the one already done, so a reopened app never
+     * replays an old pairing.
+     */
+    private var shownPairedAt: Long = DeckState.lastPaired?.atMs ?: 0L
 
     private val deckListener: () -> Unit = { refresh() }
 
@@ -146,6 +155,15 @@ class DeckViewModel(
         }
 
         val allowConnections = Prefs.isAllowConnections(ctx)
+        val notVisible = NsdMachine.notVisible(DeckState.advertising)
+        // PAIR-17: the stored QR is null once it expired or was answered.
+        val pendingQr = Prefs.pendingQr(ctx)?.let { PendingQrUi(it.name, it.at, Prefs.PENDING_QR_TTL_MS) }
+        DeckState.lastPaired?.let { done ->
+            if (done.atMs > shownPairedAt) {
+                shownPairedAt = done.atMs
+                postSnackbar(ctx.getString(R.string.qr_paired, done.macName))
+            }
+        }
         _state.value = DeckUiState(
             onboardingDone = Prefs.isOnboardingDone(ctx),
             enabled = enabled,
@@ -163,7 +181,15 @@ class DeckViewModel(
                 paired.map { PairedMacUi(it.clientId, it.name, it.lastConnected) },
                 DeckState.connectedClientId,
             ),
-            pending = DeckState.pending?.let { PendingPairingUi(it.requestId, it.macName, it.code) },
+            pending = DeckState.pending?.let {
+                PendingPairingUi(
+                    it.requestId,
+                    it.macName,
+                    it.code,
+                    expiresAtMs = it.receivedAtMs + PairingCountdown.PROMPT_TTL_MS,
+                )
+            },
+            pendingQr = pendingQr,
             versionSentence = DeckState.versionSentence,
             notificationsGranted = notificationsGranted,
             batteryRequested = Prefs.isBatteryRequested(ctx),
@@ -185,6 +211,7 @@ class DeckViewModel(
                     shellNotAnswering =
                         running && DeckState.shellFailure?.token == ShellFailure.BIND_TIMEOUT,
                     shellRootFailed = running && DeckState.shellFailure?.isRootDropFailure() == true,
+                    notVisible = notVisible,
                 ),
             ),
         )
@@ -330,6 +357,12 @@ class DeckViewModel(
                 refresh()
             }
 
+            // PHONE-26: register the advertisement again with a fresh budget.
+            AttentionKind.NOT_VISIBLE -> {
+                DeckForegroundService.readvertise(ctx)
+                refresh()
+            }
+
             AttentionKind.SHELL_NOT_ANSWERING -> {
                 // ISS-100: a tap restarts Contigua's own connection, which for
                 // a binder that answers but never binds means our process.
@@ -437,6 +470,8 @@ class DeckViewModel(
                 )
                 pushPaired()
                 postSnackbar(ctx.getString(R.string.qr_waiting, result.name))
+                // PAIR-17: the home's wait row appears now, not on the next change.
+                refresh()
             }
             QrPairing.Result.BadKey -> postSnackbar(ctx.getString(R.string.qr_bad_key))
             QrPairing.Result.Malformed -> postSnackbar(ctx.getString(R.string.qr_incomplete))
@@ -444,8 +479,30 @@ class DeckViewModel(
         }
     }
 
+    /**
+     * PAIR-17: one entry for every way a scan ends. Backing out of the scanner
+     * is the person's choice and says nothing; only a real failure is reported.
+     */
+    fun onQrScanResult(result: QrScanResult) {
+        when (result) {
+            is QrScanResult.Scanned -> onQrScanned(result.raw)
+            QrScanResult.Cancelled -> Unit
+            QrScanResult.Failed -> onQrScanFailed()
+        }
+    }
+
     fun onQrScanFailed() {
         postSnackbar(getApplication<Application>().getString(R.string.qr_scan_failed))
+    }
+
+    /**
+     * PAIR-17: the wait row's Cancel. The one-time secret leaves the store and
+     * the shell, so the Mac's QR can no longer pair this phone.
+     */
+    fun cancelPendingQr() {
+        Prefs.clearPendingQr(getApplication<Application>())
+        pushPaired()
+        refresh()
     }
 
     fun consumeSnackbar() {

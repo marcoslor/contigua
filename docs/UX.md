@@ -97,7 +97,13 @@ work is disabled, never hidden.
    screen is macOS's own View item (**Enter Full Screen** / **Exit Full Screen**, fn‑F, ⌃⌘F or the green light); the stream fills the
    screen and looks the same in every style: the window's own title bar, the system's, comes down with the menu bar when the pointer
    reaches the top edge, with the traffic lights and the window's title and nothing of ours. **Hide Controls** and its items are
-   disabled outside Immersive. The stream's own edges resize the window. The trackpad works like a touch screen: a two-finger scroll is a finger dragging
+   disabled outside Immersive. Our controls at the bar's right end are **Back** (one Android Back for that window, as ⌘[),
+   **Live Text** and, on an app window, after it **New <App> Window** (`plus.rectangle.on.rectangle`, help "New <App> Window (⌘N)";
+   dimmed with the New item's own sentence when the app opens one window, is at the phone's limit or still has a window opening):
+   Back · Live Text · +. A frozen picture or a phone that is away dims Back and +, and they hide with the bar in full screen and
+   under a cover. ⌘+ / ⌘− / ⌘0 and View ▸ Density
+   answer on the window with a glass pill, **Density 125 %**, for 1.5 s — also at 75 % and 150 %, where the key cannot go further — and
+   never on the Phone Mirror. The stream's own edges resize the window. The trackpad works like a touch screen: a two-finger scroll is a finger dragging
    (Android's own scrolling, overscroll and fling), a pinch or rotate is two fingers around the pointer, the mouse wheel stays a wheel, the mouse's side
    **Back** button (button 3) sends Android Back to that window once per press — never repeated while held, nothing on release, and never a touch —
    while **Forward** (button 4) does nothing for now, and three or more
@@ -119,9 +125,10 @@ work is disabled, never hidden.
 3. **Menu bar panel**: a click on the status item opens a Control Center-style card — the phone's symbol, its
    name (with two or more phones the name is a checkmark pop-up and the card keeps its width), the link as a dot plus
    words, a lock while it is locked and the battery; away from the phone, the last-seen line. Below: one full-width
-   **Sound** module (speaker, "Sound", the phone's %, the volume slider), the 2×2 modules **Focus** (Do Not Disturb /
+   **Sound** module (speaker, "Sound", the phone's %, the volume slider, and "Plays on this Mac" while a phone window plays its sound here), the 2×2 modules **Focus** (Do Not Disturb /
    Off), **Ringer**, **Ring Phone** / **Stop Ringing** (Plays a sound / Ringing), **Turn Off Screen** (Screen on /
-   Screen off), **Now playing** with the chosen app when several apps play, one **Live** row per notification each
+   Screen off), **Now playing** with the chosen app when several apps play, one **Live** row per notification (app · state · age, a
+   thin drawn progress bar, an ended row muted for a minute) each
    with its own **Dismiss** (it hides that row on the Mac only), **Open <App> on Mac** ⇧⌘C only while the phone
    reports an app in front ("Open Current App on Mac" with a generic icon when the app list does not know it), and one
    **WINDOWS** row (**Phone Mirror** ⌘P · **Apps** ⌘K). **Install APK…** is not on the card: it stays in the Phone
@@ -218,7 +225,12 @@ Material 3, edge-to-edge, dynamic color, light/dark.
      Shizuku**. While
      a pairing prompt waits and this phone's notifications are off the card says
      **Notifications are off** · "Allow notifications so your Mac can ask to pair."
-     with **Allow** (the runtime permission). With the background switch off the
+     with **Allow** (the runtime permission). When the phone could not announce
+     itself on the network after its retries (PHONE-26) the card says **Not
+     visible to Macs** · "Contigua couldn't announce this phone on *Wi-Fi
+     name*. Try again, or check that your Mac is on the same network." with
+     **Try again**; it never claims "Visible to Macs" for an announcement that
+     failed. With the background switch off the
      card still says **Ready**, with
      "Stops when you close Contigua from recent apps." — information, not a
      warning, and no button.
@@ -242,7 +254,12 @@ Material 3, edge-to-edge, dynamic color, light/dark.
    - The card, every switch row and the "Paired Macs" title share one left
      edge; no extra indent on the list rows.
    - "Paired Macs" list (name, last connected, Forget via swipe or overflow).
-   - FAB or tonal button: **Pair new Mac** (QR scan).
+   - FAB or tonal button: **Pair new Mac** (QR scan). Backing out of the
+     scanner says nothing; a scanner that fails says "Couldn't scan the code.".
+     A scanned QR leaves a row under the card — "Waiting for *Mac name* to
+     finish pairing…", "*m:ss* left", a bar that empties over the 5 minutes and
+     **Cancel** — until the Mac pairs ("Paired with *Mac name*.") or the QR
+     expires.
    - The top bar's overflow (**More options**) holds **Export diagnostics**: a
      redacted text report (versions, health, counts and recent state
      transitions; never names, Wi-Fi names, codes, paths or keys) handed to
@@ -258,7 +275,11 @@ Material 3, edge-to-edge, dynamic color, light/dark.
    if the app is in the foreground, a floating Material card with the large code
    ("Check it matches your Mac.") — 16 dp from the sides and 16 dp above the
    navigation bar, rounded on all corners, not a bottom sheet under the gesture
-   handle.
+   handle. Under the hint an "Expires in *m:ss*" line in monospaced digits counts
+   down once a second; TalkBack reads the code digit by digit ("Pairing code 4 8
+   2 9 1 3") and announces it politely. With this phone's notifications off the
+   card adds "Notifications are off, so this request shows only while Contigua
+   is open."
    It disappears by itself when the Mac cancels or the request expires.
 
 ## Mac windows
@@ -368,7 +389,7 @@ Every keyboard shortcut the app defines (CONV-MAC-06). The first cell of each ro
 | ⇧⌘N | Add Phone… | File |
 | ⌘K | Find Apps | View |
 | ⌥⌘F | Cycle the window style (Framed → Compact → Immersive) | View |
-| ⌃Tab | Move the keyboard into the Phone Mirror's bar; ←/→, Tab, Return and Esc act there | Phone Mirror |
+| ⌃Tab | Move the keyboard into a stream window's bar (the Phone Mirror's, an app window's Back and New Window); ←/→, Tab, Return and Esc act there | Stream windows |
 | ⇧⌘T | Live Text | View |
 | ⌘+ | Larger: the Deck's icon size, or the window's density | View, Deck |
 | ⌘− | Smaller: the Deck's icon size, or the window's density | View, Deck |
@@ -387,3 +408,7 @@ Every keyboard shortcut the app defines (CONV-MAC-06). The first cell of each ro
 | ⌘Q | Quit Contigua | Icon menu, app menu |
 | ↩ | Default button: Find my phone, Try again | Deck, pairing sheets |
 | ⎋ | Cancel button: Cancel, Done | Pairing sheets |
+
+In a stream window every other ⌘ or ⌃ chord goes to the menu bar first; one that no item takes reaches the phone's app as a Ctrl chord
+(⌘T and ⌃T are both Ctrl+T, ⇧ is kept), so the app's own shortcuts work (WIN-15, MENU-15). The table's chords keep their meaning
+there (⌘[ is Back; ⌘A, ⌘C, ⌘F, ⌘X, ⌘Z and ⌘V stay the phone's edit keys), and every ⌥ chord, every ⌃⌘ chord and ⌃Tab stay on the Mac.

@@ -288,7 +288,7 @@ final class StreamChromeWindowTests: XCTestCase {
         let state = try String(contentsOf: file, encoding: .utf8)
         XCTAssertNotNil(state.range(of: #" video=\d+,\d+,\d+,\d+\n$"#, options: .regularExpression),
                         "the picture rect is reported")
-        XCTAssertEqual(withoutVideo(state), "style=compact lights=shown pill=hidden title_visible=no lights_managed=appkit fullscreen=no clicks=0 touches=\(manager.showTouches ? "on" : "off") dot_count=0 collection=0 collection_none=0 can_fullscreen=1 screen=on overlay=0 secure=0 panel_off=0 panel_pill=0 panel_pill_failed=0 panel_click_at=0 panel_glyph_at=0 panel_requests=0 stall=0 stall_overlay=0 stall_icon=0 stills=0 paused=0 expecting=0 opening=0 frame_age_ms=-1 drop_pill=hidden drop_hint=hidden drop_refusal=none paste_pill=hidden paste_button=0 loading=0 cover_phase=0 cover_buttons=none cover_visible=1 bar_offline=0 bar_enabled=none bar_focus=none bar_title=1 bar_title_rect=X key=0 responder_video=1 frame=\(frame) video_gap=0\n")
+        XCTAssertEqual(withoutVideo(state), "style=compact lights=shown pill=hidden title_visible=no lights_managed=appkit fullscreen=no clicks=0 touches=\(manager.showTouches ? "on" : "off") dot_count=0 collection=0 collection_none=0 can_fullscreen=1 screen=on overlay=0 secure=0 panel_off=0 panel_pill=0 panel_pill_failed=0 panel_click_at=0 panel_glyph_at=0 panel_requests=0 stall=0 stall_overlay=0 stall_icon=0 stills=0 paused=0 expecting=0 opening=0 frame_age_ms=-1 drop_pill=hidden drop_hint=hidden drop_refusal=none paste_pill=hidden paste_button=0 loading=0 cover_phase=0 cover_buttons=none cover_visible=1 bar_offline=0 bar_enabled=back bar_focus=none bar_title=1 bar_title_rect=X key=0 responder_video=1 frame=\(frame) video_gap=0\n")
     }
 
     func testCloseAndMinimiseWork() throws {
@@ -384,8 +384,11 @@ final class StreamChromeWindowTests: XCTestCase {
         XCTAssertEqual(phone.videoView.frame.size, stream)
         XCTAssertEqual(phone.chrome.actionCount, 4,
                        "back, home, recents and Turn Off Phone Screen on the phone window's bar only")
-        XCTAssertEqual(AppWindowController(stream: 2, pkg: "a", activity: nil, label: "A", manager: manager)
-            .chrome.actionCount, 0)
+        // [WIN-22] [WIN-27] An app window's bar holds Back and its "+", never
+        // Home, Recents or the panel control.
+        let app = AppWindowController(stream: 2, pkg: "a", activity: nil, label: "A", manager: manager)
+        defer { app.window?.close() }
+        XCTAssertEqual(app.chrome.actionsForTesting.map(\.kind), [.back, .newWindow])
     }
 
     /// The opening cover is a frozen mode: no input to the phone until the
@@ -575,9 +578,10 @@ final class StreamChromeStyleTests: XCTestCase {
 
     /// The pill holds its row with the bar's own spacing: the lights 7 pt in,
     /// the first capsule 8 pt after the zoom light, 6 pt between capsules and
-    /// the Live Text capsule 7 pt from the pill's right end — never outside
-    /// it. Before: 20 pt after the lights and Live Text 4 pt past the edge of
-    /// an app window's pill; 14 pt and 2 pt on the Phone Mirror's.
+    /// the last control 7 pt from the pill's right end — never outside it:
+    /// Live Text on the Phone Mirror, an app window's "+" after Live Text
+    /// (WIN-27). Before: 20 pt after the lights and Live Text 4 pt past the
+    /// edge of an app window's pill; 14 pt and 2 pt on the Phone Mirror's.
     func testThePillHoldsItsRowWithTheBarsSpacing() throws {
         let manager = makeManager(choose: .immersive)
         manager.styleStore.set(.immersive, forKey: WindowStyleStore.phoneKey)
@@ -604,11 +608,23 @@ final class StreamChromeStyleTests: XCTestCase {
             let first = controller.chrome.actionsFrameForTesting ?? live
             XCTAssertEqual(first.minX - zoomFrame.maxX, HeaderBar.barGap, accuracy: 0.5,
                            "\(kind) first capsule after the lights")
+            let actions = controller.chrome.actionsForTesting
             if let row = controller.chrome.actionsFrameForTesting {
-                XCTAssertEqual(live.minX - row.maxX, HeaderBar.capsuleGap, accuracy: 0.5, "\(kind) capsule gap")
+                XCTAssertEqual(live.minX - (row.minX + HeaderBar.leadingWidth(actions)), HeaderBar.capsuleGap,
+                               accuracy: 0.5, "\(kind) capsule gap before Live Text")
             }
-            XCTAssertEqual(pill.maxX - live.maxX, HeaderBar.rightInset, accuracy: 0.5,
-                           "\(kind) Live Text inside the pill's right end")
+            var last = live
+            if let plus = controller.chrome.headerButton(for: .newWindow) {
+                // [WIN-27] the app window's "+" rides after Live Text.
+                let plusFrame = controller.chrome.convert(plus.bounds, from: plus)
+                XCTAssertEqual(plusFrame.minX - live.maxX, HeaderBar.capsuleGap, accuracy: 0.5,
+                               "\(kind) \"+\" a gap after Live Text")
+                XCTAssertTrue(pill.contains(plusFrame), "\(kind) \"+\" inside the pill")
+                last = plusFrame
+            }
+            XCTAssertEqual(kind == "app", last != live, "only the app window has a control after Live Text")
+            XCTAssertEqual(pill.maxX - last.maxX, HeaderBar.rightInset, accuracy: 0.5,
+                           "\(kind) the last control inside the pill's right end")
             XCTAssertTrue(pill.contains(live), "\(kind) Live Text inside the pill")
         }
     }

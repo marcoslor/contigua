@@ -19,17 +19,29 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.contigua.R
+import app.contigua.app.PairingCountdown
 import app.contigua.app.formatPairingCode
 import app.contigua.ui.theme.pairingCodeStyle
+import kotlinx.coroutines.delay
 
 /**
  * In-app pairing prompt (docs/UX.md 3, docs/DESIGN.md §2 Pairing prompt). Shown
@@ -44,9 +56,26 @@ import app.contigua.ui.theme.pairingCodeStyle
 fun PairingDialog(
     pending: PendingPairingUi,
     onAnswer: (Boolean) -> Unit,
+    /** PAIR-6: the phone's notifications are off, so this card is the only prompt. */
+    notificationsOff: Boolean = false,
     // Test seam: the real insets come from the window; tests pass a fake one.
     navigationBars: WindowInsets = WindowInsets.navigationBars,
+    // Test seam: the countdown's clock; tests pass a fixed one.
+    clock: () -> Long = System::currentTimeMillis,
 ) {
+    // PHONE-8: the time left ticks once a second, only while a deadline is known.
+    var now by remember { mutableLongStateOf(clock()) }
+    val expiresAt = pending.expiresAtMs
+    if (expiresAt != null) {
+        LaunchedEffect(expiresAt) {
+            while (now < expiresAt) {
+                // Wake when the whole-second value next changes (1..1000 ms).
+                delay((expiresAt - now - 1) % 1_000L + 1)
+                now = clock()
+            }
+        }
+    }
+    val spokenCode = stringResource(R.string.pairing_code_a11y, PairingCountdown.spokenDigits(pending.code))
     Dialog(
         // The code stays up until Allow/Deny; dismissing would lose the prompt
         // that the notification is still offering to answer.
@@ -90,6 +119,14 @@ fun PairingDialog(
                         text = formatPairingCode(pending.code),
                         style = pairingCodeStyle(),
                         color = MaterialTheme.colorScheme.primary,
+                        // PAIR-6: TalkBack reads "Pairing code 4 8 2 9 1 3", digit
+                        // by digit, and announces it when the card appears.
+                        modifier = Modifier
+                            .testTag("pairingCode")
+                            .semantics {
+                                contentDescription = spokenCode
+                                liveRegion = LiveRegionMode.Polite
+                            },
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -97,6 +134,27 @@ fun PairingDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (expiresAt != null) {
+                        Spacer(Modifier.height(4.dp))
+                        // Words and digits, never colour alone (PHONE-15).
+                        Text(
+                            text = stringResource(
+                                R.string.pairing_expires_in,
+                                PairingCountdown.remaining(now, expiresAt),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("pairingExpires"),
+                        )
+                    }
+                    if (notificationsOff) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.pairing_notify_off_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Spacer(Modifier.height(24.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),

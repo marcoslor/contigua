@@ -302,4 +302,43 @@ class UiStateTest {
         assertEquals(0L, nextRelativeTick(now) % RELATIVE_TICK_MS)
         assertEquals(60_000L, nextRelativeTick(0L))
     }
+
+    /** [PHONE-1] [PHONE-26] a registration that gave up is not "Visible to Macs". */
+    @Test
+    fun `an advertisement that gave up needs attention with try again`() {
+        val status = mapStatus(readyInput.copy(notVisible = true))
+        assertEquals(DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.NOT_VISIBLE), status)
+    }
+
+    /** [PHONE-1] a connected Mac does not need the advertisement. */
+    @Test
+    fun `a connected Mac wins over not visible`() {
+        val status = mapStatus(readyInput.copy(connectedMac = "Studio Mac", notVisible = true))
+        assertEquals(DeckStatus(StatusState.CONNECTED, AttentionKind.NONE), status)
+    }
+
+    /** [PHONE-1] not visible outranks the background-off Ready, which would claim nothing is wrong. */
+    @Test
+    fun `not visible outranks background off and ranks below a pairing prompt`() {
+        assertEquals(
+            AttentionKind.NOT_VISIBLE,
+            mapStatus(readyInput.copy(enabled = false, notVisible = true)).attention,
+        )
+        assertEquals(
+            AttentionKind.PAIR_NOTIFY,
+            mapStatus(readyInput.copy(pairNotifyMissing = true, notVisible = true)).attention,
+        )
+        assertEquals(
+            AttentionKind.CONNECTIONS_OFF,
+            mapStatus(readyInput.copy(allowConnections = false, notVisible = true)).attention,
+        )
+    }
+
+    /** [PAIR-17] a scan the person backed out of is not a failure. */
+    @Test
+    fun `a scan with no text is a failure and a scan with text is the text`() {
+        assertEquals(QrScanResult.Failed, scannedResult(null))
+        assertEquals(QrScanResult.Failed, scannedResult(""))
+        assertEquals(QrScanResult.Scanned("contigua://pair?c=1"), scannedResult("contigua://pair?c=1"))
+    }
 }
