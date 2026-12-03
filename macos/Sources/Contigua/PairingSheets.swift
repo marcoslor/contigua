@@ -36,7 +36,9 @@ struct CodeSheet: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 64))
                     .foregroundStyle(.green)
-                    .symbolEffect(.bounce, value: controller.pairingSucceeded)
+                    // [CONV-MAC-22] The bounce is decoration; Reduce Motion
+                    // draws the checkmark still.
+                    .modifier(MotionBounce(value: controller.pairingSucceeded))
                     .frame(height: 60)
             } else if case .comparing(let code) = state {
                 codeView(code)
@@ -164,6 +166,7 @@ struct CodeSheet: View {
 
 struct QRSheet: View {
     @Environment(ConnectionController.self) private var controller
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     var body: some View {
         VStack(spacing: 16) {
@@ -176,14 +179,16 @@ struct QRSheet: View {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 64))
                             .foregroundStyle(.green)
-                            .symbolEffect(.bounce, value: qr.succeeded)
+                            // [CONV-MAC-22] No bounce under Reduce Motion.
+                            .modifier(MotionBounce(value: qr.succeeded))
                             .transition(.opacity)
                     } else {
                         tile(for: qr)
                     }
                 }
                 .frame(width: 252, height: 252)
-                .animation(.smooth(duration: 0.3), value: qr.succeeded)
+                .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
+                           value: qr.succeeded)
                 status(for: qr)
             }
             Button(controller.qr?.succeeded == true ? "Done" : "Cancel") { controller.sheet = nil }

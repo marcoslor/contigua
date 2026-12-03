@@ -472,7 +472,11 @@ final class PhonePanelTests: XCTestCase {
         let picker = controls[items.firstIndex(of: .sessions)!]
         let pickerRect = frame(picker, in: view)
         XCTAssertGreaterThan(pickerRect.width, 200, "the picker spans the module")
-        XCTAssertEqual(pickerRect.height, PhonePanelMetrics.nowPlayingMinHeight, accuracy: 1)
+        // With semantic text styles (CONV-MAC-23) the two-line picker can grow
+        // past its minimum height rather than clip its label (matching
+        // tileMinHeight below), while staying shorter than a 2×2 module tile.
+        XCTAssertGreaterThanOrEqual(pickerRect.height, PhonePanelMetrics.nowPlayingMinHeight - 1)
+        XCTAssertLessThan(pickerRect.height, PhonePanelMetrics.tileMinHeight)
     }
 
     /// P2's rhythm: the full-width Sound module, then the 2×2 modules at the

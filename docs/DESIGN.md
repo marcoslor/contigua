@@ -26,7 +26,8 @@ not invent styling. No hard-coded colors except where a hex is given below.
 - Default: `.smooth(duration: 0.3)`. Appear/expand: `.spring(response: 0.32, dampingFraction: 0.86)`. Dismiss: `.easeIn(duration: 0.15)`.
 - List rows insert/remove: `.transition(.opacity.combined(with: .move(edge: .top)))`.
 - Status text changes: `.contentTransition(.numericText())` for numbers, `.contentTransition(.opacity)` for labels.
-- `@Environment(\.accessibilityReduceMotion)`: replace moves/scales with opacity-only.
+- Reduce Motion (`Motion.reduce`/`Motion.animation`/`Motion.duration` in `macos/Sources/Contigua/Motion.swift`): every transition, scroll and menu-bar card fade draws its end state at once, moves become opacity-only, and the card's 0.12 s open/close is 0 s (panel.md PANEL-4). A Deck banner that appears is also spoken once, with its detail, throttled to one announcement per distinct text in 2 s (`BannerAnnouncer`).
+- Pulses: the status item's two-frame `apps.iphone` pulse **stays** while reconnecting, because it is the icon's only way to say so (panel.md PANEL-1/PANEL-25). The Deck chip's reconnect `symbolEffect(.pulse)` and the pairing sheets' success `bounce` are decoration and stop under Reduce Motion; the orange dot and the green checkmark still appear.
 
 ### Deck (one window; Welcome, Nearby and Phone are its states)
 Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-redesign.md) §3. Values:

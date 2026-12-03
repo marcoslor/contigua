@@ -235,6 +235,17 @@ final class MenuBarController: NSObject {
     private let controller: ConnectionController
     private let defaults: UserDefaults
     private let statusItem: NSStatusItem
+
+    /// The card's open/close fade (PANEL-4): 0.12 s, or 0 s under Reduce
+    /// Motion, when it appears and leaves at once (CONV-MAC-22).
+    static let panelFadeDuration: TimeInterval = 0.12
+
+    /// The effective Reduce Motion at this call: the system preference, with
+    /// the `--debug-motion full` test hook, from Motion's one rule.
+    private var reduceMotion: Bool {
+        Motion.reduce(system: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
     private var machine = MenuBarPanelMachine()
     private var pulse = MenuBarPulseMachine()
     private var pulseTimer: Timer?
@@ -686,29 +697,44 @@ final class MenuBarController: NSObject {
         panel.makeKey()
         panel.focusFirstPhoneControl(steps: PhonePanelItem.openingFocusSteps(
             for: PhoneControlsState(controller: controller)))
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            panel.animator().alphaValue = 1
+        // [CONV-MAC-22] 0.12 s of fade, or the card at full opacity at once
+        // while Reduce Motion is on.
+        let fade = Motion.duration(Self.panelFadeDuration, system: reduceMotion)
+        if fade > 0 {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = fade
+                panel.animator().alphaValue = 1
+            }
+        } else {
+            panel.alphaValue = 1
         }
     }
 
     private func hidePanel() {
+        let fade = Motion.duration(Self.panelFadeDuration, system: reduceMotion)
+        guard fade > 0, let panel else {
+            finishHide()
+            return
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = fade
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated { self?.finishHide() }
+        })
+    }
+
+    /// The hide's end, with or without a fade: the panel off screen, the
+    /// foreground watch stopped, and the machine told it may close.
+    private func finishHide() {
         guard let panel else {
             handle(.hideFinished)
             return
         }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.12
-            panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.panel?.orderOut(nil)
-                self.panel?.alphaValue = 1
-                self.controller.endPanelFrontWatch()
-                self.handle(.hideFinished)
-            }
-        })
+        panel.orderOut(nil)
+        panel.alphaValue = 1
+        controller.endPanelFrontWatch()
+        handle(.hideFinished)
     }
 
     /// The secondary click's close: no fade, so the panel is off screen before

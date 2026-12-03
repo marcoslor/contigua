@@ -484,6 +484,8 @@ enum PhonePanelMetrics {
     /// The one side inset every section shares: header, modules, rows, buttons
     /// and the gear. Nothing is indented past it (CONV-MAC-26).
     static let inset: CGFloat = 12
+    /// The header's height at the default text size; it grows with the text
+    /// (PANEL-4/CONV-MAC-23), never shrinks below this.
     static let headerHeight: CGFloat = 44
 
     /// The gear's button and its top offset from the card's top edge. The
@@ -643,6 +645,14 @@ enum PanelUnavailable: Equatable {
     }
 }
 
+/// [CONV-MAC-23] The card's words use the system's text styles — `.body`,
+/// `.callout`, `.subheadline`, `.caption`, `.caption2` — so they follow the
+/// person's text size, while the fixed 300 pt card keeps its width: a longer
+/// line truncates (`lineLimit(1)`) or scales down (`minimumScaleFactor`), and
+/// the header, rows and modules have minimum heights rather than fixed ones,
+/// so the card grows with its text instead of clipping it. Only the decorative
+/// symbols keep a drawn point size, which is the one place a font size is
+/// fixed.
 struct PhonePanelView: View {
     let state: PhoneControlsState
     let actions: PhoneControlsActions
@@ -734,26 +744,28 @@ struct PhonePanelView: View {
     }
 
     /// The Deck's sticky banner in the panel (PAIR-33/35): text, the one line
-    /// that names the fix, and at most Pair again. No close control.
+    /// that names the fix, and at most Pair again. No close control. The words
+    /// use the system's text styles, so they follow the person's text size
+    /// (CONV-MAC-23); icons take the same style, so none drifts from its line.
     private func noticeRow(_ notice: Banner) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 12))
+                .font(.callout)
                 .foregroundStyle(.orange)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
                 Text(notice.text)
-                    .font(.system(size: 12))
+                    .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail = notice.detail {
                     Text(detail)
-                        .font(.system(size: 10))
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let lastSeen = notice.lastSeen {
                     Text(LastSeen.line(lastSeen))
-                        .font(.system(size: 10))
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -802,7 +814,7 @@ struct PhonePanelView: View {
                                   height: PhonePanelMetrics.gearSize)
             }
         }
-        .frame(height: PhonePanelMetrics.headerHeight)
+        .frame(minHeight: PhonePanelMetrics.headerHeight)
     }
 
     /// The phone and its connection, the battery. With two or more phones the
@@ -820,7 +832,7 @@ struct PhonePanelView: View {
                 statusLine
                 if !state.connection.isOnline, let lastSeen = state.lastSeen {
                     Text(LastSeen.line(lastSeen))
-                        .font(.system(size: 9))
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -860,7 +872,7 @@ struct PhonePanelView: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(state.phoneName)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.body.weight(.semibold))
                         .lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 8, weight: .semibold))
@@ -875,7 +887,7 @@ struct PhonePanelView: View {
             .help("Choose the phone the panel acts on.")
         } else {
             Text(state.phoneName)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.body.weight(.semibold))
                 .lineLimit(1)
                 .accessibilityLabel(state.phoneName)
         }
@@ -889,8 +901,9 @@ struct PhonePanelView: View {
                 .fill(statusColor)
                 .frame(width: 6, height: 6)
             Text(state.connection.text)
-                .font(.system(size: 10))
+                .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
             if state.connection.isOnline, state.locked {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 8, weight: .semibold))
@@ -930,8 +943,8 @@ struct PhonePanelView: View {
 
     private var agentRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "sparkles").font(.system(size: 12))
-            Text("AI agent connected").font(.system(size: 12))
+            Image(systemName: "sparkles").font(.callout)
+            Text("AI agent connected").font(.callout)
             Spacer(minLength: 6)
             Button("Disconnect") { actions.disconnectAgent() }
                 .buttonStyle(.glass)
@@ -939,7 +952,7 @@ struct PhonePanelView: View {
                 .accessibilityLabel("Disconnect the AI agent")
                 .accessibilityIdentifier(PhonePanelItem.disconnectAgent.id)
         }
-        .frame(height: 24)
+        .frame(minHeight: 24)
     }
 
     // MARK: - The Sound module and the 2×2 modules
@@ -1096,14 +1109,14 @@ struct PhonePanelView: View {
                 .foregroundStyle(strong)
             Spacer(minLength: 2)
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .foregroundStyle(strong)
             // A module with no state line (offline) keeps its second line's
             // box, so the group's height never changes with the link.
             Text(subtitle.isEmpty ? " " : subtitle)
-                .font(.system(size: 9))
+                .font(.caption2)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .foregroundStyle(weak)
@@ -1125,26 +1138,26 @@ struct PhonePanelView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "speaker.fill")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.callout.weight(.medium))
                 Text("Sound")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                 Spacer(minLength: 4)
                 Text(volumeText)
-                    .font(.system(size: 10))
+                    .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.primary.opacity(0.35)))
             if let route = state.soundRoute {
                 Label(route, systemImage: "laptopcomputer")
-                    .font(.system(size: 10))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .accessibilityIdentifier("panel.soundRoute")
             }
             if let reason = item.reason(in: state) {
                 Text(reason)
-                    .font(.system(size: 11))
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
@@ -1208,10 +1221,10 @@ struct PhonePanelView: View {
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Now playing")
-                        .font(.system(size: 9))
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text(state.pickerApp)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.callout.weight(.semibold))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
@@ -1259,15 +1272,15 @@ struct PhonePanelView: View {
         let title = NotifyLiveText.endedTitle(item)
         return HStack(spacing: 8) {
             Image(systemName: "bell.slash")
-                .font(.system(size: 12))
+                .font(.callout)
                 .frame(width: PhonePanelMetrics.iconColumn)
             Text(title)
-                .font(.system(size: 12))
+                .font(.callout)
                 .lineLimit(1)
             Spacer(minLength: 4)
         }
         .foregroundStyle(.tertiary)
-        .frame(height: PhonePanelMetrics.rowHeight)
+        .frame(minHeight: PhonePanelMetrics.rowHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
     }
@@ -1283,12 +1296,12 @@ struct PhonePanelView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "bell.badge")
-                        .font(.system(size: 12))
+                        .font(.callout)
                         .frame(width: PhonePanelMetrics.iconColumn)
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title)
-                            .font(.system(size: 12))
+                            .font(.callout)
                             .lineLimit(1)
                         if let progress = item.progress {
                             LiveProgressBar(fraction: NotifyLiveText.fraction(progress))
@@ -1296,7 +1309,7 @@ struct PhonePanelView: View {
                     }
                     Spacer(minLength: 4)
                 }
-                .frame(height: PhonePanelMetrics.rowHeight)
+                .frame(minHeight: PhonePanelMetrics.rowHeight)
                 .contentShape(.rect)
             }
             .buttonStyle(PanelControlStyle(kind: .row, corner: PhonePanelMetrics.rowCorner,
@@ -1347,7 +1360,7 @@ struct PhonePanelView: View {
                         .foregroundStyle(.secondary)
                 }
                 Text(handoff.title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.callout.weight(.medium))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: "arrow.up.forward")
@@ -1387,7 +1400,7 @@ struct PhonePanelView: View {
         return Button(action: action) {
             Label {
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.callout.weight(.medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             } icon: {
@@ -1414,9 +1427,9 @@ struct PhonePanelView: View {
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 10, weight: .semibold))
+            .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
-            .frame(height: PhonePanelMetrics.sectionHeight, alignment: .leading)
+            .frame(minHeight: PhonePanelMetrics.sectionHeight, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
     }
 
