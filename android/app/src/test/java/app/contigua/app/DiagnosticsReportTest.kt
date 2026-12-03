@@ -204,8 +204,8 @@ class DiagnosticsReportTest {
 
     @Test
     fun `the report names the listening port or none, and nothing else about the network`() {
-        // [PHONE-25] The port is the one fact Connect manually needs; it is a
-        // number, never an address, an SSID or a path.
+        // [PHONE-25] The port is the one network fact the report carries; it
+        // is a number, never an address, an SSID or a path.
         val listening = DiagnosticsReport.render(
             diagnosticsSnapshot(ui(), platform()), emptyList(), 200, 0, 0L,
         )

@@ -52,7 +52,6 @@ class OnboardingScreenTest {
                             onForget = { "" },
                             onUndoForget = {},
                             onForgetAll = {},
-                            onPairNew = {},
                             relativeTime = { "5 minutes ago" },
                         )
                     } else {
@@ -64,7 +63,6 @@ class OnboardingScreenTest {
                             onAllowNotifications = {},
                             onKeepRunning = {},
                             onOpenBatterySettings = {},
-                            onScanQr = {},
                             onFinished = { done = true },
                             initialPage = page,
                             autoAdvance = false,
@@ -139,7 +137,6 @@ class OnboardingScreenTest {
                     onAllowNotifications = {},
                     onKeepRunning = {},
                     onOpenBatterySettings = {},
-                    onScanQr = {},
                     onFinished = { finished++ },
                     initialPage = OnboardingStep.NOTIFICATIONS.ordinal,
                     autoAdvance = false,

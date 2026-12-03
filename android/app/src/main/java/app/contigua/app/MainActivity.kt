@@ -1,6 +1,5 @@
 package app.contigua.app
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,7 +8,7 @@ import app.contigua.ui.DeckApp
 import app.contigua.ui.DeckViewModel
 import app.contigua.ui.theme.ContiguaTheme
 
-/** Compose host for onboarding and home; also the `contigua://pair` entry. */
+/** Compose host for onboarding and home. */
 class MainActivity : ComponentActivity() {
 
     private lateinit var deck: DeckViewModel
@@ -23,7 +22,6 @@ class MainActivity : ComponentActivity() {
                 DeckApp(deck)
             }
         }
-        handlePairingIntent(intent)
     }
 
     override fun onResume() {
@@ -34,20 +32,5 @@ class MainActivity : ComponentActivity() {
         // PHONE-26: a phone that gave up advertising (or is between retries)
         // tries again the moment the person looks at it.
         DeckForegroundService.readvertise(this)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handlePairingIntent(intent)
-    }
-
-    /**
-     * A view intent for the Mac's QR link pairs exactly like a scan (docs/UX.md:
-     * scanning is the consent). Only `contigua://pair` reaches this activity.
-     */
-    private fun handlePairingIntent(intent: Intent?) {
-        val uri = intent?.data ?: return
-        deck.onQrScanned(uri.toString())
     }
 }

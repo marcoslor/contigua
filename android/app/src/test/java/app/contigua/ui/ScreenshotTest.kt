@@ -216,7 +216,6 @@ class ScreenshotTest {
                 onAllowNotifications = {},
                 onKeepRunning = {},
                 onOpenBatterySettings = {},
-                onScanQr = {},
                 onFinished = {},
                 initialPage = page,
                 autoAdvance = false,
@@ -245,7 +244,6 @@ class ScreenshotTest {
                 onAllowNotifications = {},
                 onKeepRunning = {},
                 onOpenBatterySettings = {},
-                onScanQr = {},
                 onFinished = {},
                 initialPage = 2,
                 autoAdvance = false,
@@ -308,7 +306,6 @@ class ScreenshotTest {
                 onForget = { "" },
                 onUndoForget = {},
                 onForgetAll = {},
-                onPairNew = {},
                 relativeTime = { "5 minutes ago" },
             )
         }

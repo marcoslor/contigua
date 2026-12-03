@@ -11,7 +11,7 @@
 import Foundation
 
 public enum DialPolicy {
-    /// True when automatic attempts (reconnects and QR probes) may use
+    /// True when automatic attempts (reconnects) may use
     /// Bonjour-discovered phones.
     public static func mayDialDiscovered(_ profile: Profile) -> Bool {
         profile.isDefault

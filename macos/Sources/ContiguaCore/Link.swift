@@ -175,7 +175,8 @@ public struct PairingSlowHintClock: Equatable, Sendable {
 public enum PairingDial: Equatable, Sendable {
     /// A phone seen on the network now (an mDNS record).
     case discovered
-    /// An address the person typed (Connect manually…).
+    /// An address dialled directly (`ConnectionController.connectManually`,
+    /// the K2 flow tests' entry; no person-facing field since #384).
     case typedAddress
     /// A remembered phone's last welcome address, dialled because the phone
     /// was not seen on the network (Pair again, PAIR-14).
@@ -297,8 +298,7 @@ public enum LastSeen {
 /// CONV-PD-07: one spelling for the pair-again action on the Mac. A banner or
 /// a state word says "Pair again" (sentence case, no ellipsis); a button or
 /// menu title that opens the pairing sheet says "Pair Again…" (the Mac's title
-/// case, and an action that asks for more). The phone's own "Pair new Mac" is
-/// the phone's and stays as it is.
+/// case, and an action that asks for more).
 public enum PairAgainCopy {
     public static let banner = "Pair again"
     public static let sheet = "Pair Again…"
@@ -460,7 +460,7 @@ public enum LinkEvent: Equatable {
     /// App launch. `phone` is the remembered active phone, if any.
     case launch(PhoneRef?)
     /// A different phone becomes the active one and is connected to now
-    /// (Settings → Use, a finished QR pairing).
+    /// (Settings → Use).
     case activate(PhoneRef)
     /// A session reached `welcome` (a pairing session included).
     case welcome(PhoneRef)

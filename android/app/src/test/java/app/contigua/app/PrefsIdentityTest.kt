@@ -7,6 +7,7 @@ import app.contigua.e2ee.IdentityPin
 import app.contigua.e2ee.PhoneIdentity
 import app.contigua.proto.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -58,14 +59,13 @@ class PrefsIdentityTest {
     fun `forget all Macs rotates the identity and drops every pairing`() {
         val before = Json.str(pushed()["identityFp"])!!
         Prefs.addPaired(ctx, Prefs.PairedMac("1a2b3c4d", "Studio Mac", "aa".repeat(32)))
-        Prefs.setPendingQr(ctx, Prefs.PendingQr("1a2b3c4d", "Studio Mac", "aa".repeat(32), "cc".repeat(16), System.currentTimeMillis()))
 
         Prefs.forgetAll(ctx)
 
         val after = Json.str(pushed()["identityFp"])!!
         assertNotEquals("the identity must be new", before, after)
         assertEquals(0, Json.asList(pushed()["clients"])!!.size)
-        assertEquals(null, Prefs.pendingQr(ctx))
+        assertFalse("#384: the push carries no QR secret", pushed().containsKey("pendingQr"))
         assertTrue("the identity file is still there", PhoneIdentity.load(ctx) != null)
     }
 

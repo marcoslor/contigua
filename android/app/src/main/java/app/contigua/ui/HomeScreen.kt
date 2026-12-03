@@ -27,15 +27,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -68,10 +65,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.contigua.R
-import app.contigua.app.PairingCountdown
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -89,19 +84,13 @@ fun HomeScreen(
     onForget: (PairedMacUi) -> String,
     onUndoForget: (PairedMacUi) -> Unit,
     onForgetAll: () -> Unit,
-    onPairNew: () -> Unit,
     /** PHONE-25: the top bar's overflow saves and shares the redacted report. */
     onExportDiagnostics: () -> Unit = {},
-    /** PAIR-17: the scanned-QR wait row's Cancel. */
-    onCancelPendingQr: () -> Unit = {},
-    // Test seam: the wait row's clock; tests pass a fixed one.
-    clock: () -> Long = System::currentTimeMillis,
     relativeTime: (Long) -> String = { DateUtils.getRelativeTimeSpanString(it).toString() },
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val scope = rememberCoroutineScope()
-    val scrolled = scrollBehavior.state.collapsedFraction > 0f
     val horizontal = if (LocalConfiguration.current.screenWidthDp >= 600) 24.dp else 16.dp
     var forgetAllOpen by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
@@ -139,17 +128,6 @@ fun HomeScreen(
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            // A pairing the phone would refuse anyway is not offered.
-            if (state.allowConnections && state.allowPairings) {
-                ExtendedFloatingActionButton(
-                    text = { Text(stringResource(R.string.home_pair_new)) },
-                    icon = { Icon(painterResource(R.drawable.ic_qr_code_scanner), contentDescription = null) },
-                    expanded = !scrolled,
-                    onClick = onPairNew,
-                )
-            }
-        },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -157,22 +135,13 @@ fun HomeScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(top = horizontal)
-                .padding(bottom = 88.dp),
+                .padding(bottom = 16.dp),
         ) {
             StatusCard(
                 state = state,
                 onAction = onStatusAction,
                 modifier = Modifier.padding(horizontal = horizontal),
             )
-            state.pendingQr?.let { qr ->
-                Spacer(Modifier.height(16.dp))
-                PendingQrRow(
-                    qr = qr,
-                    onCancel = onCancelPendingQr,
-                    clock = clock,
-                    modifier = Modifier.padding(horizontal = horizontal),
-                )
-            }
             Spacer(Modifier.height(16.dp))
             KeepRunningRow(
                 state = state.keepRunning,
@@ -638,58 +607,3 @@ private fun rememberMinuteTick(): Long {
     return now
 }
 
-/**
- * PAIR-17: a scanned QR waits up to five minutes for its Mac to connect. The
- * row says so in words, shows the time left as a bar and as "m:ss left", and
- * Cancel drops the one-time secret. It leaves when the QR lands or expires.
- */
-@Composable
-private fun PendingQrRow(
-    qr: PendingQrUi,
-    onCancel: () -> Unit,
-    clock: () -> Long,
-    modifier: Modifier = Modifier,
-) {
-    var now by remember { mutableLongStateOf(clock()) }
-    val expiresAt = qr.startedAtMs + qr.ttlMs
-    LaunchedEffect(expiresAt) {
-        while (now < expiresAt) {
-            delay((expiresAt - now - 1) % 1_000L + 1)
-            now = clock()
-        }
-    }
-    if (!PairingCountdown.isLive(now, qr.startedAtMs, qr.ttlMs)) return
-    OutlinedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("pendingQr"),
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.qr_pending, qr.macName),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        text = stringResource(
-                            R.string.qr_pending_left,
-                            PairingCountdown.remaining(now, expiresAt),
-                        ),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            LinearProgressIndicator(
-                progress = { PairingCountdown.fractionLeft(now, qr.startedAtMs, qr.ttlMs) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}

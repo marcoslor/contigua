@@ -15,8 +15,6 @@ final class LaunchOptionsTests: XCTestCase {
             "--deminimize-stream", "2:11",
             "--close-stream", "2:33",
             "--quit-after", "20",
-            "--qr-sheet",
-            "--qr-payload-file", "/tmp/pd.qr",
             "--mcp-enable",
         ])
         XCTAssertEqual(options.connect?.host, "127.0.0.1")
@@ -35,8 +33,6 @@ final class LaunchOptionsTests: XCTestCase {
         XCTAssertEqual(options.closeStreams.first?.after, 33)
         XCTAssertEqual(options.quitAfter, 20)
         XCTAssertFalse(options.resetPairing)
-        XCTAssertTrue(options.qrSheet)
-        XCTAssertEqual(options.qrPayloadFile, "/tmp/pd.qr")
         XCTAssertTrue(options.mcpEnable)
     }
 

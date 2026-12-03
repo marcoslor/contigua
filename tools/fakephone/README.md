@@ -106,9 +106,7 @@ SECONDS` (re-send the stream's last VIDEO_CONFIG every N seconds without
 restarting the encoder: the real phone's config on a resume, followed by deltas
 against the pre-config chain), `--demo-apps N` (pads the app list to N apps for grid screenshots;
 `--no-icon-every K` leaves every K-th one without an icon, answered with an empty
-`png` like the real phone), `--qr-uri URI` (simulates a QR scan: registers the client id and
-key from a `contigua://pair?c=&n=&k=` URI as paired, so the next `auth`
-succeeds without any `pair.request`). The pairing code is sent in `pair.code_shown`
+`png` like the real phone). The pairing code is sent in `pair.code_shown`
 and printed to the terminal; Allow (`--auto-allow` or the y/n prompt) is the only
 step, there is no `pair.confirm`. Paired clients are persisted, so a second
 connection authenticates with its key instead of pairing again. A second

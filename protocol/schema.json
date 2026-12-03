@@ -52,8 +52,7 @@
     "pair.commit":      {"direction": "phone_to_mac", "required": ["c"], "optional": []},
     "pair.nonce":       {"direction": "mac_to_phone", "required": ["n"], "optional": []},
     "pair.reveal":      {"direction": "phone_to_mac", "required": ["n"], "optional": []},
-    "pair.qr":          {"direction": "phone_to_mac", "required": ["m"], "optional": []},
-    "pair.ok":          {"direction": "both", "required": ["phoneFP", "macFP"], "optional": []},
+    "pair.ok":          {"direction": "phone_to_mac", "required": ["phoneFP", "macFP"], "optional": []},
     "error":            {"direction": "both", "required": ["code"], "optional": ["message", "stream", "v", "id"], "codes": {"field": "code", "set": "sessionError"}},
 
     "path.ping":        {"direction": "both", "required": ["path", "ts"], "optional": []},

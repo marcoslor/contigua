@@ -41,7 +41,7 @@ At the end it prints one line (and writes it to --summary):
 marks each start in $PD_E2E_MARKS), its wall time and the sampled CPU-seconds
 of macOS's daemons (d), WindowServer (ws) and the app and fakephone (af):
 
-    BYCHECK tls=189s,d=40.1,ws=12.0,af=18.7 qr=…
+    BYCHECK tls=189s,d=40.1,ws=12.0,af=18.7 pair=…
 """
 
 import tempfile

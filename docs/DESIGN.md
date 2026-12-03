@@ -40,8 +40,9 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
 - **Nearby rows** in `GlassEffectContainer(spacing: 8)`: HStack(spacing 12) `iphone.gen3` 22 pt `.secondary` · name `.body` + model
   `.subheadline .secondary` · Spacer · **Pair** `.glassProminent .controlSize(.small)` (remembered phones: "Paired" `.secondary`;
   rejected: "Pair again" `.orange` + button). Row padding 12, ≥ 52 pt, `.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))`.
-  Footer: **Pair with QR** · **Connect manually…** `.glass` in a `GlassEffectContainer`. Empty state: `ProgressView().controlSize(.small)` +
-  "Looking for phones on this network…" `.body .secondary` + "Make sure Contigua is open on your phone." `.callout .tertiary`, shown after 0.4 s.
+  No footer: discovery and the code are the one way to pair (#384). Empty state: `ProgressView().controlSize(.small)` +
+  "Looking for phones on this network…" `.body .secondary` + "Make sure Contigua is open on your phone." `.callout .tertiary`, shown after 0.4 s
+  (after a long search: "Still nothing? Check that your phone is on the same Wi-Fi.").
 - **Phone mode toolbar:** `navigationTitle` = the phone's user-visible name (Settings > About phone; the model only when the phone has none — it arrives as `welcome.device.name`);
   `ToolbarItem(.status)` pill, `.caption`, 10 pt horizontal padding, ≥ 28 pt high: 7 pt `circle.fill` (green connected, secondary connecting/offline, orange reconnecting with
   `.symbolEffect(.pulse)` or pair again). **Connected shows the dot alone** (the title names the phone); every other state adds its text. When connected: `lock.fill` `.secondary` only
@@ -122,12 +123,6 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
 - Code: "482 913" (3+3, one space), `.system(size: 52, weight: .semibold, design: .monospaced)`, `.kerning(4)`, `.primary`, height 60. Nothing is typed: no field, no boxes, no submit.
 - Line while comparing: "Tap Allow on your phone if it shows the same code." Before the code arrives: spinner + "Contacting *phone name*…".
 - Success: `checkmark.circle.fill` 64 pt `.green` `.symbolEffect(.bounce)`, sheet closes after 0.6 s.
-
-### QR sheet
-- `.sheet`, width 360, padding 32, VStack spacing 16: title "Scan with Contigua on your phone" `.title3.weight(.semibold)`; QR rendered via `CIFilter.qrCodeGenerator()`
-  (correctionLevel "M"), `.interpolation(.none)`, on a **white** `RoundedRectangle(cornerRadius: 16)` with 16 pt padding in both appearances (scan reliability);
-  "Expires in 4:59" `.caption .secondary .monospacedDigit()`; "Waiting for your phone…" `.callout .secondary`; **Cancel** `.glass`.
-- Success: QR crossfades to `checkmark.circle.fill` 64 pt `.green` `.symbolEffect(.bounce)`, sheet closes after 0.8 s. Expiry: QR `.blur(radius: 8)` + **Show new code** `.glassProminent`.
 
 ### App windows
 - `NSWindow` styleMask `[.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]`, `titlebarAppearsTransparent = true`, `titleVisibility = .hidden` (the title = app
@@ -266,7 +261,7 @@ using the phone with fingers.
 - `Scaffold` without top bar; top: `LinearProgressIndicator(progress = { (page + 1) / 4f }, Modifier.fillMaxWidth())` with `animateFloatAsState`. `HorizontalPager(state, userScrollEnabled = false)`; each page: Column, 24.dp padding, illustration/icon 96.dp at top, `headlineMedium` title, one `bodyLarge` line, actions pinned bottom (`Button` full width primary, `OutlinedButton` secondary).
 - Steps 2 and 3 end with one `TextButton` **Skip for now** under the primary action: it finishes onboarding and lands on Home, where the status card names anything still missing (PHONE-11). Welcome and the pair page have no skip; Welcome's own **Get started** is the way on.
 - Shizuku page: one `ListItem` in an `OutlinedCard` with leading status icon + `supportingContent` state; button changes per state (**Get Shizuku** / **Open Shizuku** / **Allow**); "How to start it" = 3 numbered `bodyMedium` lines. Ready = `ic_check_circle` tinted `primary`.
-- Pair page: `OutlinedButton` **Scan QR code** with `ic_qr_code_scanner`; indeterminate `CircularWavyProgressIndicator` 32.dp (default colours and wave) + "Waiting for your Mac…" `bodyMedium onSurfaceVariant`. The step bar at the top stays a flat `LinearProgressIndicator`: a page count is not a wait.
+- Pair page: indeterminate `CircularWavyProgressIndicator` 32.dp (default colours and wave) + "Waiting for your Mac…" `bodyMedium onSurfaceVariant`. The step bar at the top stays a flat `LinearProgressIndicator`: a page count is not a wait.
 
 ### Home
 - `LargeTopAppBar(title = "Contigua")` + `exitUntilCollapsedScrollBehavior`; the top bar's overflow (`ic_more_vert`, "More options") holds one `DropdownMenuItem`, "Export diagnostics" (PHONE-25).
@@ -283,15 +278,12 @@ using the phone with fingers.
 - Switch rows are one `SwitchRow` `ListItem` (headline, optional supporting line, `Switch` at the end; whole row toggles). Order: "Keep running in the background" | `HorizontalDivider(padding vertical 8.dp)` | "Allow connections" (master) and "Allow new pairings" (disabled while the master is off, keeping its value). Notification sharing has no switch here: the Mac holds the only one, and a missing listener grant on the phone is the status card's "Notification access is off" attention item with an **Allow** action.
 - Background switch off = `START_NOT_STICKY` and no boot start; the service still starts with the screen's task, and `onTaskRemoved` stops it and calls `stopServer()` on the shell service. On = `START_STICKY` and `BootReceiver` starts it after boot/update. The status card maps off to Ready with `untilTaskClosed = true`, so its subtitle is "Stops when you close Contigua from recent apps." and it has no action; the attention colours are only for Allow connections off and Shizuku problems.
 - "Paired Macs" header `titleMedium` `primary`; rows `ListItem` (leading `ic_laptop_mac`, headline name, supporting "Last connected *relative*", trailing `IconButton` overflow → `DropdownMenu` "Forget"), wrapped in `SwipeToDismissBox` (end-to-start, background `errorContainer` + `ic_delete`). Forget → `Snackbar` with **Undo** (4 s) before the key is deleted. Empty: `bodyMedium onSurfaceVariant` "No Macs paired yet."
-- `ExtendedFloatingActionButton(text = "Pair new Mac", icon = ic_qr_code_scanner)`, collapses (`expanded = !scrolled`).
+- No floating action button: a pairing starts on the Mac and arrives as the prompt (#384).
 
 ### Pairing prompt
 - Notification channel "pairing", `IMPORTANCE_HIGH`, `NotificationCompat.CATEGORY_STATUS`, title "Pair with *Mac name*?", text "Code 482 913", actions **Allow** / **Deny**, `setTimeoutAfter(120_000)`, `setOnlyAlertOnce(true)`.
 - Foreground: `AlertDialog(icon = ic_link, title = "Pair with *Mac name*?", text = code (display style above) + "Check it matches your Mac." bodyMedium, confirmButton = TextButton("Allow"), dismissButton = TextButton("Deny"))`.
 - Under the hint: "Expires in *m:ss*" `bodyMedium` monospaced `onSurfaceVariant`, ticking at 1 Hz (PHONE-8). The code carries `contentDescription = "Pairing code 4 8 2 9 1 3"` and `liveRegion = Polite`; with notifications off a `bodySmall` line says "Notifications are off, so this request shows only while Contigua is open."
-
-### Scanned QR row (Home)
-- Under the status card while a scanned QR waits (5 minutes): `OutlinedCard` (`shapes.large`) with "Waiting for *Mac name* to finish pairing…" `bodyLarge`, "*m:ss* left" `bodyMedium` monospaced `onSurfaceVariant`, a trailing `TextButton("Cancel")` and a determinate `LinearProgressIndicator` that empties as the time runs out (PAIR-17).
 
 ## 3. App icon brief
 
@@ -302,9 +294,8 @@ using the phone with fingers.
 ## 4. QA checklist (verify from screenshots, light **and** dark)
 
 **Mac — Welcome:** plain window background, no toolbar · one glass card, centered · icon + "Contigua" + "Your Android apps, on your Mac." · 3 steps with symbols, "How?" link · single prominent **Find my phone**.
-**Mac — Nearby:** "Nearby" glass rows with name, model, **Pair** (prominent), no device ids · footer has exactly **Pair with QR** + **Connect manually…** (glass, secondary) · empty state shows spinner + two lines, no other content.
+**Mac — Nearby:** "Nearby" glass rows with name, model, **Pair** (prominent), no device ids · no footer · empty state shows spinner + two lines, no other content.
 **Mac — Code sheet:** title names the phone · the code large and monospaced, 3+3 grouping · one state line under it, no raw error codes · **Cancel** always reachable (except while pairing finishes) · no input fields, no OK/submit button.
-**Mac — QR sheet:** QR on white tile in dark mode too · countdown visible · success shows green checkmark · expired QR blurred with **Show new code**.
 **Mac — Deck (phone):** toolbar: one group packed at the left (traffic lights, the status pill — green dot alone when
 connected, plus lock while locked and the battery glyph + % — then the phone's own name (not the model)), one at the
 right (**Phone**, the Settings `gearshape` opening Settings, ⌘,, then the search field with caret) · nothing between
@@ -314,7 +305,7 @@ grid ≤ 56 pt icons (generated initial tile when the phone has none), one-line 
 **Mac — App window:** three styles (View ▸ Window Style, ⌥⌘F cycles them; remembered per app package; no stored choice, or one this build does not know, = Framed): **Framed** (default) = the stream inside a 38/5 pt frame (a 21 pt window radius, a 12 pt picture radius, a 0.5 pt hairline, a 1 pt rim, a 10 pt top highlight, the system material, the app's name and the phone's in the system label colour, our traffic lights and controls); **Compact** = a standard window: the stream under AppKit's own opaque title bar, the system's title "<App> (<phone>)" (the phone's name alone in the Phone Mirror) and lights, our controls in its trailing accessory (Phone Mirror: Back · Home · Recents and Live Text); **Immersive** = the stream alone, the lights and controls in a clear-glass pill that fades in after a rest in the top-left hot zone; switching grows or shrinks the window by the difference, the stream keeps its place; full screen looks the same in every style — the stream fills the screen and the window's own native title bar comes down with the menu bar; · the **disconnection overlay** above over the whole window while the picture is stalled or the link is down.
 **Mac — Settings:** one source list (Phones first, then General · Input · Automation; no tabs) · the chosen page is the detail · General ends with what this copy can do · Forget is red and last.
 **Mac — Menu bar:** status line first · items in the order listed · icon changes with connection state.
-**Android — Onboarding:** progress bar at top advances per step · no swipe between pages · one primary button per page · Shizuku row shows current state text + matching button · Scan QR is outlined.
-**Android — Home:** large title collapses on scroll · status card color matches the table for each state · "Keep Contigua running", "Allow connections" and "Allow new pairings" switches · Paired Macs rows with last connected · a top-bar overflow with "Export diagnostics" · extended FAB "Pair new Mac" · content not under status/nav bars.
+**Android — Onboarding:** progress bar at top advances per step · no swipe between pages · one primary button per page · Shizuku row shows current state text + matching button · the pair page waits, with no button.
+**Android — Home:** large title collapses on scroll · status card color matches the table for each state · "Keep Contigua running", "Allow connections" and "Allow new pairings" switches · Paired Macs rows with last connected · a top-bar overflow with "Export diagnostics" · no FAB · content not under status/nav bars.
 **Android — Pairing prompt:** heads-up notification with code + Allow/Deny · in-app dialog code in large monospace, grouped 3+3.
-**Copy (all):** sentence case · no "virtual display/stream/HMAC/port" outside Connect manually · max one helper line per element.
+**Copy (all):** sentence case · no "virtual display/stream/HMAC/port" outside diagnostics · max one helper line per element.

@@ -333,8 +333,7 @@ there is no estimate and capture→receive/capture→enqueue are `-`.
    - **Paired**: its pinned fingerprint must equal the TLS peer's fingerprint;
      then the phone sends `welcome` and the session is ready.
    - **Unpaired, asked to pair**: the phone waits in the pairing phase (next
-     section). The Mac asks for the code flow with `{"t":"pair.request"}`; a
-     scanned QR is answered by the phone itself with `pair.qr` (see Pairing).
+     section). The Mac asks for the code flow with `{"t":"pair.request"}`.
    - **Unpaired, no pairing intent**: the Mac believes it is paired and the
      phone pins nothing for it. The phone answers
      `{"t":"error","code":"not_paired"}` at once and closes, never after its
@@ -379,7 +378,7 @@ there is no estimate and capture→receive/capture→enqueue are `-`.
    (~15 min), and a healthy Mac is never dropped: its kernel answers the probes
    while the Mac app sleeps. A live session has no app-level read deadline.
 
-Nothing but `hello`, `pair.request`, `pair.nonce` and `pair.ok` is accepted
+Nothing but `hello`, `pair.request` and `pair.nonce` is accepted from the Mac
 before `welcome`; anything else is `{"t":"error","code":"protocol"}` and a
 close.
 
@@ -695,28 +694,11 @@ code     = uint64_be(SHA-256("pd-code-v2" || exporter || macFP || phoneFP
    refuses a new `pair.request` from an unpaired Mac for **30 s** with
    `{"t":"error","code":"pair_cooldown"}` and a close, so a LAN peer cannot make
    the phone prompt again in a loop; the Mac's sheet says "Wait a moment, then
-   try again." for it, distinct from a fresh denial (`pair_denied`). A scanned QR is still honoured: it needs
-   the person to scan the Mac's screen.
+   try again." for it, distinct from a fresh denial (`pair_denied`).
 
-### QR flow (Mac shows, phone scans)
-
-The Mac shows `contigua://pair?c=<clientId>&n=<name>&f=<macFP hex 64>&s=<S hex 32>`,
-where `s` is a one-time 128-bit secret that expires with the QR and is consumed
-the first time the phone answers with `pair.qr` (a second hello in that window
-gets no `pair.qr`). The phone scans it, pins `f` (the Mac fingerprint), and
-proves `s` inside the TLS session:
-
-1. Mac opens the QR sheet: it probes the phones it can reach (and the
-   `--connect` target) with a pairing-channel `hello`, carrying no code.
-2. Phone (holding a scanned payload whose `f` equals the TLS peer's
-   fingerprint) → `{"t":"pair.qr","m":"<64 hex>"}` where
-   `m = HMAC-SHA256(S, "pd-qr-v2" || exporter || phoneFP)`.
-3. Mac verifies `m` with the sheet's secret and answers
-   `{"t":"pair.ok","phoneFP":"<64 hex>","macFP":"<64 hex>"}`; the phone's Allow
-   prompt still gates completion, and the phone then pins the Mac and sends
-   `welcome`.
-4. An expired or unknown QR secret is refused like any failed pairing; the
-   Mac's sheet closes on `welcome`.
+The code flow is the only pairing on the wire: the QR flow (`pair.qr`, the
+Mac's `pair.ok`, the `contigua://pair` link) was removed in #384, and a phone
+answers a Mac's `pair.ok` like any message out of place (`protocol`).
 
 ## JSON messages
 

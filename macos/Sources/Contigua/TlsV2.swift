@@ -399,7 +399,7 @@ final class PhonePinStoreV2 {
 final class TlsConnectorV2: @unchecked Sendable {
     let identity: DeviceIdentityV2
     /// nil = pairing mode (§4: TLS itself cannot authenticate an unknown peer;
-    /// the commit/nonce/reveal flow and the QR HMAC are the checks). Non-nil =
+    /// the commit/nonce/reveal flow is the check). Non-nil =
     /// a pinned phone from the pin store; the connection is then verified by
     /// exact fingerprint, not by chain/date validation (sec L-5).
     let pinnedPhone: PinnedPhoneV2?

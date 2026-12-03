@@ -8,14 +8,15 @@ Visual system: [DESIGN.md](DESIGN.md).
 
 ## Pairing model (both sides)
 
-Three ways to pair; all end in the same stored pairing (Mac pair key ⇄ phone
-paired-clients list). Pairings are remembered; reconnection is automatic and silent.
+One way to pair: the Mac finds the phone over Bonjour and both screens show the
+same 6-digit code. It ends in one stored pairing (Mac pin ⇄ phone paired-clients
+list). Pairings are remembered; reconnection is automatic and silent. There is no
+QR and no typed address (#384); `--connect host:port` is a test and developer
+launch option, not a person-facing flow.
 
 | Method | Mac | Phone |
 |---|---|---|
-| **Automatic (default)** | Phone appears in "Nearby" via Bonjour → click **Pair** → the sheet shows a 6-digit code | Notification/sheet: "Pair with *Studio Mac*?" shows the same code · **Allow** / Deny |
-| **QR code** | "Pair with QR" shows a QR (`contigua://pair?c=<clientId>&n=<mac name>&f=<mac fingerprint>&s=<32-hex secret>`) | **Scan QR** → the app pins the Mac's fingerprint and the one-time secret with the server → done (scanning is the consent; no code, no Allow) |
-| **Manual** | "Connect manually…" → host + port, prefilled from the phone's last address when known, with one line saying where the phone's diagnostics show its port → then the same comparison | same as Automatic |
+| **Automatic** | Phone appears in "Nearby" via Bonjour → click **Pair** → the sheet shows a 6-digit code | Notification/sheet: "Pair with *Studio Mac*?" shows the same code · **Allow** / Deny |
 
 Automatic flow detail (numeric comparison, nothing is typed): the Mac sheet reads **"Pair with *phone name*"**, the code in
 large monospaced digits grouped "123 456", and the line **"Tap Allow on your phone if it shows the same code."** with **Cancel**.
@@ -29,11 +30,6 @@ in the phone's 30 s cooldown, "Wait a moment, then try again." with a small seco
 disabled until 0, and nothing retries by itself). The Mac waits
 the whole 120 s; Cancel hangs up and the phone dismisses its prompt. The code is derived from both devices' TLS
 certificate fingerprints, so it is only ever displayed, never typed.
-
-QR flow detail: after showing the QR the Mac keeps the pending key and, for every
-discovered phone, tries `auth` with it (challenge `id` tells it which phone answered).
-On `welcome` it stores the key under that device id and closes the QR sheet. The QR
-key expires after 5 minutes or on sheet close.
 
 **Pairing manager:** Mac → Settings → Phones (paired phones: name, nickname, model, last seen,
 **Rename…**, **Use**, **Forget**). Phone → home screen "Paired Macs" (name, last connected, Forget). Forgetting
@@ -63,9 +59,9 @@ work is disabled, never hidden.
      Mac.", three compact steps (*Install Contigua on your phone* · *Start Shizuku* with "How?" · *Be on the same
      Wi-Fi*), primary **Find my phone**.
    - **Nearby** (nothing paired yet; also the "Add a phone" sheet): phones on the network as glass rows (name, model,
-     **Pair**), footer **Pair with QR** · **Connect manually…**. Empty: spinner "Looking for phones on this network…" +
-     "Make sure Contigua is open on your phone." Pairing runs in sheets: the 6-digit code to compare (inline errors, Cancel) or the QR
-     (countdown, success check).
+     **Pair**), no footer. Empty: spinner "Looking for phones on this network…" +
+     "Make sure Contigua is open on your phone." (after a long search, "Still nothing? Check that your phone is on the
+     same Wi-Fi."). Pairing runs in one sheet: the 6-digit code to compare (inline errors, Cancel).
    - **Phone** (a phone is paired, including while it is away): toolbar with one group packed at the left — the traffic
      lights, the connection chip (green dot · lock while locked · battery / Connecting… / Reconnecting… / Offline /
      Pair again) and the phone's name (its nickname when one is set; with 2+ phones that name is a menu of the
@@ -213,7 +209,7 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
       step completes on the notification grant alone, so declining it never traps the
       person here.
    4. *Pair your Mac* — "Open Contigua on your Mac. It will find this phone." +
-      **Scan QR code** (outlined) — completes on first successful pairing.
+      "Waiting for your Mac…" — completes on first successful pairing.
    Steps 2 and 3 each carry **Skip for now** under their primary button: it finishes
    onboarding and lands on Home, whose status card names whatever is still missing.
 2. **Home**:
@@ -258,12 +254,8 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    - The card, every switch row and the "Paired Macs" title share one left
      edge; no extra indent on the list rows.
    - "Paired Macs" list (name, last connected, Forget via swipe or overflow).
-   - FAB or tonal button: **Pair new Mac** (QR scan). Backing out of the
-     scanner says nothing; a scanner that fails says "Couldn't scan the code.".
-     A scanned QR leaves a row under the card — "Waiting for *Mac name* to
-     finish pairing…", "*m:ss* left", a bar that empties over the 5 minutes and
-     **Cancel** — until the Mac pairs ("Paired with *Mac name*.") or the QR
-     expires.
+   - No pairing button: a pairing starts on the Mac and arrives as the
+     prompt. A finished pairing says "Paired with *Mac name*." once.
    - The top bar's overflow (**More options**) holds **Export diagnostics**: a
      redacted text report (versions, health, counts and recent state
      transitions; never names, Wi-Fi names, codes, paths or keys) handed to
@@ -378,7 +370,7 @@ Settings ▸ Input ▸ **Secondary click (two-finger click)**:
 ## Copy rules
 
 Sentence case. No jargon on primary surfaces ("virtual display", "VD", "stream",
-"HMAC", "port" only appear under Connect manually / diagnostics). Max one line of
+"HMAC", "port" only appear in diagnostics). Max one line of
 helper text per element. Forwarded Mac notification banners stay silent
 (`sound = nil`) so one message never chimes twice across phone and Mac.
 

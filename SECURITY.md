@@ -33,7 +33,7 @@ from a device you do not own.
 
 ## In scope
 
-- **Pairing**: the six-digit code flow, the QR flow, the Allow prompt, and the
+- **Pairing**: the six-digit code flow, the Allow prompt, and the
   rules that refuse unpaired or unpinned peers (docs/PROTOCOL.md, "Pairing").
 - **TLS and pins**: TLS 1.3 only, mutual authentication, certificate pinning,
   no resumption, no plaintext fallback, and how identities and pins are stored

@@ -18,8 +18,8 @@ core/src/main/java/app/contigua/     pure Kotlin/JVM: no Android SDK on its clas
              Platform.kt and the pure rules and state machines behind them
              (rate control, resize, no-frame and idle watchdogs, drops, files,
              UI tree, ...)
-  app/       the pure app rules the session shares: QrPairing, PairingCode,
-             MediaArt, NotifyEvents, ShellBinding, DeckStartup, ...
+  app/       the pure app rules the session shares: PairingCode, MediaArt,
+             NotifyEvents, ShellBinding, DeckStartup, ...
 core/src/testFixtures/  SessionFixture + FakePlatform, shared with :app's tests
 app/src/main/java/app/contigua/
   server/    the shell process: DeckService (AIDL), WindowStream,
@@ -32,7 +32,7 @@ app/src/main/java/app/contigua/
              NsdAdvertiser, ShizukuClient, Prefs, DeckState
   drop/      the share trampoline and its staging
   ui/        Compose UI: theme/, DeckViewModel + DeckUiState (pure mapping),
-             Onboarding/Home/PairingDialog screens, QrScan
+             Onboarding/Home/PairingDialog screens
 ```
 
 The session core lives in `:core`, which has **no Android SDK** on its
@@ -232,8 +232,8 @@ of the Android classes and the Robolectric and screenshot tests.
   `window.closed(app_exited)`; plus the pure `TextRuns` split, `AppExit` close
   decision, `DeviceStateTracker` dedupe, `QualityAdaptation` (drops, recovery,
   floor/cap), the watchdog decision and `LauncherOverloads` ordering.
-- `app/` + `ui/` — the pure pieces: QR pairing URI parsing, pairing-code
-  formatting, and the input → status-card / onboarding-step mappings.
+- `app/` + `ui/` — the pure pieces: pairing-code formatting and the input →
+  status-card / onboarding-step mappings.
 - `ui/ScreenshotTest` — Robolectric + Roborazzi screenshots at 412×915 dp, light
   and dark, using the static seeded color scheme. The tests verify against the
   PNGs in `app/src/test/screenshots/`: a changed pixel fails, and the diff lands

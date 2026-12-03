@@ -93,9 +93,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
-    // QR scanning (the pair flow's consent step).
-    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
-
     testImplementation("junit:junit:4.13.2")
     // The session harness (SessionFixture, FakePlatform) for the tests here
     // that drive a session over the platform's own classes.

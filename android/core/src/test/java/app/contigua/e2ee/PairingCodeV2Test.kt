@@ -38,22 +38,4 @@ class PairingCodeV2Test {
             "pd-code-v2".toByteArray(Charsets.UTF_8), exporter, mac, phone, nm, np))
         assertEquals("826dde3dd5847d43a449eb3158908849c2205bc56cbcab124f3dac041018a8ae", PairingCodeV2.hex(h))
     }
-
-    @Test
-    fun qrHmacProduces32Bytes() {
-        val s = ByteArray(16) { 0x42 }
-        val exporter = ByteArray(32) { 0x11 }
-        val phone = ByteArray(32) { 0x22 }
-        val hmac = PairingCodeV2.qrHmac(s, exporter, phone)
-        assertEquals(32, hmac.size)
-    }
-    @Test
-    fun qrHmacFixedVector() {
-        val s = ByteArray(16) { 0x42 }
-        val exporter = ByteArray(32) { 0x11 }
-        val phone = ByteArray(32) { 0x22 }
-        val hmac = PairingCodeV2.qrHmac(s, exporter, phone)
-        assertEquals("1d82caee8640b5e9829ad0f44033261622d29e54a0214b300ff5cd6850e74ece",
-            PairingCodeV2.hex(hmac))
-    }
 }

@@ -42,7 +42,6 @@ class BackgroundSwitchNameTest {
                             onAllowNotifications = {},
                             onKeepRunning = {},
                             onOpenBatterySettings = {},
-                            onScanQr = {},
                             onFinished = {},
                             initialPage = 2,
                             autoAdvance = false,
@@ -74,7 +73,6 @@ class BackgroundSwitchNameTest {
                             onForget = { "" },
                             onUndoForget = {},
                             onForgetAll = {},
-                            onPairNew = {},
                             relativeTime = { "5 minutes ago" },
                         )
                     }

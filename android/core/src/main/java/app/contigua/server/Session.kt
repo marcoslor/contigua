@@ -28,7 +28,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-import app.contigua.app.QrPairing.PENDING_QR_TTL_MS
 import app.contigua.e2ee.KeyPin
 import app.contigua.e2ee.PairingCodeV2
 import javax.net.ssl.SSLSocket
@@ -103,14 +102,6 @@ class Session(
     /** Process-wide quiet window after a denied/timed-out prompt (review M-1). */
     private val pairCooldown: PairCooldown = PairCooldown(),
     private val selfCertProvider: () -> String = { "" },
-    /**
-     * The scanned QR the app handed over (map shape as `Prefs.PendingQr`), or
-     * null. The shell answers the Mac's probe with pair.qr when the connected
-     * Mac's TLS fingerprint matches `macFp` (R2).
-     */
-    private val pendingQrProvider: () -> Map<String, Any?>? = { null },
-    /** Drops the shell's copy of the QR once it was served (review L-3). */
-    private val pendingQrConsumer: () -> Unit = {},
     /**
      * The app's two connection gates. Null means the values were never
      * delivered; [ConnectionGate] then refuses every Mac (fail closed).
@@ -1278,11 +1269,10 @@ class Session(
             Phase.HELLO -> if (t == "hello") onHello(obj) else rejectProtocol("expected hello, got '$t'")
             Phase.PAIR -> when (t) {
                 // A second hello in one session is not a new handshake: the
-                // pairing phase it is already in decides (PAIR-10's QR probe).
+                // pairing phase it is already in decides.
                 "hello" -> logOnce("second hello ignored")
                 "pair.request" -> onPairRequest()
                 "pair.nonce" -> onPairNonce(obj)
-                "pair.ok" -> onPairingOkFromMac(obj)
                 else -> rejectProtocol("expected handshake, got '$t'")
             }
             Phase.READY -> dispatch(obj, frame, t)
@@ -1328,9 +1318,8 @@ class Session(
         // the Mac reinstalled: pair again — docs/design/e2ee.md §7).
         val client = store.snapshot().firstOrNull { it.clientId == clientId }
         // A user-driven pairing says so in its hello (PAIR-23); a Mac that
-        // believes it is paired sends a bare one. A scanned QR makes an unpinned
-        // probe a pairing too: the phone itself invited it.
-        val pairingAttempt = Json.bool(obj["pair"]) == true || qrPendingForPeer()
+        // believes it is paired sends a bare one.
+        val pairingAttempt = Json.bool(obj["pair"]) == true
         when (ConnectionGate.decide(gateProvider(), isPaired = client != null, isPairing = pairingAttempt)) {
             GateDecision.REFUSE_CONNECTIONS_OFF ->
                 return refuse(GateDecision.REFUSE_CONNECTIONS_OFF)
@@ -1353,12 +1342,8 @@ class Session(
             GateDecision.ACCEPT -> Unit
         }
         if (client == null) {
-            // A scanned QR changes the story: the phone proactively answers the
-            // Mac's probe with pair.qr (review R2); left otherwise in PAIR for
-            // the Mac's pair.request.
-            if (!onHelloQrIfPending()) {
-                phase = Phase.PAIR
-            }
+            // Left in PAIR for the Mac's pair.request.
+            phase = Phase.PAIR
             return
         }
         val peer = tlsFacts.peerFingerprint()
@@ -1416,83 +1401,6 @@ class Session(
             it.isDaemon = true
             it.start()
         }
-    }
-
-    /** True when a scanned QR names this peer: the phone invited its hello. */
-    private fun qrPendingForPeer(): Boolean {
-        val qr = pendingQrProvider() ?: return false
-        val fp = Json.str(qr["macFp"]) ?: return false
-        val at = Json.long(qr["at"]) ?: 0
-        if (System.currentTimeMillis() - at !in 0..PENDING_QR_TTL_MS) return false
-        return fp.contentEqualsHex(tlsFacts.peerFingerprint())
-    }
-
-    /**
-     * R2 QR: on hello, a phone that scanned the Mac's QR (a fresh pending with
-     * `macFp` equal to the connected TLS fingerprint) answers with `pair.qr`:
-     * HMAC of its one-time secret over label‖exporter‖phoneFP. The Mac
-     * verifies (it issued the secret with the QR) and pins the phone; the
-     * phone's Allow prompt stays (the Mac's pair.ok arms it).
-     */
-    private fun onHelloQrIfPending(): Boolean {
-        val qr = pendingQrProvider() ?: return false
-        val fp = Json.str(qr["macFp"]) ?: return false
-        val secretHex = Json.str(qr["secret"]) ?: return false
-        val at = Json.long(qr["at"]) ?: 0
-        // The QR expires with the Mac's sheet (5 minutes); a stale scan is dead.
-        if (System.currentTimeMillis() - at !in 0..PENDING_QR_TTL_MS) return false
-        if (!fp.contentEqualsHex(tlsFacts.peerFingerprint())) return false
-        val id = Crypto.toHex(Crypto.randomBytes(8))
-        synchronized(pairLock) {
-            pendingPairId = id
-            pairSettled = false
-        }
-        pendingPhoneFp = tlsView?.selfFingerprint?.invoke() ?: selfFingerprintBytes()
-        pendingMacFp = tlsFacts.peerFingerprint()
-        val exporter = tlsFacts.exporter()
-        if (exporter == null) {
-            log("pair.qr dropped: no exporter under TLS")
-            return false
-        }
-        val secret = try {
-            hexToBytes(secretHex)
-        } catch (e: Exception) {
-            return false
-        }
-        if (secret.size != 16) return false
-        runCatching { socket.soTimeout = PAIR_POLL_MS }
-        val hmac = PairingCodeV2.qrHmac(secret, exporter, pendingPhoneFp)
-        // One-time: a second hello with the same QR secret must not be answered
-        // (review L-3). Consume before the write so a reader that sees the frame
-        // never sees a secret still stored.
-        runCatching { pendingQrConsumer() }
-        sendJson(mapOf("t" to "pair.qr", "m" to PairingCodeV2.hex(hmac)))
-        phase = Phase.PAIR
-        return true
-    }
-
-    /** Only `pair.ok` from the Mac after a QR flow carries the Allow gate. */
-    private fun onPairingOkFromMac(obj: Map<String, Any?>) {
-        val id = pendingPairId ?: return onPairingMissingState()
-        val macHex = Json.str(obj["macFP"]) ?: return onPairingMissingState()
-        if (!macHex.contentEqualsHex(pendingMacFp)) {
-            log("pair.ok macFP disagrees with the TLS peer fingerprint")
-            finishWithError("pair_commit", "pairing answer does not match the session")
-            return
-        }
-        runCatching { socket.soTimeout = PAIR_POLL_MS }
-        if (autoApprovePairing) {
-            synchronized(pairLock) { pairSettled = true }
-            completePairing()
-            return
-        }
-        runCatching { callback.onPairingRequest(id, clientName, "") }
-    }
-
-    private fun String.contentEqualsHex(bytes: ByteArray): Boolean {
-        if (length != 64) return false
-        if (any { !it.isDigit() && it !in 'a'..'f' && it !in 'A'..'F' }) return false
-        return hexToBytes(this).contentEquals(bytes)
     }
 
     private fun onPairNonce(obj: Map<String, Any?>) {
@@ -4631,7 +4539,7 @@ class Session(
          * machine, and the fail-closed `error`. Everything else is post-welcome
          * state.
          */
-        val PRE_READY_TYPES = setOf("welcome", "pair.commit", "pair.reveal", "pair.ok", "pair.qr", "error")
+        val PRE_READY_TYPES = setOf("welcome", "pair.commit", "pair.reveal", "pair.ok", "error")
 
         /** The phone's own screen: where "Continue on Mac" looks. */
         const val PHONE_DISPLAY_ID = 0

@@ -48,14 +48,6 @@ final class CachedDeviceStore {
         rawAddresses()[deviceId].flatMap(Self.parse)
     }
 
-    /// What Connect manually… starts with (PAIR-37): the phone in use's
-    /// remembered address when there is one, else any remembered one. Nil
-    /// while nothing has connected yet.
-    func manualSeed(preferring deviceId: String?) -> CachedAddress? {
-        if let deviceId, let address = address(forDeviceId: deviceId) { return address }
-        return devices.first?.address
-    }
-
     func store(_ address: CachedAddress, deviceId: String) {
         guard !deviceId.isEmpty, Self.isIPv4(address.host), address.port > 0 else { return }
         var map = rawAddresses()
@@ -126,11 +118,4 @@ extension NWEndpoint {
         guard CachedDeviceStore.isIPv4(literal) else { return nil }
         return CachedAddress(host: literal, port: port.rawValue)
     }
-}
-
-@MainActor
-extension ConnectionController {
-    /// What Connect manually… starts with: the remembered address of the
-    /// phone in use, else any remembered one (PAIR-37).
-    var manualConnectSeed: CachedAddress? { cache.manualSeed(preferring: link.phone?.id) }
 }
