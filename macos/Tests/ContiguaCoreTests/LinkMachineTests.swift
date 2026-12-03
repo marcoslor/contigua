@@ -730,4 +730,82 @@ final class LinkMachineTests: XCTestCase {
         XCTAssertEqual(LinkMachine().launchPairingState, .settled)
         XCTAssertFalse(LinkMachine().launchPairing)
     }
+
+    /// PAIR-6 (#379): the notifications-off hint counts only while a code is
+    /// up. A dial that hangs in `contacting` never shows it, however long.
+    func testTheSlowHintNeverShowsWhileContacting_PAIR6() {
+        var machine = LinkMachine()
+        machine.handle(.beginPairing(phone), at: t0)
+        let state: Pairing = .contacting
+        let clock = PairingSlowHintClock.after(nil, state: state, now: t0)
+        XCTAssertNil(clock, "no clock while dialling")
+        XCTAssertNil(PairingSlowHintClock.hint(clock, state: state, at: at(60)))
+        // Even a stale clock from an earlier code says nothing while dialling.
+        let stale = PairingSlowHintClock(code: "123456", since: t0)
+        XCTAssertNil(PairingSlowHintClock.hint(stale, state: .contacting, at: at(60)))
+    }
+
+    /// PAIR-6 (#379): the 20 s count starts when the code goes up, not when
+    /// the sheet did, and holds while that same code is up.
+    func testTheSlowHintCountsFromTheCode_PAIR6() {
+        var machine = LinkMachine()
+        machine.handle(.beginPairing(phone), at: t0)
+        var clock = PairingSlowHintClock.after(nil, state: .contacting, now: t0)
+        // A 15 s dial, then the code.
+        machine.handle(.codeShown(phone, code: "123456"), at: at(15))
+        guard case .pairing(_, let comparing) = machine.link else { return XCTFail("\(machine.link)") }
+        clock = PairingSlowHintClock.after(clock, state: comparing, now: at(15))
+        XCTAssertEqual(clock, PairingSlowHintClock(code: "123456", since: at(15)))
+        XCTAssertNil(PairingSlowHintClock.hint(clock, state: comparing, at: at(34.9)),
+                     "20 s from the sheet, but only 19.9 s from the code")
+        // The same code seen again keeps its clock.
+        clock = PairingSlowHintClock.after(clock, state: comparing, now: at(30))
+        XCTAssertEqual(clock?.since, at(15))
+        XCTAssertEqual(PairingSlowHintClock.hint(clock, state: comparing, at: at(35)), PairingCopy.slowHint)
+    }
+
+    /// PAIR-5/PAIR-6 (#379): a failure clears the clock, and Try again's new
+    /// dial and new code count from zero, not from the first attempt.
+    func testARetryRestartsTheSlowHint_PAIR5_PAIR6() {
+        var machine = LinkMachine()
+        machine.handle(.beginPairing(phone), at: t0)
+        machine.handle(.codeShown(phone, code: "123456"), at: at(1))
+        var clock = PairingSlowHintClock.after(nil, state: .comparing(code: "123456"), now: at(1))
+        machine.handle(.attemptFailed(reason: "timeout"), at: at(5))
+        XCTAssertEqual(machine.link, .pairing(phone, .unreachable))
+        clock = PairingSlowHintClock.after(clock, state: .unreachable, now: at(5))
+        XCTAssertNil(clock, "leaving comparing stops the clock")
+
+        // Try again at 40 s: dialling shows no hint, the new code starts fresh.
+        machine.handle(.beginPairing(phone), at: at(40))
+        XCTAssertEqual(machine.link, .pairing(phone, .contacting))
+        clock = PairingSlowHintClock.after(clock, state: .contacting, now: at(40))
+        XCTAssertNil(PairingSlowHintClock.hint(clock, state: .contacting, at: at(41)))
+        machine.handle(.codeShown(phone, code: "654321"), at: at(42))
+        clock = PairingSlowHintClock.after(clock, state: .comparing(code: "654321"), now: at(42))
+        XCTAssertNil(PairingSlowHintClock.hint(clock, state: .comparing(code: "654321"), at: at(61)))
+        XCTAssertEqual(PairingSlowHintClock.hint(clock, state: .comparing(code: "654321"), at: at(62)),
+                       PairingCopy.slowHint)
+        // A new code without a dial in between still restarts the count.
+        let next = PairingSlowHintClock.after(clock, state: .comparing(code: "111111"), now: at(70))
+        XCTAssertEqual(next?.since, at(70))
+    }
+
+    /// PAIR-14/PAIR-33/PAIR-34 (#380): only an unreachable dial to a
+    /// remembered phone's last address offers Add Phone…; a discovered phone
+    /// or a typed address keeps Cancel and Try again alone.
+    func testOnlyAStaleLastAddressOffersAddPhone_PAIR14_PAIR33_PAIR34() {
+        XCTAssertTrue(PairingDial.offersAddPhone(.lastAddress, state: .unreachable))
+        XCTAssertEqual(PairingCopy.addPhone, "Add Phone…")
+        for dial in [PairingDial.discovered, .typedAddress] {
+            XCTAssertFalse(PairingDial.offersAddPhone(dial, state: .unreachable), "\(dial)")
+        }
+        XCTAssertFalse(PairingDial.offersAddPhone(nil, state: .unreachable))
+        let others: [Pairing] = [.contacting, .comparing(code: "123456"), .verifying,
+                                 .denied(until: t0), .coolingDown(until: t0), .refused("pairing_off"), .timedOut]
+        for state in others {
+            XCTAssertFalse(PairingDial.offersAddPhone(.lastAddress, state: state), state.token)
+        }
+        XCTAssertFalse(PairingDial.offersAddPhone(.lastAddress, state: nil))
+    }
 }

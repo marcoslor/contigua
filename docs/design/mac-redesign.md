@@ -198,7 +198,10 @@ backgrounds), window background default.
   | `verifying` (`pair.ok` received) | spinner + "Pairing…" `.secondary` | hidden |
   | `denied` (`error{pair_denied}`) | "Pairing was denied on the phone." `.red` | hidden; **Try again** `.glassProminent` |
   | `timedOut` (`error{pair_timeout}`, the phone's 120 s) | "Nobody tapped Allow in time. Try again." `.secondary` | hidden; **Try again** `.glassProminent` |
-  | `unreachable` (connect failed or the connection dropped) | "Couldn't reach *phone name*. Try again." `.secondary` | hidden; **Try again** `.glassProminent` |
+  | `unreachable` (connect failed or the connection dropped) | "Couldn't reach *phone name*. Try again." `.secondary` | hidden; **Try again** `.glassProminent`; when Pair again dialled a remembered phone's last address, also **Add Phone…** `.glass` (PAIR-14) |
+
+  With the code up for 20 s, a `.caption` `.orange` line under it adds "Check your phone: Contigua's notifications may be
+  turned off." (PAIR-6). The 20 s count from the code going up, never from `contacting`, and start again for each code.
 
   The Mac never gives up on its own while the code is up (it keeps a 125 s backstop, 5 s past the phone's window).
 - **Cancel** `.glass` (Esc) always present except in `verifying`; it aborts the session cleanly (no
