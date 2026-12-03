@@ -3,7 +3,7 @@
 
 Runs the docs/PROTOCOL.md v2 flow over TLS 1.3: its own self-signed P-256
 identity, no resumption, framing byte-identical to v1. The pairing material —
-the §4 code and the R2 pair.qr HMAC — derives from the REAL TLS exporter via
+the §4 code — derives from the REAL TLS exporter via
 pyOpenSSL's export_keying_material (the same RFC 8446 §7.5 formula both stacks
 run), so the code on the fakephone's screen equals the Mac's. It advertises
 over mDNS via the macOS `dns-sd` CLI and produces real H.264 out of ffmpeg
@@ -43,7 +43,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.parse
 import uuid
 import zlib
 
@@ -1748,41 +1747,6 @@ def _fs_id(msg):
     return None
 
 
-# --- TLS 1.3 identity (docs/design/e2ee.md §1/§2) --------------------------
-# shared with proto.py's v2 section: identity generation, fingerprint, contexts.
-PENDING_QR_TTL = 300  # the phone's copy expires with the Mac's sheet
-
-
-def scan_qr_uri(store, uri):
-    """Simulate the QR scan (review R2): `contigua://pair?c=&n=&f=&s=`.
-
-    The phone pins the Mac by `f` until a Mac whose certificate fingerprint
-    matches connects; it then answers with pair.qr = HMAC(s, exporter||phoneFP)
-    and waits for the Mac's pair.ok before the Allow gate. Nothing is paired
-    from the scan itself.
-    """
-    parsed = urllib.parse.urlparse(uri.strip())
-    if parsed.scheme.lower() != "contigua" or parsed.netloc.lower() != "pair":
-        raise ValueError("not a Contigua pairing URI: %r" % uri)
-    params = urllib.parse.parse_qs(parsed.query)
-    client_id = (params.get("c") or [""])[0].strip()
-    fp_hex = (params.get("f") or [""])[0].strip()
-    secret_hex = (params.get("s") or [""])[0].strip()
-    name = (params.get("n") or ["Mac"])[0]
-    if not client_id or len(fp_hex) != 64 or len(secret_hex) != 32:
-        raise ValueError("pairing URI needs ?c=<clientId>&f=<64 hex>&s=<32 hex>")
-    try:
-        bytes.fromhex(fp_hex)
-        bytes.fromhex(secret_hex)
-    except ValueError:
-        raise ValueError("pairing URI fingerprint/secret is not hex")
-    store.set_pending_qr({"clientId": client_id, "name": name,
-                          "macFp": fp_hex.lower(), "secret": secret_hex.lower(),
-                          "at": time.time()})
-    print("QR scan staged for %r (%s), expires with the QR" % (name, client_id))
-    sys.stdout.flush()
-
-
 class Store(object):
     """v2 pin state: per-Mac fingerprint pins (no shared secrets, v1 files die)."""
 
@@ -1791,7 +1755,6 @@ class Store(object):
         self.lock = threading.Lock()
         self.device_id = None
         self.clients = {}
-        self.pending_qr = None
         self._load()
 
     def _load(self):
@@ -1817,11 +1780,6 @@ class Store(object):
                 json.dump(data, fp, indent=2)
             os.replace(tmp, self.path)
 
-    def set_pending_qr(self, pending):
-        # Memory only, like the phone's 5-minute PendingQr: the one-time
-        # secret never reaches the state file.
-        self.pending_qr = pending
-
     def pinned_for(self, client_id):
         entry = self.clients.get(client_id)
         if not entry:
@@ -1832,7 +1790,6 @@ class Store(object):
         # The slot assignment is atomic; save() owns the lock (a client is
         # never torn read-modify-write across threads by anything else).
         self.clients[client_id] = {"name": name, "macFp": mac_fp_hex}
-        self.pending_qr = None  # the scan is consumed
         self.save()
 
 
@@ -3266,7 +3223,7 @@ class Session(object):
         """The phone's side of the hello (parity with Session.kt): the Mac's
         fingerprint comes from the TLS handshake's client certificate, never
         from a hello field. A pinned Mac that still presents its stored
-        fingerprint gets `welcome`; anything else pairs via §4 or the QR."""
+        fingerprint gets `welcome`; anything else pairs via §4."""
         self.client_id = msg.get("clientId")
         self.client_name = msg.get("name", "")
         self.mac_video_chunks = msg.get("videoChunks") is True
@@ -3310,9 +3267,6 @@ class Session(object):
             self.phone.events.session("auth_ok")
             self.welcome()
             return True
-        pending = self.phone.store.pending_qr
-        if self._pending_qr_fresh(pending) and (pending["macFp"] or "").lower() == self.mac_fp_hex:
-            return self.pair_qr_flow(pending)
         if not msg.get("pair"):
             # A Mac that holds our pin but which this phone forgot: the phone
             # says so at once (PAIR-23) instead of leaving it in the pairing
@@ -3320,12 +3274,6 @@ class Session(object):
             return self._refuse("not_paired", "refused_not_paired",
                                 "this phone does not have a pairing with this Mac")
         return self.pair_request_flow()
-
-    def _pending_qr_fresh(self, pending):
-        if not pending:
-            return False
-        at = float(pending.get("at") or 0)
-        return 0 <= time.time() - at <= PENDING_QR_TTL
 
     # -- v2 code pairing (§4): the Mac asks (pair.request), the phone commits --
     def pair_request_flow(self):
@@ -3396,46 +3344,6 @@ class Session(object):
         dbg("pin stored; sending pair.ok")
         self._send({"t": "pair.ok", "phoneFP": self.phone.fp_hex, "macFP": self.mac_fp_hex})
         dbg("pair.ok sent")
-        self.phone.events.session("paired")
-        self.welcome()
-        return True
-
-    # -- R2 QR pairing --
-    def pair_qr_flow(self, pending):
-        """The phone proved the scan (pair.qr HMAC over the REAL exporter, the
-        same bytes the Mac derives); the Mac verifies, pins and sends
-        pair.ok {macFP}; the Allow prompt still gates."""
-        exporter = self.exporter()
-        if exporter is None:
-            raise proto.ProtocolError("pair.qr: no exporter from TLS")
-        phone_fp = bytes.fromhex(self.phone.fp_hex)
-        mac = hmac.new(bytes.fromhex(pending["secret"]),
-                       b"pd-qr-v2" + exporter + phone_fp, hashlib.sha256).hexdigest()
-        self._send({"t": "pair.qr", "m": mac})
-        frame = proto.recv_frame(self.sock)
-        if frame is None:
-            return False
-        if frame.type != proto.TYPE_JSON:
-            self._send_error("protocol", "expected pair.ok")
-            return False
-        msg = proto.unpack_json(frame)
-        self.phone.events.rx(msg)
-        if msg.get("t") != "pair.ok":
-            self._send_error("protocol", "expected pair.ok")
-            return False
-        # Parity with the phone: the Mac's pair.ok must name THIS session's
-        # Mac fingerprint (the handshake's client cert).
-        if not hmac.compare_digest((msg.get("macFP") or "").lower(), self.mac_fp_hex):
-            self._send_error("pair_commit", "pair.ok does not match the session")
-            return False
-        answer = self.decision()
-        if answer is not True:
-            self.prompt_ended(answer)
-            return False
-        self.phone.store.add_pinned_client(self.client_id, self.client_name, self.mac_fp_hex)
-        # Same shape the phone always sends (Session.kt completePairing): the
-        # Mac cross-checks phoneFP against the handshake pin it learned.
-        self._send({"t": "pair.ok", "phoneFP": self.phone.fp_hex, "macFP": self.mac_fp_hex})
         self.phone.events.session("paired")
         self.welcome()
         return True
@@ -6085,8 +5993,6 @@ class FakePhone(object):
             # The phone's Forget All: the pins go, the identity and id stay.
             self.store.clients = {}
             self.store.save()
-        if args.qr_uri:
-            scan_qr_uri(self.store, args.qr_uri)
         # One identity per state file's directory, so restarts keep serving the
         # same cert the Mac pins; `--tls-identity` overrides (the rotated-cert
         # case points at a different dir).
@@ -6867,10 +6773,6 @@ def build_parser():
     p.add_argument("--deny", type=int, default=0, metavar="N",
                    help="deny the next N pairing prompts; each sends pair_denied and "
                         "opens the cooldown window, as the phone does")
-    p.add_argument("--qr-uri", metavar="URI",
-                   help="simulate the v2 QR scan (R2): stage a contigua://pair "
-                        "c/n/f/s URI; a Mac whose TLS fingerprint matches f gets "
-                        "the pair.qr proof, then the Allow gate still applies")
     p.add_argument("--no-tls", action="store_true",
                    help="serve plaintext (the e2e plaintext refusal case: the "
                         "Mac must refuse to speak and never pair)")

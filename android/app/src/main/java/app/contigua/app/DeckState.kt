@@ -17,7 +17,7 @@ object DeckState {
         val receivedAtMs: Long = System.currentTimeMillis(),
     )
 
-    /** A pairing that just finished, for the home's "Paired with <Mac>." (PAIR-17). */
+    /** A pairing that just finished, for the home's "Paired with <Mac>." (PAIR-38). */
     data class PairedEvent(val clientId: String, val macName: String, val atMs: Long)
 
     @Volatile var enabled: Boolean = false
@@ -33,7 +33,7 @@ object DeckState {
     @Volatile var paired: List<Prefs.PairedMac> = emptyList()
     @Volatile var pending: PendingPairing? = null
 
-    /** The last finished pairing; the UI shows it once (PAIR-17). */
+    /** The last finished pairing; the UI shows it once (PAIR-38). */
     @Volatile var lastPaired: PairedEvent? = null
 
     /** PHONE-26: the mDNS advertisement's state; [NsdState.GaveUp] is "Not visible to Macs". */

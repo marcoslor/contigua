@@ -58,4 +58,4 @@ public struct AppInfo: Equatable {
 }
 
 /// Whether a dial may pair (`Session.PairingPolicy`, chosen by `DialPolicy`).
-public enum SessionPairingPolicy { case never, allowed, probe }
+public enum SessionPairingPolicy { case never, allowed }

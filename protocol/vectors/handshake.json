@@ -10,8 +10,6 @@
     {"name": "pair_nonce", "dir": "mac_to_phone", "msg": {"t": "pair.nonce", "n": "11111111111111111111111111111111"}},
     {"name": "pair_reveal", "dir": "phone_to_mac", "msg": {"t": "pair.reveal", "n": "22222222222222222222222222222222"}},
     {"name": "pair_ok_phone", "dir": "phone_to_mac", "msg": {"t": "pair.ok", "phoneFP": "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3", "macFP": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c"}},
-    {"name": "pair_qr", "dir": "phone_to_mac", "msg": {"t": "pair.qr", "m": "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d"}},
-    {"name": "pair_ok_mac_qr", "dir": "mac_to_phone", "msg": {"t": "pair.ok", "phoneFP": "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3", "macFP": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c"}},
     {"name": "error_version", "dir": "phone_to_mac", "msg": {"t": "error", "code": "version", "v": 4}},
     {"name": "error_version_mac", "dir": "mac_to_phone", "msg": {"t": "error", "code": "version", "v": 4}},
     {"name": "error_bad_pin", "dir": "phone_to_mac", "msg": {"t": "error", "code": "bad_pin"}},

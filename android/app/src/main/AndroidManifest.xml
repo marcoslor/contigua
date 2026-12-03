@@ -46,15 +46,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- The Mac's pairing QR, opened by a camera app or by
-                 `am start -a android.intent.action.VIEW -d contigua://pair?...`.
-                 Scanning is the consent: it takes the same path as the scanner. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="contigua" android:host="pair" />
-            </intent-filter>
         </activity>
 
         <!-- Share → "Send to Mac" (docs/design/sharein.md): no UI, finishes at once. -->

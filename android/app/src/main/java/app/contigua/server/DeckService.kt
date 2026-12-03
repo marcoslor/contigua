@@ -114,10 +114,6 @@ class DeckService internal constructor(
         }
     }
 
-    /** The scanned QR the app handed over (R2); null when none or expired.
-     * Never logged: the secret is HMAC fodder only. */
-    @Volatile var pendingQr: Map<String, Any?>? = null
-
     @Volatile private var server: Server? = null
     @Volatile private var power: AndroidPower? = null
 
@@ -315,8 +311,6 @@ class DeckService internal constructor(
                 autoApprovePairing = DebugFlags.autoApprovePairing(),
                 pairCooldown = pairCooldown,
                 selfCertProvider = ::servedCertPem,
-                pendingQrProvider = { pendingQr },
-                pendingQrConsumer = { pendingQr = null },
                 gateProvider = { gates },
                 audioCapture = audio,
                 notifyAccess = { listenerAccessStore },
@@ -428,7 +422,6 @@ class DeckService internal constructor(
         val keyP8 = self?.let { Json.str(it["keyP8"]) }.orEmpty()
         val declared = Json.str(obj["identityFp"]).orEmpty()
         val fingerprint = IdentityPin.verified(declared, certPem)
-        pendingQr = Json.asObject(obj["pendingQr"])
         val list = Json.asList(obj["clients"]).orEmpty().mapNotNull { entry ->
             val m = Json.asObject(entry) ?: return@mapNotNull null
             val id = Json.str(m["clientId"]) ?: return@mapNotNull null

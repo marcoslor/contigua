@@ -27,8 +27,6 @@ struct LaunchOptions {
     var closeStreams: [(stream: UInt32, after: TimeInterval)] = []
     var quitAfter: TimeInterval?
     var resetPairing = false
-    var qrSheet = false
-    var qrPayloadFile: String?
     var debugInputScript: String?
     /// `--debug-fs-script FILE`: read-only phone-file requests on the session
     /// (FsDebug.swift, e2e `files` check).
@@ -161,8 +159,6 @@ struct LaunchOptions {
         "--close-stream": true,
         "--quit-after": true,
         "--reset-pairing": false,
-        "--qr-sheet": false,
-        "--qr-payload-file": true,
         "--debug-input-script": true,
         "--debug-fs-script": true,
         "--debug-intent": true,
@@ -259,10 +255,6 @@ struct LaunchOptions {
                 if let value = next(), let seconds = Double(value) { options.quitAfter = seconds }
             case "--reset-pairing":
                 options.resetPairing = true
-            case "--qr-sheet":
-                options.qrSheet = true
-            case "--qr-payload-file":
-                options.qrPayloadFile = next()
             case "--debug-input-script":
                 options.debugInputScript = next()
             case "--debug-fs-script":

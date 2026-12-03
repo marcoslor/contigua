@@ -393,10 +393,8 @@ class DeckForegroundService : Service() {
     private fun handlePaired(clientId: String, name: String, macFp: String) {
         val now = System.currentTimeMillis()
         Prefs.addPaired(this, Prefs.PairedMac(clientId, name, macFp, now))
-        // PAIR-17: the home says "Paired with <Mac>." once, whichever flow paired.
+        // PAIR-38: the home says "Paired with <Mac>." once.
         DeckState.lastPaired = DeckState.PairedEvent(clientId, name, now)
-        // A QR scan that landed in a pairing is consumed: drop the one-time secret.
-        Prefs.clearPendingQr(this)
         DeckState.paired = Prefs.paired(this)
         DeckState.pending = null
         getSystemService(NotificationManager::class.java).cancel(NOTIF_PAIRING)

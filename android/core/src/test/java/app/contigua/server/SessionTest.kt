@@ -57,8 +57,6 @@ class SessionTest {
     private fun connect(pairDecisionTimeoutMs: Long, autoApprovePairing: Boolean = false,
                         taskMove: TaskMove? = null,
                         pairCooldown: PairCooldown? = null,
-                        pendingQr: (() -> Map<String, Any?>?)? = null,
-                        onQrConsumed: (() -> Unit)? = null,
                         gates: () -> GateSettings? = { GateSettings(true, true) },
                         secureProbe: SecureProbe? = null,
                         strays: Int = 0,
@@ -110,8 +108,6 @@ class SessionTest {
                 exitPollIntervalMs = 50,
                 autoApprovePairing = autoApprovePairing,
                 pairCooldown = pairCooldown ?: PairCooldown(),
-                pendingQrProvider = pendingQr ?: { null },
-                pendingQrConsumer = onQrConsumed ?: {},
                 tlsView = tlsView,
                 gateProvider = gates,
                 secureProbe = secureProbe,
@@ -462,7 +458,7 @@ class SessionTest {
         session!!.reconcileNotify()   // the app's notification toggle changed
         platform.endPanelHold()       // the person's own panel state changed
 
-        val preReady = setOf("welcome", "pair.commit", "pair.reveal", "pair.ok", "pair.qr", "error")
+        val preReady = setOf("welcome", "pair.commit", "pair.reveal", "pair.ok", "error")
         val unexpected = ArrayList<String>()
         client.soTimeout = 400
         try {
@@ -610,37 +606,6 @@ class SessionTest {
         readUntil("welcome")
         assertEquals(0, platform.pairRequests.size)
         assertEquals(1, platform.paired.count { it.clientId == "cAuto" })
-    }
-
-    /**
-     * L-3: the scanned QR secret is one-time — serving `pair.qr` clears it, so
-     * a second hello with the same secret gets no answer at all.
-     */
-    @Test
-    fun aServedQrSecretIsConsumed() {
-        runCatching { client.close() }
-        runCatching { serverSocket.close() }
-        var qr: Map<String, Any?>? = mapOf(
-            "clientId" to "qc1",
-            "name" to "Mac",
-            "macFp" to TlsV2Fixture.MAC_FP_HEX,
-            "secret" to "0".repeat(32),
-            "at" to System.currentTimeMillis(),
-        )
-        connect(pairDecisionTimeoutMs = 5_000, pendingQr = { qr },
-            onQrConsumed = { qr = null })
-        hello("qc1", "Mac")
-        val served = readUntil("pair.qr")
-        assertEquals(64, (served["m"] as String).length)
-        assertEquals(null, qr)
-        client.soTimeout = 400
-        hello("qc1", "Mac")
-        try {
-            val frame = reader.readFrame()
-            throw AssertionError("second hello answered again: $frame")
-        } catch (expected: java.net.SocketTimeoutException) {
-            // Nothing arrived: the one-time secret is gone.
-        }
     }
 
     /**

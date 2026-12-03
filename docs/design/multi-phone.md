@@ -114,7 +114,7 @@ whole feature:
 |---|---|---|---|---|---|
 | P1 | `ConnectionController.swift: beginPairing`, `pairingTarget`, `Link.pairing` | The one pairing attempt; it closes the live session and all windows before the sheet | Pair sheet, QR sheet, phone prompt | Pairing the second phone disconnects the first and closes its windows; the pairing state lives in the one `LinkMachine`, so a live session cannot be shown while pairing. | M |
 | P2 | `TlsV2.swift: PhonePinStoreV2`, `IdentityPinMirror`, `identity.pin` | One pin record per phone (correct), and one `identity.json` mirror naming a phone | TLS dial per phone; e2ee docs | The store is already right. The mirror names the last phone that became ready, so with two online it names one of them; it is a mirror, not the check (the TLS layer uses the dialed phone's record), so trust is not broken, but the field no longer means "the phone in use" unless "in use" is the last ready. | S |
-| P3 | `Discovery.swift: Discovery`, `QRProbePlanner`, `ConnectionController.nearby` | One Bonjour browser returning every phone; the QR probe planner and the Nearby list already take a set | Deck Nearby, Add Phone, QR sheet | Nothing: discovery, the Nearby list, the QR probe planner and `NearbyPhone` already handle any number of phones. Only the dial loop (S4) and the current phone (S6) assume one. | S |
+| P3 | `Discovery.swift: Discovery`, `ConnectionController.nearby` | One Bonjour browser returning every phone; the Nearby list already takes a set | Deck Nearby, Add Phone | Nothing: discovery, the Nearby list and `NearbyPhone` already handle any number of phones. Only the dial loop (S4) and the current phone (S6) assume one. | S |
 
 ### 2.3 Phone files in Finder
 

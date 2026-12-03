@@ -438,16 +438,13 @@ the installed app is fine.
    with pinned keys, so the old pairing does not carry over: the first
    connection after the update asks for a fresh pair (the phone's "This Mac's
    certificate changed; pair again" or the Mac's "This phone's identity
-   changed. Pair again."). Code and QR pairing both work; after that,
-   reconnects are silent.
-1. Phone: Contigua, **Pair new Mac** (first run: onboarding, **Scan QR code**).
-   The phone and the Mac must be on the same network, and **Allow connections**
-   must be on.
-2. Mac: **Pair with QR**, then point the phone at the sheet (the phone's camera
-   app works too, because the link opens Contigua). The sheet closes itself
-   when paired and the Mac shows the app list. The QR key expires after 5
-   minutes. Without a camera you can connect by address and compare the
-   six-digit code, then tap **Allow** on the phone.
+   changed. Pair again."). After that, reconnects are silent.
+1. Phone: open Contigua (first run: finish onboarding; its last page waits for
+   your Mac). The phone and the Mac must be on the same Wi-Fi, and **Allow
+   connections** and **Allow new pairings** must be on.
+2. Mac: the phone appears under **Nearby**; click **Pair**. Both screens show
+   the same six-digit code: tap **Allow** on the phone. The sheet closes itself
+   when paired and the Mac shows the app list.
 3. Lock the phone. It never needs to be unlocked.
 
 ## 7. Open your first window

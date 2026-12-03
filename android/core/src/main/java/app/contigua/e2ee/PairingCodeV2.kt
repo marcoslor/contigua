@@ -1,8 +1,6 @@
 package app.contigua.e2ee
 
 import java.security.MessageDigest
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * Commit / nonce / reveal pairing code (docs/design/e2ee.md §4, R1). Pure
@@ -14,7 +12,6 @@ import javax.crypto.spec.SecretKeySpec
 object PairingCodeV2 {
     private const val COMMIT_LABEL = "pd-commit-v2"
     private const val CODE_LABEL = "pd-code-v2"
-    private const val QR_LABEL = "pd-qr-v2"
 
     fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
 
@@ -42,13 +39,6 @@ object PairingCodeV2 {
     }
 
     fun codeHex(value: Int): String = "%06d".format(value)
-
-    /** HMAC-SHA256(S, "pd-qr-v2" || exporter || phoneFP) for the QR auth path. */
-    fun qrHmac(secret: ByteArray, exporter: ByteArray, phoneFp: ByteArray): ByteArray {
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(secret, "HmacSHA256"))
-        return mac.doFinal(concat(QR_LABEL.toByteArray(Charsets.UTF_8), exporter, phoneFp))
-    }
 
     fun hex(bytes: ByteArray): String = TlsExporter.toHex(bytes)
 }

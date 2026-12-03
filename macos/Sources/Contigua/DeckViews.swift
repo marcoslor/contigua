@@ -16,8 +16,6 @@ extension DeckSheet: Identifiable {
     var id: String {
         switch self {
         case .code: return "code"
-        case .qr: return "qr"
-        case .manual: return "manual"
         case .addPhone: return "addPhone"
         }
     }
@@ -85,8 +83,6 @@ struct DeckRoot: View {
         .sheet(item: $controller.sheet, onDismiss: { controller.sheetDismissed() }) { sheet in
             switch sheet {
             case .code: CodeSheet()
-            case .qr: QRSheet()
-            case .manual: ManualSheet()
             case .addPhone: NearbyView(isSheet: true).frame(width: 480, height: 460)
             }
         }
@@ -213,8 +209,10 @@ struct NearbyView: View {
                 }
             }
             .padding(16)
+            // #384: discovery and the code are the one way to pair; no
+            // footer offers another.
             content
-            footer
+                .padding(.bottom, 16)
         }
         .task {
             try? await Task.sleep(for: .seconds(0.4))
@@ -253,7 +251,7 @@ struct NearbyView: View {
                 } else if showSearching {
                     ProgressView().controlSize(.small)
                     Text("Looking for phones on this network…").font(.body).foregroundStyle(.secondary)
-                    Text(controller.searchedLong ? "Still nothing? Try Pair with QR."
+                    Text(controller.searchedLong ? "Still nothing? Check that your phone is on the same Wi-Fi."
                                                  : "Make sure Contigua is open on your phone.")
                         .font(.callout).foregroundStyle(.tertiary)
                 }
@@ -272,17 +270,6 @@ struct NearbyView: View {
             }
             .frame(maxHeight: .infinity)
         }
-    }
-
-    private var footer: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                Button { controller.startQRPairing() } label: { Label("Pair with QR", systemImage: "qrcode") }
-                Button { controller.sheet = .manual } label: { Label("Connect manually…", systemImage: "network") }
-            }
-            .buttonStyle(.glass)
-        }
-        .padding(16)
     }
 }
 

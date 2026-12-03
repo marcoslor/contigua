@@ -162,8 +162,9 @@ final class PairingFlowTests: XCTestCase {
         if case .pairing = controller.link { XCTFail("still pairing: \(controller.link)") }
     }
 
-    /// PAIR-14 (#380): a typed address that cannot be reached keeps Cancel and
-    /// Try again only; Add Phone… is for a remembered phone's stale address.
+    /// PAIR-14 (#380): a bare address (no discovery record, no remembered
+    /// phone) that cannot be reached keeps Cancel and Try again only; Add
+    /// Phone… is for a remembered phone's stale address.
     func testATypedAddressDoesNotOfferAddPhone_PAIR14() throws {
         let dead = try FakeServer(trustingClientPem: controller.identity.certPem)
         let deadPort = dead.port

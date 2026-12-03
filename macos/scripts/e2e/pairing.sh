@@ -1,71 +1,10 @@
 # shellcheck shell=bash
-# e2e/pairing.sh — pairing and the connection: QR (C3), pair (C4), the
+# e2e/pairing.sh — pairing and the connection: pair (C4), the
 # phone's gates (B3), forgot, pairflow, the TLS matrix and direct reconnect (C10).
 # Sourced by check-e2e.sh after e2e/lib.sh; it only defines functions and
 # constants, so sourcing it starts nothing. Helpers several modules use
 # live in lib.sh.
 
-
-# --- C3: QR pairing -------------------------------------------------------
-
-# check_qr — the Mac shows a QR (c/n/f/s), the phone "scans" it (--qr-uri),
-# answers pair.qr on the Mac's probe, and the live session completes with
-# pair.ok; no pair.request ever leaves the Mac. The Allow gate is auto.
-check_qr() {
-    clean
-    start_fake || return 1
-    launch --connect "127.0.0.1:$PORT" --qr-sheet --qr-payload-file "$WORK/qr.txt" \
-        --open com.android.settings --quit-after 30
-    for _ in $(seq 1 40); do [ -s "$WORK/qr.txt" ] && break; sleep 0.25; done
-    if [ ! -s "$WORK/qr.txt" ]; then
-        bad "C3 no QR payload written"
-        kill "$APP_PID" "$FAKE_PID" >/dev/null 2>&1
-        return 1
-    fi
-    wait_until 15 windows_at_least 2 \
-        && ok "[PAIR-9] C3 QR sheet is on screen (launcher + sheet)" \
-        || bad "[PAIR-9] C3 no sheet window: $(windows | tr '\n' ' ')"
-    case "$(cat "$WORK/qr.txt")" in
-        contigua://pair?c=*"&n="*"&f="*"&s="*) ok "[PAIR-9] C3 payload is a contigua://pair c/n/f/s URI" ;;
-        *) bad "[PAIR-9] C3 payload shape: $(cat "$WORK/qr.txt")" ;;
-    esac
-    [ "$(grep -o 'f=[0-9a-f]*' "$WORK/qr.txt" | cut -c3- | tr -d '\n' | wc -c | tr -d ' ')" = "64" ] \
-        && ok "[PAIR-9] C3 the Mac fingerprint f is 64 hex" || bad "[PAIR-9] C3 f is not 64 hex"
-    [ "$(grep -o 's=[0-9a-f]*' "$WORK/qr.txt" | cut -c3- | tr -d '\n' | wc -c | tr -d ' ')" = "32" ] \
-        && ok "C3 the one-time secret s is 32 hex (never a v1 k= key)" \
-        || bad "[PAIR-9] C3 s is not 32 hex"
-    grep -q '"t":"pair.request"' "$WORK/events.jsonl" \
-        && bad "[PAIR-10] C3 live session tried pair.request while a QR was pending" \
-        || ok "[PAIR-10] C3 no pair.request before the scan"
-
-    # The phone now "scans": the same phone second start with the staged
-    # pending QR; a Mac whose handshake fingerprint matches f gets pair.qr.
-    stop_fakephone
-    sleep 1
-    "$FAKE_PY" "$FAKEPHONE" --port "$PORT" --no-mdns --auto-allow \
-        --state "$WORK/state.json" --events "$WORK/events.jsonl" \
-        --qr-uri "$(cat "$WORK/qr.txt")" > "$WORK/fake2.log" 2>&1 &
-    FAKE_PID=$!
-    qr_done() { events_have '"state":"auth_ok"' && events_have '"pkg":"com.android.settings"'; }
-    await_app 30 qr_done
-    grep -q '"t":"pair.qr"' "$WORK/events.jsonl" \
-        && ok "[PAIR-10] C3 phone proved the scan with pair.qr" || bad "[PAIR-10] C3 no pair.qr"
-    grep -q '"t":"pair.ok"' "$WORK/events.jsonl" \
-        && ok "[PAIR-10] C3 pair.ok completed the QR pairing" || bad "[PAIR-10] C3 no pair.ok"
-    grep -q '"t":"pair.request"' "$WORK/events.jsonl" \
-        && bad "[PAIR-10] C3 pair.request after the scan" || ok "[PAIR-10] C3 no pair.request at all"
-    grep -q '"t":"apps.list"' "$WORK/events.jsonl" \
-        && ok "C3 app list requested after pairing" || bad "C3 no apps.list"
-    grep -q '"t":"window.open"' "$WORK/events.jsonl" && grep -q '"pkg":"com.android.settings"' "$WORK/events.jsonl" \
-        && ok "C3 auto-opened app after pairing" || bad "C3 no window.open"
-    # The probe session ends `paired`; the reconnect after it authenticates
-    # from the stored pins alone (auth_ok, the phone's pin of this Mac).
-    grep -q '"state":"paired"' "$WORK/events.jsonl" \
-        && [ "$(grep -c '"state":"auth_ok"' "$WORK/events.jsonl")" -ge 1 ] \
-        && ok "[PAIR-11] C3 pins stored, reconnect authenticated" \
-        || bad "[PAIR-11] C3 no reconnect auth_ok ($(grep -c '"state":"auth_ok"' "$WORK/events.jsonl" 2>/dev/null))"
-    stop_fakephone
-}
 
 # --- C4: pairing, auth, window.open, configs -------------------------------
 

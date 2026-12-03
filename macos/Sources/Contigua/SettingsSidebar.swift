@@ -450,8 +450,6 @@ enum SettingsReport {
         switch sheet {
         case .addPhone: return "addPhone"
         case .code: return "code"
-        case .qr: return "qr"
-        case .manual: return "manual"
         }
     }
 }

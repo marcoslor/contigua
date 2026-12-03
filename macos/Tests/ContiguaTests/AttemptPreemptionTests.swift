@@ -82,7 +82,6 @@ final class AttemptPreemptionTests: XCTestCase {
 
     func testAPinnedOrPinOnlySessionDoesNotDialToPair_PAIR36() throws {
         XCTAssertFalse(session(policy: .never).dialsToPair)
-        XCTAssertFalse(session(policy: .probe).dialsToPair)
         XCTAssertFalse(session(pinned: record(), policy: .allowed).dialsToPair)
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("attempt-preemption-\(UUID().uuidString)")

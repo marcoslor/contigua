@@ -8,8 +8,8 @@ import java.security.spec.ECPoint
  * The certificate pin: SHA-256 over the 65-byte uncompressed EC point
  * `04||X||Y` (docs/design/e2ee.md §1). This is the canonical fingerprint on all
  * three stacks — Apple re-encodes certs and BoringSSL/SunJSSE may normalize,
- * but the raw P-256 point is stable; the QR, the pairing code inputs and the
- * pin stores all use this value.
+ * but the raw P-256 point is stable; the pairing code inputs and the pin
+ * stores all use this value.
  */
 object KeyPin {
 

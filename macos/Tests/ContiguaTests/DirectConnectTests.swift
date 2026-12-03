@@ -157,34 +157,21 @@ final class DirectConnectTests: XCTestCase {
         XCTAssertEqual(cache.address(forDeviceId: "bbb")?.host, "10.0.0.2")
     }
 
-    // MARK: The manual sheet's seed (PAIR-37)
+    // MARK: One way to pair (#384)
 
-    func testTheManualSheetStartsWithThePhonesRememberedAddress() {
-        // [PAIR-37]
-        let cache = store()
-        XCTAssertNil(cache.manualSeed(preferring: nil), "nothing has connected yet")
-        let last = CachedAddress(host: "192.168.1.20", port: 47000)
-        cache.store(CachedAddress(host: "10.0.0.1", port: 1), deviceId: "aaa")
-        cache.store(last, deviceId: "bbb")
-        XCTAssertEqual(cache.manualSeed(preferring: "bbb"), last,
-                       "the phone in use's last address wins")
-        XCTAssertEqual(cache.manualSeed(preferring: "missing"), CachedAddress(host: "10.0.0.1", port: 1),
-                       "else the first remembered address")
-        XCTAssertEqual(store().manualSeed(preferring: nil)?.port, 1,
-                       "the seed survives a relaunch, like the cache does")
-    }
-
-    func testTheManualSheetSeedsItsFieldsAndPointsAtDiagnostics() throws {
-        // [PAIR-37] A source check: the sheet's own fields, and the one hint
-        // that names where the port can be read on the phone.
-        let url = URL(fileURLWithPath: #filePath)
+    func testNearbyOffersNoQROrTypedAddress_DECK17() throws {
+        // [DECK-17] A source check: discovery and the 6-digit code are the one
+        // pairing flow, so the Deck offers neither a QR nor an address sheet
+        // (PAIR-9 and PAIR-37 are retired). `--connect` stays a launch option.
+        let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/Contigua/PairingSheets.swift")
-        let view = try String(contentsOf: url, encoding: .utf8)
-        XCTAssertTrue(view.contains("controller.manualConnectSeed"))
-        XCTAssertTrue(view.contains("host = seed.host"))
-        XCTAssertTrue(view.contains("port = String(seed.port)"))
-        XCTAssertTrue(view.contains("Export diagnostics"))
-        XCTAssertTrue(view.contains("listening_port"))
+            .appendingPathComponent("Sources/Contigua")
+        for file in ["DeckViews.swift", "PairingSheets.swift"] {
+            let view = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
+            XCTAssertFalse(view.contains("Pair with QR"), file)
+            XCTAssertFalse(view.contains("Connect manually"), file)
+            XCTAssertFalse(view.contains("QRSheet"), file)
+            XCTAssertFalse(view.contains("ManualSheet"), file)
+        }
     }
 }

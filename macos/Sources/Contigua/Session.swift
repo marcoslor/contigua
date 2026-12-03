@@ -152,8 +152,6 @@ enum SessionEvent {
     case pairCodeShown(deviceId: String?, code: String)
     /// The person tapped Allow; the key and `welcome` follow.
     case pairApproved
-    /// The phone accepted the key we were showing in a QR: it is stored now.
-    case qrPaired(deviceId: String)
     /// A cached address answered with a different device id: refuse it.
     case identityMismatch(expected: String, actual: String)
     case protocolViolation(String)
@@ -319,11 +317,6 @@ final class Session {
     private var remoteCommit: Data?
     private var ourNm: Data?
     private var pendingNp: Data?
-    /// The one-time QR secret S this probe carries (nil outside QR probes);
-    /// never written anywhere (R2).
-    private var qrSecret: Data?
-    /// The phone allowed a QR pairing (its pair.ok); `.qrPaired` waits for welcome.
-    private var qrApproved = false
     private var loggedExporterSha = false
     private var failedOnce = false
 
@@ -1613,35 +1606,6 @@ final class Session {
             Log.session.notice("pairing code derived for this screen: \(codeHex, privacy: .public)")
             #endif
             emit(.pairCodeShown(deviceId: knownDeviceId, code: codeHex))
-        case "pair.qr":
-            logExporterOnce()
-            // R2: the phone proves the scan with HMAC(S, "pd-qr-v2" || exporter
-            // || phoneFP); verified here, the phone's cert is pinned from the
-            // handshake. The phone's Allow prompt still gates: it answers
-            // pair.ok (no fields) after its person allows.
-            guard let secret = qrSecret, let exporter = exporterProvider?() else {
-                Log.session.error("pair.qr outside a QR probe session")
-                phoneErrorCode = "pair_qr"
-                fail("pair_qr"); return
-            }
-            let phoneFp = Data(hexString: learnedPeerPin) ?? Data()
-            guard phoneFp.count == 32 else {
-                Log.session.error("pair.qr without a handshake fingerprint")
-                phoneErrorCode = "pair_qr"
-                fail("pair_qr"); return
-            }
-            let expectedHmac = PairingCodeV2.qrHmac(secret: secret, exporter: Data(exporter), phoneFp: phoneFp)
-            guard let receivedHex = message.string("m"),
-                  let received = Data(hexString: receivedHex), received == expectedHmac else {
-                Log.session.error("pair.qr HMAC rejected")
-                phoneErrorCode = "pair_qr"
-                fail("pair_qr"); return
-            }
-            sendJSON([
-                "t": "pair.ok",
-                "phoneFP": learnedPeerPin,
-                "macFP": macFingerprintHex,
-            ])
         case "pair.ok":
             logExporterOnce()
             if let fpHex = message.string("phoneFP") {
@@ -1656,11 +1620,9 @@ final class Session {
             // The pairing flow is verified: the record it establishes may be
             // adopted at the founding welcome, so later dials pin it (PATH-52).
             sessionPinEvent(.phoneAllowed)
-            // The person allowed on the phone. On the QR path the sheet
-            // completes on the welcome that follows: the pin is stored there,
-            // and the controller closes this probe as soon as it hears.
+            // The person allowed on the phone; the pin is stored on the
+            // welcome that follows.
             emit(.pairApproved)
-            if qrSecret != nil { qrApproved = true }
         case "welcome":
             logExporterOnce()
             guard let device = message.object("device"), let info = PhoneInfo(device: device) else {
@@ -1728,10 +1690,6 @@ final class Session {
             // pin) is adopted, and only after the phone's pair.ok.
             sessionPinEvent(.founded(record: pinRecord.flatMap(verifiablePinRecord)))
             knownDeviceIdReal = info.id
-            if qrApproved {
-                qrApproved = false
-                emit(.qrPaired(deviceId: info.id))
-            }
             phone = info
             connectWatchdog?.cancel()
             connectWatchdog = nil
@@ -2204,12 +2162,6 @@ final class Session {
     private static func monotonicUs() -> Double {
         ProcessInfo.processInfo.systemUptime * 1_000_000
     }
-
-    // MARK: Pairing API
-
-    /// Carries the QR sheet's one-time secret `s` on a probe session (R2): the
-    /// phone proves the scan by the `pair.qr` HMAC over the exporter.
-    func useQRSecret(_ secret: Data) { qrSecret = secret }
 
     // MARK: Send
 

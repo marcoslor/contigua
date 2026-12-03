@@ -51,12 +51,4 @@ final class PairingCodeV2Tests: XCTestCase {
         }())
         XCTAssertEqual(PairingCodeV2.hex(h), "826dde3dd5847d43a449eb3158908849c2205bc56cbcab124f3dac041018a8ae")
     }
-
-    func testQrHmacVector() {
-        let secret = Data(repeating: 0x42, count: 16)
-        let exporter = Data(repeating: 0x11, count: 32)
-        let phone = Data(repeating: 0x22, count: 32)
-        let hmac = PairingCodeV2.qrHmac(secret: secret, exporter: exporter, phoneFp: phone)
-        XCTAssertEqual(PairingCodeV2.hex(hmac), "1d82caee8640b5e9829ad0f44033261622d29e54a0214b300ff5cd6850e74ece")
-    }
 }

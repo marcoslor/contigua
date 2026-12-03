@@ -30,8 +30,7 @@ object ConnectionGate {
      * only Macs the phone has never paired with. A missing setting refuses
      * like the master being off, never like the permissive default.
      *
-     * [isPairing] is the Mac's own intent (its hello said so, or a scanned QR
-     * named it). A Mac that believes it is paired but which the phone pins
+     * [isPairing] is the Mac's own intent (its hello said so). A Mac that believes it is paired but which the phone pins
      * nothing for is answered `not_paired` — at once, never by a timeout
      * (PAIR-23) — or closed without a word when pairings are off (PAIR-12).
      */

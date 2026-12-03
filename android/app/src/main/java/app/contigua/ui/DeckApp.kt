@@ -20,8 +20,6 @@ fun DeckApp(deck: DeckViewModel) {
     val snackbarMessage by deck.snackbar.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // PAIR-17: a cancelled scan says nothing; only a failure is reported.
-    val scanQr = rememberQrScanLauncher(deck::onQrScanResult)
     val notificationsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { deck.onNotificationPermissionResult() }
@@ -52,9 +50,7 @@ fun DeckApp(deck: DeckViewModel) {
             onForget = deck::forget,
             onUndoForget = deck::undoForget,
             onForgetAll = deck::forgetAllMacs,
-            onPairNew = scanQr,
             onExportDiagnostics = deck::exportDiagnostics,
-            onCancelPendingQr = deck::cancelPendingQr,
             snackbarHostState = snackbarHostState,
         )
     } else {
@@ -68,7 +64,6 @@ fun DeckApp(deck: DeckViewModel) {
             },
             onKeepRunning = deck::keepRunningOn,
             onOpenBatterySettings = deck::openBatterySettings,
-            onScanQr = scanQr,
             onFinished = deck::finishOnboarding,
             snackbarHostState = snackbarHostState,
         )

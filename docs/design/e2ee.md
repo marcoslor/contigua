@@ -1,6 +1,8 @@
 # e2ee — mutual TLS 1.3 (design, revision 2)
 
 > **Status: archived (historical design)** — shipped; the living contract is [docs/specs/pairing.md](../specs/pairing.md), [docs/specs/transport.md](../specs/transport.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+>
+> The QR flow (R2: the Mac's QR, the phone's scan, `pair.qr`) was removed in #384 (2026-12-03); the code flow (R1) is the one pairing.
 
 Launch blocker: docs/ROADMAP.md, "End-to-end encryption (P0)". Fixed decisions are
 NOT reopened here (TLS 1.3 only; ECDSA P-256; self-signed certs; pinned at

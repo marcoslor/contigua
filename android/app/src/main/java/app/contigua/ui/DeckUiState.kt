@@ -152,12 +152,6 @@ data class PendingPairingUi(
 )
 
 /**
- * A scanned QR still waiting for its Mac to finish pairing (PAIR-17): the home
- * shows it as a row with the time left and Cancel until it lands or expires.
- */
-data class PendingQrUi(val macName: String, val startedAtMs: Long, val ttlMs: Long)
-
-/**
  * The keep-running row's state: the stored pref together with the battery
  * exemption. "On" alone is not honest — Android can still stop the service
  * without the exemption (docs/specs/phone-app.md PHONE-19).
@@ -187,8 +181,6 @@ data class DeckUiState(
     val windows: Int = 0,
     val paired: List<PairedMacUi> = emptyList(),
     val pending: PendingPairingUi? = null,
-    /** PAIR-17: a scanned QR waiting for its Mac; null when none or expired. */
-    val pendingQr: PendingQrUi? = null,
     /** R-8/D-4: the other app's update sentence while a version refusal stands. */
     val versionSentence: String? = null,
     val notificationsGranted: Boolean = false,

@@ -84,7 +84,7 @@ waiting for a hands-on check on a real Mac and phone.
 
 - One LAN-only TCP session per phone, one Bonjour advertisement
   (`_contigua._tcp`), and direct connect by address. Pairing shows a
-  six-digit code on both screens (numeric comparison) or exchanges a QR code;
+  six-digit code on both screens (numeric comparison);
   sessions are authenticated with keys created at pairing (docs/PROTOCOL.md).
 
 ## Built but unproven on real hardware, or in progress

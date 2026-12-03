@@ -73,11 +73,11 @@ Cannot do:
 - Get a reply from the phone unless its certificate matches a stored pin. Any
   other peer is closed without a reply once TLS completes (PROTOCOL, "Session
   handshake" step 3).
-- Pair without a person tapping Allow on the phone (specs/pairing PAIR-11;
-  PROTOCOL, "Pairing").
-- Use a pairing code or QR for more than one session. The QR secret is
-  one-time and expires after 5 minutes (PROTOCOL, "QR flow"; specs/pairing
-  PAIR-9).
+- Pair without a person tapping Allow on the phone (specs/pairing PAIR-3,
+  PAIR-6; PROTOCOL, "Pairing").
+- Use a pairing code for more than one session. Each code derives from that
+  session's TLS exporter and fresh nonces (PROTOCOL, "Pairing"; specs/pairing
+  PAIR-3).
 
 ### A malicious app on the phone
 

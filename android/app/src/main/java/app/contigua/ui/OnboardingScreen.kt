@@ -58,7 +58,6 @@ fun OnboardingScreen(
     onAllowNotifications: () -> Unit,
     onKeepRunning: () -> Unit,
     onOpenBatterySettings: () -> Unit,
-    onScanQr: () -> Unit,
     onFinished: () -> Unit,
     initialPage: Int = 0,
     autoAdvance: Boolean = true,
@@ -136,7 +135,7 @@ fun OnboardingScreen(
                         onSkip = onFinished,
                     )
 
-                    OnboardingStep.PAIR -> PairPage(onScanQr = onScanQr)
+                    OnboardingStep.PAIR -> PairPage()
                 }
             }
         }
@@ -374,7 +373,7 @@ private fun KeepRunningRow(iconRes: Int, tint: Color, text: String) {
 }
 
 @Composable
-private fun PairPage(onScanQr: () -> Unit) {
+private fun PairPage() {
     PageColumn(
         iconRes = R.drawable.ic_link,
         title = stringResource(R.string.onboarding_pair_title),
@@ -389,12 +388,6 @@ private fun PairPage(onScanQr: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        Spacer(Modifier.height(16.dp))
-        OutlinedButton(onClick = onScanQr, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
-            Icon(painter = painterResource(R.drawable.ic_qr_code_scanner), contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.onboarding_pair_scan))
         }
     }
 }

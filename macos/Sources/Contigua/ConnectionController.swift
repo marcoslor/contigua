@@ -64,34 +64,9 @@ struct PhoneStatus: Equatable {
     var lockSource: PhoneLockSource? = nil
 }
 
-struct QRPairingState: Equatable {
-    var payload: PairingQRPayload
-    var succeeded = false
-    var expired = false
-}
-
-/// Which phones a QR sheet probes right now: only phones that are not already
-/// paired with this Mac (a paired phone is reconnected with its own key), not
-/// already being probed, not probed in the last 4 s and not known to be busy.
-enum QRProbePlanner {
-    static let probeInterval: TimeInterval = 4
-    static let busyBackoff: TimeInterval = 15
-
-    static func candidates(phones: [DiscoveredPhone], paired: Set<String>, active: Set<String>,
-                           lastProbe: [String: Date], busyUntil: [String: Date],
-                           now: Date) -> [DiscoveredPhone] {
-        phones.filter { phone in
-            if paired.contains(phone.deviceId) || active.contains(phone.deviceId) { return false }
-            if let until = busyUntil[phone.deviceId], until > now { return false }
-            if let last = lastProbe[phone.deviceId], now.timeIntervalSince(last) < probeInterval { return false }
-            return true
-        }
-    }
-}
-
 enum DeckMode: Equatable { case welcome, nearby, phone }
 
-enum DeckSheet: Equatable { case code, qr, manual, addPhone }
+enum DeckSheet: Equatable { case code, addPhone }
 
 @MainActor
 @Observable
@@ -415,7 +390,6 @@ final class ConnectionController {
     /// PAIR-6: when the code went up; the 20 s hint counts from here, only
     /// while comparing, and afresh for each code a retry puts up.
     private(set) var slowHintClock: PairingSlowHintClock?
-    private(set) var qr: QRPairingState?
     private(set) var welcomeSeen: Bool
     private(set) var searchedLong = false
     private(set) var browseDenied = false
@@ -624,10 +598,6 @@ final class ConnectionController {
     /// video size (DebugLiveText.swift, e2e `livetext`).
     private var liveTextDebug: LiveTextDebugDriver?
     private var pairingTarget: PairingTarget?
-    private var qrTimer: Timer?
-    private var qrProbes: [QRProbe] = []
-    private var qrLastProbe: [String: Date] = [:]
-    private var qrBusyUntil: [String: Date] = [:]
     private var transientTimer: DispatchWorkItem?
     private var searchTimer: DispatchWorkItem?
     private(set) var isPreview = false
@@ -663,12 +633,6 @@ final class ConnectionController {
     /// Where the pairing sheet's dial was aimed, while a pairing runs
     /// (PAIR-14): the sheet reads it for its Add Phone… way out.
     var pairingDial: PairingDial? { pairingTarget?.dial }
-
-    private struct QRProbe {
-        let session: Session
-        let id: String
-        let startedAt: Date
-    }
 
     init(options: LaunchOptions, profile: Profile) {
         self.options = options
@@ -919,7 +883,6 @@ final class ConnectionController {
         tickTimer = timer
         observeSystem()
 
-        if options.qrSheet { startQRPairing(presentAfterLaunch: true) }
         if let connect = options.connect {
             beginManualLaunch(host: connect.host, port: connect.port)
         } else {
@@ -970,7 +933,6 @@ final class ConnectionController {
         dockApps.quitUnboundLaunches()
         mcp.stop()
         windows.beginShutdown()
-        stopQR()
         for record in book.all {
             record.attemptTask?.cancel()
             record.attemptTask = nil
@@ -1000,7 +962,6 @@ final class ConnectionController {
             let now = Date().timeIntervalSince(since) >= LinkMachine.offlineAfter
             if now != offline { record.pathOutage = .down(since: since, offline: now) }
         }
-        if let qr, !qr.expired, !qr.succeeded, qr.payload.isExpired() { expireQR() }
         if audioStarted { audio.logStatsIfDue() }
         writePhonesReport()
     }
@@ -1123,6 +1084,9 @@ final class ConnectionController {
         pairAgain(for: phone.ref, source: source)
     }
 
+    /// The code flow against an address, with no discovery record: the K2
+    /// flow tests' entry against a fake phone. No sheet types an address any
+    /// more (#384); `--connect` has its own launch path (PAIR-36).
     func connectManually(host: String, port: UInt16) {
         sheet = nil
         beginPairing(.manual(host: host, port: port),
@@ -1181,7 +1145,6 @@ final class ConnectionController {
     func sheetDismissed() {
         addPhoneTarget = nil
         cancelPairing()
-        if let qr, !qr.succeeded { stopQR() }
     }
 
     /// Settings ▸ Phones ▸ Use This Phone.
@@ -2851,7 +2814,6 @@ final class ConnectionController {
                                hasAddress: cache.address(forDeviceId: id) != nil,
                                changed: changed), from: record)
         }
-        if qr != nil { qrRound() }
     }
 
     /// PAIR-31/35: the advertised record and the last welcome address as the
@@ -2936,7 +2898,7 @@ final class ConnectionController {
         }
         if let step = result.transition { recordDiagnostics(step, current: result.affectsCurrent) }
         guard result.affectsCurrent else { return }
-        if case .pairing = link, qr == nil { sheet = .code }
+        if case .pairing = link { sheet = .code }
         if case .pairing(_, let state) = link {
             slowHintClock = PairingSlowHintClock.after(slowHintClock, state: state, now: Date())
         } else {
@@ -3107,11 +3069,6 @@ final class ConnectionController {
         identityFile.save(identity)
     }
 
-    /// The Mac's own point fingerprint (the `f` param of the QR URI, R2).
-    private func macFingerprintHex(in identity: DeviceIdentityV2) -> String {
-        PairingQRPayload.selfFingerprintHex(identity: identity)
-    }
-
     /// Nothing to connect to (not discovered, no remembered address): count it as
     /// a failed attempt so the backoff and the 15 s offline rule still run.
     private func noEndpoint(from id: String) {
@@ -3245,7 +3202,6 @@ final class ConnectionController {
         send(.launch(ref), from: record)
         stopAttempts(deviceId: ref.id)
         sendReachability()
-        if qr != nil { return } // the QR probes own the first handshake
         startManual(host: host, port: port, ref: ref, record: record)
     }
 
@@ -3550,8 +3506,6 @@ final class ConnectionController {
             codeShown(deviceId: deviceId, code: code)
         case .pairApproved:
             if let id = pairingDeviceId ?? book.currentId { send(.pairApproved, from: id) }
-        case .qrPaired(let deviceId):
-            finishQRPairing(deviceId: deviceId, name: session?.phone?.name)
         case .identityMismatch(let expected, let actual):
             Log.session.notice("dropping cached address for \(expected, privacy: .public) (answers as \(actual, privacy: .public))")
             cache.forget(deviceId: expected)
@@ -5122,147 +5076,6 @@ final class ConnectionController {
         }
     }
 
-    // MARK: QR pairing
-
-    /// Show a fresh one-time secret as a QR (c/n/f/s) and probe the phones we
-    /// can see for it (every 2 s round, each phone at most every 4 s, for
-    /// 5 minutes; review R2).
-    func startQRPairing(presentAfterLaunch: Bool = false) {
-        if let qr, !qr.expired { sheet = .qr; return }
-        stopQR()
-        guard let payload = PairingQRPayload.random(clientId: clientId, name: ClientIdentity.name,
-                                                    macFingerprintHex: macFingerprintHex(in: identity)) else {
-            showTransient("Couldn't create a pairing code.")
-            return
-        }
-        qr = QRPairingState(payload: payload)
-        if presentAfterLaunch { pendingSheet = .qr } else { sheet = .qr }
-        if let path = options.qrPayloadFile {
-            try? payload.uri.write(toFile: path, atomically: true, encoding: .utf8)
-        }
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.qrRound() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        qrTimer = timer
-        qrRound()
-    }
-
-    private func stopQR() {
-        qrTimer?.invalidate()
-        qrTimer = nil
-        for probe in qrProbes { probe.session.close() }
-        qrProbes.removeAll()
-        qrLastProbe.removeAll()
-        qrBusyUntil.removeAll()
-        qr = nil
-    }
-
-    private func expireQR() {
-        guard var state = qr else { return }
-        state.expired = true
-        qr = state
-        qrTimer?.invalidate()
-        qrTimer = nil
-        for probe in qrProbes { probe.session.close() }
-        qrProbes.removeAll()
-    }
-
-    private func qrRound() {
-        guard let state = qr, !state.expired, !state.succeeded else { return }
-        if state.payload.isExpired() { expireQR(); return }
-        let now = Date()
-        for probe in qrProbes where now.timeIntervalSince(probe.startedAt) > QRProbePlanner.probeInterval {
-            probe.session.close()
-        }
-        let paired = Set(rememberedPhones.map(\.id).filter { pins.record(for: $0) != nil })
-        let busy = Set(qrProbes.map(\.id))
-        let probeable = DialPolicy.mayDialDiscovered(profile) ? discovered : []
-        for phone in QRProbePlanner.candidates(phones: probeable, paired: paired, active: busy,
-                                                lastProbe: qrLastProbe, busyUntil: qrBusyUntil, now: now) {
-            startProbe(id: phone.deviceId, endpoint: .service(phone.endpoint, pinnedTo: phone.interface), deviceId: phone.deviceId,
-                       secret: state.payload.secret, now: now)
-        }
-        if let connect = options.connect {
-            let id = "\(connect.host):\(connect.port)"
-            let due = qrLastProbe[id].map { now.timeIntervalSince($0) >= QRProbePlanner.probeInterval } ?? true
-            if !busy.contains(id), due {
-                startProbe(id: id, endpoint: .hostPort(host: connect.host, port: connect.port), deviceId: nil,
-                           secret: state.payload.secret, now: now)
-            }
-        }
-    }
-
-    private func startProbe(id: String, endpoint: Session.Endpoint, deviceId: String?, secret: Data, now: Date) {
-        // R2: the QR probe opens the TLS pairing channel and carries the
-        // sheet's one-time secret; a phone that scanned the QR pins us by `f`
-        // and proves `s` with `pair.qr`.
-        let probe = Session(endpoint: endpoint, knownDeviceId: deviceId, clientId: clientId,
-                            identity: identity, pinnedPhone: nil, pinStore: pins,
-                            onPinEstablished: { [weak self] record in self?.mirrorIdentityPin(record: record) })
-        probe.pairingPolicy = .probe
-        probe.useQRSecret(secret)
-        probe.onEvent = { [weak self, weak probe] event in
-            MainActor.assumeIsolated {
-                guard let self, let probe else { return }
-                self.handleProbe(event, id: id, probe: probe)
-            }
-        }
-        qrLastProbe[id] = now
-        qrProbes.append(QRProbe(session: probe, id: id, startedAt: now))
-        probe.start()
-    }
-
-    private func handleProbe(_ event: SessionEvent, id: String, probe: Session) {
-        switch event {
-        case .qrPaired(let deviceId):
-            finishQRPairing(deviceId: deviceId, name: probe.phone?.name)
-        case .state(.failed(let reason), _):
-            if reason == "busy" { qrBusyUntil[id] = Date().addingTimeInterval(QRProbePlanner.busyBackoff) }
-            qrProbes.removeAll { $0.session === probe }
-        case .state(.closed, _):
-            qrProbes.removeAll { $0.session === probe }
-        default:
-            break
-        }
-    }
-
-    /// The phone scanned the QR and accepted the key (already stored by the probe).
-    private func finishQRPairing(deviceId: String, name: String?) {
-        guard var state = qr, !state.succeeded else { return }
-        state.succeeded = true
-        qr = state
-        qrTimer?.invalidate()
-        qrTimer = nil
-        let found = discovered.first { $0.deviceId == deviceId }
-        let ref = PhoneRef(id: deviceId, name: name ?? found?.name ?? "Phone", model: found?.model ?? "")
-        for probe in qrProbes { probe.session.close() }
-        qrProbes.removeAll()
-        remembered.remember(ref)
-        rememberedPhones = remembered.all
-        markWelcomeSeen()
-        windows.closeAll(cause: .phoneSwitched)  // MCP-52
-        if let previous = book.currentId { disconnect(deviceId: previous) }
-        let record = book.ensureRecord(for: ref.id, phone: ref)
-        book.setCurrent(ref.id, phone: ref, connect: false).forEach(perform)
-        record.claims.insert(.current)
-        // The probe's socket has to be gone first: the phone serves one session.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.resetPhoneData(for: ref)
-                self.send(.activate(ref), from: record)
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.qr?.succeeded == true else { return }
-                self.qr = nil
-                if self.sheet == .qr { self.sheet = nil }
-            }
-        }
-    }
-
     // MARK: Preview states (screenshots only)
 
     /// The screenshot phones for the Devices prototypes (never the person's
@@ -5348,18 +5161,6 @@ final class ConnectionController {
         case "code-denied": pairingSheet(.denied(until: Date().addingTimeInterval(30)))
         case "code-cooling": pairingSheet(.coolingDown(until: Date().addingTimeInterval(23)))
         case "code-timedout": pairingSheet(.timedOut)
-        case "qr", "qr-success", "qr-expired":
-            rememberedPhones = []
-            welcomeSeen = true
-            if let payload = PairingQRPayload.random(clientId: clientId, name: ClientIdentity.name,
-                                                     macFingerprintHex: macFingerprintHex(in: identity)) {
-                qr = QRPairingState(payload: payload, succeeded: name == "qr-success", expired: name == "qr-expired")
-            }
-            pendingSheet = .qr
-        case "manual":
-            rememberedPhones = []
-            welcomeSeen = true
-            pendingSheet = .manual
         case "loading": deck(.online(ref), loaded: false)
         case "no-apps": deck(.online(ref), noApps: true)
         case "deck": deck(.online(ref))

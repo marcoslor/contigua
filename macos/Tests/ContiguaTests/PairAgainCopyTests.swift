@@ -1,7 +1,7 @@
 // CONV-PD-07 one name, and the Mac's own case rules: the pair-again action in
 // a banner is sentence case without an ellipsis ("Pair again"), and only a
 // menu or button title that opens the pairing sheet is title case with one
-// ("Pair Again…"). The phone's own "Pair new Mac" is the phone's.
+// ("Pair Again…").
 
 import Foundation
 import XCTest

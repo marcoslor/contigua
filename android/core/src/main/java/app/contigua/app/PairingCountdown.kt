@@ -2,8 +2,8 @@ package app.contigua.app
 
 /**
  * The pure half of the phone's pairing timers (docs/specs/phone-app.md PHONE-8,
- * docs/specs/pairing.md PAIR-6 and PAIR-17): the prompt's "Expires in m:ss"
- * line, the code as TalkBack reads it, and the scanned QR's wait row.
+ * docs/specs/pairing.md PAIR-6): the prompt's "Expires in m:ss" line and the
+ * code as TalkBack reads it.
  */
 object PairingCountdown {
     /** The prompt answers `pair_timeout` after this long (PAIR-6). */
@@ -27,17 +27,4 @@ object PairingCountdown {
 
     /** `482913` → `4 8 2 9 1 3`: TalkBack reads digits, never "four hundred…". */
     fun spokenDigits(code: String): String = code.filter { it.isDigit() }.toList().joinToString(" ")
-
-    /**
-     * How much of a wait of [ttlMs] that started at [startedAtMs] is left at
-     * [nowMs], from 1 (just started) to 0 (expired).
-     */
-    fun fractionLeft(nowMs: Long, startedAtMs: Long, ttlMs: Long): Float {
-        if (ttlMs <= 0) return 0f
-        val left = (startedAtMs + ttlMs - nowMs).coerceIn(0L, ttlMs)
-        return left.toFloat() / ttlMs.toFloat()
-    }
-
-    /** A wait that started at [startedAtMs] still counts at [nowMs]. */
-    fun isLive(nowMs: Long, startedAtMs: Long, ttlMs: Long): Boolean = nowMs - startedAtMs in 0..ttlMs
 }

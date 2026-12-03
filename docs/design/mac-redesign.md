@@ -1,6 +1,8 @@
 # macOS app — redesign spec
 
 > **Status: archived (historical design)** — shipped; the living contracts are [docs/specs/deck.md](../specs/deck.md), [docs/specs/app-windows.md](../specs/app-windows.md) and [docs/specs/panel.md](../specs/panel.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+>
+> The QR sheet, the manual sheet and the Nearby footer (§3.4–§3.5) were removed in #384 (2026-12-03); Nearby and the code sheet are the one pairing flow.
 
 Companion to [mac-audit.md](mac-audit.md) (the problems, `A##`), [../UX.md](../UX.md) (principles,
 copy rules) and [../DESIGN.md](../DESIGN.md) (tokens, Liquid Glass rules). This spec is what

@@ -176,9 +176,7 @@ system-privileged steps):
   session is **TLS 1.3, mutual, pinned** (NIOSSL/BoringSSL on this side): the
   per-profile identity is `…/Contigua-<profile>/identity.json` (0600) and
   each paired phone's fingerprint and certificate live in `pins.json` (0600).
-  Pairing: QR (the sheet publishes
-  `contigua://pair?c=…&n=…&f=…&s=…`, secret one-time) or numeric comparison
-  (six digits on both screens, derived from the TLS exporter and fresh nonces;
+  Pairing: numeric comparison, the one flow (six digits on both screens, derived from the TLS exporter and fresh nonces;
   the phone's **Allow** is the confirmation — the code is never typed). A
   non-default profile never dials a phone found over Bonjour on its own
   (`DialPolicy`). Profiles isolate all of this (`--profile <name>`, never the
@@ -235,8 +233,8 @@ android/                 Gradle project: :core (pure Kotlin/JVM) and :app
                          interfaces and the pure rules and state machines
                          (RateControl, ResizePlan, DropReceiver, Fs*, UiTree,
                          AudioFollow, watchdogs, ...)
-    app/                 pure app rules the session shares (QrPairing,
-                         PairingCode, MediaArt, NotifyEvents, ShellBinding,
+    app/                 pure app rules the session shares (PairingCode,
+                         MediaArt, NotifyEvents, ShellBinding,
                          DeckStartup)
   core/src/test/         pure JVM unit tests (:core:test) + the C4 harness
   core/src/testFixtures/ SessionFixture, FakePlatform (shared with app tests)
@@ -267,7 +265,7 @@ macos/                   SwiftPM package (macOS 26+) → Contigua.app
                          VideoLayerView, InputMapper + gestures, DeckViews,
                          AudioEngine, NotifyCenter, NowPlaying, ClipboardSync,
                          FileDrop, OpenLink, ApkInstall, DockApps, Spotlight,
-                         HandoffWindow, QRPairing/PairingSheets, Files bridge
+                         HandoffWindow, PairingSheets, Files bridge
   Tests/ContiguaCoreTests/  unit tests of the core alone (no app build)
   Tests/ContiguaTests/   tests that need the app module
   Scripts/               bundle.sh, check-e2e.sh (entrypoint of the
@@ -341,8 +339,7 @@ pinned peer's is refused (`bad_pin`). The phone terminates each session on a
 platform `SSLSocket` (Conscrypt); the Mac dials with NIOSSL/BoringSSL from an
 in-memory identity. Pairing pins the peer: the code path commits to a fresh
 phone nonce before the Mac releases its own and derives the six digits from the
-TLS exporter plus both nonces (docs/PROTOCOL.md "Pairing", design §4/§4b), and
-the QR path carries the Mac's fingerprint plus a one-time secret the phone
-proves with `pair.qr`. Key material never leaves the devices and never enters
+TLS exporter plus both nonces (docs/PROTOCOL.md "Pairing", design §4/§4b).
+Key material never leaves the devices and never enters
 a log (hashes only). A relay (a later, optional milestone) therefore sees
 ciphertext only (docs/ROADMAP.md "Before launch").

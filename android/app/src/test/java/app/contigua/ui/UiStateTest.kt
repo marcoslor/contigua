@@ -333,12 +333,4 @@ class UiStateTest {
             mapStatus(readyInput.copy(allowConnections = false, notVisible = true)).attention,
         )
     }
-
-    /** [PAIR-17] a scan the person backed out of is not a failure. */
-    @Test
-    fun `a scan with no text is a failure and a scan with text is the text`() {
-        assertEquals(QrScanResult.Failed, scannedResult(null))
-        assertEquals(QrScanResult.Failed, scannedResult(""))
-        assertEquals(QrScanResult.Scanned("contigua://pair?c=1"), scannedResult("contigua://pair?c=1"))
-    }
 }

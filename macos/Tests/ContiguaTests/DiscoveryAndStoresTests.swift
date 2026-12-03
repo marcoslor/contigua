@@ -149,35 +149,6 @@ final class PairingCodeFormatTests: XCTestCase {
     }
 }
 
-final class QRProbePlannerTests: XCTestCase {
-    private func phone(_ id: String) -> DiscoveredPhone {
-        DiscoveredPhone(serviceName: id, deviceId: id, name: id, model: "", version: "1",
-                        endpoint: .service(name: id, type: "_contigua._tcp", domain: "local", interface: nil))
-    }
-
-    private let now = Date(timeIntervalSince1970: 1000)
-
-    private func ids(paired: Set<String> = [], active: Set<String> = [], last: [String: Date] = [:],
-                     busy: [String: Date] = [:]) -> [String] {
-        QRProbePlanner.candidates(phones: [phone("a"), phone("b")], paired: paired, active: active,
-                                  lastProbe: last, busyUntil: busy, now: now).map(\.deviceId)
-    }
-
-    func testProbesEveryUnpairedPhone() { XCTAssertEqual(ids(), ["a", "b"]) }
-    func testSkipsPhonesAlreadyPairedWithThisMac() { XCTAssertEqual(ids(paired: ["a"]), ["b"]) }
-    func testSkipsPhonesBeingProbed() { XCTAssertEqual(ids(active: ["b"]), ["a"]) }
-
-    func testProbesEachPhoneAtMostEveryFourSeconds() {
-        XCTAssertEqual(ids(last: ["a": now.addingTimeInterval(-3.9)]), ["b"])
-        XCTAssertEqual(ids(last: ["a": now.addingTimeInterval(-4)]), ["a", "b"])
-    }
-
-    func testLeavesBusyPhonesAloneUntilTheyAreFree() {
-        XCTAssertEqual(ids(busy: ["a": now.addingTimeInterval(10)]), ["b"])
-        XCTAssertEqual(ids(busy: ["a": now.addingTimeInterval(-1)]), ["a", "b"])
-    }
-}
-
 final class GridNavigationTests: XCTestCase {
     /// The grid as the page model sees it with no sections: ten apps, four
     /// columns, one All Apps row set. The page does the movement now, across
