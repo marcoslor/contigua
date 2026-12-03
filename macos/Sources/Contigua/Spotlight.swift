@@ -10,6 +10,7 @@
 import AppKit
 import ContiguaCore
 import CoreSpotlight
+import Observation
 import os
 import UniformTypeIdentifiers
 
@@ -24,6 +25,13 @@ struct SpotlightOpenRequest: Equatable {
 enum SpotlightIndexer {
     /// The phone name for the description line, e.g. "Android app on Pixel".
     static func contentDescription(phoneName: String) -> String { "Android app on \(phoneName)" }
+
+    /// The one sentence a person can act on when this copy's index is refused
+    /// (SPOT-2): Settings shows it (SET-WIN-10) and the launch's single log
+    /// line carries the same words, so the two never drift apart.
+    static let unavailableGuidance = "Spotlight for phone apps isn't indexing this copy. If phone apps don't "
+        + "appear in Spotlight, quit Contigua, remove the other copies of Contigua.app on this Mac, then open "
+        + "it again."
 
     /// "WhatsApp (Test Phone)": the phone says which of the user's phones has the app.
     static func title(label: String, phoneName: String) -> String { "\(label) (\(phoneName))" }
@@ -135,6 +143,14 @@ enum SpotlightIndexState: Equatable {
         case .unavailable: return "unavailable"
         }
     }
+
+    /// The row Settings shows while this launch's index is refused (SPOT-2,
+    /// SET-WIN-10): the same sentence as the log line, nil in every other
+    /// state so a healthy index never draws a warning.
+    var settingsGuidance: String? {
+        if case .unavailable = self { return SpotlightIndexer.unavailableGuidance }
+        return nil
+    }
 }
 
 enum SpotlightIndexEvent: Equatable {
@@ -202,6 +218,7 @@ extension SpotlightIndexState {
 }
 
 @MainActor
+@Observable
 final class SpotlightIndex {
     /// How many of this launch's items a query returns, settled after at most
     /// `timeout` seconds (0 when the query fails or never answers). A seam
@@ -306,7 +323,8 @@ final class SpotlightIndex {
             // One line per launch, with the only step that can fix it: CoreSpotlight
             // weighs the bundle id's LaunchServices claimants, and a Mac that keeps
             // many copies of the app under that id loses the index for all of them.
-            Log.app.error("spotlight: unavailable: CoreSpotlight will not index this build; if Spotlight for phone apps stays empty, quit Contigua and remove the other copies of Contigua.app on this Mac, then launch it again")
+            // log-ok: one fixed guidance sentence, never a person's value
+            Log.app.error("spotlight: unavailable: \(SpotlightIndexer.unavailableGuidance, privacy: .public)")  // log-ok: fixed guidance copy, no person's value
         case .quiet:
             Log.app.debug("spotlight: no index change to verify")
         }

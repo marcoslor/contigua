@@ -89,9 +89,27 @@ extension ConnectionController {
     /// The report text, read off the main thread where it can be (the log).
     func diagnosticsReport(at date: Date = Date()) async -> String {
         let snapshot = diagnosticsSnapshot(codeSigning: signingCapabilities.signing)
+        let linkStats = diagnosticsLink()
         let ring = diagnosticsRing
         let log = await Task.detached(priority: .userInitiated) { DiagnosticsLogReader.read(now: date) }.value
-        return DiagnosticsReport.render(snapshot: snapshot, ring: ring, log: log, at: date)
+        return DiagnosticsReport.render(snapshot: snapshot, link: linkStats, ring: ring, log: log, at: date)
+    }
+
+    /// The front window's content-free numbers for the report's `[link]` line
+    /// (SET-WIN-11): counts, timings and rates only. Nil with no window open.
+    func diagnosticsLink() -> LinkDiagnostics? {
+        guard let window = windows.frontController() else { return nil }
+        let stats = window.stats.snapshot(now: ProcessInfo.processInfo.systemUptime,
+                                          tcpInfo: window.session.currentTCPInfo())
+        return LinkDiagnostics(paths: window.session.livePathCount,
+                               rttMs: stats.tcpSrttMs,
+                               rttvarMs: stats.tcpRttvar,
+                               e2eP95Ms: stats.e2eP95Ms,
+                               rxFps: stats.rxFps,
+                               kbps: stats.bytesPerSecond * 8 / 1000,
+                               targetKbps: stats.phone.map { Double($0.targetBps) / 1000 },
+                               freezeCount: stats.freezeCount,
+                               dropEpisodes: stats.phone?.dropEpisodes ?? 0)
     }
 
     /// Export Diagnostics…: Help's one item calls this (SET-WIN-11, MENU-1).

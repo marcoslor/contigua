@@ -188,6 +188,35 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertTrue(text.contains("os_log: unavailable (13)"))
     }
 
+    func testTheLinkBlockCarriesOnlyNumbersAndRedactsNothing() {
+        // [SET-WIN-11] The front window's numbers, appended at the end: no
+        // address, name, SSID or path can be in them, so the redactor leaves
+        // the whole line as it is.
+        let link = LinkDiagnostics(paths: 2, rttMs: 12, rttvarMs: 3, e2eP95Ms: 45.25,
+                                   rxFps: 59.94, kbps: 8123.4, targetKbps: 10000,
+                                   freezeCount: 1, dropEpisodes: 2)
+        let text = DiagnosticsReport.render(snapshot: snapshot(), link: link,
+                                            ring: DiagnosticsRingBuffer(), log: .lines([]),
+                                            at: Date(timeIntervalSince1970: 0))
+        let line = "[link] paths=2 rtt_ms=12 rttvar_ms=3 e2e_p95_ms=45.2 rx_fps=59.9"
+            + " kbps=8123 target_kbps=10000 freeze_n=1 drop_ep=2"
+        XCTAssertTrue(text.contains(line), "missing \(line)")
+        XCTAssertEqual(DiagnosticsRedactor.redact(line), line)
+        for value in personalValues + fragments {
+            XCTAssertFalse(line.contains(value), "the link line leaks \(value)")
+        }
+        XCTAssertFalse(line.contains("/"))
+        XCTAssertFalse(line.contains("@"))
+    }
+
+    func testTheLinkBlockSaysWhenNoWindowIsOpen() {
+        // [SET-WIN-11]
+        let text = DiagnosticsReport.render(snapshot: snapshot(), ring: DiagnosticsRingBuffer(),
+                                            log: .lines([]), at: Date(timeIntervalSince1970: 0))
+        XCTAssertTrue(text.contains("[link] no_window"))
+        XCTAssertFalse(text.contains("paths="))
+    }
+
     func testTheFileNameIsAUTCStamp() {
         // [SET-WIN-11]
         XCTAssertEqual(DiagnosticsReport.fileName(at: Date(timeIntervalSince1970: 0)),

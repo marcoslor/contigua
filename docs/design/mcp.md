@@ -57,8 +57,9 @@ The MCP client configuration is:
 {"command": "/Applications/Contigua.app/Contents/Helpers/contigua-mcp"}
 ```
 
-Settings › Automation shows this snippet with a Copy button (with
-`"args": ["--profile", "NAME"]` added for a non-default profile).
+Settings › Automation shows this line under "Connect an AI agent" with a Copy
+button (with `"args": ["--profile", "NAME"]` added for a non-default profile),
+and while on, the number of agents connected with Disconnect agent (SET-WIN-12).
 
 ## Gate and visibility
 

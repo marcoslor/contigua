@@ -26,8 +26,7 @@ not invent styling. No hard-coded colors except where a hex is given below.
 - Default: `.smooth(duration: 0.3)`. Appear/expand: `.spring(response: 0.32, dampingFraction: 0.86)`. Dismiss: `.easeIn(duration: 0.15)`.
 - List rows insert/remove: `.transition(.opacity.combined(with: .move(edge: .top)))`.
 - Status text changes: `.contentTransition(.numericText())` for numbers, `.contentTransition(.opacity)` for labels.
-- Wrong-code shake: `keyframeAnimator` on x-offset `[0, -10, 10, -8, 8, -4, 4, 0]`, total 0.4 s, plus `NSHapticFeedbackManager.defaultPerformer.perform(.generic, …)`.
-- `@Environment(\.accessibilityReduceMotion)`: replace moves/scales/shake with opacity-only.
+- `@Environment(\.accessibilityReduceMotion)`: replace moves/scales with opacity-only.
 
 ### Deck (one window; Welcome, Nearby and Phone are its states)
 Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-redesign.md) §3. Values:
@@ -213,9 +212,11 @@ using the phone with fingers.
   fallback for a Mac without trackpad touches, as the magnify/rotate emulation.
 
 ### Settings
-- `Settings { TabView { Tab("General", systemImage: "gearshape") {…}; Tab("Devices", systemImage: "iphone.gen3") {…} } }`, frame width 480. `Form` + `.formStyle(.grouped)`.
-- General: `Toggle` "Launch at login", `Toggle` "Show in menu bar", `Picker` "Default window density" (`.menu`).
-- Devices: rows `LabeledContent` (name; model + "Last seen *relative*" `.secondary`; state text) with **Use** `.glass` (non-active phones) and **Forget** `.glass` `role: .destructive` → `confirmationDialog`; **Add phone…** `.glass` below the list.
+- The one Settings window (SET-WIN-07): 720×560 pt, a 240 pt source list and a 480 pt detail, placed and remembered as SET-WIN-09 says. The source list's first group is **Phones** — one row per remembered phone with its name, state and the in-use mark, then **Add Phone…** — and its second is **This Mac** with **General**, **Input** and **Automation**. There are no tabs: choosing a row shows that page in the detail and names the window. `Form` + `.formStyle(.grouped)` in the detail.
+- General: **Launch at login**, **Show in menu bar**, **Share clipboard with your phone** with its off/on sentence, **Show phone apps in the Dock**, **Default window density**, any app overrides, **Reveal controls after**, and last the section for what this copy can do (SET-WIN-10): the restricted features as dimmed switches with their reasons, the signature's Local Network sentence with the one signing-guide link, and, while CoreSpotlight refuses this launch's index, the **Spotlight for phone apps** Unavailable row with the single-copy fix.
+- Input: **Secondary click (two-finger click)** with the chosen option's explanation, and **Hover over Android apps** with its own line.
+- Automation: **Allow AI agents to control your phone** and its one explanation; while on, **Agents connected** with **Disconnect agent**, the one setup line to paste into an AI agent app with **Copy**, and the tool-call logging sentence (SET-WIN-12, MCP-15).
+- A phone's page (SET-DEV-06): header (icon, name, state, **Use This Phone** / **Pair Again…**), then the plain sections Phone, Notifications, Applications, Screen and Forget, with **Forget This Phone…** alone at the end in red.
 
 - **The bar's geometry (BarGeometry).** 14 pt traffic lights, 7 pt in from
   the left, the top and the bottom, in a 28 pt bar; the 28 pt Live Text button
@@ -282,10 +283,6 @@ using the phone with fingers.
 - Notification channel "pairing", `IMPORTANCE_HIGH`, `NotificationCompat.CATEGORY_STATUS`, title "Pair with *Mac name*?", text "Code 482 913", actions **Allow** / **Deny**, `setTimeoutAfter(120_000)`, `setOnlyAlertOnce(true)`.
 - Foreground: `AlertDialog(icon = ic_link, title = "Pair with *Mac name*?", text = code (display style above) + "Check it matches your Mac." bodyMedium, confirmButton = TextButton("Allow"), dismissButton = TextButton("Deny"))`.
 
-### Phone-mode launcher (virtual display)
-- Same theme. `Scaffold` → `DockedSearchBar` at top (16.dp margin, full width, `inputField` with leading `ic_search`, placeholder "Search apps"), autofocus.
-- `LazyVerticalGrid(GridCells.Adaptive(minSize = 88.dp), contentPadding = 16.dp, spacing 8.dp)`; cell: app icon 56.dp, `labelSmall` 1 line ellipsis, spacing 6.dp; focused/hovered cell background `secondaryContainer` in `RoundedCornerShape(16.dp)`. Nothing else on screen.
-
 ## 3. App icon brief
 
 **Mac (macOS 26 layered icon, Icon Composer, 1024×1024 canvas, system rounded-rect mask).** Background layer: linear gradient top-left → bottom-right using the brand light stops (`#6A7BFF` → `#9B6BFF` → `#3FD0E0`). Middle layer ("window"): a white rounded rectangle 600×440 at (212, 300), radius 56, 22 % white fill with a 6 pt white 60 % stroke and three 28 pt dots (white 70 %) at top-left — a Mac window. Foreground layer ("phone"): a solid white rounded rectangle 260×470 at (470, 330), radius 64, rotated −8° about its center, overlapping the window's right edge, with a 2×3 grid of 56×56 radius-14 squares in `#6A7BFF` at 85 % (apps) and a 90×10 capsule speaker at top. Enable Liquid Glass on the foreground layer (specular + shadow on, translucency 20 %); dark and tinted variants derive automatically — the phone stays white, the gradient drops to the dark stops.
@@ -305,10 +302,9 @@ the groups ·
 grid ≤ 56 pt icons (generated initial tile when the phone has none), one-line labels, equal 20 pt side insets, the scroll bar never over a tile · at most one cell highlighted in accent tint · offline/reconnecting: dimmed grid + chip, banner only when action is needed · one cell per launch target: a package with two launcher activities is two cells, each keyed by its activity, and a cell with no label falls back to the package's last part (a repeated key draws nothing).
 **Mac — Banner:** one line, one trailing button at most, never a reason code.
 **Mac — App window:** three styles (View ▸ Window Style, ⌥⌘F cycles them; remembered per app package; no stored choice, or one this build does not know, = Framed): **Framed** (default) = the stream inside a 38/5 pt frame (a 21 pt window radius, a 12 pt picture radius, a 0.5 pt hairline, a 1 pt rim, a 10 pt top highlight, the system material, the app's name and the phone's in the system label colour, our traffic lights and controls); **Compact** = a standard window: the stream under AppKit's own opaque title bar, the system's title "<App> (<phone>)" (the phone's name alone in the Phone Mirror) and lights, our controls in its trailing accessory (Phone Mirror: Back · Home · Recents and Live Text); **Immersive** = the stream alone, the lights and controls in a clear-glass pill that fades in after a rest in the top-left hot zone; switching grows or shrinks the window by the difference, the stream keeps its place; full screen looks the same in every style — the stream fills the screen and the window's own native title bar comes down with the menu bar; · the **disconnection overlay** above over the whole window while the picture is stalled or the link is down.
-**Mac — Settings:** exactly two tabs (General, Devices) · General has exactly 3 controls · Forget is red.
+**Mac — Settings:** one source list (Phones first, then General · Input · Automation; no tabs) · the chosen page is the detail · General ends with what this copy can do · Forget is red and last.
 **Mac — Menu bar:** status line first · items in the order listed · icon changes with connection state.
 **Android — Onboarding:** progress bar at top advances per step · no swipe between pages · one primary button per page · Shizuku row shows current state text + matching button · Scan QR is outlined.
 **Android — Home:** large title collapses on scroll · status card color matches the table for each state · "Keep Contigua running", "Allow connections" and "Allow new pairings" switches · Paired Macs rows with last connected · a top-bar overflow with "Export diagnostics" · extended FAB "Pair new Mac" · content not under status/nav bars.
 **Android — Pairing prompt:** heads-up notification with code + Allow/Deny · in-app dialog code in large monospace, grouped 3+3.
-**Android — Phone launcher:** only a docked search bar and the icon grid; columns increase on wider displays.
 **Copy (all):** sentence case · no "virtual display/stream/HMAC/port" outside Connect manually · max one helper line per element.

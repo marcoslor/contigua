@@ -132,9 +132,4 @@
     <string name="qr_waiting">Scanned %1$s — waiting for it to connect…</string>
     <string name="qr_paired">Paired with %1$s.</string>
     <string name="qr_scan_failed">Couldn\'t scan the code.</string>
-
-    <!-- phone-mode launcher -->
-    <string name="launcher_search_hint">Search apps</string>
-    <string name="launcher_no_match">No apps match \"%1$s\"</string>
-    <string name="launcher_launch_failed">Couldn\'t open that app.</string>
 </resources>
