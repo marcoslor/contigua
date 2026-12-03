@@ -78,7 +78,12 @@ struct PhoneControlsState: Equatable {
     var volumeMax: Int?
     var ringing = false
     var live: [NotifyLiveItem] = []
+    /// Rows that ended in the last minute: muted, with their end time.
+    var liveEnded: [NotifyLiveItem] = []
     var liveTick = Date()
+    /// Device audio plays on this Mac (the capture runs): the Sound module's
+    /// second line says so.
+    var audioOnMac = false
     var installBusy = false
     var installTitle = "Install APK…"
     /// The phone's ringer mode (state.ringer); nil on a phone that cannot set it.
@@ -88,6 +93,15 @@ struct PhoneControlsState: Equatable {
     var phoneWindow = false
     /// The phone window holds its own panel off (state.panel, "Turn Off Screen").
     var panelOff = false
+
+    /// The Sound module's passive second line: where the phone's sound plays.
+    /// Only while the Mac captures it (a phone window is open and the link is
+    /// up); the slider then sets the phone's own media volume.
+    var soundRoute: String? {
+        connection.isOnline && audioOnMac ? Self.playsOnMac : nil
+    }
+
+    static let playsOnMac = "Plays on this Mac"
 
     var dndOn: Bool { dnd?.isOn == true }
     var ringerTitle: String { ringer?.displayName ?? "—" }
@@ -381,19 +395,11 @@ extension PhoneControlsState {
         volumeMax = controller.status?.volumeMax
         ringing = controller.ringing
         live = controller.liveNotifications
+        liveEnded = controller.liveClosing
+        audioOnMac = controller.audioStarted
         liveTick = controller.liveTick
         installBusy = controller.apkInstaller.isBusy
-        installTitle = Self.installTitle(controller.apkInstaller.phase)
-    }
-
-    private static func installTitle(_ phase: ApkInstaller.Phase) -> String {
-        switch phase {
-        case .idle, .finished: return "Install APK…"
-        case .waiting: return "Waiting for your phone…"
-        case .preparing(let name): return "Preparing \(name)…"
-        case .sending(let name, let fraction): return "Sending \(name)… \(Int(fraction * 100))%"
-        case .installing(let name): return "Installing \(name)…"
-        }
+        installTitle = ApkInstallText.menuTitle(controller.apkInstaller.phase)
     }
 }
 
@@ -720,7 +726,9 @@ struct PhonePanelView: View {
             soundModule.padding(.top, PhonePanelMetrics.sectionGap)
             modules.padding(.top, PhonePanelMetrics.sectionGap)
             if state.showsPicker { nowPlaying.padding(.top, PhonePanelMetrics.sectionGap) }
-            if !visibleLive.isEmpty { liveSection.padding(.top, PhonePanelMetrics.sectionGap) }
+            if !visibleLive.isEmpty || !visibleEnded.isEmpty {
+                liveSection.padding(.top, PhonePanelMetrics.sectionGap)
+            }
             if let handoff = state.handoff, state.connection.isOnline {
                 handoffModule(handoff)
                     .padding(.top, PhonePanelMetrics.sectionGap)
@@ -1140,6 +1148,13 @@ struct PhonePanelView: View {
                     .foregroundStyle(.secondary)
             }
             .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.primary.opacity(0.35)))
+            if let route = state.soundRoute {
+                Label(route, systemImage: "laptopcomputer")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("panel.soundRoute")
+            }
             if let reason = item.reason(in: state) {
                 Text(reason)
                     .font(.subheadline)
@@ -1235,13 +1250,39 @@ struct PhonePanelView: View {
         PhonePanelLiveRows.visible(state.live, dismissed: dismissed)
     }
 
+    private var visibleEnded: [NotifyLiveItem] {
+        PhonePanelLiveRows.ended(state.liveEnded, live: state.live, dismissed: dismissed)
+    }
+
     private var liveSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionLabel("Live")
             ForEach(visibleLive) { item in
                 liveRow(item)
             }
+            ForEach(visibleEnded) { item in
+                endedRow(item)
+            }
         }
+    }
+
+    /// An ended row: passive, muted, its end time in words; it leaves on its
+    /// own a minute after the activity ended (LIVE-13).
+    private func endedRow(_ item: NotifyLiveItem) -> some View {
+        let title = NotifyLiveText.endedTitle(item)
+        return HStack(spacing: 8) {
+            Image(systemName: "bell.slash")
+                .font(.callout)
+                .frame(width: PhonePanelMetrics.iconColumn)
+            Text(title)
+                .font(.callout)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+        }
+        .foregroundStyle(.tertiary)
+        .frame(minHeight: PhonePanelMetrics.rowHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
     }
 
     /// One Live row: the notification's click action, and its own Dismiss
@@ -1258,9 +1299,14 @@ struct PhonePanelView: View {
                         .font(.callout)
                         .frame(width: PhonePanelMetrics.iconColumn)
                         .foregroundStyle(.secondary)
-                    Text(title)
-                        .font(.callout)
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.callout)
+                            .lineLimit(1)
+                        if let progress = item.progress {
+                            LiveProgressBar(fraction: NotifyLiveText.fraction(progress))
+                        }
+                    }
                     Spacer(minLength: 4)
                 }
                 .frame(minHeight: PhonePanelMetrics.rowHeight)
@@ -1269,6 +1315,7 @@ struct PhonePanelView: View {
             .buttonStyle(PanelControlStyle(kind: .row, corner: PhonePanelMetrics.rowCorner,
                                            hoverID: PhonePanelItem.live.id))
             .accessibilityLabel(title)
+            .accessibilityValue(item.progress.map(NotifyLiveText.percent) ?? "")
             .accessibilityIdentifier(PhonePanelItem.live.id)
             Button {
                 dismissLive(item.id)
@@ -1400,6 +1447,49 @@ struct PhonePanelView: View {
 enum PhonePanelLiveRows {
     static func visible(_ rows: [NotifyLiveItem], dismissed: Set<String>) -> [NotifyLiveItem] {
         rows.filter { !dismissed.contains($0.id) }
+    }
+
+    /// The ended rows still held, minus one the person dismissed while it was
+    /// live and one that is live again.
+    static func ended(_ rows: [NotifyLiveItem], live: [NotifyLiveItem],
+                      dismissed: Set<String>) -> [NotifyLiveItem] {
+        let liveIds = Set(live.map(\.id))
+        return rows.filter { !dismissed.contains($0.id) && !liveIds.contains($0.id) }
+    }
+}
+
+/// A Live row's progress: a 2 pt capsule drawn in the accent colour over a
+/// faint track, filled to `fraction` (LIVE-11). The percentage is the row's
+/// VoiceOver value, so colour is never the only cue (CONV-MAC-20/23).
+struct LiveProgressBar: View {
+    let fraction: Double
+
+    var body: some View {
+        ZStack {
+            Capsule().fill(Color.primary.opacity(0.12))
+            LiveProgressFill(fraction: fraction).fill(Color.accentColor)
+        }
+        .frame(height: 2)
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The filled part: a capsule from the leading edge to `fraction` of the
+/// width it is drawn in, sized at draw time from its own rect.
+struct LiveProgressFill: Shape {
+    var fraction: Double
+
+    var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let width = rect.width * min(1, max(0, fraction))
+        guard width > 0 else { return Path() }
+        return Path(roundedRect: CGRect(x: rect.minX, y: rect.minY, width: width, height: rect.height),
+                    cornerRadius: rect.height / 2)
     }
 }
 

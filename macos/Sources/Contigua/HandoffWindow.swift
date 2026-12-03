@@ -18,8 +18,11 @@ final class HandoffWindowController: StreamWindowController {
         subject = FrontAppRow.fallbackTitle
         super.init(stream: stream, contentSize: AppWindowController.defaultContentSize, manager: manager, styleKey: nil)
         window?.title = manager.titled(subject)
-        window?.minSize = style.windowSize(stream: NSSize(width: 320, height: 240))
+        window?.minSize = minimumWindowSize()
     }
+
+    /// One-click Back beside Live Text (WIN-22).
+    override func headerActions() -> [HeaderAction] { [backAction()] }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }

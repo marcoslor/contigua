@@ -126,7 +126,9 @@ final class ConnectionController {
     @ObservationIgnored let diagnosticsEpoch = ProcessInfo.processInfo.systemUptime
     let audio = AudioEngine()
     private let discovery = Discovery()
-    private var audioStarted = false
+    /// Device audio is being captured and played here: the panel's Sound
+    /// module says "Plays on this Mac" while it is.
+    private(set) var audioStarted = false
     /// Phone notifications on the Mac (docs/design/notify.md).
     @ObservationIgnored let notifyCenter = NotifyCenter()
     /// The phone's media session in macOS Now Playing.
@@ -215,6 +217,8 @@ final class ConnectionController {
     private(set) var notifyNoAccessPhones: Set<String> = []
     /// The menu bar's "Live on <phone>" rows (docs/design/notify.md, 2b).
     private(set) var liveNotifications: [NotifyLiveItem] = []
+    /// Live rows that ended in the last minute, shown muted (LIVE-13, PANEL-15).
+    private(set) var liveClosing: [NotifyLiveItem] = []
     /// Ticks once a second while a live row exists, so an open menu bar shows a
     /// running chronometer instead of the time it was opened.
     private(set) var liveTick: Date = Date()
@@ -737,6 +741,12 @@ final class ConnectionController {
         }
         notifyCenter.onDismiss = { [weak self] click in
             MainActor.assumeIsolated { self?.notifyDismissed(click) }
+        }
+        notifyCenter.onLiveClosingChange = { [weak self] items in
+            MainActor.assumeIsolated { self?.liveClosing = items }
+        }
+        notifyCenter.onCopied = { [weak self] in
+            MainActor.assumeIsolated { self?.showTransient(CodeCopy.confirmation) }
         }
         notifyCenter.onLiveChange = { [weak self] items in
             MainActor.assumeIsolated {
@@ -2526,7 +2536,7 @@ final class ConnectionController {
             installApk(file, on: id)
         case .wait:
             queuePendingApk(file, deviceId: nil)
-            if !link.isOnline { showTransient(Self.installWaitingLine(paired: !rememberedPhones.isEmpty)) }
+            // The sentence that names the fix sits on the waiting card itself (FILES-16).
         }
     }
 
@@ -2549,7 +2559,7 @@ final class ConnectionController {
             return
         }
         queuePendingApk(file, deviceId: deviceId)
-        if !link.isOnline { showTransient(Self.installWaitingLine(paired: !rememberedPhones.isEmpty)) }
+        // The sentence that names the fix sits on the waiting card itself (FILES-16).
         if let phone = remembered.phone(id: deviceId), link.phone?.id != deviceId { use(phone) }
     }
 

@@ -2,7 +2,9 @@ package app.contigua.app
 
 import app.contigua.server.ShareStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -100,6 +102,40 @@ class ShareIntentTest {
         val huge = listOf(OpenedImage("c.png", "image/png", 52_428_801, ByteArrayInputStream(byteArrayOf())))
         assertEquals(ShareStatus.TOO_LARGE, ShareDispatch.send(item, huge, target))
         assertEquals(2, target.files.size)
+    }
+
+    /** [SHARE-15] a large or unsized image share says it is on its way at once. */
+    @Test
+    fun aLargeImageShareSaysItIsSendingAtOnce() {
+        val one = ShareItem.Images(listOf("1"), "image/png")
+        assertEquals("Sending to your Mac…", ShareIntent.sendingToast(one, listOf(5L * 1024 * 1024)))
+        assertEquals("Sending to your Mac…", ShareIntent.sendingToast(one, listOf(ShareIntent.LARGE_IMAGE_BYTES)))
+        assertEquals("a size the provider did not report may be large",
+            "Sending to your Mac…", ShareIntent.sendingToast(one, listOf(null)))
+        val two = ShareItem.Images(listOf("1", "2"), "image/*")
+        assertEquals("the total counts", "Sending to your Mac…",
+            ShareIntent.sendingToast(two, listOf(600L * 1024, 600L * 1024)))
+    }
+
+    /** [SHARE-15] a small image, text, an empty share or one over 50 MB has no sending toast. */
+    @Test
+    fun smallImagesTextAndOversizeSharesHaveNoSendingToast() {
+        val one = ShareItem.Images(listOf("1"), "image/png")
+        assertNull(ShareIntent.sendingToast(one, listOf(200L * 1024)))
+        assertNull(ShareIntent.sendingToast(one, emptyList()))
+        assertNull(ShareIntent.sendingToast(one, listOf(52_428_801L)))
+        assertNull(ShareIntent.sendingToast(ShareItem.Text("hi", false), listOf(null)))
+        assertNull(ShareIntent.sendingToast(ShareItem.Unsupported("x"), listOf(null)))
+    }
+
+    /** [SHARE-15] every status but OK leaves the failure notification. */
+    @Test
+    fun everyFailureLeavesANotificationAndSuccessDoesNot() {
+        assertFalse(ShareIntent.notifiesFailure(ShareStatus.OK))
+        for (status in listOf(ShareStatus.NO_SESSION, ShareStatus.TOO_LARGE, ShareStatus.FAILED, ShareStatus.NO_SHELL)) {
+            assertTrue("status $status", ShareIntent.notifiesFailure(status))
+        }
+        assertEquals("Couldn't send to your Mac", ShareIntent.FAILED_TITLE)
     }
 
     private class RecordingTarget(val status: Int = ShareStatus.OK) : ShareTarget {

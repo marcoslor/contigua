@@ -328,6 +328,10 @@ struct NearbyRow: View {
 /// An app install in progress or just finished (docs/design/apk.md).
 struct ApkInstallView: View {
     let installer: ApkInstaller
+    /// The step that can fix a wait, on the waiting card itself (FILES-16):
+    /// "Connect your phone to install apps on it." for a paired phone that is
+    /// away, "Pair a phone to install apps on it." with none paired.
+    var waitingSentence: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -335,21 +339,16 @@ struct ApkInstallView: View {
                 switch installer.phase {
                 case .idle:
                     EmptyView()
-                case .waiting:
+                case .waiting, .preparing, .installing:
                     ProgressView().controlSize(.small)
-                    Text("Waiting for your phone…").font(.callout)
-                case .preparing(let name):
-                    ProgressView().controlSize(.small)
-                    Text("Preparing \(name)…").font(.callout)
-                case .sending(let name, let fraction):
+                    Text(ApkInstallText.line(installer.phase) ?? "").font(.callout)
+                case .sending(_, let fraction):
                     Image(systemName: "arrow.down.app").foregroundStyle(.tint)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Sending \(name) to the phone…").font(.callout)
+                        Text(ApkInstallText.line(installer.phase) ?? "").font(.callout)
+                            .monospacedDigit()
                         ProgressView(value: fraction).progressViewStyle(.linear)
                     }
-                case .installing(let name):
-                    ProgressView().controlSize(.small)
-                    Text("Installing \(name)…").font(.callout)
                 case .finished(let text, let ok):
                     Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                         .foregroundStyle(ok ? .green : .orange)
@@ -362,6 +361,13 @@ struct ApkInstallView: View {
                     Button("Dismiss", systemImage: "xmark") { installer.dismiss() }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                 }
+            }
+            // While it waits, the step that can fix it stays on the card
+            // rather than in a transient line (FILES-16).
+            if case .waiting = installer.phase, let waitingSentence {
+                Text(waitingSentence)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             // A second install's refusal sits in this card's own caption line,
             // so nothing jumps and no second card opens (FILES-15).
@@ -573,7 +579,9 @@ struct PhoneDeckView: View {
                     .transition(deckRowTransition(reduceMotion: reduceMotion))
             }
             if controller.apkInstaller.phase != .idle {
-                ApkInstallView(installer: controller.apkInstaller)
+                ApkInstallView(installer: controller.apkInstaller,
+                               waitingSentence: ConnectionController.installWaitingLine(
+                                   paired: !controller.rememberedPhones.isEmpty))
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .transition(deckRowTransition(reduceMotion: reduceMotion))

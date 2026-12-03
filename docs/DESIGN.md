@@ -220,7 +220,11 @@ using the phone with fingers.
 
 - **The bar's geometry (BarGeometry).** 14 pt traffic lights, 7 pt in from
   the left, the top and the bottom, in a 28 pt bar; the 28 pt Live Text button
-  mirrors them 7 pt in from the right, centred on the lights' line. The
+  mirrors them 7 pt in from the right, centred on the lights' line, with the
+  window kind's capsules before it (an app window's Back, the Mirror's four).
+  On an app window the "+" capsule rides after Live Text and takes the 7 pt
+  right inset, a 6 pt capsule gap after it: Back · Live Text · +
+  (`HeaderBar.isTrailing`). The
   Immersive pill and the covers' top row use these numbers; Compact's title
   bar is AppKit's own, at the system's height. Framed's taller bar is 38 pt with the same 14 pt lights 12 pt in from the
   left and top, and our controls 12 pt in from the right. Under the opening
@@ -282,6 +286,10 @@ using the phone with fingers.
 ### Pairing prompt
 - Notification channel "pairing", `IMPORTANCE_HIGH`, `NotificationCompat.CATEGORY_STATUS`, title "Pair with *Mac name*?", text "Code 482 913", actions **Allow** / **Deny**, `setTimeoutAfter(120_000)`, `setOnlyAlertOnce(true)`.
 - Foreground: `AlertDialog(icon = ic_link, title = "Pair with *Mac name*?", text = code (display style above) + "Check it matches your Mac." bodyMedium, confirmButton = TextButton("Allow"), dismissButton = TextButton("Deny"))`.
+- Under the hint: "Expires in *m:ss*" `bodyMedium` monospaced `onSurfaceVariant`, ticking at 1 Hz (PHONE-8). The code carries `contentDescription = "Pairing code 4 8 2 9 1 3"` and `liveRegion = Polite`; with notifications off a `bodySmall` line says "Notifications are off, so this request shows only while Contigua is open."
+
+### Scanned QR row (Home)
+- Under the status card while a scanned QR waits (5 minutes): `OutlinedCard` (`shapes.large`) with "Waiting for *Mac name* to finish pairing…" `bodyLarge`, "*m:ss* left" `bodyMedium` monospaced `onSurfaceVariant`, a trailing `TextButton("Cancel")` and a determinate `LinearProgressIndicator` that empties as the time runs out (PAIR-17).
 
 ### Phone-mode launcher (virtual display)
 - Same theme. `Scaffold` → `DockedSearchBar` at top (16.dp margin, full width, `inputField` with leading `ic_search`, placeholder "Search apps"), autofocus.

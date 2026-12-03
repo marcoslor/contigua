@@ -280,7 +280,8 @@ enum DwellChrome {
     // The row inside the pill, in the pill's own coordinates (x from its
     // left edge), with the bar's spacing: the lights `lightInset` in, the
     // first capsule `barGap` after the zoom light, `capsuleGap` between
-    // capsules, and `rightInset` after Live Text. The window-coordinate
+    // capsules (Live Text's included), and `rightInset` after the last
+    // control: Live Text, or an app window's "+" after it. The window-coordinate
     // `pillLightInset` adds the pill's own inset once, for the lights only:
     // adding it to the row too left 14–20 pt after the lights and pushed an
     // app window's Live Text 4 pt past the pill's end (#45).
@@ -290,16 +291,16 @@ enum DwellChrome {
         ChromeBar.trafficLightInset + 2 * pillLightSpacing + ChromeBar.trafficLightButtonSide
             + HeaderBar.barGap
     }
-    /// The Live Text capsule: after the actions and a gap, or in their place.
+    /// The Live Text capsule: after the leading actions and a gap, or in
+    /// their place (the bar's own rule, HeaderBar.liveTextOffset).
     static func pillLiveTextX(actions: [HeaderAction]) -> CGFloat {
-        actions.isEmpty ? pillActionsX
-            : pillActionsX + HeaderBar.rowWidth(actions) + HeaderBar.capsuleGap
+        pillActionsX + HeaderBar.liveTextOffset(actions)
     }
     /// The pill is the 28 pt row and as wide as its contents:
-    /// the traffic lights, the window kind's action capsules, then Live Text's
-    /// capsule, then the bar's right inset.
+    /// the traffic lights, the leading action capsules, Live Text's capsule,
+    /// the trailing capsules (an app window's "+"), then the bar's right inset.
     static func pillWidth(actions: [HeaderAction]) -> CGFloat {
-        pillLiveTextX(actions: actions) + HeaderBar.liveTextSide + HeaderBar.rightInset
+        pillActionsX + HeaderBar.span(actions) + HeaderBar.rightInset
     }
 }
 

@@ -435,12 +435,20 @@ final class StreamChromeView: NSView {
 
     var actionCount: Int { actions.actionCount }
 
+    /// What the bar shows now, by words and reason: a refresh with the same
+    /// set leaves the bar alone (HeaderAction.signature).
+    var actionSignatures: [String] { actions.actions.map(\.signature) }
+
     /// The centre of the bar button for one kind, in the window's coordinates:
     /// where a click lands. nil while the bar is hidden.
     func headerButtonCentre(_ kind: HeaderActionKind) -> NSPoint? {
         guard !actions.isHidden, let button = actions.button(for: kind), button.window != nil else { return nil }
         return button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
     }
+
+    /// The bar's button for one kind, laid out or not: the tests read its
+    /// enablement and its sentence, and click it as the pointer does.
+    func headerButton(for kind: HeaderActionKind) -> HeaderActionButton? { actions.button(for: kind) }
 
     /// The bar's capsule material right now (the appearance test reads it).
     var barMaterial: HeaderBar.Material { actions.material }
@@ -765,6 +773,13 @@ final class StreamChromeView: NSView {
     private func hostControls(in host: NSView) {
         for view in [actions, liveTextCapsule, liveTextButton] where view.superview !== host {
             host.addSubview(view)
+        }
+        // With an action after Live Text (an app window's "+") the action view
+        // spans Live Text's slot: Live Text stays above it, so its click and
+        // its capsule are its own.
+        if let actionsIndex = host.subviews.firstIndex(of: actions),
+           let liveIndex = host.subviews.firstIndex(of: liveTextCapsule), actionsIndex > liveIndex {
+            host.addSubview(actions, positioned: .below, relativeTo: liveTextCapsule)
         }
     }
 

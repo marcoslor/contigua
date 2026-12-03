@@ -10,7 +10,7 @@ final class ApkWaitingTests: XCTestCase {
     func testAPairedPhoneThatIsAwayShowsTheWaitingPhase() {
         let installer = ApkInstaller()
         installer.wait(for: URL(fileURLWithPath: "/tmp/thing.apk"))
-        XCTAssertEqual(installer.phase, .waiting("thing"))
+        XCTAssertEqual(installer.phase, .waiting("thing.apk"))
         XCTAssertTrue(installer.isBusy)
     }
 
@@ -31,7 +31,7 @@ final class ApkWaitingTests: XCTestCase {
         let installer = ApkInstaller()
         installer.wait(for: URL(fileURLWithPath: "/tmp/thing.apk"))
         installer.connectionLost()
-        XCTAssertEqual(installer.phase, .waiting("thing"))
+        XCTAssertEqual(installer.phase, .waiting("thing.apk"))
     }
 
     func testTheWaitTimesOutWithASentence() {
@@ -48,5 +48,32 @@ final class ApkWaitingTests: XCTestCase {
                        "Pair a phone to install apps on it.")
         XCTAssertEqual(ConnectionController.installWaitingLine(paired: true),
                        "Connect your phone to install apps on it.")
+    }
+
+    /// [FILES-16] One formatter for every surface: the Deck's card, the panel
+    /// and the menu bar read the same words, "Sending x.apk… 40 %".
+    func testEveryPhaseReadsTheSameLineEverywhere() {
+        XCTAssertNil(ApkInstallText.line(.idle))
+        XCTAssertEqual(ApkInstallText.line(.waiting("x.apk")), "Waiting for your phone…")
+        XCTAssertEqual(ApkInstallText.line(.preparing("x.apk")), "Preparing x.apk…")
+        XCTAssertEqual(ApkInstallText.line(.sending("x.apk", fraction: 0.4)), "Sending x.apk… 40 %")
+        XCTAssertEqual(ApkInstallText.line(.sending("x.apk", fraction: 0.996)), "Sending x.apk… 100 %")
+        XCTAssertEqual(ApkInstallText.line(.sending("x.apk", fraction: 1.5)), "Sending x.apk… 100 %")
+        XCTAssertEqual(ApkInstallText.line(.installing("x.apk")), "Installing x.apk…")
+        XCTAssertEqual(ApkInstallText.line(.finished("Installed.", ok: true)), "Installed.")
+        // The panel and menu bar item: the running line, else the verb.
+        XCTAssertEqual(ApkInstallText.menuTitle(.idle), "Install APK…")
+        XCTAssertEqual(ApkInstallText.menuTitle(.finished("Installed.", ok: true)), "Install APK…")
+        XCTAssertEqual(ApkInstallText.menuTitle(.sending("x.apk", fraction: 0.4)), "Sending x.apk… 40 %")
+        XCTAssertEqual(ApkInstallText.menuTitle(.waiting("x.apk")), "Waiting for your phone…")
+    }
+
+    /// [FILES-16] The phase names the file as the person sees it, extension
+    /// included.
+    func testThePhaseNamesTheFileWithItsExtension() {
+        let installer = ApkInstaller()
+        installer.wait(for: URL(fileURLWithPath: "/tmp/x.apk"))
+        XCTAssertEqual(ApkInstallText.line(installer.phase), "Waiting for your phone…")
+        XCTAssertEqual(installer.phase, .waiting("x.apk"))
     }
 }

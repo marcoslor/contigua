@@ -50,6 +50,10 @@ export ANDROID_HOME=$HOME/Library/Android/sdk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+The toolchain is AGP 9.1 (its built-in Kotlin compiles `:app`; Kotlin 2.2),
+Gradle 9.3 through the wrapper and JDK 17. `:app` compiles against SDK 37
+(`sdkmanager "platforms;android-37.0"`) and still targets 36.
+
 `versionCode` is the **Shizuku user-service version**: the daemon keeps running
 after an install unless the number grows, so bump it on every device install.
 
