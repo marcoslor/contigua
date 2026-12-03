@@ -1,6 +1,7 @@
 package app.contigua.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -13,8 +14,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
 
 /**
- * Contigua's Material 3 theme (docs/DESIGN.md §2). Dynamic color on API 31+,
- * the seeded Tonal Spot scheme below it, dark from the system.
+ * Contigua's Material 3 Expressive theme (docs/DESIGN.md §2). Dynamic color on
+ * API 31+, the seeded Tonal Spot scheme below it, dark from the system, and the
+ * expressive spring motion scheme ([ContiguaMotionScheme]). Colour, shapes and
+ * type are passed explicitly, so the expressive theme changes motion only.
  */
 @Composable
 fun ContiguaTheme(
@@ -29,10 +32,11 @@ fun ContiguaTheme(
         darkTheme -> DarkScheme
         else -> LightScheme
     }
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colorScheme,
-        typography = Typography(),
+        motionScheme = ContiguaMotionScheme,
         shapes = Shapes(),
+        typography = Typography(),
         content = content,
     )
 }
