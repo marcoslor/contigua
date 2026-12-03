@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -278,5 +279,140 @@ class HomeScreenTest {
         shoot(state(enabled = true))
         compose.onNodeWithText("Pair new Mac").assertDoesNotExist()
         compose.onNodeWithText("Scan QR code").assertDoesNotExist()
+    }
+
+    /** A home with the quick controls' callbacks recorded. */
+    private fun quick(
+        state: DeckUiState,
+        disconnects: MutableList<String> = mutableListOf(),
+        pauses: MutableList<app.contigua.app.PauseLength> = mutableListOf(),
+        actions: MutableList<AttentionKind> = mutableListOf(),
+    ) {
+        compose.setContent {
+            ContiguaTheme(darkTheme = false, dynamicColor = false) {
+                HomeScreen(
+                    state = state,
+                    onToggleEnabled = {},
+                    onOpenBatterySettings = {},
+                    onToggleAllowConnections = {},
+                    onToggleAllowPairings = {},
+                    onStatusAction = { actions += it },
+                    onForget = { "" },
+                    onUndoForget = {},
+                    onForgetAll = {},
+                    onDisconnect = {
+                        disconnects += "disconnect"
+                        "Disconnected. Allow connections is off."
+                    },
+                    onUndoDisconnect = { disconnects += "undo" },
+                    onPause = { pauses += it },
+                    relativeTime = { "5 minutes ago" },
+                    resumeTime = { "8:00 AM" },
+                )
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun connected(): DeckUiState = state(enabled = true).copy(
+        connectedMac = "Studio Mac",
+        windows = 1,
+        paired = listOf(
+            PairedMacUi("c1", "Studio Mac", 5, connected = true),
+            PairedMacUi("c2", "Mac mini", 5),
+        ),
+        status = DeckStatus(StatusState.CONNECTED, AttentionKind.NONE),
+    )
+
+    @Test
+    fun `[PHONE-28] the connected card disconnects with a four second undo`() {
+        val calls = mutableListOf<String>()
+        quick(connected(), disconnects = calls)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Disconnect").performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(listOf("disconnect"), calls)
+        compose.onNodeWithText("Disconnected. Allow connections is off.").fetchSemanticsNode()
+        compose.onNodeWithText("Undo").performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(listOf("disconnect", "undo"), calls)
+    }
+
+    @Test
+    fun `[PHONE-28] the live Mac's overflow offers disconnect above forget`() {
+        val calls = mutableListOf<String>()
+        quick(connected(), disconnects = calls)
+        compose.onNodeWithContentDescription("More options for Studio Mac")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        // The menu's items in their order: Disconnect, then Forget.
+        val forget = compose.onNodeWithText("Forget").fetchSemanticsNode()
+        val items = checkNotNull(forget.parent).children.map { node ->
+            node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString { it.text }
+        }.filter { it.isNotEmpty() }
+        assertEquals(listOf("Disconnect", "Forget"), items)
+    }
+
+    @Test
+    fun `[PHONE-28] a Mac that is not connected offers no disconnect`() {
+        quick(connected())
+        compose.onNodeWithContentDescription("More options for Mac mini")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Forget").fetchSemanticsNode()
+        // Only the card's action: the idle Mac's menu has none.
+        assertEquals(1, compose.onAllNodesWithText("Disconnect").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `[PHONE-28] a home with no live Mac offers no disconnect`() {
+        quick(state(enabled = true).copy(paired = listOf(PairedMacUi("c2", "Mac mini", 5))))
+        compose.onNodeWithText("Disconnect").assertDoesNotExist()
+    }
+
+    @Test
+    fun `[PHONE-29] a pause says when connections come back and turns on now`() {
+        val actions = mutableListOf<AttentionKind>()
+        val paused = state(enabled = true, allowConnections = false).let {
+            it.copy(
+                connectionsPausedUntil = 42L,
+                status = it.status.copy(pausedUntilMs = 42L),
+            )
+        }
+        quick(paused, actions = actions)
+        compose.onNodeWithText("Connections are off").fetchSemanticsNode()
+        compose.onNodeWithText("Back on at 8:00 AM.").fetchSemanticsNode()
+        compose.onNodeWithText("Turn on Allow connections.").assertDoesNotExist()
+        compose.onNodeWithText("Turn on now").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(listOf(AttentionKind.CONNECTIONS_OFF), actions)
+    }
+
+    @Test
+    fun `[PHONE-29] the overflow offers both pauses while connections are on`() {
+        val pauses = mutableListOf<app.contigua.app.PauseLength>()
+        quick(state(enabled = true), pauses = pauses)
+        compose.onNodeWithContentDescription("More options").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Pause connections for 1 hour").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("More options").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Pause connections until tomorrow").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(
+            listOf(app.contigua.app.PauseLength.ONE_HOUR, app.contigua.app.PauseLength.UNTIL_TOMORROW),
+            pauses,
+        )
+    }
+
+    @Test
+    fun `[PHONE-29] no pause is offered while connections are off`() {
+        quick(state(enabled = true, allowConnections = false))
+        compose.onNodeWithContentDescription("More options").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Export diagnostics").fetchSemanticsNode()
+        compose.onNodeWithText("Pause connections for 1 hour").assertDoesNotExist()
+        compose.onNodeWithText("Pause connections until tomorrow").assertDoesNotExist()
     }
 }

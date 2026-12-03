@@ -170,6 +170,9 @@ class DeckForegroundService : Service() {
         createChannels()
         DeckState.enabled = Prefs.isEnabled(this)
         DeckState.paired = Prefs.paired(this)
+        // PHONE-29: a pause that ended while nothing ran ends now, and a live
+        // one gets its alarm back, before the gates are first pushed.
+        ConnectionsControl.checkDue(this)
         updateShizukuState()
         DeviceStateRelay.start(this)
         ShizukuClient.addListener(clientListener)
@@ -197,7 +200,9 @@ class DeckForegroundService : Service() {
             // PHONE-26: the app came back or the person tapped Try again.
             ACTION_READVERTISE -> if (Prefs.isAllowConnections(this) && DeckState.port > 0) nsd.kick()
             ACTION_ALLOW_CONNECTIONS -> {
-                Prefs.setAllowConnections(this, true)
+                // The card's own write (PHONE-6), through the gate's machine so
+                // a pause ends and its alarm goes with it (PHONE-29).
+                ConnectionsControl.send(this, ConnectionsEvent.TurnOn)
                 pushGates()
                 updateAdvertising()
                 updateOngoing()

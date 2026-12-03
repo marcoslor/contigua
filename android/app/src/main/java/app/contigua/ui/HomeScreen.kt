@@ -62,11 +62,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.contigua.R
+import app.contigua.app.PauseLength
+import app.contigua.app.formatResumeTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -86,7 +89,15 @@ fun HomeScreen(
     onForgetAll: () -> Unit,
     /** PHONE-25: the top bar's overflow saves and shares the redacted report. */
     onExportDiagnostics: () -> Unit = {},
+    /** PHONE-28: turns Allow connections off and returns the snackbar text. */
+    onDisconnect: () -> String = { "" },
+    /** PHONE-28: Disconnect's Undo. */
+    onUndoDisconnect: () -> Unit = {},
+    /** PHONE-29: the top bar's pause items, while connections are on. */
+    onPause: (PauseLength) -> Unit = {},
     relativeTime: (Long) -> String = { DateUtils.getRelativeTimeSpanString(it).toString() },
+    /** PHONE-29: "Back on at <time>"; null formats in the phone's own locale and zone. */
+    resumeTime: ((Long) -> String)? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -94,6 +105,23 @@ fun HomeScreen(
     val horizontal = if (LocalConfiguration.current.screenWidthDp >= 600) 24.dp else 16.dp
     var forgetAllOpen by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val formatResume: (Long) -> String = resumeTime ?: { formatResumeTime(context, it) }
+    val undoLabel = stringResource(R.string.undo)
+
+    // PHONE-28: the pref flips at once (the session drops now); the snackbar
+    // is PHONE-10's four-second Undo.
+    fun runDisconnect() {
+        val message = onDisconnect()
+        scope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = undoLabel,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) onUndoDisconnect()
+        }
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -114,6 +142,23 @@ fun HomeScreen(
                             )
                         }
                         DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            // PHONE-29: a pause is offered only while connections are on.
+                            if (state.allowConnections) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.home_pause_hour)) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        onPause(PauseLength.ONE_HOUR)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.home_pause_tomorrow)) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        onPause(PauseLength.UNTIL_TOMORROW)
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.diagnostics_export)) },
                                 onClick = {
@@ -140,6 +185,8 @@ fun HomeScreen(
             StatusCard(
                 state = state,
                 onAction = onStatusAction,
+                onDisconnect = { runDisconnect() },
+                resumeTime = formatResume,
                 modifier = Modifier.padding(horizontal = horizontal),
             )
             Spacer(Modifier.height(16.dp))
@@ -228,6 +275,7 @@ fun HomeScreen(
                             relativeTime = relativeTime,
                             onForget = onForget,
                             onUndoForget = onUndoForget,
+                            onDisconnect = { runDisconnect() },
                             snackbarHostState = snackbarHostState,
                             scope = scope,
                         )
@@ -323,13 +371,21 @@ private fun SwitchRow(
 private fun StatusCard(
     state: DeckUiState,
     onAction: (AttentionKind) -> Unit,
+    onDisconnect: () -> Unit,
+    resumeTime: (Long) -> String,
     modifier: Modifier = Modifier,
 ) {
     val status = state.status
     val (container, content, iconRes) = statusAppearance(status)
     val title = statusTitle(state)
-    val subtitle = statusSubtitle(state)
-    val actionLabel = statusActionLabel(status.attention, state.shizuku)
+    val subtitle = statusSubtitle(state, resumeTime)
+    // PHONE-28: the Connected card's one action is Disconnect.
+    val connected = status.state == StatusState.CONNECTED
+    val actionLabel = if (connected) {
+        R.string.action_disconnect
+    } else {
+        statusActionLabel(status.attention, state.shizuku, paused = status.pausedUntilMs != null)
+    }
 
     ElevatedCard(
         modifier = modifier
@@ -367,7 +423,10 @@ private fun StatusCard(
             }
             if (actionLabel != 0) {
                 Spacer(Modifier.height(16.dp))
-                FilledTonalButton(onClick = { onAction(status.attention) }, shapes = ButtonDefaults.shapes()) {
+                FilledTonalButton(
+                    onClick = { if (connected) onDisconnect() else onAction(status.attention) },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
                     Text(stringResource(actionLabel))
                 }
             }
@@ -405,7 +464,7 @@ private fun statusTitle(state: DeckUiState): String = when (state.status.state) 
 }
 
 @Composable
-private fun statusSubtitle(state: DeckUiState): String = when (state.status.state) {
+private fun statusSubtitle(state: DeckUiState, resumeTime: (Long) -> String): String = when (state.status.state) {
     StatusState.READY -> if (state.status.untilTaskClosed) {
         stringResource(R.string.status_ready_until_closed_body)
     } else {
@@ -422,7 +481,10 @@ private fun statusSubtitle(state: DeckUiState): String = when (state.status.stat
     }
 
     StatusState.NEEDS_ATTENTION -> when (state.status.attention) {
-        AttentionKind.CONNECTIONS_OFF -> stringResource(R.string.status_connections_off_body)
+        // PHONE-29: a pause says when it ends instead of asking for the switch.
+        AttentionKind.CONNECTIONS_OFF -> state.status.pausedUntilMs
+            ?.let { stringResource(R.string.status_connections_paused_body, resumeTime(it)) }
+            ?: stringResource(R.string.status_connections_off_body)
         AttentionKind.SHIZUKU_NOT_RUNNING -> stringResource(
             if (state.shizuku == ShizukuUiState.NOT_INSTALLED) {
                 R.string.status_shizuku_not_installed_body
@@ -476,8 +538,8 @@ private fun statusAppearance(status: DeckStatus): Triple<Color, Color, Int> =
         )
     }
 
-private fun statusActionLabel(attention: AttentionKind, shizuku: ShizukuUiState): Int = when (attention) {
-    AttentionKind.CONNECTIONS_OFF -> R.string.action_turn_on
+private fun statusActionLabel(attention: AttentionKind, shizuku: ShizukuUiState, paused: Boolean): Int = when (attention) {
+    AttentionKind.CONNECTIONS_OFF -> if (paused) R.string.action_turn_on_now else R.string.action_turn_on
     AttentionKind.SHIZUKU_NOT_RUNNING ->
         if (shizuku == ShizukuUiState.NOT_INSTALLED) R.string.shizuku_get else R.string.action_open_shizuku
 
@@ -500,11 +562,13 @@ private fun PairedMacRow(
     relativeTime: (Long) -> String,
     onForget: (PairedMacUi) -> String,
     onUndoForget: (PairedMacUi) -> Unit,
+    onDisconnect: () -> Unit,
     snackbarHostState: SnackbarHostState,
     scope: CoroutineScope,
 ) {
     val undoLabel = stringResource(R.string.undo)
     val forgetLabel = stringResource(R.string.home_forget)
+    val disconnectLabel = stringResource(R.string.action_disconnect)
     val moreOptionsLabel = stringResource(R.string.home_more_options, mac.name)
 
     fun runForget() {
@@ -570,6 +634,16 @@ private fun PairedMacRow(
                         Icon(painterResource(R.drawable.ic_more_vert), contentDescription = moreOptionsLabel)
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        // PHONE-28: only the live Mac can be disconnected, above Forget.
+                        if (mac.connected) {
+                            DropdownMenuItem(
+                                text = { Text(disconnectLabel) },
+                                onClick = {
+                                    menuOpen = false
+                                    onDisconnect()
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(forgetLabel) },
                             onClick = {

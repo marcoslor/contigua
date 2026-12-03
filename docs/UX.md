@@ -241,7 +241,9 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    - Divider, then the connection switches:
    - Switch: "Allow connections" (master: off refuses every Mac, paired or not,
      drops live sessions and stops advertising). Default on. Independent of the
-     background switch: turning it on flips only this one.
+     background switch: turning it on flips only this one. While it is off the
+     card says **Connections are off** · "Turn on Allow connections." with
+     **Turn on**.
    - Switch: "Allow new pairings" (off refuses unknown Macs before any code;
      paired Macs still connect). Greyed out while "Allow connections" is off.
      Default on.
@@ -254,9 +256,25 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    - The card, every switch row and the "Paired Macs" title share one left
      edge; no extra indent on the list rows.
    - "Paired Macs" list (name, last connected, Forget via swipe or overflow).
+   - **Disconnect** (PHONE-28): while a Mac is connected, the Connected card's
+     action and the first item of that Mac's row overflow (above **Forget**).
+     It turns Allow connections off at once — the session ends and the Mac's
+     reconnect is refused, so it says connections are off instead of coming
+     straight back — and keeps the pairing; a snackbar says "Disconnected.
+     Allow connections is off." with **Undo** for 4 s.
+   - **Pause** (PHONE-29): while connections are on, the top bar's overflow
+     offers **Pause connections for 1 hour** and **Pause connections until
+     tomorrow** (08:00 the next day). A pause is off with an end: the card says
+     **Connections are off** · "Back on at *time*." (the weekday too when it is
+     not today) with **Turn on now**, and the phone turns connections back on
+     by itself at that time.
+   - **Quick Settings tile** (PHONE-27): **Contigua**, on with "Connections on",
+     off with "Connections off" or "Back on at *time*" while paused. A tap
+     turns connections off, or on; on a locked phone it only turns them off.
    - No pairing button: a pairing starts on the Mac and arrives as the
      prompt. A finished pairing says "Paired with *Mac name*." once.
-   - The top bar's overflow (**More options**) holds **Export diagnostics**: a
+   - The top bar's overflow (**More options**) holds the two pause items while
+     connections are on, then **Export diagnostics**: a
      redacted text report (versions, health, counts and recent state
      transitions; never names, Wi-Fi names, codes, paths or keys) handed to
      the share sheet (PHONE-25).
