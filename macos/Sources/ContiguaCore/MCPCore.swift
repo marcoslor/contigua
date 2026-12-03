@@ -134,7 +134,10 @@ public enum MCPCall: Equatable {
     case inputProbe(window: Int, x: Double, y: Double, width: Double?, height: Double?)
     /// MCP-54: a window the person opened closes only with `force`.
     case closeWindow(window: Int, force: Bool = false)
-    case sendLink(String, shape: MCPWindowShape = .phone, wait: MCPWait = .settle, observe: MCPObserve = .tree)
+    /// MCP-114: with `window`, the link opens inside that open window
+    /// (`link.navigate`) instead of a new one.
+    case sendLink(String, shape: MCPWindowShape = .phone, window: Int? = nil, wait: MCPWait = .settle,
+                  observe: MCPObserve = .tree)
     case sendFile(String)
 }
 
@@ -142,8 +145,10 @@ extension MCPCall {
     /// The window a call names, for the log line (MCP-14); nil for phone-level calls.
     public var window: Int? {
         switch self {
-        case .phoneStatus, .listApps, .openApp, .listWindows, .sendLink, .sendFile:
+        case .phoneStatus, .listApps, .openApp, .listWindows, .sendFile:
             return nil
+        case .sendLink(_, _, let window, _, _):
+            return window
         case .screenshot(let window, _, _, _, _), .uiTree(let window, _, _, _, _), .closeWindow(let window, _),
              .wait(let window, _, _, _),
              .tap(let window, _, _, _, _, _), .tapRef(let window, _, _, _, _),
@@ -389,10 +394,12 @@ public enum MCPTools {
                               "description": "true closes a window the person opened, too."],
                 ], required: ["window"])),
         MCPTool(name: .sendLink,
-                description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is \"window\".",
+                description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is \"window\". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window.",
                 schema: object([
                     "url": ["type": "string", "minLength": 1, "maxLength": 8192,
                             "description": "The link to open on the phone."],
+                    "window": ["type": "integer", "minimum": 1, "maximum": 1_000_000,
+                               "description": "Window id from list_windows: open the link inside that window instead of a new one. Not with shape."],
                     "shape": shape, "wait": wait, "observe": observe,
                 ], required: ["url"])),
         MCPTool(name: .sendFile,
@@ -590,7 +597,9 @@ public enum MCPOutputSchemas {
     private static let openedWindow = object([
         "window": integer, "kind": ["type": "string", "enum": ["app", "link"]],
         "package": nullable("string"), "label": nullable("string"),
-        "opened": ["type": "string", "enum": ["new", "raised"]], "openedBy": string,
+        "opened": ["type": "string", "enum": ["new", "raised", "navigated"],
+                   "description": "new: this call made the window; raised: it was open and came to the front; navigated: send_link opened the link inside the window it named."],
+        "openedBy": string,
         "size": array(integer), "settle": settleObject, "state": stateToken, "frame": frameObject,
         "tree": observedTree, "text": string, "treeError": string,
     ], required: ["window", "kind", "package", "label", "opened", "openedBy", "size", "settle",
@@ -1020,7 +1029,13 @@ public enum MCPArguments {
             return .closeWindow(window: try integer(args, "window", minimum: 1, maximum: 1_000_000),
                                 force: try boolean(args, "force", default: false))
         case .sendLink:
+            // MCP-114: `window` navigates an open window, whose shape is its own.
+            if args["window"] != nil, args["shape"] != nil {
+                throw MCPArgumentError(message: "“shape” cannot go with “window”: the window keeps its own shape")
+            }
             return .sendLink(try string(args, "url", maximum: 8192), shape: try shape(args),
+                             window: args["window"] == nil ? nil : try integer(args, "window", minimum: 1,
+                                                                               maximum: 1_000_000),
                              wait: try wait(args), observe: try observe(args))
         case .sendFile:
             return .sendFile(try string(args, "path", maximum: 4096))

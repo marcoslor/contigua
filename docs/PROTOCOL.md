@@ -724,6 +724,7 @@ Mac → phone (after `welcome`):
 | `window.keyframe` | `stream` | request IDR (decoder error recovery) |
 | `window.quality` | `stream`, `bitrate` (bps, optional), `maxFps` (optional) | live encoder quality; optional, the phone may ignore it |
 | `link.open` | `stream`, `w`, `h`, `dpi`, `url` | like `window.open`, but the phone starts `ACTION_VIEW` for `url` on the new display and Android picks the app; see "Links" |
+| `link.navigate` | `stream`, `seq`, `url` | **wire addition:** start `ACTION_VIEW` for `url` on the display `stream` already has: no new display, no new encoder; the phone answers `link.navigate` with the same `seq`; see "Links" |
 | `window.launch` | `stream`, `pkg` (+`activity`) | launch an app onto an existing window's display (phone mode) |
 | `task.continue` | `stream`, `w`, `h`, `dpi` | "Open <App> on Mac" (docs/design/handoff.md): open a virtual display for [stream] like `window.open` and move the app that is in the foreground on the phone's own screen onto it, keeping the task. On success `window.opened` (see below) with `"started":"moved"`; when the move is refused the package is relaunched on the display instead and `started` is `"fresh"`; when nothing continuable runs in the foreground the phone answers `error code nothing_to_continue` and opens nothing |
 | `task.release` | `stream` | **wire addition:** "Continue on Phone" (WIN-83), the inverse of `task.continue`: move that app, link or handoff stream's task back to the phone's own display 0 (`IActivityTaskManager.moveRootTaskToDisplay(taskId, 0)` at shell UID, verified against the task list). The phone wakes nothing, unlocks nothing and presses no key: a locked phone keeps the task behind its lock screen. A verified move closes the stream with `window.closed reason: "moved_to_phone"` (WIN-49); a refusal answers `error code cannot_return` (or `no_stream` for a stream the phone does not know) and the stream stays live. See "Continue on Phone" |
@@ -807,6 +808,7 @@ Phone → Mac:
 | `ui.settle` | `stream`, `seq`, `ok`; success: `settled`, `waitedMs`, `events`, `reason`?; failure: `code`, `message` — **wire addition**, see "UI tree" §7 |
 | `ui.press` | `stream`, `seq`, `ok`; success: `box`, `at`, `role`, `text`?, `desc`?; failure: `code`, `message`, `coveredBy`?, `now`? — **wire addition**, see "UI tree" §8 |
 | `ui.type` | `stream`, `seq`, `ok`; success: `entry`, `via`, `characters`; failure: `code`, `message` — **wire addition**, see "UI tree" §10 |
+| `link.navigate` | `stream`, `seq`, `ok`; failure: `code` (`bad_url`, `no_window`, `launch_failed`, `failed`), `message` — **wire addition**, see "Links" |
 
 Unknown `t` values and unknown binary frame types are ignored (log once). Unknown
 fields are ignored. `activity` is a component string `pkg/fully.qualified.Class`.
@@ -917,6 +919,31 @@ link from the Mac in a new window. The replies are those of `window.open`
 - The phone starts `ACTION_VIEW` with `CATEGORY_BROWSABLE` on the new display, so
   verified app links open their app and other web links the default browser. No
   handler → `launch_failed` (the window stays open, like a failed app launch).
+
+**Wire addition (MCP-114):** `{"t":"link.navigate","stream":N,"seq":S,"url":"..."}`
+opens a link inside a window that is already open, for an agent that follows deep
+links in one app's window instead of opening a window (a display and an encoder)
+per link, which is slow and, for a single-instance app, moves or restarts its one
+task.
+
+- `url` follows the rules above; the phone validates it again and refuses a bad
+  one with `bad_url`, starting nothing.
+- `stream` must name an open stream with a display (`no_window` otherwise, and for a
+  stream that is closing or never opened). The Phone Mirror's stream is such a
+  stream: its display is the phone's own screen (display 0), as for `window.launch`.
+- The phone starts `ACTION_VIEW` with `CATEGORY_BROWSABLE` on that stream's existing
+  `displayId`, as `link.open` does on a new one. It creates no display, rebuilds no
+  encoder and sends no `window.opened` or VIDEO_CONFIG of its own: the window's
+  picture shows what the link opened, and `window.title` follows if the app in
+  front changed. No handler → `launch_failed`; a launch the platform throws on →
+  `failed`. Either way the window stays as it was.
+- The reply is the message's own, never an `error`:
+  `{"t":"link.navigate","stream":N,"seq":S,"ok":true}` or
+  `{"t":"link.navigate","stream":N,"seq":S,"ok":false,"code":C,"message":"..."}`
+  with `C` one of `bad_url`, `no_window`, `launch_failed`, `failed`. The Mac waits
+  at most 5 s for it.
+- Neither side logs the URL: the log line names the stream and the outcome
+  (`R-PRIV-1`).
 
 ## APK install
 
@@ -1998,7 +2025,9 @@ The `ui.*` exchanges answer in their own reply with `ok: false` and a `code`, ne
 `covered`, `changed`, `no_window`, `busy`, `failed`; `ui.type` (**wire addition**) `no_field`,
 `not_supported`, `no_window`, `busy`, `failed` ("UI tree" §3, §7, §8, §10). `page.front`
 (**wire addition**) answers the same way: `no_window`, `no_page`, `busy`, `disabled`,
-`locked`, `screen_off`, `not_available` ("Current webpage").
+`locked`, `screen_off`, `not_available` ("Current webpage"). `link.navigate`
+(**wire addition**) answers the same way, in its own reply: `bad_url`, `no_window`,
+`launch_failed`, `failed` ("Links").
 Oversized frames close the session without a reply. JSON nesting is capped at
 64 arrays/objects; deeper input is rejected like any malformed JSON (before
 `welcome` it simply gets no answer).
@@ -2013,7 +2042,9 @@ does not advertise `videoChunks` still receives and reads whole `VIDEO_FRAME`s,
 and a peer that does not know 0x06 ignores it. A phone sends chunks only to a
 Mac whose hello carried `videoChunks:true`. `window.still` is an ordinary
 phone→Mac JSON message under v4: it travels as a reliable, seq'd frame like every
-other JSON frame, and an unknown `t` is still ignored. Both apps ship together and
+other JSON frame, and an unknown `t` is still ignored. `link.navigate` (MCP-114) is
+likewise a v4 addition: an older v4 phone ignores the unknown `t`, and the Mac's 5 s
+bound answers the agent. Both apps ship together and
 there is no older-peer mode: a peer that does not serve 4 replies
 `{"t":"error","code":"version","v":4}` and closes, in both directions.
 `v` is the refusing side's own version, so the other side can compare it with

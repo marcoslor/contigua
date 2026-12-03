@@ -53,6 +53,16 @@ final class FakeActEnvironment: MCPActEnvironment {
     }
     /// What the phone answers its `ui.type` with (MCP-113).
     var typeEvent: MCPActMachine.Event = .typeOK(entry: "inserted", via: "keys")
+    var navigateEvent: MCPActMachine.Event = .navigateOK
+    /// How long the phone takes to answer a `link.navigate` (MCP-114).
+    var navigateMs = 0
+    func sendNavigate() async -> MCPActMachine.Event {
+        log.append("\(name).navigate")
+        shared?.lines.append("\(name).navigate")
+        if navigateMs > 0 { try? await Task.sleep(for: .milliseconds(navigateMs)) } // real-time: a navigation the phone answers late
+        shared?.lines.append("\(name).navigated")
+        return navigateEvent
+    }
 
     func settle(quietMs: Int, timeoutMs: Int, until: ContinuousClock.Instant) async -> MCPSettleResult {
         log.append("\(name).settle")
@@ -339,6 +349,85 @@ final class WindowActQueueTests: XCTestCase {
         let bEnded = try? XCTUnwrap(b.inputEnded)
         if let aEnded, let bEnded { XCTAssertLessThan(aEnded, bEnded) }
         XCTAssertEqual(a.log, ["A.input"], "A never settles after its deadline")
+    }
+
+    /// [MCP-114] [MCP-84] `send_link` with `window` takes the window's turn
+    /// like an input tool: it waits for the call ahead of it, sends
+    /// `link.navigate`, then settles; a tap behind it waits for its answer.
+    func testANavigationTakesTheWindowsTurn_MCP114() async {
+        let queue = WindowActQueue()
+        let order = SharedLog()
+        let a = FakeActEnvironment(name: "A")
+        a.holdSettle = true
+        let nav = FakeActEnvironment(name: "N")
+        nav.shared = order
+        nav.navigateMs = 200
+        let c = FakeActEnvironment(name: "C")
+        c.shared = order
+        let first = Task {
+            await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .none),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: a)
+        }
+        await untilTrue { a.settleGate != nil }
+        let navigation = Task {
+            await MCPActRunner.run(MCPActMachine(path: .navigate, wait: .settle, observe: .tree),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: nav)
+        }
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(nav.log, [], "the navigation must wait for A's turn")
+        a.release()
+        _ = await first.value
+        await untilTrue { !nav.log.isEmpty }
+        let third = Task {
+            await MCPActRunner.run(MCPActMachine(path: .input, wait: .none, observe: .none),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: c)
+        }
+        let outcome = await navigation.value
+        _ = await third.value
+        XCTAssertEqual(outcome, .answer(MCPActMachine.Answer(
+            settle: MCPActMachine.Settle(state: "settled", waitedMs: 300), tree: "{}")))
+        XCTAssertEqual(nav.log, ["N.navigate", "N.settle"])
+        XCTAssertEqual(order.lines, ["N.navigate", "N.navigated", "C.input"])
+    }
+
+    /// [MCP-114] [MCP-84] A deadline while `link.navigate` is out answers
+    /// `timeout`, and the next call's input waits for the phone's answer.
+    func testADeadlineWhileNavigatingHoldsTheTurn_MCP114() async {
+        let queue = WindowActQueue()
+        let order = SharedLog()
+        let nav = FakeActEnvironment(name: "N")
+        nav.shared = order
+        nav.navigateMs = 400
+        let c = FakeActEnvironment(name: "C")
+        c.shared = order
+        let navigation = Task {
+            await MCPActRunner.run(MCPActMachine(path: .navigate, wait: .settle, observe: .none),
+                                   window: 3, queue: queue, deadline: .milliseconds(100), env: nav)
+        }
+        await untilTrue { !nav.log.isEmpty }
+        let next = Task {
+            await MCPActRunner.run(MCPActMachine(path: .input, wait: .none, observe: .none),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: c)
+        }
+        let outcome = await navigation.value
+        XCTAssertEqual(outcome, .fail("timeout"))
+        _ = await next.value
+        XCTAssertEqual(order.lines, ["N.navigate", "N.navigated", "C.input"])
+        XCTAssertEqual(nav.log, ["N.navigate"], "a timed-out navigation never settles")
+    }
+
+    /// [MCP-114] [MCP-85] A window that is not live sends no `link.navigate`.
+    func testANavigationOnAWindowNotLiveSendsNothing_MCP114() async {
+        for (condition, code) in [(MCPActMachine.Condition.notReady, "not_ready"), (.gone, "no_window"),
+                                  (.phoneOffline, "phone_offline")] {
+            let nav = FakeActEnvironment(name: "N")
+            nav.condition = condition
+            let outcome = await MCPActRunner.run(MCPActMachine(path: .navigate, wait: .settle, observe: .tree),
+                                                 window: 3, queue: WindowActQueue(), deadline: .seconds(5),
+                                                 env: nav)
+            XCTAssertEqual(outcome, .fail(code))
+            XCTAssertEqual(nav.log, [], code)
+        }
     }
 
     /// MCP-8: `waitedMs` counts from the settle's send, not from the call's start.

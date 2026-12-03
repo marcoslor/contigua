@@ -238,6 +238,8 @@ final class ConnectionController {
     @ObservationIgnored private var uiPressBroker = UIPressBroker()
     /// `ui.type` (MCP-109): each type waits for the reply carrying its seq.
     @ObservationIgnored private var uiTypeBroker = UITypeBroker()
+    /// `link.navigate` (MCP-114): each navigation waits for the reply carrying its seq.
+    @ObservationIgnored private var linkNavigateBroker = LinkNavigateBroker()
     /// MCP-9: every instantaneous `ui.*` request to the phone (`ui.tree`,
     /// `ui.press`, `ui.type`), one at a time, in arrival order.
     @ObservationIgnored private var phoneReads = PhoneReadQueue()
@@ -851,6 +853,7 @@ final class ConnectionController {
             DispatchQueue.main.async {  // gcd: the close arrives on the session queue; hop to main first
                 self?.uiTreeBroker.forget(stream: stream) // F4: a closed window's refs die with it
                 self?.uiTypeBroker.windowClosed(stream: stream)  // MCP-109: its text has nowhere to go
+                self?.linkNavigateBroker.windowClosed(stream: stream)  // MCP-114: nor has its link
                 self?.dockFollowWindowClosed(stream)
             }
         }
@@ -1595,6 +1598,18 @@ final class ConnectionController {
         }
     }
 
+    /// `link.navigate` for a window's display (MCP-114): the phone starts the
+    /// link on the display the window already has. Not a `ui.*` request, so
+    /// it does not wait in the phone's read queue; the window's turn
+    /// (MCP-84) already orders it against the window's other input. The
+    /// caller waits for the phone's answer, at most `LinkNavigateBroker.bound`.
+    func linkNavigate(stream: UInt32, url: String) async throws -> LinkNavigateReply {
+        guard link.isOnline, let session else { throw UITreeError.notConnected }
+        return try await linkNavigateBroker.navigate(stream: stream) { seq in
+            session.navigateLink(stream: stream, seq: seq, url: url)
+        }
+    }
+
     /// A tree answered to [client]: its labels become that client's `expect`s.
     /// [only] limits them to the keys the answer showed (`find`, MCP-75).
     func uiTreeAnswered(_ tree: UITree, client: MCPClientID?, only: Set<Int>? = nil) {
@@ -1643,6 +1658,7 @@ final class ConnectionController {
         uiSettleBroker.fail(error)
         uiPressBroker.fail(error)
         uiTypeBroker.fail(error)
+        linkNavigateBroker.fail(error)
         windowActs.linkLost()
         uiTreeBroker.fail(error)
     }
@@ -3633,6 +3649,8 @@ final class ConnectionController {
             uiPressBroker.reply(reply)
         case .uiType(let reply):
             uiTypeBroker.reply(reply)
+        case .linkNavigate(let reply):
+            linkNavigateBroker.reply(reply)
         case .phoneState(let locked, let battery, let charging, let dnd, let ringer, let volume,
                          let volumeMax, let screen, let secure, let panel, let lockSource):
             if status?.locked != locked { lockChangedAt = .now }
@@ -3663,6 +3681,7 @@ final class ConnectionController {
             // on the window answers it.
             windows.recordClose(stream, cause: .phone(reason))
             uiTypeBroker.windowClosed(stream: stream)
+            linkNavigateBroker.windowClosed(stream: stream)
             windowActs.closed(window: stream, reason: MCPCloseReason.token(phone: reason), by: "phone")
             syncAudio()
         case .pairCodeShown(let deviceId, let code):
@@ -5462,6 +5481,57 @@ final class ConnectionController {
             FileHandle.standardError.write(Data("--preview \(name): unknown state\n".utf8))
             exit(2)
         }
+    }
+}
+
+/// Pairs each `link.navigate` with its reply by `seq` (MCP-114). The Mac
+/// waits at most `bound` (a read's 5 s) from the send; a silent phone then
+/// fails `timedOut`, and a later reply is ignored. The window's close
+/// answers `no_window` and the link's loss fails the wait sooner.
+@MainActor
+final class LinkNavigateBroker {
+    nonisolated static let bound: TimeInterval = UITreeBroker.deadline
+
+    private struct Waiter {
+        let stream: UInt32
+        let cont: CheckedContinuation<LinkNavigateReply, Error>
+    }
+
+    private var seq = 0
+    private var waiters: [Int: Waiter] = [:]
+
+    func navigate(stream: UInt32, bound: TimeInterval = LinkNavigateBroker.bound,
+                  send: (Int) -> Void) async throws -> LinkNavigateReply {
+        seq += 1
+        let id = seq
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<LinkNavigateReply, Error>) in
+            waiters[id] = Waiter(stream: stream, cont: cont)
+            send(id)
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(bound * 1_000_000_000))
+                self?.finish(id: id, .failure(UITreeError.timedOut))
+            }
+        }
+    }
+
+    func reply(_ reply: LinkNavigateReply) { finish(id: reply.seq, .success(reply)) }
+
+    func fail(_ error: UITreeError) {
+        let waiting = Array(waiters.values)
+        waiters.removeAll()
+        for waiter in waiting { waiter.cont.resume(throwing: error) }
+    }
+
+    /// The window closed: the link has nowhere left to open (`no_window`).
+    func windowClosed(stream: UInt32) {
+        for id in waiters.filter({ $0.value.stream == stream }).keys {
+            finish(id: id, .success(LinkNavigateReply(seq: id, stream: stream, ok: false, code: "no_window")))
+        }
+    }
+
+    private func finish(id: Int, _ result: Result<LinkNavigateReply, Error>) {
+        guard let waiter = waiters.removeValue(forKey: id) else { return }
+        waiter.cont.resume(with: result)
     }
 }
 

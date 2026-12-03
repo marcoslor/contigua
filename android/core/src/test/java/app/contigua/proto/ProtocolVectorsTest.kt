@@ -2,6 +2,7 @@ package app.contigua.proto
 
 import app.contigua.server.GateDecision
 import app.contigua.server.PageCodes
+import app.contigua.server.LinkNavigate
 import app.contigua.server.PathHub
 import app.contigua.server.PathTimers
 import app.contigua.server.ResizeOutcome
@@ -415,6 +416,7 @@ class ProtocolVectorsTest {
         assertEquals(errorCodes["uiPress"], setOf(UiPress.GONE, UiPress.NOT_VISIBLE, UiPress.OFF_SCREEN, UiPress.COVERED, UiPress.CHANGED) + common)
         assertEquals(errorCodes["uiType"], setOf(TextEntry.NO_FIELD, TextEntry.NOT_SUPPORTED) + common)
         assertEquals(errorCodes["pageFront"], setOf(PageCodes.NO_WINDOW, PageCodes.NO_PAGE, PageCodes.BUSY, PageCodes.DISABLED, PageCodes.LOCKED, PageCodes.SCREEN_OFF, PageCodes.NOT_AVAILABLE))
+        assertEquals(errorCodes["linkNavigate"], LinkNavigate.CODES) // [MCP-114]
         assertEquals(errorCodes["windowResizeAck"], ResizeOutcome.values().map { it.wire }.toSet())
     }
 

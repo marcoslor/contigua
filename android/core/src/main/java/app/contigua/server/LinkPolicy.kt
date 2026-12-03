@@ -34,3 +34,13 @@ object LinkPolicy {
         return url
     }
 }
+
+/** The closed failure codes of `link.navigate` (docs/PROTOCOL.md "Links", MCP-114). */
+object LinkNavigate {
+    const val BAD_URL = "bad_url"
+    const val NO_WINDOW = "no_window"
+    const val LAUNCH_FAILED = "launch_failed"
+    const val FAILED = "failed"
+
+    val CODES = setOf(BAD_URL, NO_WINDOW, LAUNCH_FAILED, FAILED)
+}

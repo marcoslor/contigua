@@ -91,6 +91,7 @@ TOOL_SPECS = {
     ],
     "send_link": [
         ("url", "string", True, None),
+        ("window", "integer", False, None),
         ("shape", "string", False, "shape"),
         ("wait", "string", False, None),
         ("observe", "string", False, None),
@@ -178,7 +179,9 @@ TOOL_DESCRIPTIONS = {
     "send_link":
         "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in "
         "the app the phone picks, and return that window and the screen it shows. The "
-        "window has the phone's shape unless shape is \"window\".",
+        "window has the phone's shape unless shape is \"window\". Pass window to open "
+        "the link inside that open window instead, with no new window (opened: "
+        "navigated); shape does not go with window.",
     "send_file":
         "Copy one file from this Mac to the phone's Download/Contigua folder and wait "
         "until the phone has it. Nothing on the phone is replaced or removed.",
@@ -398,6 +401,8 @@ def _range_checks(name, arguments):
             raise RPCError(-32602, "settle takes no ms or text")
         if not arguments.get("settle") and not has:
             raise RPCError(-32602, "wait needs ms, text or settle")
+    if name == "send_link" and "window" in arguments and "shape" in arguments:
+        raise RPCError(-32602, "shape cannot go with window")
     if name in ("open_app", "send_link") and "shape" in arguments:
         if arguments["shape"] not in ("phone", "window"):
             raise RPCError(-32602, "shape must be phone or window")
@@ -1100,6 +1105,15 @@ class FakeMCPServer:
                 "That link can't be opened: only http, https, geo, tel and mailto links "
                 "up to 8 KiB are allowed.")
         page = LinkPageApp()
+        if "window" in arguments:
+            # MCP-114: the link opens inside that window; no window is added.
+            window = self._window(arguments["window"])
+            window.app = page
+            window.data = page.initial_state()
+            window.title = page.title
+            answer = self._opened_answer(window, "navigated", arguments)
+            answer["kind"] = "link"
+            return answer
         window = self._open("link", None, None, None)
         window.app = page
         window.data = page.initial_state()

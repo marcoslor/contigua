@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """MCP opens answer like actions (docs/specs/mcp.md MCP-41, MCP-43, MCP-44,
-plan T6).
+MCP-114, plan T6).
 
 `open_app` answers the opened-window shape after the first frame and a settle,
 a second `open_app` raises the same window, `send_link` answers the window it
-opened (a `link` row in `list_windows`) and `send_file` waits for the phone's
+opened (a `link` row in `list_windows`), `send_link` with `window` opens the
+link inside that window and no other, and `send_file` waits for the phone's
 `drop.result`. Run it through driver.py (`--suite open`).
 """
 
@@ -73,6 +74,25 @@ def suite(args):
                and body3.get("kind") == "link" and bool(row) and row[0].get("kind") == "link",
                "[MCP-43] MCP send_link answers its window and list_windows has it as a link (%r)"
                % ({k: body3.get(k) for k in ("window", "kind", "opened", "settle", "state")},))
+
+        # [MCP-114] send_link with window opens the link inside that window:
+        # the answer names it, says navigated, and no window is added.
+        ids = sorted(r.get("id") for r in client.text("list_windows").get("windows") or [])
+        nav = client.tool("send_link", {"url": args.link, "window": window}, timeout=30)
+        body5 = nav.get("structuredContent") or {}
+        after = sorted(r.get("id") for r in client.text("list_windows").get("windows") or [])
+        report(not nav.get("isError") and body5.get("window") == window
+               and body5.get("opened") == "navigated" and body5.get("kind") == "link"
+               and (body5.get("settle") or {}).get("state") == "settled" and after == ids,
+               "[MCP-114] MCP send_link with window navigates that window and opens none (%r, windows %r -> %r)"
+               % ({k: body5.get(k) for k in ("window", "kind", "opened", "settle", "state")}, ids, after))
+        # [MCP-114] window with shape is an argument error; an unknown window is no_window.
+        both = client.request("tools/call", {"name": "send_link", "arguments": {
+            "url": args.link, "window": window, "shape": "window"}})
+        gone = client.tool("send_link", {"url": args.link, "window": 999999}, timeout=30)
+        report((both.get("error") or {}).get("code") == -32602 and gone.get("isError")
+               and '"no_window"' in (gone.get("content") or [{}])[0].get("text", ""),
+               "[MCP-114] MCP send_link refuses window with shape (-32602) and an unknown window (no_window)")
 
         # [MCP-44] the 1 MiB file waits for the phone's drop.result.
         drop = client.tool("send_file", {"path": args.file}, timeout=40)

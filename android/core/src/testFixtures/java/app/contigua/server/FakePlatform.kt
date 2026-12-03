@@ -102,6 +102,8 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
     val iconPngPx = mutableListOf<Int?>()
     val iconLayersPx = mutableListOf<Int?>()
     var launchResult = true
+    /** MCP-114: `view` throws, as a platform call that fails outright does. */
+    var viewThrows = false
     var deviceInfo = DeviceInfo("dev1", "Pixel", "Pixel 9", 36, 1080, 2340, 450, true)
     var deviceState = DeviceState(true, 55, false)
     val wakeCalls = CopyOnWriteArrayList<WakeResult>()
@@ -225,6 +227,7 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
 
     override fun view(displayId: Int, url: String): Boolean {
         views.add(ViewCall(displayId, url))
+        if (viewThrows) throw IllegalStateException("view failed")
         return launchResult
     }
 

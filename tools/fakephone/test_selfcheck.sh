@@ -87,6 +87,13 @@ cat "$WORK/open.txt"
 PROBE="$("$FFPROBE" -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$WORK/open.h264")"
 echo "$PROBE" | grep -q "^h264,1080,2340$" || die "ffprobe said '$PROBE', expected 'h264,1080,2340'"
 
+note "navigate (link.navigate in an open window, MCP-114)"
+"${DECK[@]}" navigate > "$WORK/navigate.txt" 2>"$WORK/navigate.err" \
+    || die "navigate failed: $(cat "$WORK/navigate.err")"
+cat "$WORK/navigate.txt"
+grep -q "^navigate stream=1 ok no_window bad_url opened=1" "$WORK/navigate.txt" \
+    || die "navigate said '$(cat "$WORK/navigate.txt")'"
+
 note "resize-test"
 "${DECK[@]}" resize-test > "$WORK/resize.txt" 2>"$WORK/resize.err" \
     || die "resize-test failed: $(cat "$WORK/resize.err")"
@@ -213,6 +220,11 @@ for e in touches:
 configs = [(e["w"], e["h"]) for e in events if e["ev"] == "video" and e.get("config")]
 assert (1080, 2340) in configs, "no VIDEO_CONFIG for 1080x2340: %r" % configs
 assert (720, 1280) in configs, "no VIDEO_CONFIG for 720x1280 after resize: %r" % configs
+
+navigations = [e for e in events if e["ev"] == "navigate"]
+assert [e.get("code") for e in navigations] == [None, "no_window", "bad_url"], \
+    "navigate events: %r" % navigations
+assert navigations[0]["url"] == "https://example.com/item?id=42", "navigate url: %r" % navigations[0]
 
 qualities = [e for e in events if e["ev"] == "quality"]
 assert qualities, "no quality event from window.quality"

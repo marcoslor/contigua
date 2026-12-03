@@ -95,7 +95,10 @@ struct MCPToolHost {
                                                     width: width, height: height))
             case .closeWindow(let window, let force):
                 return .answer(try closeWindow(window, force: force))
-            case .sendLink(let url, let shape, let wait, let observe):
+            case .sendLink(let url, let shape, let window, let wait, let observe):
+                if let window {
+                    return .answer(try await navigateLink(url, window: window, wait: wait, observe: observe))
+                }
                 return .answer(try await sendLink(url, shape: shape, wait: wait, observe: observe))
             case .sendFile(let path):
                 return .answer(try await sendFile(path))

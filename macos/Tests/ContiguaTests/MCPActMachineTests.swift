@@ -887,4 +887,92 @@ final class MCPActMachineTests: XCTestCase {
         XCTAssertEqual(outcome, .fail("stale_ref"))
         XCTAssertEqual(env.log, ["a.press"], "a gone ref sends no TOUCH and no settle")
     }
+
+    // MARK: Navigating (send_link with window, MCP-114)
+
+    /// [MCP-114] A turn on a live window sends `link.navigate`; the phone's
+    /// `ok` goes on to the settle and the read, like any input that reached
+    /// the phone; a window not live, gone, or a phone offline sends nothing.
+    func testNavigatingWalksItsRows_MCP114() {
+        var (state, actions, m) = step(machine(.queued, path: .navigate), .turn(.live))
+        XCTAssertEqual(state, .navigating)
+        XCTAssertEqual(actions, [.sendNavigate])
+        (state, actions, m) = step(m, .navigateOK)
+        XCTAssertEqual(state, .settling(1))
+        XCTAssertEqual(actions, [.sendSettle(req: 1, quietMs: 300, timeoutMs: 2000)])
+        (state, actions, m) = step(m, .settleReply(req: 1, settled: true, waitedMs: 412, reason: nil))
+        XCTAssertEqual(state, .observing(2))
+        XCTAssertEqual(actions, [.sendTree(req: 2)])
+        (state, actions, _) = step(m, .treeReply(req: 2, "T"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.answer(M.Answer(settle: settled412, tree: "T"))])
+
+        (state, actions, _) = step(machine(.navigating, path: .navigate, wait: .none, observe: .none), .navigateOK)
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.answer(M.Answer(settle: M.Settle(state: "not_waited")))])
+
+        for (condition, code) in [(M.Condition.notReady, "not_ready"), (.gone, "no_window"),
+                                  (.phoneOffline, "phone_offline")] {
+            (state, actions, _) = step(machine(.queued, path: .navigate), .turn(condition))
+            XCTAssertEqual(state, .done, code)
+            XCTAssertEqual(actions, [.fail(code)], code)
+        }
+    }
+
+    /// [MCP-114] The phone's refusal ends the call with a closed code:
+    /// `launch_failed` (no app opens the link) and anything unknown are
+    /// `failed`; nothing settles or reads after it.
+    func testANavigateRefusalMapsToAClosedCode_MCP114() {
+        let cases = [("bad_url", "bad_url"), ("no_window", "no_window"), ("timeout", "timeout"),
+                     ("phone_offline", "phone_offline"), ("launch_failed", "failed"), ("failed", "failed"),
+                     ("something_new", "failed")]
+        for (phone, code) in cases {
+            let (state, actions, _) = step(machine(.navigating, path: .navigate), .navigateFailed(phone))
+            XCTAssertEqual(state, .done, phone)
+            XCTAssertEqual(actions, [.fail(code)], phone)
+        }
+    }
+
+    /// [MCP-114] A window that closes or a link that drops while the
+    /// navigation is out fails the call, as for a press or a text.
+    func testAWindowOrLinkGoneWhileNavigatingFails_MCP114() {
+        var (state, actions, _) = step(machine(.navigating, path: .navigate),
+                                       .windowClosed(reason: "app_exited", by: "phone"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.fail("no_window")])
+        (state, actions, _) = step(machine(.navigating, path: .navigate), .linkLost)
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.fail("phone_offline")])
+        (state, actions, _) = step(machine(.navigating, path: .navigate), .otherInput("person"))
+        XCTAssertEqual(state, .navigating)
+        XCTAssertEqual(actions, [])
+    }
+
+    /// [MCP-114] [MCP-84] [MCP-8] A deadline while `link.navigate` is out
+    /// answers `timeout` at once, and the turn is held until the phone
+    /// answers or the request's own bound passes: the link may still open.
+    func testADeadlineWhileNavigatingDrainsBeforeTheTurnIsFree_MCP114() {
+        for answer in [M.Event.navigateOK, .navigateFailed("timeout"), .navigateFailed("launch_failed")] {
+            var (state, actions, m) = step(machine(.navigating, path: .navigate), .deadline(waitedMs: nil))
+            XCTAssertEqual(state, .draining)
+            XCTAssertEqual(actions, [.fail("timeout")])
+            (state, actions, m) = step(m, .windowClosed(reason: "app_exited", by: "phone"))
+            XCTAssertEqual(state, .draining)
+            XCTAssertEqual(actions, [])
+            (state, actions, m) = step(m, answer)
+            XCTAssertEqual(state, .done, "\(answer)")
+            XCTAssertEqual(actions, [], "\(answer)")
+        }
+    }
+
+    /// [MCP-114] [MCP-84] A client that leaves while its navigation is out
+    /// gets no answer, and its turn is held until the phone answers.
+    func testAClientGoneWhileNavigatingDrainsBeforeTheTurnIsFree_MCP114() {
+        var (state, actions, m) = step(machine(.navigating, path: .navigate), .clientGone)
+        XCTAssertEqual(state, .draining)
+        XCTAssertEqual(actions, [])
+        (state, actions, m) = step(m, .navigateFailed("no_window"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [])
+    }
 }

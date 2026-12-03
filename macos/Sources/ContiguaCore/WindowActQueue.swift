@@ -154,6 +154,9 @@ public protocol MCPActEnvironment: AnyObject {
     func sendInput() async
     func sendPress() async -> MCPActMachine.Event
     func sendType() async -> MCPActMachine.Event
+    /// MCP-114: `link.navigate` on the window's display; `navigateOK` or
+    /// `navigateFailed(code)`.
+    func sendNavigate() async -> MCPActMachine.Event
     /// `until`: the call's own deadline; a read queued past it fails `timeout` (MCP-9).
     func settle(quietMs: Int, timeoutMs: Int, until: ContinuousClock.Instant) async -> MCPSettleResult
     func readTree(until: ContinuousClock.Instant) async -> MCPTreeResult
@@ -164,6 +167,7 @@ public protocol MCPActEnvironment: AnyObject {
 }
 
 extension MCPActEnvironment {
+    public func sendNavigate() async -> MCPActMachine.Event { .navigateFailed("failed") }
     public func watchOpen(_ feed: @escaping @MainActor (MCPActMachine.Event) -> Void) {}
     public func stopWatchingOpen() {}
 }
@@ -271,6 +275,8 @@ public final class MCPActRunner {
                 pending += feed(await env.sendPress())
             case .sendType:
                 pending += feed(await env.sendType())
+            case .sendNavigate:
+                pending += feed(await env.sendNavigate())
             case .sendSettle(let req, let quietMs, let timeoutMs):
                 settleSentAt = .now
                 switch await env.settle(quietMs: quietMs, timeoutMs: timeoutMs, until: deadlineAt) {

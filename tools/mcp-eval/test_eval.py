@@ -205,6 +205,25 @@ class FakeWireTest(unittest.TestCase):
         refused = self.client.call("send_link", {"url": "file:///etc/passwd"})
         self.assertEqual(refused.code, "bad_url")
 
+    def test_send_link_with_a_window_navigates_it(self):
+        """MCP-114: the link opens inside the named window, none is added;
+        window with shape is an argument error."""
+        window = _open(self.client, "Settings")["window"]
+        before = len(self.client.call("list_windows").answer["windows"])
+        answer = self.client.call("send_link", {"url": "https://example.com/a",
+                                                "window": window}).answer
+        self.assertEqual((answer["window"], answer["opened"], answer["kind"]),
+                         (window, "navigated", "link"))
+        self.assertEqual(len(self.client.call("list_windows").answer["windows"]), before)
+        both = self.server.handle({"jsonrpc": "2.0", "id": 12, "method": "tools/call",
+                                   "params": {"name": "send_link",
+                                              "arguments": {"url": "https://example.com",
+                                                            "window": window,
+                                                            "shape": "window"}}})
+        self.assertEqual(both["error"]["code"], -32602)
+        self.assertEqual(self.client.call("send_link", {"url": "https://example.com",
+                                                        "window": 99}).code, "no_window")
+
     def test_a_bad_file_is_refused(self):
         refused = self.client.call("send_file", {"path": "/definitely/not/here"})
         self.assertEqual(refused.code, "bad_file")
