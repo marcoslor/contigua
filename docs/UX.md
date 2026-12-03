@@ -198,9 +198,13 @@ Material 3, edge-to-edge, dynamic color, light/dark.
       Permission needed (button **Allow**) → ✓ Ready. Auto-advance on ready.
    3. *Notifications* — needed for pairing prompts → **Allow** (POST_NOTIFICATIONS);
       also offers **Keep running in the background** once, with one line why (the home's
-      own words for that switch).
+      own words for that switch). The background offer is an offer, not a gate: the
+      step completes on the notification grant alone, so declining it never traps the
+      person here.
    4. *Pair your Mac* — "Open Contigua on your Mac. It will find this phone." +
       **Scan QR code** (outlined) — completes on first successful pairing.
+   Steps 2 and 3 each carry **Skip for now** under their primary button: it finishes
+   onboarding and lands on Home, whose status card names whatever is still missing.
 2. **Home**:
    - Big status card: **Ready** · "Visible to Macs on *Wi-Fi name*" / **Connected to
      *Mac name*** · "*N* windows open" / **Shizuku not running** (with fix button), or
@@ -245,7 +249,11 @@ Material 3, edge-to-edge, dynamic color, light/dark.
      the share sheet (PHONE-25).
    - Ongoing notification (channel **Connection status**): "Ready for your Mac"
      while listening, "Connected to *Mac name* · *N* windows" when a Mac is
-     connected (singular for one window). No port numbers.
+     connected (singular for one window), "Connections are off" with a **Turn on**
+     action while the master switch is off, and the Shizuku state by name when it
+     cannot serve ("Shizuku is running as root", "Shizuku isn't answering",
+     "Shizuku isn't installed", "Shizuku not running", "Shizuku permission
+     needed"); "Starting…" only while it has not answered yet. No port numbers.
 3. **Pairing prompt**: high-priority notification with the code and Allow/Deny, and,
    if the app is in the foreground, a floating Material card with the large code
    ("Check it matches your Mac.") — 16 dp from the sides and 16 dp above the

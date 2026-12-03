@@ -212,12 +212,31 @@ class UiStateTest {
         assertTrue(isOnboardingComplete(OnboardingStep.SHIZUKU, OnboardingInput(true, true, false, false, 0)))
     }
 
+    /**
+     * [PHONE-11] [PHONE-19]: the notification grant is the step; the background
+     * switch is an offer (docs/UX.md "Android app", step 3) and must never
+     * block it, or a person who declines it is trapped on the step forever.
+     */
     @Test
-    fun `notifications step waits for the grant and a real exemption`() {
-        assertFalse(isOnboardingComplete(OnboardingStep.NOTIFICATIONS, OnboardingInput(false, false, true, false, 0)))
-        assertFalse(isOnboardingComplete(OnboardingStep.NOTIFICATIONS, OnboardingInput(false, false, false, true, 0)))
-        // Asked but still restricted: the step must not claim "keeps running".
+    fun `notifications step completes on the grant and not on the background offer`() {
+        // No grant: the step waits, whatever the background switch says.
+        assertFalse(isOnboardingComplete(OnboardingStep.NOTIFICATIONS, OnboardingInput(false, false, false, false, 0)))
         assertFalse(
+            isOnboardingComplete(
+                OnboardingStep.NOTIFICATIONS,
+                OnboardingInput(false, false, false, true, 0, batteryExempt = true),
+            ),
+        )
+        // Granted with the background offer declined (OFF): complete.
+        assertTrue(
+            isOnboardingComplete(
+                OnboardingStep.NOTIFICATIONS,
+                OnboardingInput(false, false, true, false, 0, batteryExempt = false),
+            ),
+        )
+        // Granted with the switch ON but still battery-restricted: complete, and
+        // the row still says the exemption is missing (PHONE-19).
+        assertTrue(
             isOnboardingComplete(
                 OnboardingStep.NOTIFICATIONS,
                 OnboardingInput(false, false, true, true, 0, batteryExempt = false),

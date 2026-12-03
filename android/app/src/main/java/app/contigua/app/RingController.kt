@@ -36,6 +36,9 @@ object RingController {
     const val ACTION_STOP = "app.contigua.app.RING_STOP"
     /** Sent when the ring ends for any reason, so [RingActivity] closes. */
     const val ACTION_ENDED = "app.contigua.app.RING_ENDED"
+
+    /** The Mac that asked, when the live session could name it (PHONE-14). */
+    const val EXTRA_MAC_NAME = "mac_name"
     const val MAX_SECONDS = 30
     const val NOTIFICATION_ID = 42
     private const val CHANNEL_ID = "ring"
@@ -55,7 +58,19 @@ object RingController {
         handler.post { ring(context, seconds) }
     }
 
+    /**
+     * Rings for `seconds` and, when the live session knows the Mac, names it on
+     * the face ([RingActivity]); the sound and the notification are the same.
+     */
+    fun start(context: Context, seconds: Int, macName: String?) {
+        handler.post { ring(context, seconds, macName) }
+    }
+
     private fun ring(context: Context, seconds: Int) {
+        ring(context, seconds, null)
+    }
+
+    private fun ring(context: Context, seconds: Int, macName: String?) {
         val bounded = seconds.coerceIn(1, MAX_SECONDS)
         val appContext = context.applicationContext
         app = appContext
@@ -71,11 +86,13 @@ object RingController {
         val ring = Intent(appContext, RingActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            // The face names who asked, without logging it (PHONE-14, PHONE-17).
+            if (macName != null) putExtra(EXTRA_MAC_NAME, macName)
         }
         // Refused from the background on most locked phones; the full-screen
         // intent below is the system's own way in.
         runCatching { appContext.startActivity(ring) }
-        notify(appContext, ring, bounded)
+        notify(appContext, ring, bounded, macName)
     }
 
     /** Silences a running ring; a no-op when nothing rings. */
@@ -143,7 +160,7 @@ object RingController {
         focusRequest = null
     }
 
-    private fun notify(context: Context, ring: Intent, seconds: Int) {
+    private fun notify(context: Context, ring: Intent, seconds: Int, macName: String?) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Ringing",
@@ -161,7 +178,10 @@ object RingController {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(context.getString(R.string.ring_title))
-            .setContentText(context.getString(R.string.ring_body))
+            .setContentText(
+                macName?.let { context.getString(R.string.ring_asked_by, it) }
+                    ?: context.getString(R.string.ring_body),
+            )
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
