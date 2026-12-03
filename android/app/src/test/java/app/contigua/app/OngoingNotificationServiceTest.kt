@@ -119,8 +119,9 @@ class OngoingNotificationServiceTest {
         assertEquals(ctx.getString(R.string.notif_connections_off), text())
 
         var notified = 0
-        val listener = { notified++ }
+        val listener: () -> Unit = { notified++ }
         DeckState.addListener(listener)
+        notified = 0
         try {
             service.onStartCommand(
                 Intent(service, DeckForegroundService::class.java).setAction(DeckForegroundService.ACTION_ALLOW_CONNECTIONS),
