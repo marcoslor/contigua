@@ -27,8 +27,22 @@ enum FilesBundleAvailability: String, Equatable, CaseIterable, Sendable {
     /// Signed with a certificate that has no Team ID (the local re-sign).
     case noTeamLocalCertificate
 
-    /// The sentence under the disabled switch (nil when available). Never
-    /// suggests a restart: none of these states changes with one.
+    /// Short status label shown on the trailing edge of the row in Settings ▸
+    /// General ("Not available in this build", SET-WIN-10 / FILES-4); nil when
+    /// available.
+    var statusLabel: String? {
+        switch self {
+        case .available: return nil
+        case .missingExtension: return "Not included"
+        case .translocated: return "Move to Applications"
+        case .unsigned: return "Not signed"
+        case .noTeamAdHoc, .noTeamLocalCertificate: return "Needs Team ID"
+        }
+    }
+
+    /// The sentence under the status row in Settings ▸ General (nil when
+    /// available). Never suggests a restart: none of these states changes with
+    /// one.
     var reason: String? {
         switch self {
         case .available: return nil
@@ -59,6 +73,9 @@ enum FilesBundleAvailability: String, Equatable, CaseIterable, Sendable {
 }
 
 enum FilesBundleSupport {
+    /// Settings ▸ General row title for Finder files (FILES-1, FILES-4).
+    static let settingTitle = "Show phone files in Finder"
+
     /// Where `bundle.sh --with-files` puts the extension.
     static let extensionPath = "Contents/PlugIns/Files.appex"
 

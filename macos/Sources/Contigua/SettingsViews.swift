@@ -246,7 +246,9 @@ struct GeneralSettings: View {
 
     var body: some View {
         Form {
-            FilesFinderSettings()
+            if controller.filesDomain.supported {
+                FilesFinderSettings()
+            }
             Toggle("Launch at login", isOn: $launchAtLogin)
                 .onChange(of: launchAtLogin) { _, on in
                     do {
@@ -293,67 +295,91 @@ struct GeneralSettings: View {
             }
             .pickerStyle(.menu)
             .onChange(of: revealDelay) { _, delay in controller.setRevealDelay(delay) }
-            SigningRestrictionsSection(capabilities: controller.signingCapabilities)
+            SigningRestrictionsSection(
+                capabilities: controller.signingCapabilities,
+                filesAvailability: controller.filesDomain.availability,
+                spotlightGuidance: controller.spotlight.state.settingsGuidance)
         }
         .formStyle(.grouped)
     }
 }
 
 /// Settings ▸ General: what this copy of Contigua can do (SET-WIN-10). Every
-/// feature macOS restricts by signature or build is shown, never hidden: a
-/// switchable one is a switch, off and dimmed neutral (CONV-MAC-25), with its
-/// reason under its title and a help tag saying what macOS needs; the
-/// signature and what it means for Local Network access is the section's
-/// sentence, with the one link to the signing guide while anything is
-/// restricted. Compact on purpose: General must fit 560 pt (SET-WIN-07).
+/// shipped capability unavailable in this build or launch (Finder files when
+/// missing an extension, signature, Team ID or moved from quarantine; and
+/// Spotlight when CoreSpotlight refuses this launch) is grouped under "Not
+/// available in this build" as one uniform status row with its reason
+/// underneath and a help tag — no disabled switches. One footer carries the
+/// signature's Local Network sentence and the single guide link when anything
+/// is restricted. When everything is available and signed with a certificate,
+/// nothing extra is shown. Compact on purpose: General must fit 560 pt
+/// (SET-WIN-07).
 struct SigningRestrictionsSection: View {
     let capabilities: SigningFeatureCapabilities
-    @Environment(ConnectionController.self) private var controller
+    let filesAvailability: FilesBundleAvailability
+    let spotlightGuidance: String?
+
+    private var unavailableItems: [UnavailableFeatureItem] {
+        capabilities.unavailableItems(
+            filesAvailability: filesAvailability,
+            spotlightGuidance: spotlightGuidance)
+    }
+
+    private var showsGuide: Bool {
+        capabilities.showsGuide(filesAvailability: filesAvailability)
+    }
+
+    private var footerText: AttributedString {
+        showsGuide
+            ? BundleSigning.withGuide(capabilities.summary)
+            : AttributedString(capabilities.summary)
+    }
 
     var body: some View {
-        Section {
-            ForEach(SigningFeatureCapabilities.switchable, id: \.self) { feature in
-                RestrictedFeatureRow(feature: feature, availability: capabilities.availability(of: feature))
-            }
-            if let guidance = controller.spotlight.state.settingsGuidance {
-                VStack(alignment: .leading, spacing: 2) {
-                    LabeledContent("Spotlight for phone apps", value: "Unavailable")
-                    Text(guidance)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+        if !unavailableItems.isEmpty {
+            Section {
+                ForEach(unavailableItems) { item in
+                    UnavailableFeatureRow(item: item)
                 }
+            } header: {
+                Text("Not available in this build")
+            } footer: {
+                footerView
             }
-        } footer: {
-            Text(capabilities.showsGuide ? BundleSigning.withGuide(capabilities.summary)
-                                         : AttributedString(capabilities.summary))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .help(capabilities.availability(of: .localNetworkPersistence).tooltip ?? "")
+        } else if showsGuide {
+            Section {
+                EmptyView()
+            } footer: {
+                footerView
+            }
         }
+    }
+
+    private var footerView: some View {
+        Text(footerText)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(capabilities.availability(of: .localNetworkPersistence).tooltip ?? "")
     }
 }
 
-/// One switchable restricted feature: while this copy can't offer it, a
-/// switch that is off and disabled, its reason as the switch's second line;
-/// while it can, its state as a value (there is no setting to store).
-struct RestrictedFeatureRow: View {
-    let feature: RestrictedFeature
-    let availability: FeatureAvailability
+/// One uniform status row inside "Not available in this build": title on the
+/// left, short status on the right, concise reason caption underneath, and a
+/// help tag explaining what macOS needs (SET-WIN-10, FILES-4, SPOT-2).
+struct UnavailableFeatureRow: View {
+    let item: UnavailableFeatureItem
 
     var body: some View {
-        if availability.available {
-            LabeledContent(feature.title, value: feature == .controlCenterControls
-                           ? "Add them in Control Center" : "Available")
-        } else {
-            Toggle(isOn: .constant(false)) {
-                Text(feature.title)
-                Text(availability.reason ?? "")
-            }
-            .disabled(true)
-            .help(availability.tooltip ?? "")
+        VStack(alignment: .leading, spacing: 2) {
+            LabeledContent(item.title, value: item.status)
+            Text(item.reason)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .help(item.tooltip ?? "")
+        .accessibilityElement(children: .combine)
     }
 }
 

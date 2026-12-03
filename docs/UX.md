@@ -154,16 +154,16 @@ work is disabled, never hidden.
    720 × 560, with a sidebar and a detail column. The sidebar opens with **Phones** — a row per phone (icon,
    name, a dot plus **Connected** / **Connecting…** / **Reconnecting…** / **Offline** / **Pair again** and,
    while it is not connected, when it was last seen; **In Use** on the one the rest of the app shows) and an
-   **Add Phone…** row — then **This Mac**: **General** (launch at login, show in menu bar, share clipboard with
+   **Add Phone…** row — then **This Mac**: **General** (**Show phone files in Finder** at the top only when this build and signature can serve Finder, launch at login, show in menu bar, share clipboard with
    your phone — off until it is turned on, and the row says in either position what travels: the text and images
    you copy here reach the phone while it is connected, and what you copy there lands here — show phone apps in
    the Dock, default window density, **reveal controls
-   after**, and last what this copy of Contigua can do: **Control Center controls** and **Phone as a Mac camera**
-   as switches that stay visible, off and dimmed with their reason when this copy's signature or build can't
-   offer them, and a sentence naming the signature and whether macOS keeps its Local Network access after
-   updates, ending with **How to sign or build Contigua…** while anything is held back; **Show phone files in
-   Finder** is likewise dimmed with its reason and that link when this copy has no Finder extension, no
-   signature, runs from App Translocation, or has no Apple Team ID in its signature), **Input** (**hover over Android apps**) and **Automation**. A phone opens its page in the detail:
+   after**, and last **Not available in this build** listing every shipped feature this
+   copy or launch cannot offer — **Show phone files in Finder** when missing its extension, unsigned, translocated, or
+   lacking an Apple Team ID, and **Spotlight for phone apps**
+   when CoreSpotlight refuses this launch — as uniform status rows with their reasons, followed by one footer naming
+   the signature and whether macOS keeps its Local Network access after updates, ending with **How to sign or build
+   Contigua…** while anything is restricted), **Input** (**hover over Android apps**) and **Automation**. A phone opens its page in the detail:
    a header with its icon, name, state and **In Use** or **Use This Phone** (**Pair Again…** when it no longer
    trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**), **Notifications** (**Share notifications
    and Now Playing**, **When I click a notification** with **Open on this Mac** / **Open on the phone** / **Do

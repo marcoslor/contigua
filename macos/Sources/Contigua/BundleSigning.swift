@@ -8,8 +8,6 @@
 //   System Settings can't keep a Local Network approval across an update and
 //   refuses to add one by hand. A local certificate's requirement names the
 //   identifier and the certificate, and the approval stays.
-// - Control Center did not show controls from an ad-hoc signed copy.
-// - The phone-as-camera extension needs an Apple Developer ID.
 // - Finder files need a signature that carries an Apple Team ID: since
 //   macOS 15 the bridge's App Group container opens only for a
 //   Team-ID-prefixed claim, which an ad-hoc signature or a local certificate
@@ -129,17 +127,11 @@ enum BundleSigning {
 enum RestrictedFeature: String, CaseIterable, Sendable {
     /// Local Network approval that survives an update.
     case localNetworkPersistence
-    /// Contigua's controls in Control Center (`Controls.appex`).
-    case controlCenterControls
-    /// The phone's camera as a Mac camera.
-    case phoneAsCamera
 
     /// The row's title in Settings ▸ General.
     var title: String {
         switch self {
         case .localNetworkPersistence: return "Keep Local Network access after updates"
-        case .controlCenterControls: return "Control Center controls"
-        case .phoneAsCamera: return "Phone as a Mac camera"
         }
     }
 }
@@ -147,24 +139,29 @@ enum RestrictedFeature: String, CaseIterable, Sendable {
 /// Whether one restricted feature can work in this copy, and if not, why.
 struct FeatureAvailability: Equatable, Sendable {
     var available: Bool
-    /// One short sentence under the control (nil when available).
+    /// One short sentence under the row (nil when available).
     var reason: String?
     /// The help tag: what macOS needs and what to do (nil when available).
     var tooltip: String?
+    /// Short trailing status shown when unavailable (nil when available).
+    var statusLabel: String? = nil
 
-    static let ok = FeatureAvailability(available: true, reason: nil, tooltip: nil)
+    static let ok = FeatureAvailability(available: true, reason: nil, tooltip: nil, statusLabel: nil)
 }
 
-/// What this copy's signature and bundle allow (SET-WIN-10). Pure: the
-/// inputs are closed facts, the outputs are the rows' states and copy.
+/// One unavailable capability row in Settings ▸ General ("Not available in this build").
+struct UnavailableFeatureItem: Identifiable, Equatable, Sendable {
+    var id: String
+    var title: String
+    var status: String
+    var reason: String
+    var tooltip: String?
+}
+
+/// What this copy's signature allows (SET-WIN-10). Pure: the inputs are closed
+/// facts, the outputs are the rows' states and copy.
 struct SigningFeatureCapabilities: Equatable, Sendable {
     var signing: BundleSigningKind
-    var hasControlsExtension: Bool
-    /// The camera extension is not in any build of `main` yet (docs/FEATURES.md).
-    var hasCameraExtension: Bool = false
-
-    /// Where `bundle.sh --with-controls` puts the Control Center extension.
-    static let controlsExtensionPath = "Contents/PlugIns/Controls.appex"
 
     static let localNetworkTooltip = "macOS ties Local Network approval to the app's signature. An ad-hoc signature changes with every build, so System Settings forgets the approval after an update and can't add it by hand. Sign Contigua with a free local certificate (about 5 seconds, no Xcode) and the approval stays."
 
@@ -177,42 +174,44 @@ struct SigningFeatureCapabilities: Equatable, Sendable {
                 reason: signing == .unsigned
                     ? "This copy isn't signed, so macOS asks for Local Network access again after every update."
                     : "This copy is signed ad hoc, so macOS asks for Local Network access again after every update.",
-                tooltip: Self.localNetworkTooltip)
-        case .controlCenterControls:
-            guard hasControlsExtension else {
-                return FeatureAvailability(
-                    available: false,
-                    reason: "This copy of Contigua was built without Control Center controls.",
-                    tooltip: "Control Center controls come from an extension that only some builds carry. Build Contigua with its controls extension and sign it with a local certificate.")
-            }
-            guard signing.hasStableRequirement else {
-                return FeatureAvailability(
-                    available: false,
-                    reason: "Control Center doesn't show controls from a copy signed ad hoc.",
-                    tooltip: "Control Center lists controls only from an app signed with a certificate. Sign Contigua with a free local certificate (about 5 seconds, no Xcode).")
-            }
-            return .ok
-        case .phoneAsCamera:
-            guard signing == .developerID else {
-                return FeatureAvailability(
-                    available: false,
-                    reason: "Requires an Apple Developer ID signature.",
-                    tooltip: "macOS loads a camera extension only from an app signed with an Apple Developer ID. A local certificate or an ad-hoc signature can't provide one.")
-            }
-            guard hasCameraExtension else {
-                return FeatureAvailability(
-                    available: false,
-                    reason: "This copy of Contigua was built without the camera extension.",
-                    tooltip: "The phone-as-camera extension is not part of this build yet.")
-            }
-            return .ok
+                tooltip: Self.localNetworkTooltip,
+                statusLabel: signing == .unsigned ? "Not signed" : "Signed ad hoc")
         }
     }
 
-    /// The features shown as switches: they are things a person turns on.
-    /// Local Network persistence is a fact about the signature, so it is the
-    /// section's sentence instead (`summary`).
-    static let switchable: [RestrictedFeature] = [.controlCenterControls, .phoneAsCamera]
+    /// Every shipped capability unavailable in this copy or launch, rendered
+    /// uniformly under Settings ▸ General ▸ "Not available in this build"
+    /// (SET-WIN-10).
+    func unavailableItems(filesAvailability: FilesBundleAvailability,
+                          spotlightGuidance: String? = nil) -> [UnavailableFeatureItem] {
+        var items: [UnavailableFeatureItem] = []
+        if filesAvailability != .available,
+           let status = filesAvailability.statusLabel,
+           let reason = filesAvailability.reason {
+            items.append(UnavailableFeatureItem(
+                id: "files.\(filesAvailability.rawValue)",
+                title: FilesBundleSupport.settingTitle,
+                status: status,
+                reason: reason,
+                tooltip: filesAvailability.tooltip))
+        }
+        if let guidance = spotlightGuidance {
+            items.append(UnavailableFeatureItem(
+                id: "spotlight",
+                title: "Spotlight for phone apps",
+                status: "Unavailable",
+                reason: guidance,
+                tooltip: nil))
+        }
+        return items
+    }
+
+    /// Whether the guide link belongs in the section: something in signing or
+    /// Finder files is restricted that signing or building differently would
+    /// clarify.
+    func showsGuide(filesAvailability: FilesBundleAvailability) -> Bool {
+        showsGuide || filesAvailability != .available
+    }
 
     /// The section's sentence: the signature and what it means for Local
     /// Network access, in either position.
@@ -228,13 +227,10 @@ struct SigningFeatureCapabilities: Equatable, Sendable {
         RestrictedFeature.allCases.filter { !availability(of: $0).available }
     }
 
-    /// Whether the guide link belongs in the section: something is restricted
-    /// that signing or building differently would change.
+    /// Whether the guide link belongs in the section: something in the
+    /// signature is restricted that signing differently would change.
     var showsGuide: Bool { !restricted.isEmpty }
 
     /// This copy's capabilities, read once per launch.
-    static let current = SigningFeatureCapabilities(
-        signing: BundleSigning.current,
-        hasControlsExtension: FileManager.default.fileExists(
-            atPath: Bundle.main.bundleURL.appendingPathComponent(controlsExtensionPath).path))
+    static let current = SigningFeatureCapabilities(signing: BundleSigning.current)
 }
