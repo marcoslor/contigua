@@ -203,6 +203,9 @@ final class ConnectionController {
     var pathsOffline: Bool { book.current?.pathsOffline ?? false }
     var pathOutage: PathOutage { book.current?.pathOutage ?? .none }
     private(set) var transientBanner: Banner?
+    /// [CONV-MAC-23] The Deck's banners, spoken once through the accessibility
+    /// announcement channel; the throttle and the text live in the announcer.
+    @ObservationIgnored let bannerAnnouncer = BannerAnnouncer()
     /// Packages each phone's notifications came from this session (Settings ›
     /// Devices "Muted apps"); package names only, never any text.
     private(set) var notifySeen: [String: Set<String>] = [:]
@@ -764,6 +767,9 @@ final class ConnectionController {
         FilesBridge.shared.signalWorkingSet = { [weak self] in
             MainActor.assumeIsolated { self?.filesDomain.signalWorkingSet() }
         }
+        // [CONV-MAC-23] A banner is drawn without the person asking, so it is
+        // also spoken: one observation of the same value the Deck draws.
+        observeBannerForVoiceOver()
     }
 
     /// Start device audio when online with ≥1 window; stop otherwise.
@@ -4034,6 +4040,18 @@ final class ConnectionController {
         }
         transientTimer = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)  // gcd: the banner's dismissal timer
+    }
+
+    /// [CONV-MAC-23] VoiceOver hears the Deck's banner when it appears or
+    /// changes. The observation re-arms after every change, like the status
+    /// item's; the announcer owns the throttle, so a repeated cause does not
+    /// talk over itself.
+    private func observeBannerForVoiceOver() {
+        withObservationTracking {
+            _ = bannerAnnouncer.update(banner)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.observeBannerForVoiceOver() }
+        }
     }
 
     // MARK: Test hooks

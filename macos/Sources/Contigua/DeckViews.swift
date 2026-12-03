@@ -27,6 +27,7 @@ struct DeckRoot: View {
     @Environment(ConnectionController.self) private var controller
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     var body: some View {
         @Bindable var controller = controller
@@ -37,7 +38,10 @@ struct DeckRoot: View {
             case .phone: PhoneDeckView()
             }
         }
-        .animation(.smooth(duration: 0.3), value: controller.deckMode)
+        // [CONV-MAC-22] The mode cross-fade is the Deck's one page animation;
+        // Reduce Motion swaps the page without the fade.
+        .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
+                   value: controller.deckMode)
         .frame(minWidth: 640, minHeight: 420)
         // The frame the profile remembers (DECK-19): placed once per open from
         // the pure rules in DeckPlacement, saved on every move and resize.
@@ -99,7 +103,7 @@ struct DeckDropTarget: View {
     let isTargeted: Bool
     let phoneName: String
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     /// The hint names the phone; with no name there is nothing to promise.
     private var hint: String? {
@@ -127,7 +131,7 @@ struct DeckDropTarget: View {
             }
         }
         .padding(6)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isTargeted)
+        .animation(Motion.animation(.easeOut(duration: 0.15), system: systemReduceMotion), value: isTargeted)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -135,6 +139,12 @@ struct DeckDropTarget: View {
 
 // MARK: - Welcome
 
+
+/// [CONV-MAC-22] A banner-like row's entrance: the move is decoration, so
+/// Reduce Motion keeps the opacity alone and the row appears where it lands.
+private func deckRowTransition(reduceMotion: Bool) -> AnyTransition {
+    reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top))
+}
 
 struct WelcomeView: View {
     @Environment(ConnectionController.self) private var controller
@@ -278,6 +288,7 @@ struct NearbyView: View {
 
 struct NearbyRow: View {
     @Environment(ConnectionController.self) private var controller
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     let phone: NearbyPhone
 
     private var pairable: Bool { !phone.remembered || phone.needsPairing }
@@ -308,7 +319,7 @@ struct NearbyRow: View {
                           lineWidth: targeted ? 2 : 1))
         .contentShape(.rect(cornerRadius: 14))
         .onTapGesture { if pairable { controller.pair(phone) } }
-        .transition(.opacity.combined(with: .move(edge: .top)))
+        .transition(deckRowTransition(reduceMotion: Motion.reduce(system: systemReduceMotion)))
     }
 }
 
@@ -446,6 +457,9 @@ enum BatterySymbol {
 /// work in; the battery shows its level in the glyph and the number.
 struct StatusChip: View {
     @Environment(ConnectionController.self) private var controller
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    private var reduceMotion: Bool { Motion.reduce(system: systemReduceMotion) }
 
     var body: some View {
         if let chip = controller.link.chip {
@@ -453,7 +467,9 @@ struct StatusChip: View {
                 Image(systemName: "circle.fill")
                     .font(.system(size: 7))
                     .foregroundStyle(color(chip.style))
-                    .symbolEffect(.pulse, isActive: chip.style == .pulsingOrange)
+                    // [CONV-MAC-22] Reconnecting keeps its orange dot; the
+                    // pulse is decoration and stops under Reduce Motion.
+                    .symbolEffect(.pulse, isActive: chip.style == .pulsingOrange && !reduceMotion)
                 if chip.style != .green { Text(chip.text) }
                 if controller.link.isOnline, let status = controller.status {
                     if status.locked {
@@ -473,7 +489,7 @@ struct StatusChip: View {
             .padding(.horizontal, 10)
             .frame(minHeight: 28)
             .contentTransition(.opacity)
-            .animation(.smooth(duration: 0.3), value: chip)
+            .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion), value: chip)
             .help(helpText)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText(chip))
@@ -523,10 +539,13 @@ struct DeckPhonePopover: View {
 
 struct PhoneDeckView: View {
     @Environment(ConnectionController.self) private var controller
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var query = ""
     @State private var navigator = GridNavigator()
     @State private var showPanel = false
     @FocusState private var searchFocused: Bool
+
+    private var reduceMotion: Bool { Motion.reduce(system: systemReduceMotion) }
 
     /// The page's sections (DECK-26). While searching the sections collapse to
     /// the results alone; with no window and no pin this is one All Apps
@@ -545,29 +564,33 @@ struct PhoneDeckView: View {
                 BannerView(banner: banner)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(deckRowTransition(reduceMotion: reduceMotion))
             }
             if controller.filesDomain.needsSwitch {
                 FilesFinderPromptLine()
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(deckRowTransition(reduceMotion: reduceMotion))
             }
             if controller.apkInstaller.phase != .idle {
                 ApkInstallView(installer: controller.apkInstaller)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(deckRowTransition(reduceMotion: reduceMotion))
             }
             AppGrid(sections: sections, query: query, navigator: navigator)
                 .opacity(controller.presentation.deckInteractive ? 1 : 0.5)
                 .allowsHitTesting(controller.presentation.deckInteractive)
                 .disabled(!controller.presentation.deckInteractive)
-                .animation(.smooth(duration: 0.3), value: controller.presentation.deckInteractive)
+                .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
+                           value: controller.presentation.deckInteractive)
         }
-        .animation(.smooth(duration: 0.3), value: controller.banner)
-        .animation(.smooth(duration: 0.3), value: controller.apkInstaller.phase)
-        .animation(.smooth(duration: 0.3), value: controller.filesDomain.needsSwitch)
+        .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
+                   value: controller.banner)
+        .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
+                   value: controller.apkInstaller.phase)
+        .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
+                   value: controller.filesDomain.needsSwitch)
         .navigationTitle(DeckTitle.isMenu(phoneCount: controller.rememberedPhones.count)
                          ? "" : controller.activePhone.map { controller.displayName(for: $0) } ?? "Contigua")
         .searchable(text: $query, placement: .toolbar, prompt: "Search apps")
@@ -1111,6 +1134,65 @@ enum DeckKeyOpen {
     }
 }
 
+/// [DECK-29][CONV-MAC-06] The ⌘1–⌘9 cue on the first nine visible tiles: the
+/// keys have no menu item (a menu item would eat them in every stream window),
+/// so each tile's help tag and VoiceOver hint names its own key. Pure, so the
+/// range and the online rule are pinned without a window.
+enum DeckShortcutCue {
+    /// ⌘1–⌘9 name at most nine tiles.
+    static let count = 9
+
+    /// The digit a tile at `index` (reading order, sections included) carries,
+    /// or nil past the ninth tile or while the Deck cannot open it.
+    static func digit(index: Int, online: Bool) -> Int? {
+        guard online, index >= 0, index < count else { return nil }
+        return index + 1
+    }
+
+    /// The per-cell digits for the page, keyed by `DeckPageCell.id` — the same
+    /// order the key handler opens (DeckPage.cells).
+    static func digits(cells: [DeckPageCell], online: Bool) -> [String: Int] {
+        guard online else { return [:] }
+        var digits: [String: Int] = [:]
+        for (index, cell) in cells.prefix(count).enumerated() {
+            digits[cell.id] = index + 1
+        }
+        return digits
+    }
+
+    static func text(_ digit: Int) -> String { "· ⌘\(digit)" }
+
+    /// The tile's help tag: the full name when the drawn line truncates it
+    /// (DECK-3), plus the key while the tile has one.
+    static func help(label: String, truncated: String?, digit: Int?) -> String? {
+        guard let digit else { return truncated }
+        return "\(truncated ?? label) \(text(digit))"
+    }
+
+    /// The VoiceOver hint that names the key, so the shortcut is discoverable
+    /// without a pointer.
+    static func voiceOverHint(_ digit: Int?) -> String? {
+        guard let digit else { return nil }
+        return "Press ⌘\(digit) to open this app."
+    }
+}
+
+/// [CONV-MAC-21][CONV-MAC-23] What a grid tile says beyond its name: the
+/// sections it belongs to as words, so its state is never colour alone. A tile
+/// can be both open on this Mac and pinned (the page lists it twice), and then
+/// it says both, in the page's section order.
+enum DeckTileStatus {
+    static let openOnMacWord = "Open on this Mac"
+    static let pinnedWord = "Pinned"
+
+    static func value(openOnMac: Bool, pinned: Bool) -> String? {
+        var parts: [String] = []
+        if openOnMac { parts.append(openOnMacWord) }
+        if pinned { parts.append(pinnedWord) }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+}
+
 /// One drawn cell: the app and the identity the grid keys it by. Two cells with
 /// the same id draw as nothing (the reported empty slot), so the identity lives
 /// in `AppInfo.id` and this type is what the grid and its e2e dump share.
@@ -1318,7 +1400,7 @@ struct AppGrid: View {
                         }
                     } else {
                         DeckStartLayout(zoom: zoom, sections: sections) {
-                            pageSections
+                            pageSections(digits: shortcutDigits)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -1424,7 +1506,12 @@ struct AppGrid: View {
                 if !interactive { RailEmphasisModel.shared.end(reduceMotion: reduceMotion) }
             }
             .onChange(of: navigator.selection) { _, pkg in
-                if let pkg { withAnimation(.smooth(duration: 0.15)) { proxy.scrollTo(pkg) } }
+                if let pkg {
+                    withAnimation(Motion.animation(.smooth(duration: 0.15),
+                                                   system: systemReduceMotion)) {
+                        proxy.scrollTo(pkg)
+                    }
+                }
             }
             // The e2e cannot point in a quiet run: its `deck-rail` verb asks
             // for the same scroll the rail's own click runs.
@@ -1438,7 +1525,7 @@ struct AppGrid: View {
     /// (when it draws one), then its cells. One statement per ForEach keeps the
     /// layout's builder small enough for the type checker.
     @ViewBuilder
-    private var pageSections: some View {
+    private func pageSections(digits: [String: Int]) -> some View {
         ForEach(sections) { section in
             if section.showsHeader {
                 DeckSectionHeader(title: section.title)
@@ -1446,9 +1533,21 @@ struct AppGrid: View {
             ForEach(section.apps, id: \.id) { app in
                 DeckPageCellView(section: section.kind, app: app, zoom: zoom,
                                  selection: navigator.selection,
-                                 railShown: railShown)
+                                 railShown: railShown,
+                                 shortcutDigit: digits[DeckPageCell(section: section.kind, app: app).id],
+                                 statusValue: DeckTileStatus.value(
+                                     openOnMac: controller.deckOpenPkgs.contains(app.pkg),
+                                     pinned: controller.deckPins.contains(app.pkg)))
             }
         }
+    }
+
+    /// [DECK-29] The digits the first nine visible tiles carry (the sections
+    /// included), in the same order the key handler opens. Empty while the
+    /// link is not online: an offline page takes no clicks, so it offers no
+    /// key for one.
+    private var shortcutDigits: [String: Int] {
+        DeckShortcutCue.digits(cells: DeckPage.cells(sections), online: controller.link.isOnline)
     }
 
     /// The rail's own condition (DECK-7): empty search and a full grid. The
@@ -1499,7 +1598,9 @@ struct AppGrid: View {
         }
         railAccent = picked
         DeckGridProbe.reportRailPick(letter: letter, index: pick.index)
-        withAnimation(.smooth(duration: 0.15)) {
+        // [CONV-MAC-22] The jump's scroll is a move; Reduce Motion lands at
+        // once, and the accent's own landing rule is the same either way.
+        withAnimation(Motion.animation(.smooth(duration: 0.15), system: systemReduceMotion)) {
             proxy.scrollTo(DeckPageCell(section: .allApps, app: cellApps[pick.index]).id, anchor: .top)
         }
         // A target already on screen scrolls nowhere, so no geometry change
@@ -2251,6 +2352,11 @@ private struct DeckPageCellView: View {
     /// short grid) the tiles never take the emphasis, so a result is never
     /// drawn faded.
     let railShown: Bool
+    /// [DECK-29] The tile's ⌘ key, nil past the ninth tile or while offline.
+    let shortcutDigit: Int?
+    /// [CONV-MAC-21] The tile's sections as VoiceOver words (open, pinned, or
+    /// both); nil when it is neither.
+    let statusValue: String?
 
     private var cell: DeckPageCell { DeckPageCell(section: section, app: app) }
     private var reduceMotion: Bool { Motion.reduce(system: systemReduceMotion) }
@@ -2281,7 +2387,9 @@ private struct DeckPageCellView: View {
                 zoom: zoom,
                 selected: selection == cell.id,
                 openMark: section == .openWindows,
-                emphasis: emphasis) {
+                emphasis: emphasis,
+                shortcutDigit: shortcutDigit,
+                statusValue: statusValue) {
             controller.openApp(app)
         }
         .id(cell.id)
@@ -2308,7 +2416,13 @@ struct AppCell: View {
     /// [DECK-32] The rail's emphasis on this tile: `.rest` for the sections and
     /// for an All Apps tile the rail is not naming.
     var emphasis: DeckCellEmphasis = .rest
+    /// [DECK-29] The ⌘1–⌘9 key this tile answers to, nil past the ninth tile
+    /// or while the link is not online.
+    var shortcutDigit: Int? = nil
+    /// [CONV-MAC-21] "Open on this Mac", "Pinned", both, or nil.
+    var statusValue: String? = nil
     let open: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var hovering = false
 
     var body: some View {
@@ -2330,11 +2444,23 @@ struct AppCell: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(.smooth(duration: 0.15), value: selected)
-        .animation(.smooth(duration: 0.2), value: hovering)
-        .modifier(DeckCellHelp(help: DeckLabel.truncationHelp(
-            app.displayLabel, cellWidth: DeckGridSize(zoom: zoom).cellWidth)))
+        .animation(Motion.animation(.smooth(duration: 0.15), system: systemReduceMotion),
+                   value: selected)
+        .animation(Motion.animation(.smooth(duration: 0.2), system: systemReduceMotion),
+                   value: hovering)
+        // [CONV-MAC-21] The selected tile says so to VoiceOver, and its section
+        // status is a value, never the tint alone (CONV-MAC-23).
         .accessibilityLabel(app.label)
+        .accessibilityValue(statusValue ?? "")
+        .accessibilityHint(DeckShortcutCue.voiceOverHint(shortcutDigit) ?? "")
+        .accessibilityAddTraits(selected ? .isSelected : AccessibilityTraits())
+        // [DECK-29][CONV-MAC-06] The key has no menu item, so the tile's help
+        // tag names it (plus the full name when the line truncates, DECK-3).
+        .modifier(DeckCellHelp(help: DeckShortcutCue.help(
+            label: app.displayLabel,
+            truncated: DeckLabel.truncationHelp(app.displayLabel,
+                                                cellWidth: DeckGridSize(zoom: zoom).cellWidth),
+            digit: shortcutDigit)))
     }
 
     /// The icon, with the open-window mark on its bottom-trailing corner. The
