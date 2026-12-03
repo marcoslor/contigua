@@ -26,10 +26,11 @@ enum FrameGrab {
                 max(1, Int((CGFloat(height) * scale).rounded(.down))))
     }
 
-    /// PNG bytes, cropped to `crop` (top-left `[l, t, r, b]` in source pixels)
-    /// and scaled down so the longest side is at most `maxSide`.
-    static func png(from pixelBuffer: CVPixelBuffer, crop: [Int]? = nil,
-                    maxSide: Int = FrameGrab.maxSide) -> Data? {
+    /// The picture, cropped to `crop` (top-left `[l, t, r, b]` in source
+    /// pixels) and scaled down so the longest side is at most `maxSide`: what
+    /// `png` encodes, and what a screenshot's OCR and grid read (MCP-117).
+    static func image(from pixelBuffer: CVPixelBuffer, crop: [Int]? = nil,
+                      maxSide: Int = FrameGrab.maxSide) -> CGImage? {
         let image = CIImage(cvPixelBuffer: pixelBuffer)
         let width = Int(image.extent.width)
         let height = Int(image.extent.height)
@@ -53,13 +54,24 @@ enum FrameGrab {
             : cropped
         let rect = CGRect(x: scaled.extent.minX, y: scaled.extent.minY,
                           width: targetWidth, height: targetHeight)
-        guard let cgImage = FrameGrab.context.createCGImage(scaled, from: rect) else { return nil }
+        return FrameGrab.context.createCGImage(scaled, from: rect)
+    }
+
+    /// PNG bytes of an already cropped, scaled picture.
+    static func png(from cgImage: CGImage) -> Data? {
         guard let data = CFDataCreateMutable(nil, 0),
               let destination = CGImageDestinationCreateWithData(
                   data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, cgImage, nil)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return data as Data
+    }
+
+    /// PNG bytes, cropped to `crop` (top-left `[l, t, r, b]` in source pixels)
+    /// and scaled down so the longest side is at most `maxSide`.
+    static func png(from pixelBuffer: CVPixelBuffer, crop: [Int]? = nil,
+                    maxSide: Int = FrameGrab.maxSide) -> Data? {
+        image(from: pixelBuffer, crop: crop, maxSide: maxSide).flatMap(png(from:))
     }
 
     /// One shared context: CIContext is expensive and thread-safe.

@@ -372,6 +372,58 @@ final class MCPCoreTests: XCTestCase {
                        "Present and true when the window was still and answered its displayed frame.")
     }
 
+    // [MCP-117] `screenshot` takes `ocr` and `grid`, both off unless asked:
+    // they are booleans, and an argument of another type is refused.
+    func testScreenshotTakesOcrAndGrid_MCP117() throws {
+        XCTAssertEqual(try MCPArguments.call("screenshot", ["window": 3]),
+                       .screenshot(window: 3, ref: nil))
+        XCTAssertEqual(try MCPArguments.call("screenshot", ["window": 3, "ocr": true, "grid": true]),
+                       .screenshot(window: 3, ref: nil, ocr: true, grid: true))
+        XCTAssertEqual(try MCPArguments.call("screenshot", ["window": 3, "ref": "e7", "ocr": true]),
+                       .screenshot(window: 3, ref: "e7", ocr: true))
+        XCTAssertEqual(try MCPArguments.call("screenshot", ["window": 3, "grid": false]),
+                       .screenshot(window: 3, ref: nil, grid: false))
+        for bad: Any in ["true", 1, 0] {
+            XCTAssertThrowsError(try MCPArguments.call("screenshot", ["window": 3, "ocr": bad]),
+                                 "ocr \(bad)") { error in
+                XCTAssertEqual((error as? MCPArgumentError)?.message, "“ocr” must be true or false")
+            }
+            XCTAssertThrowsError(try MCPArguments.call("screenshot", ["window": 3, "grid": bad]),
+                                 "grid \(bad)") { error in
+                XCTAssertEqual((error as? MCPArgumentError)?.message, "“grid” must be true or false")
+            }
+        }
+        let input = try XCTUnwrap(MCPTools.tool("screenshot")?.schema["properties"] as? [String: Any])
+        XCTAssertEqual((input["ocr"] as? [String: Any])?["type"] as? String, "boolean")
+        XCTAssertEqual((input["grid"] as? [String: Any])?["type"] as? String, "boolean")
+    }
+
+    // [MCP-117] [MCP-5] The answer's `ocr` is declared, strict and described:
+    // one item per line with `text`, `box` and `at`, and the key only appears
+    // when the call asked for it.
+    func testScreenshotOutputSchemaDeclaresOcr_MCP117() throws {
+        let schema = MCPOutputSchemas.schema(for: .screenshot)
+        XCTAssertEqual(schema["additionalProperties"] as? Bool, false)
+        let properties = try XCTUnwrap(schema["properties"] as? [String: Any])
+        let ocr = try XCTUnwrap(properties["ocr"] as? [String: Any])
+        XCTAssertEqual(ocr["type"] as? String, "array")
+        XCTAssertNotNil(ocr["description"])
+        let line = try XCTUnwrap(ocr["items"] as? [String: Any])
+        XCTAssertEqual(line["additionalProperties"] as? Bool, false)
+        XCTAssertEqual(Set(line["required"] as? [String] ?? []), ["text", "box", "at"])
+        let fields = try XCTUnwrap(line["properties"] as? [String: Any])
+        for key in ["text", "box", "at"] {
+            XCTAssertNotNil((fields[key] as? [String: Any])?["description"], key)
+        }
+        XCTAssertEqual((fields["box"] as? [String: Any])?["type"] as? String, "array")
+        XCTAssertEqual((fields["at"] as? [String: Any])?["type"] as? String, "array")
+        // Optional: a screenshot that did not ask for ocr still validates.
+        XCTAssertFalse((schema["required"] as? [String] ?? []).contains("ocr"))
+        XCTAssertEqual((MCPCoreTests.sampleAnswers()[.screenshot]?["ocr"] as? [Any])?.count, 1)
+        XCTAssertEqual(MCPCoreTests.schemaProblems(MCPCoreTests.sampleAnswers()[.screenshot] ?? [:],
+                                                   schema), [])
+    }
+
     // [MCP-5] The fields a client could misread from their names alone in the
     // tree, settle and frame objects say what they are: `omitted` is a count,
     // `where` is a swipe's way, `ageMs` is an age, and a `still_changing`
@@ -586,6 +638,8 @@ final class MCPCoreTests: XCTestCase {
                           "frame": ["seq": 1340, "ageMs": 35, "still": true],
                           "image": [1280, 740],
                           "size": [2860, 1654], "crop": [130, 1052, 1310, 1148], "blank": true,
+                          "ocr": [["text": "Continue", "box": [144, 1060, 1296, 1140],
+                                   "at": [0.5, 0.651]]],
                           "settle": MCPActEnvelope.settle(settle)],
             .uiTree: tree,
             .wait: waited.object(window: 3).merging(["state": state, "frame": frame]) { a, _ in a },

@@ -14,15 +14,17 @@ extension MCPToolHost {
 
     /// MCP-60…63: a frame from after the call, never the display layer's last
     /// buffer (the layer stops presenting behind other windows, #165).
-    func screenshot(_ id: Int, ref: String?, wait: MCPWait) async throws -> MCPToolResult {
-        guard wait == .settle else { return try await screenshot(id, ref: ref) }
+    /// MCP-117: `ocr` reads the picture's text, `grid` draws the 0..1 overlay.
+    func screenshot(_ id: Int, ref: String?, wait: MCPWait,
+                    ocr: Bool = false, grid: Bool = false) async throws -> MCPToolResult {
+        guard wait == .settle else { return try await screenshot(id, ref: ref, ocr: ocr, grid: grid) }
         _ = try requireWindow(id)
         // MCP-61: an offline phone fails at once, settling nothing.
         guard controller.link.isOnline else { throw MCPToolError.phoneOffline(phoneName) }
         // MCP-64: settle first, then the frame from after the call; the
         // answer carries the settle beside it.
         let settle = await settleOnly(id)
-        switch try await screenshot(id, ref: ref) {
+        switch try await screenshot(id, ref: ref, ocr: ocr, grid: grid) {
         case .image(let png, var answer):
             answer["settle"] = MCPActEnvelope.settle(settle)
             return .image(png, answer)
@@ -31,7 +33,8 @@ extension MCPToolHost {
         }
     }
 
-    func screenshot(_ id: Int, ref: String?) async throws -> MCPToolResult {
+    func screenshot(_ id: Int, ref: String?, ocr: Bool = false, grid: Bool = false)
+        async throws -> MCPToolResult {
         let window = try requireWindow(id)
         // MCP-61: an offline phone fails before its ref is judged.
         guard controller.link.isOnline else { throw MCPToolError.phoneOffline(phoneName) }
@@ -45,6 +48,7 @@ extension MCPToolHost {
         // a window's first frame can end its opening while the call waits.
         return try await Screenshot.result(id: id, state: { self.stateToken(for: window) },
                                            source: window, size: size, crop: crop,
+                                           ocr: ocr, grid: grid,
                                            online: controller.link.isOnline, phone: phoneName,
                                            noWindow: { self.noWindow(id) })
     }
@@ -196,7 +200,29 @@ extension StreamWindowController: ScreenshotSource {
     }
 }
 
-// MARK: - The answer (MCP-60…63)
+// MARK: - The answer (MCP-60…63, MCP-117)
+
+/// Everything the picture pipeline needs, handed to one detached task so the
+/// bitmap work stays off the main actor: the decoded frame, its crop in frame
+/// pixels, and the answer's own spaces (MCP-117).
+struct ScreenshotJob: Sendable {
+    let buffer: CVPixelBuffer
+    /// The display-pixel rect the picture covers (`crop`, else all of `size`).
+    let crop: [Int]?
+    /// That rect in the decoded frame's pixels.
+    let frameCrop: [Int]?
+    let size: (Int, Int)
+    let ocr: Bool
+    let grid: Bool
+}
+
+/// What the pipeline made: the PNG, whether the frame is one flat colour, and
+/// the recognized lines when `ocr` asked for them (MCP-62, MCP-117).
+struct ScreenshotRender: Sendable {
+    let png: Data?
+    let blank: Bool
+    let ocr: [MCPScreenshotOCR.Item]?
+}
 
 @MainActor
 enum Screenshot {
@@ -209,9 +235,10 @@ enum Screenshot {
     /// closed.
     static func result(id: Int, state: () -> String, source: ScreenshotSource,
                        size: (Int, Int), crop: [Int]?,
+                       ocr: Bool = false, grid: Bool = false,
                        online: Bool = true, phone: String? = nil,
                        noWindow: (() -> MCPToolError)? = nil,
-                       encode: @escaping @Sendable (CVPixelBuffer, [Int]?) -> Data? = { FrameGrab.png(from: $0, crop: $1) })
+                       render: @escaping @Sendable (ScreenshotJob) -> ScreenshotRender = Screenshot.render)
         async throws -> MCPToolResult {
         // MCP-61: an offline window can make no picture; say so before asking.
         guard online else { throw MCPToolError.phoneOffline(phone) }
@@ -220,10 +247,10 @@ enum Screenshot {
         let frameSize = (CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer))
         // MCP-63: the crop is in display pixels; the frame may be smaller.
         let frameCrop = crop.map { ScreenshotCrop.frameRect(crop: $0, size: size, frame: frameSize) }
-        let encoded = await Task.detached(priority: .userInitiated) { () -> (Data?, Bool) in
-            (encode(buffer, frameCrop), ScreenshotBlank.isBlank(buffer))
-        }.value
-        guard let png = encoded.0 else {
+        let job = ScreenshotJob(buffer: buffer, crop: crop, frameCrop: frameCrop,
+                                size: size, ocr: ocr, grid: grid)
+        let rendered = await Task.detached(priority: .userInitiated) { render(job) }.value
+        guard let png = rendered.png else {
             // A picture arrived; it is the encode that failed (MCP-61).
             throw MCPToolError.failed("Window \(id)'s picture arrived but could not be made into a PNG. Try again.",
                                       window: id)
@@ -244,9 +271,30 @@ enum Screenshot {
             "image": [image.0, image.1],
             "size": [size.0, size.1],
         ]
-        if encoded.1 { answer["blank"] = true }
+        if rendered.blank { answer["blank"] = true }
         if let crop { answer["crop"] = crop }
+        // MCP-117: present only when asked, empty when nothing was read.
+        if let ocr = rendered.ocr { answer["ocr"] = ocr.map(\.object) }
         return .image(png, answer)
+    }
+
+    /// The picture, then — in this order — OCR on the clean frame and the grid
+    /// over the returned picture, so grid lines never reach a recognized word
+    /// (MCP-117). OCR reads the cropped frame at its own resolution (the
+    /// phone's pixels, not the 1280 px PNG) for the most words.
+    nonisolated static func render(_ job: ScreenshotJob) -> ScreenshotRender {
+        var lines: [MCPScreenshotOCR.Item]?
+        if job.ocr,
+           let decoded = FrameGrab.image(from: job.buffer, crop: job.frameCrop, maxSide: Int.max) {
+            let domain = job.crop ?? [0, 0, job.size.0, job.size.1]
+            lines = MCPScreenshotOCR.items(in: decoded, domain: domain, size: job.size)
+        }
+        var picture = FrameGrab.image(from: job.buffer, crop: job.frameCrop)
+        if job.grid, let clean = picture {
+            picture = MCPScreenshotGrid.draw(on: clean, domain: job.crop, size: job.size) ?? clean
+        }
+        return ScreenshotRender(png: picture.flatMap { FrameGrab.png(from: $0) },
+                                blank: ScreenshotBlank.isBlank(job.buffer), ocr: lines)
     }
 
     /// The frame the call answers, or `no_frame`/`no_window` at its bound

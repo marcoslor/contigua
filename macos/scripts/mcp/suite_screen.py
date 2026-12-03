@@ -118,6 +118,21 @@ def suite(args):
         image = second.get("image") or [0, 0]
         report(max(image) <= 1280 and min(image) > 0,
                "MCP [MCP-60] the image's longest side is at most 1280 px (%sx%s)" % tuple(image))
+
+        # [MCP-117] ocr and grid are optional: without them the answer has no
+        # ocr key; with them ocr is a list (empty is a real answer) and the grid
+        # leaves the PNG's pixel dimensions alone.
+        plain = client.tool("screenshot", {"window": window}, timeout=30).get("structuredContent") or {}
+        report("ocr" not in plain,
+               "MCP [MCP-117] a screenshot without ocr answers no ocr key (%r)"
+               % (plain.get("ocr"),))
+        read = client.tool("screenshot", {"window": window, "ocr": True, "grid": True},
+                           timeout=30).get("structuredContent") or {}
+        report(isinstance(read.get("ocr"), list),
+               "MCP [MCP-117] ocr: true answers an ocr array (%r)" % (read.get("ocr"),))
+        report((read.get("image") or [0, 0]) == image,
+               "MCP [MCP-117] grid: true keeps the PNG's pixel size (%s, was %s)"
+               % (read.get("image"), image))
         rows = [w for w in client.text("list_windows").get("windows") or [] if w.get("id") == window]
         row = rows[0] if rows else {}
         report(row.get("size") == second.get("size") and "width" not in row,
