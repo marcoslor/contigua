@@ -193,6 +193,8 @@ class DeckForegroundService : Service() {
                 pushGates()
                 updateAdvertising()
                 updateOngoing()
+                // An open HomeScreen observes DeckState to flip its switch and card.
+                DeckState.notifyChanged()
             }
             else -> {
                 updateShizukuState()

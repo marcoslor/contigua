@@ -118,15 +118,23 @@ class OngoingNotificationServiceTest {
         service.updateOngoing()
         assertEquals(ctx.getString(R.string.notif_connections_off), text())
 
-        service.onStartCommand(
-            Intent(service, DeckForegroundService::class.java).setAction(DeckForegroundService.ACTION_ALLOW_CONNECTIONS),
-            0,
-            0,
-        )
+        var notified = 0
+        val listener = { notified++ }
+        DeckState.addListener(listener)
+        try {
+            service.onStartCommand(
+                Intent(service, DeckForegroundService::class.java).setAction(DeckForegroundService.ACTION_ALLOW_CONNECTIONS),
+                0,
+                0,
+            )
+        } finally {
+            DeckState.removeListener(listener)
+        }
 
         assertTrue(Prefs.isAllowConnections(ctx))
         assertEquals(ctx.getString(R.string.notif_listening), text())
         assertTrue("the off state's action is gone", ongoing().actions.orEmpty().isEmpty())
+        assertTrue("an open home must hear the gate change", notified >= 1)
     }
 
     /** A gate pushed from the home reaches the notification on the same turn. */
