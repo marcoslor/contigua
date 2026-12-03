@@ -228,4 +228,106 @@ class HomeScreenTest {
         compose.onNodeWithText("Get Shizuku").fetchSemanticsNode()
         compose.onNodeWithText("Open Shizuku").assertDoesNotExist()
     }
+
+    /** [PHONE-2] [PHONE-26] a registration that gave up says so, names the network and offers Try again. */
+    @Test
+    fun `an advertisement that gave up says not visible and offers try again`() {
+        val base = state(enabled = true)
+        val actions = mutableListOf<AttentionKind>()
+        val gaveUp = base.copy(
+            status = mapStatus(
+                StatusInput(
+                    enabled = true,
+                    shizukuRunning = true,
+                    shizukuGranted = true,
+                    port = 4711,
+                    connectedMac = null,
+                    notVisible = true,
+                ),
+            ),
+        )
+        compose.setContent {
+            ContiguaTheme(darkTheme = false, dynamicColor = false) {
+                HomeScreen(
+                    state = gaveUp,
+                    onToggleEnabled = {},
+                    onOpenBatterySettings = {},
+                    onToggleAllowConnections = {},
+                    onToggleAllowPairings = {},
+                    onStatusAction = { kind: AttentionKind -> actions += kind },
+                    onForget = { "" },
+                    onUndoForget = {},
+                    onForgetAll = {},
+                    onPairNew = {},
+                    relativeTime = { "5 minutes ago" },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Not visible to Macs").fetchSemanticsNode()
+        compose.onNodeWithText(
+            "Contigua couldn't announce this phone on Home Wi-Fi. Try again, or check that your Mac is on the same network.",
+        ).fetchSemanticsNode()
+        compose.onNodeWithText("Visible to Macs on Home Wi-Fi").assertDoesNotExist()
+        compose.onNodeWithText("Try again").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(listOf(AttentionKind.NOT_VISIBLE), actions)
+    }
+
+    private fun shootPendingQr(startedAtMs: Long, nowMs: Long, onCancel: () -> Unit = {}) {
+        compose.mainClock.autoAdvance = false
+        val qrState = state(enabled = true).copy(
+            pendingQr = PendingQrUi("Studio Mac", startedAtMs, 300_000L),
+        )
+        compose.setContent {
+            ContiguaTheme(darkTheme = false, dynamicColor = false) {
+                HomeScreen(
+                    state = qrState,
+                    onToggleEnabled = {},
+                    onOpenBatterySettings = {},
+                    onToggleAllowConnections = {},
+                    onToggleAllowPairings = {},
+                    onStatusAction = {},
+                    onForget = { "" },
+                    onUndoForget = {},
+                    onForgetAll = {},
+                    onPairNew = {},
+                    onCancelPendingQr = onCancel,
+                    clock = { nowMs },
+                    relativeTime = { "5 minutes ago" },
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+    }
+
+    /** [PAIR-9] [PAIR-17] a scanned QR stays on the home for its 5 minutes, with the time left and Cancel. */
+    @Test
+    fun `a scanned QR shows a waiting row with the time left and cancel`() {
+        var cancels = 0
+        val onCancel: () -> Unit = { cancels++ }
+        shootPendingQr(startedAtMs = 1_000_000L, nowMs = 1_000_000L + 13_000L, onCancel = onCancel)
+        compose.onNodeWithTag("pendingQr").fetchSemanticsNode()
+        compose.onNodeWithText("Waiting for Studio Mac to finish pairing…").fetchSemanticsNode()
+        compose.onNodeWithText("4:47 left").fetchSemanticsNode()
+        compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(1, cancels)
+    }
+
+    /** [PAIR-17] the row leaves once the five minutes are over. */
+    @Test
+    fun `an expired QR shows no waiting row`() {
+        shootPendingQr(startedAtMs = 1_000_000L, nowMs = 1_000_000L + 300_001L)
+        compose.onNodeWithTag("pendingQr").assertDoesNotExist()
+        compose.onNodeWithText("Waiting for Studio Mac to finish pairing…").assertDoesNotExist()
+    }
+
+    /** [PAIR-17] no scan, no row. */
+    @Test
+    fun `no scanned QR shows no waiting row`() {
+        shoot(state(enabled = true))
+        compose.onNodeWithTag("pendingQr").assertDoesNotExist()
+    }
 }

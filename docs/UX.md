@@ -218,7 +218,12 @@ Material 3, edge-to-edge, dynamic color, light/dark.
      Shizuku**. While
      a pairing prompt waits and this phone's notifications are off the card says
      **Notifications are off** · "Allow notifications so your Mac can ask to pair."
-     with **Allow** (the runtime permission). With the background switch off the
+     with **Allow** (the runtime permission). When the phone could not announce
+     itself on the network after its retries (PHONE-26) the card says **Not
+     visible to Macs** · "Contigua couldn't announce this phone on *Wi-Fi
+     name*. Try again, or check that your Mac is on the same network." with
+     **Try again**; it never claims "Visible to Macs" for an announcement that
+     failed. With the background switch off the
      card still says **Ready**, with
      "Stops when you close Contigua from recent apps." — information, not a
      warning, and no button.
@@ -242,7 +247,12 @@ Material 3, edge-to-edge, dynamic color, light/dark.
    - The card, every switch row and the "Paired Macs" title share one left
      edge; no extra indent on the list rows.
    - "Paired Macs" list (name, last connected, Forget via swipe or overflow).
-   - FAB or tonal button: **Pair new Mac** (QR scan).
+   - FAB or tonal button: **Pair new Mac** (QR scan). Backing out of the
+     scanner says nothing; a scanner that fails says "Couldn't scan the code.".
+     A scanned QR leaves a row under the card — "Waiting for *Mac name* to
+     finish pairing…", "*m:ss* left", a bar that empties over the 5 minutes and
+     **Cancel** — until the Mac pairs ("Paired with *Mac name*.") or the QR
+     expires.
    - The top bar's overflow (**More options**) holds **Export diagnostics**: a
      redacted text report (versions, health, counts and recent state
      transitions; never names, Wi-Fi names, codes, paths or keys) handed to
@@ -258,7 +268,11 @@ Material 3, edge-to-edge, dynamic color, light/dark.
    if the app is in the foreground, a floating Material card with the large code
    ("Check it matches your Mac.") — 16 dp from the sides and 16 dp above the
    navigation bar, rounded on all corners, not a bottom sheet under the gesture
-   handle.
+   handle. Under the hint an "Expires in *m:ss*" line in monospaced digits counts
+   down once a second; TalkBack reads the code digit by digit ("Pairing code 4 8
+   2 9 1 3") and announces it politely. With this phone's notifications off the
+   card adds "Notifications are off, so this request shows only while Contigua
+   is open."
    It disappears by itself when the Mac cancels or the request expires.
 4. **Phone-mode launcher** (runs on the virtual display, shown on the Mac): Material
    search bar + app grid, nothing else.

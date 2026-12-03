@@ -136,4 +136,34 @@ class StatusActionTest {
         assertEquals(Intent.ACTION_VIEW, started!!.action)
         assertTrue(started.dataString.orEmpty().contains(DeckViewModel.SHIZUKU_PACKAGE))
     }
+
+    /** [PHONE-26] Try again on "Not visible to Macs" asks the running service to register again. */
+    @Test
+    fun `try again on not visible re-advertises through the running service`() {
+        val vm = DeckViewModel(ctx)
+        DeckState.serviceRunning = true
+        try {
+            shadowOf(ctx).clearStartedServices()
+
+            vm.runStatusAction(AttentionKind.NOT_VISIBLE)
+
+            val started = shadowOf(ctx).nextStartedService
+            assertNotNull("the service must be asked to re-advertise", started)
+            assertEquals(DeckForegroundService.ACTION_READVERTISE, started!!.action)
+        } finally {
+            DeckState.serviceRunning = false
+        }
+    }
+
+    /** [PHONE-26] no running service, nothing to re-advertise and nothing started. */
+    @Test
+    fun `try again with no running service starts nothing`() {
+        val vm = DeckViewModel(ctx)
+        DeckState.serviceRunning = false
+        shadowOf(ctx).clearStartedServices()
+
+        vm.runStatusAction(AttentionKind.NOT_VISIBLE)
+
+        assertNull(shadowOf(ctx).nextStartedService)
+    }
 }

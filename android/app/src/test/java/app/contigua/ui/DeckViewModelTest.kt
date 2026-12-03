@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.contigua.app.DeckState
+import app.contigua.app.NsdState
 import app.contigua.app.Prefs
 import app.contigua.proto.Json
 import org.junit.After
@@ -56,6 +57,10 @@ class DeckViewModelTest {
         fakeShizuku(running = false, granted = false)
         DeckState.port = -1
         DeckState.notifyNoAccess = false
+        DeckState.advertising = NsdState.Idle
+        DeckState.lastPaired = null
+        DeckState.pending = null
+        Prefs.clearPendingQr(ctx)
         Prefs.setEnabled(ctx, false)
     }
 
@@ -138,6 +143,85 @@ class DeckViewModelTest {
         assertEquals(1, pushes.size)
         assertEquals(0, Json.asList(Json.parseObject(pushes.single())["clients"])!!.size)
     }
+
+    /** [PAIR-17] backing out of the scanner says nothing. */
+    @Test
+    fun `a cancelled scan posts no message`() {
+        val vm = DeckViewModel(ctx, Executor { }, { })
+
+        vm.onQrScanResult(QrScanResult.Cancelled)
+
+        assertNull(vm.snackbar.value)
+    }
+
+    /** [PAIR-17] a scanner that failed says so. */
+    @Test
+    fun `a failed scan says it could not scan`() {
+        val vm = DeckViewModel(ctx, Executor { }, { })
+
+        vm.onQrScanResult(QrScanResult.Failed)
+
+        assertEquals("Couldn't scan the code.", vm.snackbar.value)
+    }
+
+    /** [PAIR-17] a scanned QR shows the wait row at once, and Cancel drops it and its secret. */
+    @Test
+    fun `a scanned QR waits on the home until cancelled`() {
+        Prefs.clearPendingQr(ctx)
+        val pushes = mutableListOf<Runnable>()
+        val vm = DeckViewModel(ctx, Executor { pushes.add(it) }, { })
+
+        vm.onQrScanResult(QrScanResult.Scanned(qrLink))
+
+        val waiting = vm.state.value.pendingQr
+        assertEquals("Studio Mac", waiting?.macName)
+        assertEquals(Prefs.PENDING_QR_TTL_MS, waiting?.ttlMs)
+        assertEquals(1, pushes.size)
+
+        vm.cancelPendingQr()
+
+        assertNull(vm.state.value.pendingQr)
+        assertNull("the secret must leave the store", Prefs.pendingQr(ctx))
+        assertEquals("the shell must hear the secret is gone", 2, pushes.size)
+    }
+
+    /** [PAIR-17] a finished pairing says "Paired with <Mac>." once; an old one is never replayed. */
+    @Test
+    fun `a finished pairing is announced once and an older one is not replayed`() {
+        DeckState.lastPaired = DeckState.PairedEvent("old", "Old Mac", 1_000L)
+        val vm = DeckViewModel(ctx, Executor { }, { })
+        assertNull("an old pairing must not be replayed", vm.snackbar.value)
+
+        DeckState.lastPaired = DeckState.PairedEvent("1a2b3c4d", "Studio Mac", 2_000L)
+        vm.refresh()
+        assertEquals("Paired with Studio Mac.", vm.snackbar.value)
+
+        vm.consumeSnackbar()
+        vm.refresh()
+        assertNull("the same pairing is announced once", vm.snackbar.value)
+    }
+
+    /** [PHONE-1] [PHONE-26] the advertisement's GaveUp reaches the card. */
+    @Test
+    fun `an advertisement that gave up reaches the card`() {
+        DeckState.advertising = NsdState.GaveUp
+        val vm = DeckViewModel(ctx, Executor { }, { })
+        assertEquals(AttentionKind.NOT_VISIBLE, vm.state.value.status.attention)
+
+        DeckState.advertising = NsdState.Retrying(2)
+        vm.refresh()
+        assertEquals("retrying is not yet a failure", AttentionKind.NONE, vm.state.value.status.attention)
+    }
+
+    /** [PHONE-8] the prompt's deadline is 120 s after it arrived. */
+    @Test
+    fun `a pending prompt expires 120 seconds after it arrived`() {
+        DeckState.pending = DeckState.PendingPairing("req-1", "Studio Mac", "482913", receivedAtMs = 5_000L)
+        val vm = DeckViewModel(ctx, Executor { }, { })
+        assertEquals(125_000L, vm.state.value.pending?.expiresAtMs)
+    }
+
+    private val qrLink = "contigua://pair?c=1a2b3c4d&n=Studio%20Mac&f=" + "ab".repeat(32) + "&s=" + "cd".repeat(16)
 
     private fun identityOf(json: String): String = Json.str(Json.parseObject(json)["identityFp"]).orEmpty()
 

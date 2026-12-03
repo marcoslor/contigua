@@ -25,6 +25,8 @@ enum class AttentionKind {
     SHELL_NOT_ANSWERING,
     /** Issue #287: Shizuku runs as root and Contigua could not switch to the shell user. */
     SHIZUKU_ROOT_FAILED,
+    /** PHONE-26: every mDNS registration failed, so no Mac can find this phone. */
+    NOT_VISIBLE,
     RETRY,
 }
 
@@ -54,6 +56,8 @@ data class StatusInput(
     val shellNotAnswering: Boolean = false,
     /** Issue #287: root Shizuku's shell-user handoff failed (a root-drop token). */
     val shellRootFailed: Boolean = false,
+    /** PHONE-26: the advertisement gave up after its bounded retries. */
+    val notVisible: Boolean = false,
 )
 
 /**
@@ -83,6 +87,9 @@ fun mapStatus(input: StatusInput): DeckStatus = when {
     // card of the one serving right now.
     input.connectedMac != null -> DeckStatus(StatusState.CONNECTED, AttentionKind.NONE)
     input.versionSentence != null -> DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.VERSION)
+    // PHONE-26: "Visible to Macs" is a claim; a registration that gave up says
+    // so with Try again, and a connected Mac (above) does not need it.
+    input.notVisible -> DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.NOT_VISIBLE)
     !input.enabled -> DeckStatus(StatusState.READY, AttentionKind.NONE, untilTaskClosed = true)
     input.port > 0 -> DeckStatus(StatusState.READY, AttentionKind.NONE)
     else -> DeckStatus(StatusState.ERROR, AttentionKind.RETRY)
@@ -136,7 +143,19 @@ data class PairedMacUi(
     val connected: Boolean = false,
 )
 
-data class PendingPairingUi(val requestId: String, val macName: String, val code: String)
+data class PendingPairingUi(
+    val requestId: String,
+    val macName: String,
+    val code: String,
+    /** When the prompt stops being answerable (PHONE-8); null shows no countdown. */
+    val expiresAtMs: Long? = null,
+)
+
+/**
+ * A scanned QR still waiting for its Mac to finish pairing (PAIR-17): the home
+ * shows it as a row with the time left and Cancel until it lands or expires.
+ */
+data class PendingQrUi(val macName: String, val startedAtMs: Long, val ttlMs: Long)
 
 /**
  * The keep-running row's state: the stored pref together with the battery
@@ -168,6 +187,8 @@ data class DeckUiState(
     val windows: Int = 0,
     val paired: List<PairedMacUi> = emptyList(),
     val pending: PendingPairingUi? = null,
+    /** PAIR-17: a scanned QR waiting for its Mac; null when none or expired. */
+    val pendingQr: PendingQrUi? = null,
     /** R-8/D-4: the other app's update sentence while a version refusal stands. */
     val versionSentence: String? = null,
     val notificationsGranted: Boolean = false,

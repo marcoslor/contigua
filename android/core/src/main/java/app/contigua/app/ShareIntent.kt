@@ -67,6 +67,33 @@ object ShareIntent {
         else -> "Couldn't send to your Mac"
     }
     /**
+     * SHARE-15: the toast shown the moment an image share starts, or null. The
+     * activity finishes before the send ends, so an image the provider reports
+     * at [LARGE_IMAGE_BYTES] or more in all (or with no size) says it is on its
+     * way at once; a share already over the 50 MB limit says nothing here.
+     */
+    fun sendingToast(item: ShareItem<*>, sizes: List<Long?>): String? {
+        if (item !is ShareItem.Images<*> || sizes.isEmpty()) return null
+        if (sizes.any { (it ?: 0) > ShareSender.MAX_FILE_BYTES }) return null
+        val unknown = sizes.any { it == null }
+        val total = sizes.sumOf { it ?: 0L }
+        return if (unknown || total >= LARGE_IMAGE_BYTES) SENDING else null
+    }
+
+    /**
+     * SHARE-15: a share that did not reach the Mac also leaves a notification,
+     * because the toast is gone before anyone reads it; the next success
+     * cancels it.
+     */
+    fun notifiesFailure(status: Int): Boolean = status != ShareStatus.OK
+
+    const val SENDING = "Sending to your Mac…"
+    const val FAILED_TITLE = "Couldn't send to your Mac"
+
+    /** From this size up an image share says "Sending to your Mac…" at once. */
+    const val LARGE_IMAGE_BYTES = 1L * 1024 * 1024
+
+    /**
      * "Open on Mac" from the text-selection menu: EXTRA_PROCESS_TEXT, same rules
      * as shared text. Never return a result, so the source text is never changed.
      */
