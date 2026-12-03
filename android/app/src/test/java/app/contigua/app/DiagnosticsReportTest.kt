@@ -192,12 +192,35 @@ class DiagnosticsReportTest {
             "version_code: 149", "android: 15", "sdk: 35", "abi: arm64-v8a", "wire_protocol: 4",
             "shizuku: granted", "shell_binding: Failed(bind_failed/RemoteException)",
             "shell_failure: shell_no_su", "root_drop: failed", "service_running: true", "listening: true",
+            "listening_port=4711",
             "allow_connections: true", "allow_pairings: false", "keep_running: true", "battery_exempt: true",
             "notifications_permission: true", "notification_listener: false", "paired_macs: 2",
             "session_active: true", "open_windows: 3", "[transitions] 1 of max 200, 0 dropped",
             "+10ms shell NoBinder --Started--> NoBinder",
         )) {
             assertTrue("missing $line", text.lines().contains(line))
+        }
+    }
+
+    @Test
+    fun `the report names the listening port or none, and nothing else about the network`() {
+        // [PHONE-25] The port is the one fact Connect manually needs; it is a
+        // number, never an address, an SSID or a path.
+        val listening = DiagnosticsReport.render(
+            diagnosticsSnapshot(ui(), platform()), emptyList(), 200, 0, 0L,
+        )
+        val closed = DiagnosticsReport.render(
+            diagnosticsSnapshot(ui().copy(port = -1), platform()), emptyList(), 200, 0, 0L,
+        )
+        val openLine = listening.lines().first { it.startsWith("listening_port=") }
+        val closedLine = closed.lines().first { it.startsWith("listening_port=") }
+        assertEquals("listening_port=4711", openLine)
+        assertEquals("listening_port=none", closedLine)
+        for (line in listOf(openLine, closedLine)) {
+            assertFalse("the port line leaks the fixture address", line.contains(ip))
+            assertFalse("the port line leaks the fixture Wi-Fi name", line.contains(ssid))
+            assertFalse("the port line leaks a path", line.contains("/"))
+            assertEquals(line, DiagnosticsRedactor.redact(line))
         }
     }
 

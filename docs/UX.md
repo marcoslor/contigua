@@ -2,7 +2,8 @@
 
 Principle: **only what's necessary.** One primary action per screen, short copy, no
 settings the user doesn't need. Status is shown, not explained. macOS uses Liquid
-Glass materials throughout; Android uses Material 3 (dynamic color, light/dark).
+Glass materials throughout; Android uses Material 3 Expressive (dynamic color,
+light/dark, spring motion).
 Visual system: [DESIGN.md](DESIGN.md).
 
 ## Pairing model (both sides)
@@ -14,7 +15,7 @@ paired-clients list). Pairings are remembered; reconnection is automatic and sil
 |---|---|---|
 | **Automatic (default)** | Phone appears in "Nearby" via Bonjour → click **Pair** → the sheet shows a 6-digit code | Notification/sheet: "Pair with *Studio Mac*?" shows the same code · **Allow** / Deny |
 | **QR code** | "Pair with QR" shows a QR (`contigua://pair?c=<clientId>&n=<mac name>&f=<mac fingerprint>&s=<32-hex secret>`) | **Scan QR** → the app pins the Mac's fingerprint and the one-time secret with the server → done (scanning is the consent; no code, no Allow) |
-| **Manual** | "Connect manually…" → host + port fields → then the same comparison | same as Automatic |
+| **Manual** | "Connect manually…" → host + port, prefilled from the phone's last address when known, with one line saying where the phone's diagnostics show its port → then the same comparison | same as Automatic |
 
 Automatic flow detail (numeric comparison, nothing is typed): the Mac sheet reads **"Pair with *phone name*"**, the code in
 large monospaced digits grouped "123 456", and the line **"Tap Allow on your phone if it shows the same code."** with **Cancel**.
@@ -193,7 +194,7 @@ without a connection. Errors are one line, inline, never modal.
 
 ## Android app
 
-Material 3, edge-to-edge, dynamic color, light/dark.
+Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
 
 1. **Onboarding** (first run, pager with a progress indicator, each step auto-advances
    when its condition becomes true):
@@ -281,8 +282,6 @@ Material 3, edge-to-edge, dynamic color, light/dark.
    card adds "Notifications are off, so this request shows only while Contigua
    is open."
    It disappears by itself when the Mac cancels or the request expires.
-4. **Phone-mode launcher** (runs on the virtual display, shown on the Mac): Material
-   search bar + app grid, nothing else.
 
 ## Mac windows
 

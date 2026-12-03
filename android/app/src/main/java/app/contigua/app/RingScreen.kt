@@ -71,9 +71,12 @@ fun RingScreen(macName: String?, onStop: () -> Unit) {
             Box(modifier = Modifier.heightIn(min = 32.dp))
             Button(
                 onClick = onStop,
+                // Round at rest, squarer under the finger (Material 3
+                // Expressive's press morph, sized for the 64 dp button).
+                shapes = ButtonDefaults.shapesFor(StopButtonHeight),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 64.dp),
+                    .heightIn(min = StopButtonHeight),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = buttonContainer,
                     contentColor = buttonContent,
@@ -87,3 +90,6 @@ fun RingScreen(macName: String?, onStop: () -> Unit) {
         }
     }
 }
+
+/** PHONE-14: the Stop button is at least 64 dp tall. */
+private val StopButtonHeight = 64.dp

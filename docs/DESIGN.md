@@ -26,7 +26,6 @@ not invent styling. No hard-coded colors except where a hex is given below.
 - Default: `.smooth(duration: 0.3)`. Appear/expand: `.spring(response: 0.32, dampingFraction: 0.86)`. Dismiss: `.easeIn(duration: 0.15)`.
 - List rows insert/remove: `.transition(.opacity.combined(with: .move(edge: .top)))`.
 - Status text changes: `.contentTransition(.numericText())` for numbers, `.contentTransition(.opacity)` for labels.
-- Wrong-code shake: `keyframeAnimator` on x-offset `[0, -10, 10, -8, 8, -4, 4, 0]`, total 0.4 s, plus `NSHapticFeedbackManager.defaultPerformer.perform(.generic, …)`.
 - Reduce Motion (`Motion.reduce`/`Motion.animation`/`Motion.duration` in `macos/Sources/Contigua/Motion.swift`): every transition, scroll and menu-bar card fade draws its end state at once, moves become opacity-only, and the card's 0.12 s open/close is 0 s (panel.md PANEL-4). A Deck banner that appears is also spoken once, with its detail, throttled to one announcement per distinct text in 2 s (`BannerAnnouncer`).
 - Pulses: the status item's two-frame `apps.iphone` pulse **stays** while reconnecting, because it is the icon's only way to say so (panel.md PANEL-1/PANEL-25). The Deck chip's reconnect `symbolEffect(.pulse)` and the pairing sheets' success `bounce` are decoration and stop under Reduce Motion; the orange dot and the green checkmark still appear.
 
@@ -214,9 +213,11 @@ using the phone with fingers.
   fallback for a Mac without trackpad touches, as the magnify/rotate emulation.
 
 ### Settings
-- `Settings { TabView { Tab("General", systemImage: "gearshape") {…}; Tab("Devices", systemImage: "iphone.gen3") {…} } }`, frame width 480. `Form` + `.formStyle(.grouped)`.
-- General: `Toggle` "Launch at login", `Toggle` "Show in menu bar", `Picker` "Default window density" (`.menu`).
-- Devices: rows `LabeledContent` (name; model + "Last seen *relative*" `.secondary`; state text) with **Use** `.glass` (non-active phones) and **Forget** `.glass` `role: .destructive` → `confirmationDialog`; **Add phone…** `.glass` below the list.
+- The one Settings window (SET-WIN-07): 720×560 pt, a 240 pt source list and a 480 pt detail, placed and remembered as SET-WIN-09 says. The source list's first group is **Phones** — one row per remembered phone with its name, state and the in-use mark, then **Add Phone…** — and its second is **This Mac** with **General**, **Input** and **Automation**. There are no tabs: choosing a row shows that page in the detail and names the window. `Form` + `.formStyle(.grouped)` in the detail.
+- General: **Launch at login**, **Show in menu bar**, **Share clipboard with your phone** with its off/on sentence, **Show phone apps in the Dock**, **Default window density**, any app overrides, **Reveal controls after**, and last the section for what this copy can do (SET-WIN-10): the restricted features as dimmed switches with their reasons, the signature's Local Network sentence with the one signing-guide link, and, while CoreSpotlight refuses this launch's index, the **Spotlight for phone apps** Unavailable row with the single-copy fix.
+- Input: **Secondary click (two-finger click)** with the chosen option's explanation, and **Hover over Android apps** with its own line.
+- Automation: **Allow AI agents to control your phone** and its one explanation; while on, **Agents connected** with **Disconnect agent**, the one setup line to paste into an AI agent app with **Copy**, and the tool-call logging sentence (SET-WIN-12, MCP-15).
+- A phone's page (SET-DEV-06): header (icon, name, state, **Use This Phone** / **Pair Again…**), then the plain sections Phone, Notifications, Applications, Screen and Forget, with **Forget This Phone…** alone at the end in red.
 
 - **The bar's geometry (BarGeometry).** 14 pt traffic lights, 7 pt in from
   the left, the top and the bottom, in a 28 pt bar; the 28 pt Live Text button
@@ -241,14 +242,15 @@ using the phone with fingers.
 - The Deck's status pill opens the same view in a `.popover` (one component, one copy, no footer, no gear).
 - Nothing is modal: pairing failures are inline in the code sheet.
 
-## 2. Android (Compose + Material 3, minSdk 34)
+## 2. Android (Compose + Material 3 Expressive, minSdk 34)
 
 ### Theme
-- `ContiguaTheme`: `dynamicLight/DarkColorScheme(context)` (every supported release has dynamic color), dark from `isSystemInDarkTheme()`.
+- `ContiguaTheme` is a `MaterialExpressiveTheme` (Compose BOM 2026.11.01, `material3` 1.5.0): `dynamicLight/DarkColorScheme(context)` (every supported release has dynamic color), dark from `isSystemInDarkTheme()`, `motionScheme = MotionScheme.expressive()` (Motion below). Colour, shapes and type are passed explicitly, so the expressive theme changes motion only.
 - Fallback schemes: generate with Material Theme Builder from **seed `#5B6CF0`** (scheme "Tonal Spot"), paste all roles into `ui/theme/Color.kt`. No other hex in code.
 - Typography: default `Typography()`; used styles: `headlineMedium` (onboarding titles), `titleLarge` (status card title), `titleMedium` (list headers), `bodyLarge`/`bodyMedium`, `labelLarge` (buttons), `labelSmall` (grid labels).
 - Pairing code: `displayLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = 6.sp, fontFeatureSettings = "tnum")`, formatted "482 913", color `primary`.
 - Shapes: default `Shapes()` (4/8/12/16/28). Status card `extraLarge`, list group `large`; grid app icons are drawn as the system provides them (already masked), no extra clip.
+- Buttons: every `Button`, `FilledTonalButton`, `OutlinedButton` and `TextButton` passes `shapes = ButtonDefaults.shapes()` — round at rest, morphing to a small-corner shape while pressed (the expressive press feedback; no other state is drawn by shape) — and so takes the expressive small-button padding (16 dp at the sides). `OutlinedButton` uses material3 1.5.0's own colours (`outlineVariant` border, `onSurfaceVariant` label). The Ring face's Stop uses `ButtonDefaults.shapesFor(64.dp)`.
 - Icons: Material Symbols Rounded exported as vector drawables in `res/drawable/ic_*.xml` (no icons-extended dependency).
 
 ### Layout & insets
@@ -256,15 +258,15 @@ using the phone with fingers.
 - Horizontal margins 16.dp (compact), 24.dp (≥600dp). Vertical rhythm 8/16/24.dp.
 
 ### Motion
-- Easing: emphasized decelerate `CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)` (enter), emphasized accelerate `CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)` (exit), standard `CubicBezierEasing(0.2f, 0f, 0f, 1f)`.
-- Durations: enter 400 ms, exit 200 ms, small state changes (card content) 300 ms via `AnimatedContent` (`fadeIn + slideInVertically { it / 4 }` togetherWith `fadeOut`), pager auto-advance `animateScrollToPage` with `tween(500, easing = emphasized)`.
-- Respect `Settings.Global.ANIMATOR_DURATION_SCALE` (Compose does by default).
+- Springs, not curves: `MotionScheme.expressive()` (`ui/theme/Motion.kt`), read through `MaterialTheme.motionScheme`; no screen keeps an easing or a duration of its own. Spatial specs move or grow things (default: damping 0.8, stiffness 380; slow: 0.8, 200 — a slight settle), effects specs fade (default: damping 1, stiffness 1600; fast: 1, 3800 — no bounce).
+- Status card content: `AnimatedContent` with `fadeIn(defaultEffectsSpec) + slideInVertically(defaultSpatialSpec) { it / 4 }` togetherWith `fadeOut(fastEffectsSpec)`. Onboarding: the progress bar grows on `defaultSpatialSpec`, the pager advances with `animateScrollToPage(…, slowSpatialSpec)`.
+- `Settings.Global.ANIMATOR_DURATION_SCALE` is respected through Compose's `MotionDurationScale`: at 0 ("Remove animations") a spring lands on its end value at once and the indeterminate indicator holds still.
 
 ### Onboarding
 - `Scaffold` without top bar; top: `LinearProgressIndicator(progress = { (page + 1) / 4f }, Modifier.fillMaxWidth())` with `animateFloatAsState`. `HorizontalPager(state, userScrollEnabled = false)`; each page: Column, 24.dp padding, illustration/icon 96.dp at top, `headlineMedium` title, one `bodyLarge` line, actions pinned bottom (`Button` full width primary, `OutlinedButton` secondary).
 - Steps 2 and 3 end with one `TextButton` **Skip for now** under the primary action: it finishes onboarding and lands on Home, where the status card names anything still missing (PHONE-11). Welcome and the pair page have no skip; Welcome's own **Get started** is the way on.
 - Shizuku page: one `ListItem` in an `OutlinedCard` with leading status icon + `supportingContent` state; button changes per state (**Get Shizuku** / **Open Shizuku** / **Allow**); "How to start it" = 3 numbered `bodyMedium` lines. Ready = `ic_check_circle` tinted `primary`.
-- Pair page: `OutlinedButton` **Scan QR code** with `ic_qr_code_scanner`; `CircularProgressIndicator` 24.dp + "Waiting for your Mac…" `bodyMedium onSurfaceVariant`.
+- Pair page: `OutlinedButton` **Scan QR code** with `ic_qr_code_scanner`; indeterminate `CircularWavyProgressIndicator` 32.dp (default colours and wave) + "Waiting for your Mac…" `bodyMedium onSurfaceVariant`. The step bar at the top stays a flat `LinearProgressIndicator`: a page count is not a wait.
 
 ### Home
 - `LargeTopAppBar(title = "Contigua")` + `exitUntilCollapsedScrollBehavior`; the top bar's overflow (`ic_more_vert`, "More options") holds one `DropdownMenuItem`, "Export diagnostics" (PHONE-25).
@@ -291,10 +293,6 @@ using the phone with fingers.
 ### Scanned QR row (Home)
 - Under the status card while a scanned QR waits (5 minutes): `OutlinedCard` (`shapes.large`) with "Waiting for *Mac name* to finish pairing…" `bodyLarge`, "*m:ss* left" `bodyMedium` monospaced `onSurfaceVariant`, a trailing `TextButton("Cancel")` and a determinate `LinearProgressIndicator` that empties as the time runs out (PAIR-17).
 
-### Phone-mode launcher (virtual display)
-- Same theme. `Scaffold` → `DockedSearchBar` at top (16.dp margin, full width, `inputField` with leading `ic_search`, placeholder "Search apps"), autofocus.
-- `LazyVerticalGrid(GridCells.Adaptive(minSize = 88.dp), contentPadding = 16.dp, spacing 8.dp)`; cell: app icon 56.dp, `labelSmall` 1 line ellipsis, spacing 6.dp; focused/hovered cell background `secondaryContainer` in `RoundedCornerShape(16.dp)`. Nothing else on screen.
-
 ## 3. App icon brief
 
 **Mac (macOS 26 layered icon, Icon Composer, 1024×1024 canvas, system rounded-rect mask).** Background layer: linear gradient top-left → bottom-right using the brand light stops (`#6A7BFF` → `#9B6BFF` → `#3FD0E0`). Middle layer ("window"): a white rounded rectangle 600×440 at (212, 300), radius 56, 22 % white fill with a 6 pt white 60 % stroke and three 28 pt dots (white 70 %) at top-left — a Mac window. Foreground layer ("phone"): a solid white rounded rectangle 260×470 at (470, 330), radius 64, rotated −8° about its center, overlapping the window's right edge, with a 2×3 grid of 56×56 radius-14 squares in `#6A7BFF` at 85 % (apps) and a 90×10 capsule speaker at top. Enable Liquid Glass on the foreground layer (specular + shadow on, translucency 20 %); dark and tinted variants derive automatically — the phone stays white, the gradient drops to the dark stops.
@@ -314,10 +312,9 @@ the groups ·
 grid ≤ 56 pt icons (generated initial tile when the phone has none), one-line labels, equal 20 pt side insets, the scroll bar never over a tile · at most one cell highlighted in accent tint · offline/reconnecting: dimmed grid + chip, banner only when action is needed · one cell per launch target: a package with two launcher activities is two cells, each keyed by its activity, and a cell with no label falls back to the package's last part (a repeated key draws nothing).
 **Mac — Banner:** one line, one trailing button at most, never a reason code.
 **Mac — App window:** three styles (View ▸ Window Style, ⌥⌘F cycles them; remembered per app package; no stored choice, or one this build does not know, = Framed): **Framed** (default) = the stream inside a 38/5 pt frame (a 21 pt window radius, a 12 pt picture radius, a 0.5 pt hairline, a 1 pt rim, a 10 pt top highlight, the system material, the app's name and the phone's in the system label colour, our traffic lights and controls); **Compact** = a standard window: the stream under AppKit's own opaque title bar, the system's title "<App> (<phone>)" (the phone's name alone in the Phone Mirror) and lights, our controls in its trailing accessory (Phone Mirror: Back · Home · Recents and Live Text); **Immersive** = the stream alone, the lights and controls in a clear-glass pill that fades in after a rest in the top-left hot zone; switching grows or shrinks the window by the difference, the stream keeps its place; full screen looks the same in every style — the stream fills the screen and the window's own native title bar comes down with the menu bar; · the **disconnection overlay** above over the whole window while the picture is stalled or the link is down.
-**Mac — Settings:** exactly two tabs (General, Devices) · General has exactly 3 controls · Forget is red.
+**Mac — Settings:** one source list (Phones first, then General · Input · Automation; no tabs) · the chosen page is the detail · General ends with what this copy can do · Forget is red and last.
 **Mac — Menu bar:** status line first · items in the order listed · icon changes with connection state.
 **Android — Onboarding:** progress bar at top advances per step · no swipe between pages · one primary button per page · Shizuku row shows current state text + matching button · Scan QR is outlined.
 **Android — Home:** large title collapses on scroll · status card color matches the table for each state · "Keep Contigua running", "Allow connections" and "Allow new pairings" switches · Paired Macs rows with last connected · a top-bar overflow with "Export diagnostics" · extended FAB "Pair new Mac" · content not under status/nav bars.
 **Android — Pairing prompt:** heads-up notification with code + Allow/Deny · in-app dialog code in large monospace, grouped 3+3.
-**Android — Phone launcher:** only a docked search bar and the icon grid; columns increase on wider displays.
 **Copy (all):** sentence case · no "virtual display/stream/HMAC/port" outside Connect manually · max one helper line per element.

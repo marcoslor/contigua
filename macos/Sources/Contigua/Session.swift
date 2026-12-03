@@ -1468,6 +1468,10 @@ final class Session {
         return reader.current()
     }
 
+    /// How many transport paths this session holds right now (SET-WIN-11):
+    /// a count only, safe to read off the session queue (PathLayer locks).
+    var livePathCount: Int { pathLayer.pathCount }
+
     // MARK: Receive dispatch
 
     private func handleFrame(_ frame: Frame, path: String? = nil) {

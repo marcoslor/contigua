@@ -241,6 +241,68 @@ final class HonestSettingsTests: XCTestCase {
                        "A two-finger click presses and holds at the pointer, so the app's context menu opens as a right-click does. A drag while it is held moves the touch.")
     }
 
+    /// [SET-WIN-10] [SPOT-2] When CoreSpotlight refuses this launch's index,
+    /// Settings ▸ General says so in the same section as the other restricted
+    /// capabilities, with the one single-copy fix; a healthy index draws no row.
+    func testTheSpotlightUnavailableRowIsHonest() throws {
+        let guidance = SpotlightIndexer.unavailableGuidance
+        XCTAssertTrue(guidance.contains("remove the other copies of Contigua.app"), guidance)
+        XCTAssertFalse(guidance.lowercased().contains("restart"),
+                       "removing a copy is the fix, not restarting")
+        XCTAssertEqual(SpotlightIndexState.unavailable(announced: true).settingsGuidance, guidance)
+        XCTAssertEqual(SpotlightIndexState.unavailable(announced: false).settingsGuidance, guidance)
+        XCTAssertNil(SpotlightIndexState.idle.settingsGuidance)
+        XCTAssertNil(SpotlightIndexState.verified(found: 2).settingsGuidance)
+
+        let settings = try source("SettingsViews.swift")
+        XCTAssertTrue(settings.contains("controller.spotlight.state.settingsGuidance"),
+                      "the section shows the index's own health")
+        XCTAssertTrue(settings.contains("LabeledContent(\"Spotlight for phone apps\""),
+                      "the row names the capability")
+        let spotlight = try source("Spotlight.swift")
+        XCTAssertTrue(spotlight.contains("SpotlightIndexer.unavailableGuidance"),
+                      "the one sentence is shared by the log and the row")
+    }
+
+    /// [SET-WIN-12] [MCP-15] Settings ▸ Automation uses plain words, shows a
+    /// start failure as one sentence (never the system error, which can carry
+    /// a path), and the Copy button says "Copied" for two seconds.
+    func testAutomationSettingsSpeakPlainlyAndResetCopied() throws {
+        let view = try source("SettingsViews.swift")
+        XCTAssertTrue(view.contains("LabeledContent(\"Agents connected\")"))
+        XCTAssertFalse(view.contains("LabeledContent(\"Clients\")"),
+                       "no infrastructure word for the people reading it")
+        XCTAssertTrue(view.contains("Section(\"Connect an AI agent\")"))
+        XCTAssertFalse(view.contains("MCP client configuration"))
+        XCTAssertTrue(view.contains("AutomationCopy.label(copied: copied)"))
+        XCTAssertTrue(view.contains("AutomationCopy.resetDelay)"),
+                      "the copied label resets after the model's own delay")
+        XCTAssertTrue(view.contains("AccessibilityNotification.Announcement(AutomationCopy.announcement).post()"),
+                      "VoiceOver hears the copy once")
+        XCTAssertTrue(view.contains("if controller.mcp.enabled, let error = controller.mcp.lastError"),
+                      "a failure left over from when it was off stays hidden")
+
+        for failure in AutomationFailure.allCases {
+            XCTAssertFalse(failure.message.isEmpty, "\(failure)")
+            XCTAssertFalse(failure.message.contains("/"), "\(failure): no path")
+            XCTAssertFalse(failure.message.contains("Application Support"), "\(failure): no folder name")
+            XCTAssertFalse(failure.message.lowercased().contains("restart"), "\(failure)")
+        }
+        XCTAssertEqual(AutomationFailure.from(MCPServerError.pathTooLong("/tmp/x.sock")), .socketPathTooLong)
+        XCTAssertEqual(AutomationFailure.from(MCPServerError.socket("bind /tmp/x.sock: 1")), .listener)
+        XCTAssertEqual(AutomationFailure.from(CocoaError(.fileNoSuchFile)), .listener)
+
+        let automation = try source("MCPAutomation.swift")
+        XCTAssertFalse(automation.contains("error.localizedDescription"),
+                       "the system error's text never reaches the page or a log")
+        XCTAssertTrue(automation.contains("reason=\\(failure.rawValue"),
+                      "the log carries a closed reason token")
+
+        XCTAssertEqual(AutomationCopy.label(copied: true), "Copied")
+        XCTAssertEqual(AutomationCopy.label(copied: false), "Copy")
+        XCTAssertEqual(AutomationCopy.resetDelay, .seconds(2))
+    }
+
     /// Error copy may say "restart" only where a restart changes the state.
     /// [FILES-4] None does today: a refused add or remove suggests the switch
     /// off and on again, and no Finder-files copy mentions a restart.

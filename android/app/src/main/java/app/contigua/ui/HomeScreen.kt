@@ -2,7 +2,6 @@ package app.contigua.ui
 
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -71,9 +71,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.contigua.R
 import app.contigua.app.PairingCountdown
-import app.contigua.ui.theme.EmphasizedDecelerate
-import app.contigua.ui.theme.ExitDurationMs
-import app.contigua.ui.theme.SmallChangeDurationMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -212,7 +209,7 @@ fun HomeScreen(
                 // The other end of the trust: one action for every Mac at once,
                 // with a fresh identity so the old pins can never match again.
                 if (state.paired.isNotEmpty()) {
-                    TextButton(onClick = { forgetAllOpen = true }) {
+                    TextButton(onClick = { forgetAllOpen = true }, shapes = ButtonDefaults.shapes()) {
                         Text(stringResource(R.string.home_forget_all))
                     }
                 }
@@ -228,12 +225,13 @@ fun HomeScreen(
                                 forgetAllOpen = false
                                 onForgetAll()
                             },
+                            shapes = ButtonDefaults.shapes(),
                         ) {
                             Text(stringResource(R.string.home_forget_all_confirm))
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { forgetAllOpen = false }) {
+                        TextButton(onClick = { forgetAllOpen = false }, shapes = ButtonDefaults.shapes()) {
                             Text(stringResource(R.string.cancel))
                         }
                     },
@@ -304,6 +302,7 @@ private fun KeepRunningRow(
                 if (state == KeepRunningState.ON_RESTRICTED) {
                     TextButton(
                         onClick = onOpenBattery,
+                        shapes = ButtonDefaults.shapes(),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                     ) {
                         Text(stringResource(R.string.action_open_battery_settings))
@@ -375,14 +374,15 @@ private fun StatusCard(
                     modifier = Modifier.size(40.dp),
                 )
                 Spacer(Modifier.width(16.dp))
+                // Expressive springs (docs/DESIGN.md §2 Motion): the new line
+                // fades and rises in, the old one fades out quickly.
+                val motion = MaterialTheme.motionScheme
                 AnimatedContent(
                     targetState = title to subtitle,
                     transitionSpec = {
-                        (fadeIn(tween(SmallChangeDurationMs)) +
-                            slideInVertically(
-                                animationSpec = tween(SmallChangeDurationMs, easing = EmphasizedDecelerate),
-                            ) { it / 4 }) togetherWith
-                            fadeOut(tween(ExitDurationMs))
+                        (fadeIn(motion.defaultEffectsSpec()) +
+                            slideInVertically(motion.defaultSpatialSpec()) { it / 4 }) togetherWith
+                            fadeOut(motion.fastEffectsSpec())
                     },
                     label = "statusCard",
                     modifier = Modifier.weight(1f),
@@ -395,7 +395,7 @@ private fun StatusCard(
             }
             if (actionLabel != 0) {
                 Spacer(Modifier.height(16.dp))
-                FilledTonalButton(onClick = { onAction(status.attention) }) {
+                FilledTonalButton(onClick = { onAction(status.attention) }, shapes = ButtonDefaults.shapes()) {
                     Text(stringResource(actionLabel))
                 }
             }
@@ -678,7 +678,7 @@ private fun PendingQrRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton(onClick = onCancel) {
+                TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) {
                     Text(stringResource(R.string.cancel))
                 }
             }

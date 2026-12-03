@@ -252,6 +252,11 @@ struct ManualSheet: View {
                 TextField("Port", text: $port, prompt: Text("47000")).monospacedDigit()
             }
             .formStyle(.columns)
+            Text("Not sure of the port? On the phone, choose More options › Export diagnostics and read listening_port.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button("Cancel") { controller.sheet = nil }
                     .buttonStyle(.glass)
@@ -266,5 +271,12 @@ struct ManualSheet: View {
         }
         .padding(32)
         .frame(width: 400)
+        .onAppear {
+            // The last successful address is the one fact a person usually
+            // lacks; the fields stay theirs to change (PAIR-37).
+            guard host.isEmpty, port.isEmpty, let seed = controller.manualConnectSeed else { return }
+            host = seed.host
+            port = String(seed.port)
+        }
     }
 }

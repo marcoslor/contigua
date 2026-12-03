@@ -227,6 +227,67 @@ public struct MacDiagnosticsSnapshot: Equatable, Sendable {
     }
 }
 
+/// The front window's numbers, for the report's `[link]` line (SET-WIN-11).
+/// Every field is a count, a timing or a rate: no field can hold an address, a
+/// phone or Mac name, an SSID or a path.
+public struct LinkDiagnostics: Equatable, Sendable {
+    public var paths: Int
+    public var rttMs: Int?
+    public var rttvarMs: Int?
+    public var e2eP95Ms: Double?
+    public var rxFps: Double?
+    public var kbps: Double?
+    public var targetKbps: Double?
+    public var freezeCount: Int
+    public var dropEpisodes: Int
+
+    public init(
+        paths: Int,
+        rttMs: Int?,
+        rttvarMs: Int?,
+        e2eP95Ms: Double?,
+        rxFps: Double?,
+        kbps: Double?,
+        targetKbps: Double?,
+        freezeCount: Int,
+        dropEpisodes: Int
+    ) {
+        self.paths = paths
+        self.rttMs = rttMs
+        self.rttvarMs = rttvarMs
+        self.e2eP95Ms = e2eP95Ms
+        self.rxFps = rxFps
+        self.kbps = kbps
+        self.targetKbps = targetKbps
+        self.freezeCount = freezeCount
+        self.dropEpisodes = dropEpisodes
+    }
+
+    /// One line, every value a number: `-` for one that has not arrived, as
+    /// the 5 s stats line spells it.
+    public var line: String {
+        "[link] paths=\(paths)"
+            + " rtt_ms=\(rttMs.map(String.init) ?? "-")"
+            + " rttvar_ms=\(rttvarMs.map(String.init) ?? "-")"
+            + " e2e_p95_ms=\(Self.one(e2eP95Ms))"
+            + " rx_fps=\(Self.one(rxFps))"
+            + " kbps=\(Self.whole(kbps))"
+            + " target_kbps=\(Self.whole(targetKbps))"
+            + " freeze_n=\(freezeCount)"
+            + " drop_ep=\(dropEpisodes)"
+    }
+
+    private static func one(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "-" }
+        return String(format: "%.1f", value)
+    }
+
+    private static func whole(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "-" }
+        return String(Int(value.rounded()))
+    }
+}
+
 /// The os_log slice's outcome: its lines, or why there are none.
 public enum DiagnosticsLogSlice: Equatable, Sendable {
     /// One line per entry: seconds before the report, category, level, message.
@@ -263,8 +324,9 @@ public enum DiagnosticsReport {
             + DiagnosticsRedactor.redact(message)
     }
 
-    public static func render(snapshot s: MacDiagnosticsSnapshot, ring: DiagnosticsRingBuffer,
-                       log: DiagnosticsLogSlice, at date: Date) -> String {
+    public static func render(snapshot s: MacDiagnosticsSnapshot, link: LinkDiagnostics? = nil,
+                              ring: DiagnosticsRingBuffer, log: DiagnosticsLogSlice,
+                              at date: Date) -> String {
         func t(_ value: String) -> String { DiagnosticsToken.clean(value) }
         func flag(_ on: Bool) -> String { on ? "true" : "false" }
         var lines = [
@@ -308,6 +370,8 @@ public enum DiagnosticsReport {
             lines.append("[os_log]")
             lines.append("os_log: unavailable (\(code))")
         }
+        lines.append("")
+        lines.append(link?.line ?? "[link] no_window")
         lines.append("")
         return lines.joined(separator: "\n")
     }

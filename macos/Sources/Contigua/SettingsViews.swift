@@ -2,6 +2,7 @@
 // pages it hosts: General, Input and Automation. The phones live in the
 // sidebar, so there is no Devices tab any more.
 
+import Accessibility
 import AppKit
 import ContiguaCore
 import ServiceManagement
@@ -175,8 +176,8 @@ enum SettingsLayout {
 }
 
 /// Settings › Automation: the automation server's gate (docs/design/mcp.md).
-/// Off by default; while it is on, Settings shows the client snippet and how
-/// many agents are connected.
+/// Off by default; while it is on, Settings shows the one setup line an AI
+/// agent app needs and how many agents are connected (SET-WIN-12).
 struct AutomationSettings: View {
     @Environment(ConnectionController.self) private var controller
     @State private var copied = false
@@ -188,39 +189,49 @@ struct AutomationSettings: View {
                     get: { controller.mcp.enabled },
                     set: { controller.mcp.setEnabled($0) },
                 ))
-                Text("A local MCP server lets an AI agent on this Mac see Phone Mirrors, tap, type, swipe, open apps and send links or files. It listens only on a private local socket, never on the network. Everything is off while this is off.")
+                Text("A local automation server lets an AI agent on this Mac see Phone Mirrors, tap, type, swipe, open apps and send links or files. It listens only on a private local socket, never on the network. Everything is off while this is off.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             if controller.mcp.enabled {
                 Section("Connected agents") {
-                    LabeledContent("Clients") {
+                    LabeledContent("Agents connected") {
                         Text("\(controller.mcp.clientCount)")
                     }
                     Button("Disconnect agent") { controller.mcp.disconnectAgents() }
                         .disabled(controller.mcp.clientCount == 0)
                 }
-                Section("MCP client configuration") {
+                Section("Connect an AI agent") {
+                    Text("Paste this into your AI agent app's settings:")
+                        .font(.subheadline).foregroundStyle(.secondary)
                     Text(controller.mcp.configSnippet)
                         .font(.system(.caption, design: .monospaced))
                         .textSelection(.enabled)
-                    Button(copied ? "Copied" : "Copy") {
+                    Button(AutomationCopy.label(copied: copied)) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(controller.mcp.configSnippet, forType: .string)
                         copied = true
+                        AccessibilityNotification.Announcement(AutomationCopy.announcement).post()
                     }
+                    .accessibilityLabel(copied ? AutomationCopy.copiedLabel : "Copy automation setup")
                 }
                 Section {
                     Text("Every tool call is logged by name and duration only, never its arguments, text, links, file names or pixels.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
-            if let error = controller.mcp.lastError {
+            if controller.mcp.enabled, let error = controller.mcp.lastError {
                 Section {
                     Text(error).font(.subheadline).foregroundStyle(.red)
                 }
             }
         }
         .formStyle(.grouped)
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: AutomationCopy.resetDelay)
+            guard !Task.isCancelled else { return }
+            copied = false
+        }
     }
 }
 
@@ -297,11 +308,21 @@ struct GeneralSettings: View {
 /// restricted. Compact on purpose: General must fit 560 pt (SET-WIN-07).
 struct SigningRestrictionsSection: View {
     let capabilities: SigningFeatureCapabilities
+    @Environment(ConnectionController.self) private var controller
 
     var body: some View {
         Section {
             ForEach(SigningFeatureCapabilities.switchable, id: \.self) { feature in
                 RestrictedFeatureRow(feature: feature, availability: capabilities.availability(of: feature))
+            }
+            if let guidance = controller.spotlight.state.settingsGuidance {
+                VStack(alignment: .leading, spacing: 2) {
+                    LabeledContent("Spotlight for phone apps", value: "Unavailable")
+                    Text(guidance)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         } footer: {
             Text(capabilities.showsGuide ? BundleSigning.withGuide(capabilities.summary)

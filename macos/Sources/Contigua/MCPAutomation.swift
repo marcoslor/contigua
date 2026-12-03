@@ -7,6 +7,46 @@ import ContiguaCore
 import Foundation
 import Observation
 
+/// Why automation could not start, as the one plain sentence Settings shows
+/// (SET-WIN-12). The system error's own text can carry a path, so it is mapped
+/// to a closed reason and never shown or logged (R-PRIV-1).
+enum AutomationFailure: String, CaseIterable {
+    case noStorage
+    case listener
+    case socketPathTooLong
+
+    var message: String {
+        switch self {
+        case .noStorage:
+            return "Contigua couldn't find a place to keep automation's connection. Turn it off and on again."
+        case .listener:
+            return "Contigua couldn't start automation. Turn it off and on again."
+        case .socketPathTooLong:
+            return "Automation can't start for this profile: its connection address is too long. "
+                + "Rename the profile, then turn automation on again."
+        }
+    }
+
+    static func from(_ error: Error) -> AutomationFailure {
+        guard let error = error as? MCPServerError else { return .listener }
+        switch error {
+        case .socket: return .listener
+        case .pathTooLong: return .socketPathTooLong
+        }
+    }
+}
+
+/// Settings ▸ Automation's Copy button (SET-WIN-12): "Copied" for two seconds,
+/// then back to "Copy", and VoiceOver hears the result once.
+enum AutomationCopy {
+    static let copiedLabel = "Copied"
+    static let idleLabel = "Copy"
+    static let announcement = "Automation setup copied"
+    static let resetDelay: Duration = .seconds(2)
+
+    static func label(copied: Bool) -> String { copied ? copiedLabel : idleLabel }
+}
+
 @MainActor
 @Observable
 final class MCPAutomation {
@@ -46,7 +86,12 @@ final class MCPAutomation {
             }
             return
         }
-        guard server == nil, let path = socketPath else { return }
+        guard server == nil else { return }
+        guard let path = socketPath else {
+            lastError = AutomationFailure.noStorage.message
+            Log.app.error("mcp server: failed reason=\(AutomationFailure.noStorage.rawValue, privacy: .public)")
+            return
+        }
         let server = MCPSocketServer(path: path) { [weak self] line, client in
             guard let self else { return nil }
             return await self.handle(line, client: client)
@@ -62,8 +107,9 @@ final class MCPAutomation {
             self.server = server
             lastError = nil
         } catch {
-            lastError = error.localizedDescription
-            Log.app.error("mcp server: \(error.localizedDescription, privacy: .public)")
+            let failure = AutomationFailure.from(error)
+            lastError = failure.message
+            Log.app.error("mcp server: failed reason=\(failure.rawValue, privacy: .public)")
         }
     }
 
@@ -82,6 +128,7 @@ final class MCPAutomation {
         server?.stop()
         server = nil
         clientCount = 0
+        lastError = nil
     }
 
     /// The menu bar's "Disconnect agent": every client goes, the listener stays
