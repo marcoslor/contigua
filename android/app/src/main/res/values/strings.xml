@@ -122,6 +122,7 @@
     <string name="ring_title">Ringing</string>
     <string name="ring_stop">Stop</string>
     <string name="ring_body">Asked for by your Mac</string>
+    <string name="ring_asked_by">%1$s asked</string>
 
     <!-- QR pairing feedback -->
     <string name="qr_not_pairing">That QR code isn\'t a Contigua pairing code.</string>

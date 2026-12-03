@@ -69,7 +69,8 @@ class DeckForegroundService : Service() {
         }
 
         override fun onRing(seconds: Int) {
-            RingController.start(this@DeckForegroundService, seconds)
+            // PHONE-14: the face names the Mac when the live session knows it.
+            RingController.start(this@DeckForegroundService, seconds, DeckState.connectedMac)
         }
 
         override fun onRingStop() {
