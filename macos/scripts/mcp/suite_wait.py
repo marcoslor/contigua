@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""MCP wait e2e suite (docs/specs/mcp.md MCP-96, MCP-97, MCP-111; plan T11).
+"""MCP wait e2e suite (docs/specs/mcp.md MCP-96, MCP-97, MCP-111, MCP-112; plan T11).
 
-`wait` is a clock (`ms`), a condition (`text`) or the settle (`settle: true`).
-The fake phone's settle is slowed to 1200 ms through its mode file
-(`slow-settle`). Run it through driver.py (`--suite wait`).
+`wait` is a clock (`ms`), a condition (`text`, `id` or `any`) or the settle
+(`settle: true`). The fake phone's settle is slowed to 1200 ms through its mode
+file (`slow-settle`). Run it through driver.py (`--suite wait`).
 """
 
 import json
@@ -64,5 +64,51 @@ def suite(args):
                and (answer.get("waitedMs") or 0) >= 1200,
                "[MCP-111] MCP wait settle is met after the phone settles (%s)" % json.dumps(
                    {k: answer.get(k) for k in ("until", "waitedMs", "reason")}))
+
+        # [MCP-112] A view id matches as a substring, and the match names it.
+        reply, elapsed = call(client, {"window": window, "id": "contin", "timeoutMs": 3000})
+        answer = reply.get("structuredContent") or {}
+        tree = answer.get("tree") or {}
+        button = next((n for n in tree.get("nodes") or [] if n.get("text") == "Continue"), {})
+        match = answer.get("match") or {}
+        report(not reply.get("isError") and answer.get("until") == "met"
+               and match.get("id") == "continue" and match.get("ref") == button.get("ref"),
+               "[MCP-112] MCP wait id contin is met at the continue view id (%s)"
+               % match.get("id"))
+
+        # [MCP-112] any: the lowest matching index wins.
+        reply, elapsed = call(client, {"window": window, "timeoutMs": 3000,
+                                       "any": [{"id": "continue"}, {"text": "Continue"}]})
+        answer = reply.get("structuredContent") or {}
+        report(not reply.get("isError") and answer.get("until") == "met"
+               and answer.get("matchedIndex") == 0,
+               "[MCP-112] MCP wait any takes the first matching index (%s)"
+               % answer.get("matchedIndex"))
+
+        # [MCP-112] any: a later condition matches and names its index.
+        reply, elapsed = call(client, {"window": window, "timeoutMs": 3000,
+                                       "any": [{"text": "No such words"}, {"id": "continue"}]})
+        answer = reply.get("structuredContent") or {}
+        report(not reply.get("isError") and answer.get("until") == "met"
+               and answer.get("matchedIndex") == 1,
+               "[MCP-112] MCP wait any takes a later matching index (%s)"
+               % answer.get("matchedIndex"))
+
+        # [MCP-112] any with gone: met with no match.
+        reply, elapsed = call(client, {"window": window, "timeoutMs": 3000,
+                                       "any": [{"id": "no-such-view", "gone": True}]})
+        answer = reply.get("structuredContent") or {}
+        report(not reply.get("isError") and answer.get("until") == "met"
+               and answer.get("matchedIndex") == 0 and "match" not in answer,
+               "[MCP-112] MCP wait any gone is met without a match")
+
+        # [MCP-112] id with gone on a view that stays: timeout, not an error.
+        reply, elapsed = call(client, {"window": window, "id": "continue", "gone": True,
+                                       "timeoutMs": 1500})
+        answer = reply.get("structuredContent") or {}
+        report(not reply.get("isError") and answer.get("until") == "timeout"
+               and "match" not in answer,
+               "[MCP-112] MCP wait id gone times out while the view stays (%s)"
+               % answer.get("until"))
     finally:
         client.close()

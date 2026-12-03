@@ -556,7 +556,8 @@ final class MCPCoreTests: XCTestCase {
             result: MCPActMachine.Answer(settle: settle, state: state, entry: "inserted", via: "keys"))
             .merging(["frame": frame]) { a, _ in a }
         var waited = MCPWaitAnswer(waitedMs: 5004, until: "met",
-                                   match: ["ref": "e14", "text": "00:05.02"])
+                                   match: ["ref": "e14", "text": "00:05.02", "id": "timer"])
+        waited.matchedIndex = 1
         waited.tree = observedTree
         let opened = MCPOpenAnswer.answer(window: 5, kind: .app, package: "com.example.shop", label: "Shop",
                                           opened: .new, openedBy: "you", size: [590, 1280],
@@ -926,7 +927,7 @@ final class MCPCoreTests: XCTestCase {
                                               client: MCPClientID(1), perform: { _, _ in .answer([:]) })
         XCTAssertEqual(try errorCode(none), -32602)
         let error = try XCTUnwrap(try decode(none)["error"] as? [String: Any])
-        XCTAssertEqual(error["message"] as? String, "wait needs ms, text or settle")
+        XCTAssertEqual(error["message"] as? String, "wait needs ms, text, id, any or settle")
         let long = await MCPDispatcher.handle(line: callRequest("wait", ["window": 3, "ms": 30001]),
                                               client: MCPClientID(1), perform: { _, _ in .answer([:]) })
         XCTAssertEqual(try errorCode(long), -32602)
@@ -936,6 +937,103 @@ final class MCPCoreTests: XCTestCase {
                                                       "timeoutMs": 1500]),
                        .wait(window: 3, mode: .text("Continue", gone: true), timeoutMs: 1500, observe: .tree))
         XCTAssertThrowsError(try MCPArguments.call("wait", ["window": 3, "text": "a", "timeoutMs": 30001]))
+    }
+
+    // [MCP-112] `id` and `any` parse, and the selectors stay exclusive.
+    func testWaitTakesIdOrAnyAlone_MCP112() async throws {
+        XCTAssertEqual(try MCPArguments.call("wait", ["window": 3, "id": "continue"]),
+                       .wait(window: 3, mode: .id("continue", gone: false), timeoutMs: 10000, observe: .tree))
+        XCTAssertEqual(try MCPArguments.call("wait", ["window": 3, "id": "spinner", "gone": true,
+                                                      "timeoutMs": 2500]),
+                       .wait(window: 3, mode: .id("spinner", gone: true), timeoutMs: 2500, observe: .tree))
+        XCTAssertEqual(try MCPArguments.call(
+            "wait", ["window": 3, "any": [["text": "Continue"], ["id": "continue"],
+                                          ["id": "spinner", "gone": true]]]),
+            .wait(window: 3,
+                  mode: .any([MCPWaitCondition(text: "Continue"),
+                              MCPWaitCondition(id: "continue"),
+                              MCPWaitCondition(id: "spinner", gone: true)]),
+                  timeoutMs: 10000, observe: .tree))
+
+        let refused: [[String: Any]] = [
+            ["window": 3, "id": "a", "ms": 500],
+            ["window": 3, "id": "a", "text": "b"],
+            ["window": 3, "id": "a", "settle": true],
+            ["window": 3, "id": "a", "any": [["text": "b"]]],
+            ["window": 3, "any": [["text": "b"]], "ms": 500],
+            ["window": 3, "any": [["text": "b"]], "text": "b"],
+            ["window": 3, "any": [["text": "b"]], "id": "b"],
+            ["window": 3, "any": [["text": "b"]], "settle": true],
+            ["window": 3, "any": [["text": "b"]], "gone": true],
+            ["window": 3, "gone": true],
+            ["window": 3, "gone": true, "ms": 500],
+        ]
+        for args in refused {
+            let data = await MCPDispatcher.handle(line: callRequest("wait", args),
+                                                  client: MCPClientID(1), perform: { _, _ in .answer([:]) })
+            XCTAssertEqual(try errorCode(data), -32602, "\(args)")
+        }
+    }
+
+    // [MCP-112] `any` is 1–16 objects, each exactly one of text or id.
+    func testWaitAnyRejectsMalformedConditions_MCP112() async throws {
+        let refused: [Any] = [
+            [],
+            "continue",
+            [["text": "a", "id": "b"]],
+            [["gone": true]],
+            [["text": ""]],
+            [["id": ""]],
+            [["text": String(repeating: "a", count: 201)]],
+            [["id": String(repeating: "a", count: 201)]],
+            [["text": 7]],
+            [["id": 7]],
+            [["text": "a", "gone": "yes"]],
+            [["text": "a", "label": "b"]],
+            ["not an object"],
+        ]
+        for any in refused {
+            XCTAssertThrowsError(try MCPArguments.call("wait", ["window": 3, "any": any]), "\(any)") {
+                XCTAssertTrue($0 is MCPArgumentError, "\(any)")
+            }
+        }
+        let seventeen = (0..<17).map { ["text": "item \($0)"] }
+        XCTAssertThrowsError(try MCPArguments.call("wait", ["window": 3, "any": seventeen]))
+        let sixteen = (0..<16).map { ["text": "item \($0)"] }
+        XCTAssertNoThrow(try MCPArguments.call("wait", ["window": 3, "any": sixteen]))
+    }
+
+    // [MCP-5] `wait` names `matchedIndex` and `match.id`, and the sample any
+    // answer validates against its schema.
+    func testWaitSchemaDeclaresIndexAndViewId_MCP112() throws {
+        let schema = MCPOutputSchemas.schema(for: .wait)
+        XCTAssertEqual(schema["additionalProperties"] as? Bool, false)
+        let properties = try XCTUnwrap(schema["properties"] as? [String: Any])
+        XCTAssertNotNil(properties["matchedIndex"])
+        let match = try XCTUnwrap(properties["match"] as? [String: Any])
+        XCTAssertEqual(match["additionalProperties"] as? Bool, false)
+        XCTAssertNotNil((match["properties"] as? [String: Any])?["id"])
+
+        let answer: [String: Any] = [
+            "window": 3, "waitedMs": 500, "until": "met", "matchedIndex": 1,
+            "match": ["ref": "e2", "text": "Continue", "id": "continue"],
+            "state": "live", "frame": FrameClock.object(seq: 1, ageMs: 5),
+        ]
+        XCTAssertEqual(MCPCoreTests.schemaProblems(answer, schema), [])
+        let body = MCPDispatcher.resultBody(.answer(answer))
+        XCTAssertEqual(body["isError"] as? Bool, false)
+    }
+
+    // [MCP-7] The wait description in tools/list equals design/mcp.md's, and
+    // it names the view id and `any`.
+    func testWaitDescriptionMatchesTheDesignDoc_MCP112() async throws {
+        let doc = try designDocDescriptions()
+        let listed = try await listedTools(devTools: true)
+        let wait = try XCTUnwrap(listed.first { $0["name"] as? String == "wait" })
+        let description = try XCTUnwrap(wait["description"] as? String)
+        XCTAssertEqual(description, doc["wait"])
+        XCTAssertTrue(description.contains("view id"), description)
+        XCTAssertTrue(description.contains("any"), description)
     }
 
     // [MCP-111]

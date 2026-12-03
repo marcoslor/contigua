@@ -291,19 +291,31 @@ public enum MCPTools {
                              "description": "Keep only the nodes whose text, description, hint or view id contains this (case and accents ignored), off-screen ones included."],
                 ], required: ["window"])),
         MCPTool(name: .wait,
-                description: "Wait on a window: for ms milliseconds, until text appears on it (with gone: true, until it disappears), or with settle: true until it stops changing and nothing on it is loading, at most timeoutMs; if timeoutMs ends first, reason says whether it was still loading. Use this instead of sleeping or re-reading the tree as a clock.",
+                description: "Wait on a window: for ms milliseconds, until text or a view id appears on it (with gone: true, until it disappears), until any of several conditions (any) is met, or with settle: true until it stops changing and nothing on it is loading, at most timeoutMs; if timeoutMs ends first, reason says whether it was still loading. Use this instead of sleeping or re-reading the tree as a clock.",
                 schema: object([
                     "window": window,
                     "ms": ["type": "integer", "minimum": 1, "maximum": 30000,
                            "description": "Wait this many milliseconds (1 to 30000)."],
-                    "text": ["type": "string", "minLength": 1, "maxLength": 200,
+                    "text": ["type": "string", "minLength": 1, "maxLength": maxQuery,
                              "description": "Wait until a node's text or description contains this. The tree is read at most twice a second."],
+                    "id": ["type": "string", "minLength": 1, "maxLength": maxQuery,
+                           "description": "Wait until a node's view id contains this (case and accents ignored). The tree is read at most twice a second."],
                     "gone": ["type": "boolean",
-                             "description": "With text: wait until no node contains it."],
+                             "description": "With text or id: wait until no node contains it."],
+                    "any": ["type": "array", "minItems": 1, "maxItems": 16,
+                            "items": object([
+                                "text": ["type": "string", "minLength": 1, "maxLength": maxQuery,
+                                         "description": "A node's text or description contains this."],
+                                "id": ["type": "string", "minLength": 1, "maxLength": maxQuery,
+                                       "description": "A node's view id contains this (case and accents ignored)."],
+                                "gone": ["type": "boolean",
+                                         "description": "true: wait until no node meets this condition."],
+                            ], required: []),
+                            "description": "Wait until any of 1 to 16 conditions is met; matchedIndex says which (the lowest matching index)."],
                     "settle": ["type": "boolean",
                                "description": "true: wait until the window stops changing and nothing on it is loading."],
                     "timeoutMs": ["type": "integer", "minimum": 1, "maximum": 30000,
-                                  "description": "For text or settle: give up after this long (default 10000); until is then timeout, which is not an error."],
+                                  "description": "For text, id, any or settle: give up after this long (default 10000); until is then timeout, which is not an error."],
                     "observe": observe,
                 ], required: ["window"])),
         MCPTool(name: .tap,
@@ -637,7 +649,10 @@ public enum MCPOutputSchemas {
         case .wait:
             return object(["window": integer, "waitedMs": integer,
                            "until": ["type": "string", "enum": ["met", "timeout"]],
-                           "match": object(["ref": string, "text": string]),
+                           "matchedIndex": describing(
+                               integer,
+                               "0-based index into any of the condition that matched; present only when an any wait was met."),
+                           "match": object(["ref": string, "text": string, "id": string]),
                            "reason": ["type": "string", "enum": ["changes", "loading"]],
                            "state": stateToken, "frame": frameObject,
                            "tree": observedTree, "text": string, "treeError": string],
@@ -785,17 +800,28 @@ public enum MCPArguments {
     /// The largest key the phone gives (its keys are a 32-bit int, MCP-71).
     public static let maxKey = Int(Int32.max)
 
-    /// MCP-96, MCP-97, MCP-111: exactly one of `ms`, `text` or `settle: true`.
+    /// MCP-96, MCP-97, MCP-111, MCP-112: exactly one of `ms`, `text`, `id`,
+    /// `any` or `settle: true`.
     private static func waitCall(_ args: [String: Any]) throws -> MCPCall {
         let window = try integer(args, "window", minimum: 1, maximum: 1_000_000)
         let settle = try boolean(args, "settle", default: false)
         let hasMs = args["ms"] != nil
         let hasText = args["text"] != nil
-        if settle && (hasMs || hasText) {
-            throw MCPArgumentError(message: "wait takes settle without ms or text")
+        let hasId = args["id"] != nil
+        let hasAny = args["any"] != nil
+        let hasGone = args["gone"] != nil
+        if settle && (hasMs || hasText || hasId || hasAny) {
+            throw MCPArgumentError(message: "wait takes settle without ms, text, id or any")
         }
-        if hasMs && hasText { throw MCPArgumentError(message: "wait takes ms or text, not both") }
-        if args["gone"] != nil && !hasText { throw MCPArgumentError(message: "gone needs text") }
+        if [hasMs, hasText, hasId, hasAny].filter({ $0 }).count > 1 {
+            throw MCPArgumentError(message: "wait takes only one of ms, text, id or any")
+        }
+        if hasAny && hasGone {
+            throw MCPArgumentError(message: "gone goes inside an any condition")
+        }
+        if hasGone && !hasText && !hasId {
+            throw MCPArgumentError(message: "gone needs text or id")
+        }
         let timeoutMs = args["timeoutMs"] != nil
             ? try integer(args, "timeoutMs", minimum: 1, maximum: MCPWaitPlan.maxMs)
             : MCPWaitPlan.defaultTimeoutMs
@@ -805,12 +831,64 @@ public enum MCPArguments {
         } else if hasMs {
             mode = .clock(ms: try integer(args, "ms", minimum: 1, maximum: MCPWaitPlan.maxMs))
         } else if hasText {
-            mode = .text(try string(args, "text", maximum: 200),
+            mode = .text(try string(args, "text", maximum: MCPTools.maxQuery),
                          gone: try boolean(args, "gone", default: false))
+        } else if hasId {
+            mode = .id(try string(args, "id", maximum: MCPTools.maxQuery),
+                       gone: try boolean(args, "gone", default: false))
+        } else if let raw = args["any"] {
+            mode = .any(try waitConditions(raw))
         } else {
-            throw MCPArgumentError(message: "wait needs ms, text or settle")
+            throw MCPArgumentError(message: "wait needs ms, text, id, any or settle")
         }
         return .wait(window: window, mode: mode, timeoutMs: timeoutMs, observe: try observe(args))
+    }
+
+    /// MCP-112: `any` is 1–16 condition objects, each with exactly one of a
+    /// non-empty `text` or `id` and an optional `gone`; nothing else.
+    private static func waitConditions(_ raw: Any) throws -> [MCPWaitCondition] {
+        guard let items = raw as? [Any] else {
+            throw MCPArgumentError(message: "“any” must be an array of conditions")
+        }
+        guard (1...16).contains(items.count) else {
+            throw MCPArgumentError(message: "“any” must hold 1 to 16 conditions")
+        }
+        return try items.map { item in
+            guard let object = item as? [String: Any] else {
+                throw MCPArgumentError(message: "each “any” condition must be an object")
+            }
+            if let extra = Set(object.keys).subtracting(["text", "id", "gone"]).sorted().first {
+                throw MCPArgumentError(message: "unknown argument “\(extra)” in an “any” condition")
+            }
+            let text = try object["text"].map { try conditionString($0, "text") }
+            let id = try object["id"].map { try conditionString($0, "id") }
+            if (text == nil) == (id == nil) {
+                throw MCPArgumentError(message: "an “any” condition needs exactly one of text or id")
+            }
+            let gone = try object["gone"].map { raw -> Bool in
+                guard MCPValue.isBool(raw), let value = raw as? NSNumber else {
+                    throw MCPArgumentError(message: "“gone” in an “any” condition must be true or false")
+                }
+                return value.boolValue
+            } ?? false
+            return MCPWaitCondition(text: text, id: id, gone: gone)
+        }
+    }
+
+    /// A condition's `text` or `id`: 1–`maxQuery` code points (MCP-92).
+    private static func conditionString(_ raw: Any, _ key: String) throws -> String {
+        guard let value = raw as? String else {
+            throw MCPArgumentError(message: "“\(key)” in an “any” condition must be a string")
+        }
+        let length = value.unicodeScalars.count
+        guard length >= 1 else {
+            throw MCPArgumentError(message: "“\(key)” in an “any” condition must not be empty")
+        }
+        guard length <= MCPTools.maxQuery else {
+            throw MCPArgumentError(
+                message: "“\(key)” in an “any” condition is longer than \(MCPTools.maxQuery) characters (Unicode code points)")
+        }
+        return value
     }
 
     /// MCP-88: `holdMs`, absent for a plain tap.

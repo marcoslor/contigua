@@ -43,6 +43,15 @@ final class MCPWaitTests: XCTestCase {
         ["window": 3, "nodes": texts.map { ["ref": $0.ref, "role": "TextView", "text": $0.text] }]
     }
 
+    /// A tree whose rows carry a view id (MCP-75, MCP-112), and optionally text.
+    private func idTree(_ nodes: [(ref: String, id: String, text: String?)]) -> [String: Any] {
+        ["window": 3, "nodes": nodes.map { node -> [String: Any] in
+            var row: [String: Any] = ["ref": node.ref, "role": "TextView", "id": node.id]
+            if let text = node.text { row["text"] = text }
+            return row
+        }]
+    }
+
     private func answer(_ outcome: MCPWaitOutcome) throws -> MCPWaitAnswer {
         guard case .answer(let answer) = outcome else {
             return try XCTUnwrap(nil, "expected an answer, got \(outcome)")
@@ -212,5 +221,115 @@ final class MCPWaitTests: XCTestCase {
         XCTAssertEqual(env.settles.map(\.timeoutMs), [150])
         XCTAssertEqual(result.until, "timeout")
         XCTAssertEqual(result.reason, "loading")
+    }
+
+    // MARK: id and any (MCP-112)
+
+    // [MCP-112] A view id is a substring match on a node's id, ignoring case
+    // and accents, and the match carries the node's ref, text and id.
+    func testWaitForIdMatchesTheViewId_MCP112() async throws {
+        let env = FakeWait()
+        env.trees = [idTree([("e1", "counter", nil), ("e2", "café_button", "Café")])]
+        let result = try answer(await MCPWaitRunner.run(.id("CAFE", gone: false), timeoutMs: 10000,
+                                                        observe: .tree, env: env))
+        XCTAssertEqual(result.until, "met")
+        XCTAssertEqual(result.match?["ref"] as? String, "e2")
+        XCTAssertEqual(result.match?["id"] as? String, "café_button")
+        XCTAssertEqual(result.match?["text"] as? String, "Café")
+        XCTAssertNil(result.matchedIndex)
+    }
+
+    // [MCP-112] `id` with `gone` waits until no node's view id contains it.
+    func testIdGoneWaitsForDisappearance_MCP112() async throws {
+        let env = FakeWait()
+        env.trees = [idTree([("e1", "spinner", nil)]), idTree([("e2", "done", "Done")])]
+        let result = try answer(await MCPWaitRunner.run(.id("spinner", gone: true), timeoutMs: 10000,
+                                                        observe: .tree, env: env))
+        XCTAssertEqual(env.reads, [0, 500])
+        XCTAssertEqual(result.until, "met")
+        XCTAssertNil(result.match)
+        XCTAssertNil(result.matchedIndex)
+    }
+
+    // [MCP-112] `any` answers the lowest matching index, even when a later
+    // condition would also match.
+    func testAnyTakesTheLowestMatchingIndex_MCP112() async throws {
+        let env = FakeWait()
+        env.trees = [idTree([("e1", "continue", "Continue")])]
+        let conditions = [MCPWaitCondition(text: "Continue"),
+                          MCPWaitCondition(id: "continue"),
+                          MCPWaitCondition(id: "never", gone: true)]
+        let result = try answer(await MCPWaitRunner.run(.any(conditions), timeoutMs: 10000,
+                                                        observe: .tree, env: env))
+        XCTAssertEqual(result.until, "met")
+        XCTAssertEqual(result.matchedIndex, 0)
+        XCTAssertEqual(result.match?["ref"] as? String, "e1")
+    }
+
+    // [MCP-112] A later condition matches and names its index; a text
+    // condition ignores case and accents as before.
+    func testAnyMatchesASecondCondition_MCP112() async throws {
+        let env = FakeWait()
+        env.trees = [idTree([("e1", "continue", "Continue")]), idTree([("e2", "café", "Café")])]
+        let conditions = [MCPWaitCondition(text: "No such words"),
+                          MCPWaitCondition(text: "CAFE")]
+        let result = try answer(await MCPWaitRunner.run(.any(conditions), timeoutMs: 10000,
+                                                        observe: .tree, env: env))
+        XCTAssertEqual(env.reads, [0, 500])
+        XCTAssertEqual(result.until, "met")
+        XCTAssertEqual(result.matchedIndex, 1)
+        XCTAssertEqual(result.match?["ref"] as? String, "e2")
+        XCTAssertEqual(result.match?["id"] as? String, "café")
+    }
+
+    // [MCP-112] An `any` entry with `gone` matches with no `match`.
+    func testAnyWithGoneMatchesWithoutAMatch_MCP112() async throws {
+        let env = FakeWait()
+        env.trees = [idTree([("e1", "done", "Done")])]
+        let conditions = [MCPWaitCondition(id: "spinner", gone: true),
+                          MCPWaitCondition(text: "Done")]
+        let result = try answer(await MCPWaitRunner.run(.any(conditions), timeoutMs: 10000,
+                                                        observe: .tree, env: env))
+        XCTAssertEqual(result.until, "met")
+        XCTAssertEqual(result.matchedIndex, 0)
+        XCTAssertNil(result.match)
+    }
+
+    // [MCP-112] A timeout is not an error and carries no index.
+    func testAnyTimeoutCarriesNoIndex_MCP112() async throws {
+        let env = FakeWait()
+        env.trees = [idTree([("e1", "done", "Done")])]
+        let conditions = [MCPWaitCondition(text: "Continue"), MCPWaitCondition(id: "continue")]
+        let result = try answer(await MCPWaitRunner.run(.any(conditions), timeoutMs: 1500,
+                                                        observe: .tree, env: env))
+        XCTAssertEqual(result.until, "timeout")
+        XCTAssertNil(result.matchedIndex)
+        XCTAssertNil(result.match)
+        XCTAssertTrue(env.reads.allSatisfy { $0 <= 1500 }, "\(env.reads)")
+        let body = MCPDispatcher.resultBody(.answer(result.object(window: 3)))
+        XCTAssertEqual(body["isError"] as? Bool, false)
+    }
+
+    // [MCP-112] `any` polls at most twice a second, like `text`.
+    func testAnyPollsAtMostTwiceASecond_MCP112() async throws {
+        let env = FakeWait()
+        env.trees = [idTree([("e1", "a", nil)]), idTree([("e2", "b", nil)]),
+                     idTree([("e3", "target", nil)])]
+        let conditions = [MCPWaitCondition(id: "target")]
+        _ = try answer(await MCPWaitRunner.run(.any(conditions), timeoutMs: 10000,
+                                               observe: .tree, env: env))
+        XCTAssertEqual(env.reads, [0, 500, 1000])
+        for (a, b) in zip(env.reads, env.reads.dropFirst()) { XCTAssertGreaterThanOrEqual(b - a, 500) }
+    }
+
+    // [MCP-112] Any failed read ends an `any` wait at once with its code.
+    func testAnyReadFailureEndsTheWait_MCP112() async throws {
+        let env = FakeWait()
+        env.readScript = [.failed("no_display"), .tree(idTree([("e1", "continue", "Continue")]))]
+        let outcome = await MCPWaitRunner.run(.any([MCPWaitCondition(id: "continue")]),
+                                              timeoutMs: 10000, observe: .tree, env: env)
+        guard case .fail(let code) = outcome else { return XCTFail("expected no_display, got \(outcome)") }
+        XCTAssertEqual(code, "no_display")
+        XCTAssertEqual(env.reads, [0])
     }
 }
