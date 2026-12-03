@@ -72,6 +72,7 @@
     <string name="status_permission_body">Allow Contigua to use Shizuku.</string>
     <string name="status_connections_off">Connections are off</string>
     <string name="status_connections_off_body">Turn on Allow connections.</string>
+    <string name="status_connections_paused_body">Back on at %1$s.</string>
     <string name="status_notify_access">Notification access is off</string>
     <string name="status_notify_access_body">Allow Contigua to read notifications on this phone.</string>
     <string name="status_pair_notify">Notifications are off</string>
@@ -89,6 +90,8 @@
     <string name="action_open_shizuku">Open Shizuku</string>
     <string name="action_allow">Allow</string>
     <string name="action_turn_on">Turn on</string>
+    <string name="action_turn_on_now">Turn on now</string>
+    <string name="action_disconnect">Disconnect</string>
     <string name="action_retry">Retry</string>
     <string name="action_try_again">Try again</string>
 
@@ -120,6 +123,14 @@
     <string name="diagnostics_subject">Contigua phone diagnostics</string>
     <string name="home_forgotten">Forgot %1$s.</string>
     <string name="undo">Undo</string>
+    <string name="home_disconnected">Disconnected. Allow connections is off.</string>
+    <string name="home_pause_hour">Pause connections for 1 hour</string>
+    <string name="home_pause_tomorrow">Pause connections until tomorrow</string>
+
+    <!-- Quick Settings tile (PHONE-27); its label is app_name -->
+    <string name="tile_connections_on">Connections on</string>
+    <string name="tile_connections_off">Connections off</string>
+    <string name="tile_back_on_at">Back on at %1$s</string>
 
     <!-- phone.ring (a Mac asks this phone to ring) -->
     <string name="ring_title">Ringing</string>

@@ -26,6 +26,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // PHONE-29: a pause whose alarm has not landed yet ends on sight.
+        ConnectionsControl.checkDue(this)
         // Returning from the battery or permissions screen changes what the
         // app can honestly say: re-read it instead of keeping a stale line.
         if (::deck.isInitialized) deck.refresh()

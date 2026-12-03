@@ -16,12 +16,16 @@ import androidx.lifecycle.AndroidViewModel
 import app.contigua.IDeckService
 import app.contigua.R
 import app.contigua.app.BatteryExemption
+import app.contigua.app.ConnectionsControl
+import app.contigua.app.ConnectionsEvent
+import app.contigua.app.ConnectionsState
 import app.contigua.app.DeckForegroundService
 import app.contigua.app.DeckState
 import app.contigua.app.DiagnosticsExport
 import app.contigua.app.KeepRunningAction
 import app.contigua.app.NsdMachine
 import app.contigua.app.PairingCountdown
+import app.contigua.app.PauseLength
 import app.contigua.app.Prefs
 import app.contigua.app.ShellFailure
 import app.contigua.app.ShizukuClient
@@ -153,7 +157,9 @@ class DeckViewModel(
             Prefs.paired(ctx).filterNot { pendingForgets.containsKey(it.clientId) }
         }
 
-        val allowConnections = Prefs.isAllowConnections(ctx)
+        val connections = ConnectionsControl.state(ctx)
+        val allowConnections = connections.allowsConnections
+        val pausedUntil = (connections as? ConnectionsState.PausedUntil)?.untilMs
         val notVisible = NsdMachine.notVisible(DeckState.advertising)
         DeckState.lastPaired?.let { done ->
             if (done.atMs > shownPairedAt) {
@@ -166,6 +172,7 @@ class DeckViewModel(
             enabled = enabled,
             keepRunning = keepRunningState(enabled, BatteryExemption.isExempt(ctx)),
             allowConnections = allowConnections,
+            connectionsPausedUntil = pausedUntil,
             allowPairings = Prefs.isAllowPairings(ctx),
             notifyNoAccess = DeckState.notifyNoAccess,
             shizukuInstalled = installed,
@@ -208,6 +215,7 @@ class DeckViewModel(
                         running && DeckState.shellFailure?.token == ShellFailure.BIND_TIMEOUT,
                     shellRootFailed = running && DeckState.shellFailure?.isRootDropFailure() == true,
                     notVisible = notVisible,
+                    connectionsPausedUntil = pausedUntil,
                 ),
             ),
         )
@@ -294,10 +302,32 @@ class DeckViewModel(
      * the phone is not visible either (docs/PROTOCOL.md).
      */
     fun setAllowConnections(value: Boolean) {
-        val ctx = getApplication<Application>()
-        Prefs.setAllowConnections(ctx, value)
-        pushGates()
-        DeckForegroundService.gatesChanged(ctx)
+        // PHONE-29: one machine for every writer; it pushes the gates, fixes
+        // the advertisement and the notification, and refreshes the tile.
+        ConnectionsControl.send(
+            getApplication<Application>(),
+            if (value) ConnectionsEvent.TurnOn else ConnectionsEvent.TurnOff,
+        )
+        refresh()
+    }
+
+    /**
+     * PHONE-28: Disconnect turns Allow connections off at once, so the session
+     * drops and the Mac's reconnect is refused (`connections_off`) instead of
+     * succeeding on its backoff. The pairing stays. Returns the snackbar text;
+     * its Undo is [undoDisconnect].
+     */
+    fun disconnect(): String {
+        setAllowConnections(false)
+        return getApplication<Application>().getString(R.string.home_disconnected)
+    }
+
+    /** PHONE-28: Disconnect's Undo turns Allow connections back on. */
+    fun undoDisconnect() = setAllowConnections(true)
+
+    /** PHONE-29: the top bar's pause items, offered while connections are on. */
+    fun pauseConnections(length: PauseLength) {
+        ConnectionsControl.pause(getApplication<Application>(), length)
         refresh()
     }
 
@@ -310,15 +340,8 @@ class DeckViewModel(
         refresh()
     }
 
-    private fun pushGates() {
-        val ctx = getApplication<Application>()
-        val svc = ShizukuClient.current() ?: return
-        runCatching { svc.setGates(Prefs.isAllowConnections(ctx), Prefs.isAllowPairings(ctx)) }
-            .onFailure {
-                // A daemon that does not know the gates must not keep serving.
-                runCatching { svc.stopServer() }
-            }
-    }
+    /** A daemon that does not know the gates must not keep serving. */
+    private fun pushGates() = ConnectionsControl.pushGates(getApplication<Application>())
 
     fun runStatusAction(kind: AttentionKind) {
         val ctx = getApplication<Application>()

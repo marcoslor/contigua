@@ -79,6 +79,20 @@ class UiStateTest {
     }
 
     @Test
+    fun `PHONE-29 a pause is connections off and carries its end`() {
+        val status = mapStatus(readyInput.copy(allowConnections = false, connectionsPausedUntil = 42L))
+        assertEquals(
+            DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.CONNECTIONS_OFF, pausedUntilMs = 42L),
+            status,
+        )
+        // A connected Mac cannot outrank it: a pause drops the session.
+        assertEquals(
+            AttentionKind.CONNECTIONS_OFF,
+            mapStatus(readyInput.copy(allowConnections = false, connectionsPausedUntil = 42L, connectedMac = "Studio Mac")).attention,
+        )
+    }
+
+    @Test
     fun `connections off outranks the background switch`() {
         val status = mapStatus(readyInput.copy(enabled = false, allowConnections = false))
         assertEquals(AttentionKind.CONNECTIONS_OFF, status.attention)

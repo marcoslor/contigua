@@ -264,20 +264,22 @@ using the phone with fingers.
 - Pair page: indeterminate `CircularWavyProgressIndicator` 32.dp (default colours and wave) + "Waiting for your Mac…" `bodyMedium onSurfaceVariant`. The step bar at the top stays a flat `LinearProgressIndicator`: a page count is not a wait.
 
 ### Home
-- `LargeTopAppBar(title = "Contigua")` + `exitUntilCollapsedScrollBehavior`; the top bar's overflow (`ic_more_vert`, "More options") holds one `DropdownMenuItem`, "Export diagnostics" (PHONE-25).
+- `LargeTopAppBar(title = "Contigua")` + `exitUntilCollapsedScrollBehavior`; the top bar's overflow (`ic_more_vert`, "More options") holds `DropdownMenuItem`s "Pause connections for 1 hour" and "Pause connections until tomorrow" while connections are on (PHONE-29), then "Export diagnostics" (PHONE-25).
 - Status `ElevatedCard(shape = extraLarge)`, padding 20.dp, Row: icon 40.dp · Column(`titleLarge` title, `bodyMedium` subtitle). Colors via `CardDefaults.elevatedCardColors(containerColor = …)`:
 
 | State | Container / content | Icon |
 |---|---|---|
 | Ready | `secondaryContainer` / `onSecondaryContainer` | `ic_check_circle` |
-| Connected | `primaryContainer` / `onPrimaryContainer` | `ic_desktop_mac` |
+| Connected | `primaryContainer` / `onPrimaryContainer` | `ic_desktop_mac` + `FilledTonalButton` **Disconnect** (PHONE-28) |
 | Needs attention (Shizuku not running, connections off) | `tertiaryContainer` / `onTertiaryContainer` | `ic_warning` + `FilledTonalButton` fix |
 | Error | `errorContainer` / `onErrorContainer` | `ic_error` + `FilledTonalButton` retry |
 
 - One left edge: list rows are full-bleed and keep `ListItem`'s own 16 dp start padding; the status card, the "Paired Macs" title and the dividers carry the screen inset (16 dp, 24 dp ≥ 600 dp). No double indent: the first switch label, the card's left edge and the section title all start at 16 dp.
 - Switch rows are one `SwitchRow` `ListItem` (headline, optional supporting line, `Switch` at the end; whole row toggles). Order: "Keep running in the background" | `HorizontalDivider(padding vertical 8.dp)` | "Allow connections" (master) and "Allow new pairings" (disabled while the master is off, keeping its value). Notification sharing has no switch here: the Mac holds the only one, and a missing listener grant on the phone is the status card's "Notification access is off" attention item with an **Allow** action.
 - Background switch off = `START_NOT_STICKY` and no boot start; the service still starts with the screen's task, and `onTaskRemoved` stops it and calls `stopServer()` on the shell service. On = `START_STICKY` and `BootReceiver` starts it after boot/update. The status card maps off to Ready with `untilTaskClosed = true`, so its subtitle is "Stops when you close Contigua from recent apps." and it has no action; the attention colours are only for Allow connections off and Shizuku problems.
-- "Paired Macs" header `titleMedium` `primary`; rows `ListItem` (leading `ic_laptop_mac`, headline name, supporting "Last connected *relative*", trailing `IconButton` overflow → `DropdownMenu` "Forget"), wrapped in `SwipeToDismissBox` (end-to-start, background `errorContainer` + `ic_delete`). Forget → `Snackbar` with **Undo** (4 s) before the key is deleted. Empty: `bodyMedium onSurfaceVariant` "No Macs paired yet."
+- "Paired Macs" header `titleMedium` `primary`; rows `ListItem` (leading `ic_laptop_mac`, headline name, supporting "Last connected *relative*", trailing `IconButton` overflow → `DropdownMenu` "Disconnect" (the connected Mac only, PHONE-28) then "Forget"), wrapped in `SwipeToDismissBox` (end-to-start, background `errorContainer` + `ic_delete`). Forget → `Snackbar` with **Undo** (4 s) before the key is deleted. Disconnect → the gate is off at once, then the same `Snackbar` ("Disconnected. Allow connections is off.", **Undo**, 4 s).
+- Paused (PHONE-29): the Needs-attention card, subtitle "Back on at *time*." (`DateUtils` time; the abbreviated weekday too when not today), action **Turn on now**.
+- Quick Settings tile (PHONE-27): `ConnectionsTileService`, icon `ic_deck`, label "Contigua", `Tile.STATE_ACTIVE` with subtitle "Connections on", `STATE_INACTIVE` with "Connections off" or "Back on at *time*"; the subtitle is also the state description. Empty: `bodyMedium onSurfaceVariant` "No Macs paired yet."
 - No floating action button: a pairing starts on the Mac and arrives as the prompt (#384).
 
 ### Pairing prompt
@@ -306,6 +308,6 @@ grid ≤ 56 pt icons (generated initial tile when the phone has none), one-line 
 **Mac — Settings:** one source list (Phones first, then General · Input · Automation; no tabs) · the chosen page is the detail · General ends with what this copy can do · Forget is red and last.
 **Mac — Menu bar:** status line first · items in the order listed · icon changes with connection state.
 **Android — Onboarding:** progress bar at top advances per step · no swipe between pages · one primary button per page · Shizuku row shows current state text + matching button · the pair page waits, with no button.
-**Android — Home:** large title collapses on scroll · status card color matches the table for each state · "Keep Contigua running", "Allow connections" and "Allow new pairings" switches · Paired Macs rows with last connected · a top-bar overflow with "Export diagnostics" · no FAB · content not under status/nav bars.
+**Android — Home:** large title collapses on scroll · status card color matches the table for each state · "Keep Contigua running", "Allow connections" and "Allow new pairings" switches · Paired Macs rows with last connected · a top-bar overflow with the two pause items (while connections are on) and "Export diagnostics" · the Connected card's **Disconnect** · a paused card reads "Back on at *time*." with **Turn on now** · no FAB · content not under status/nav bars.
 **Android — Pairing prompt:** heads-up notification with code + Allow/Deny · in-app dialog code in large monospace, grouped 3+3.
 **Copy (all):** sentence case · no "virtual display/stream/HMAC/port" outside diagnostics · max one helper line per element.

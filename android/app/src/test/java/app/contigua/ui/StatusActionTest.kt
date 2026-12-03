@@ -166,4 +166,45 @@ class StatusActionTest {
 
         assertNull(shadowOf(ctx).nextStartedService)
     }
+
+    /** [PHONE-28] Disconnect turns the gate off at once and keeps the pairing; Undo turns it on. */
+    @Test
+    fun `disconnect turns allow connections off and keeps the pairing, undo turns it on`() {
+        val mac = Prefs.PairedMac("c-disconnect", "Studio Mac", "a".repeat(64), 5)
+        Prefs.addPaired(ctx, mac)
+        try {
+            val vm = DeckViewModel(ctx)
+
+            val message = vm.disconnect()
+
+            assertEquals("Disconnected. Allow connections is off.", message)
+            assertFalse(Prefs.isAllowConnections(ctx))
+            assertEquals(0L, Prefs.connectionsOffUntil(ctx))
+            assertTrue("the pin stays", Prefs.paired(ctx).any { it.clientId == mac.clientId && it.macFp == mac.macFp })
+            assertEquals(AttentionKind.CONNECTIONS_OFF, vm.state.value.status.attention)
+
+            vm.undoDisconnect()
+
+            assertTrue(Prefs.isAllowConnections(ctx))
+            assertTrue(Prefs.paired(ctx).any { it.clientId == mac.clientId })
+        } finally {
+            Prefs.forget(ctx, mac.clientId)
+        }
+    }
+
+    /** [PHONE-29] the card's Turn on now ends a pause through the same action as Turn on. */
+    @Test
+    fun `turn on now ends a pause`() {
+        val vm = DeckViewModel(ctx)
+        vm.pauseConnections(app.contigua.app.PauseLength.ONE_HOUR)
+        assertFalse(Prefs.isAllowConnections(ctx))
+        assertNotNull(vm.state.value.status.pausedUntilMs)
+        assertEquals(vm.state.value.connectionsPausedUntil, vm.state.value.status.pausedUntilMs)
+
+        vm.runStatusAction(AttentionKind.CONNECTIONS_OFF)
+
+        assertTrue(Prefs.isAllowConnections(ctx))
+        assertEquals(0L, Prefs.connectionsOffUntil(ctx))
+        assertNull(vm.state.value.status.pausedUntilMs)
+    }
 }

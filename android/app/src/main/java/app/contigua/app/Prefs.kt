@@ -10,6 +10,8 @@ object Prefs {
     private const val FILE = "contigua"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_ALLOW_CONNECTIONS = "allow_connections"
+    /** PHONE-29: while connections are off, when they come back on by themselves (epoch ms; 0 = no pause). */
+    private const val KEY_ALLOW_CONNECTIONS_OFF_UNTIL = "allow_connections_off_until"
     private const val KEY_ALLOW_PAIRINGS = "allow_pairings"
     private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_DEVICE_NAME = "device_name"
@@ -48,8 +50,27 @@ object Prefs {
     fun isAllowConnections(ctx: Context): Boolean =
         sp(ctx).getBoolean(KEY_ALLOW_CONNECTIONS, true)
 
-    fun setAllowConnections(ctx: Context, value: Boolean) =
-        sp(ctx).edit().putBoolean(KEY_ALLOW_CONNECTIONS, value).apply()
+    /**
+     * Sets the gate and clears any pause. The app's writers go through
+     * `ConnectionsControl` (PHONE-29), which also moves the resume alarm and
+     * publishes the change; this is the raw store tests set state with.
+     */
+    fun setAllowConnections(ctx: Context, value: Boolean) = setConnections(ctx, value, 0L)
+
+    /** PHONE-29: the pause's end while connections are paused, else 0. */
+    fun connectionsOffUntil(ctx: Context): Long =
+        sp(ctx).getLong(KEY_ALLOW_CONNECTIONS_OFF_UNTIL, 0L)
+
+    /**
+     * PHONE-29: the master gate's two stored values in one edit, so no reader
+     * sees a pause's end without its "off" or the other way round. Written
+     * only by `ConnectionsControl`, the one performer of the gate's machine.
+     */
+    fun setConnections(ctx: Context, allow: Boolean, offUntilMs: Long) =
+        sp(ctx).edit()
+            .putBoolean(KEY_ALLOW_CONNECTIONS, allow)
+            .putLong(KEY_ALLOW_CONNECTIONS_OFF_UNTIL, offUntilMs)
+            .apply()
 
     /** Whether an unknown Mac may start a pairing. Paired Macs are unaffected. */
     fun isAllowPairings(ctx: Context): Boolean =
