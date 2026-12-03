@@ -84,7 +84,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
 
     // Compose + Material 3 (versions from the BOM).
-    val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")

@@ -1,7 +1,6 @@
 package app.contigua.ui
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -15,8 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -42,7 +42,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.contigua.R
-import app.contigua.ui.theme.EmphasizedDecelerate
 import kotlinx.coroutines.launch
 
 /**
@@ -68,9 +67,12 @@ fun OnboardingScreen(
     val steps = OnboardingStep.entries
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { steps.size })
     val scope = rememberCoroutineScope()
+    // Expressive springs (docs/DESIGN.md §2 Motion): the bar grows and the
+    // pages slide on spatial specs.
+    val motion = MaterialTheme.motionScheme
     val progress by animateFloatAsState(
         targetValue = (pagerState.currentPage + 1) / steps.size.toFloat(),
-        animationSpec = tween(300),
+        animationSpec = motion.defaultSpatialSpec(),
         label = "onboardingProgress",
     )
 
@@ -86,7 +88,7 @@ fun OnboardingScreen(
         } else {
             pagerState.animateScrollToPage(
                 settled + 1,
-                animationSpec = tween(500, easing = EmphasizedDecelerate),
+                animationSpec = motion.slowSpatialSpec(),
             )
         }
     }
@@ -112,7 +114,7 @@ fun OnboardingScreen(
                     OnboardingStep.WELCOME -> WelcomePage(
                         onGetStarted = {
                             scope.launch {
-                                pagerState.animateScrollToPage(1, animationSpec = tween(500, easing = EmphasizedDecelerate))
+                                pagerState.animateScrollToPage(1, animationSpec = motion.slowSpatialSpec())
                             }
                         },
                     )
@@ -184,7 +186,7 @@ private fun WelcomePage(onGetStarted: () -> Unit) {
         body = stringResource(R.string.onboarding_welcome_body),
     ) {
         Spacer(Modifier.weight(1f))
-        Button(onClick = onGetStarted, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onGetStarted, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.onboarding_get_started))
         }
     }
@@ -197,7 +199,7 @@ private fun WelcomePage(onGetStarted: () -> Unit) {
  */
 @Composable
 private fun SkipForNow(onSkip: () -> Unit) {
-    TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
+    TextButton(onClick = onSkip, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.onboarding_skip))
     }
 }
@@ -251,20 +253,20 @@ private fun ShizukuPage(
             HowToLine(3, stringResource(R.string.shizuku_how_3))
         }
         Spacer(Modifier.weight(1f))
-        when (shizuku) {
-            ShizukuUiState.NOT_INSTALLED -> Button(onClick = onGetShizuku, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.shizuku_get))
+        val action: Pair<Int, () -> Unit>? = when (shizuku) {
+            ShizukuUiState.NOT_INSTALLED -> R.string.shizuku_get to onGetShizuku
+            ShizukuUiState.NOT_RUNNING -> R.string.shizuku_open to onOpenShizuku
+            ShizukuUiState.PERMISSION_NEEDED -> R.string.shizuku_allow to onAllow
+            ShizukuUiState.READY -> null
+        }
+        if (action != null) {
+            Button(
+                onClick = action.second,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(action.first))
             }
-
-            ShizukuUiState.NOT_RUNNING -> Button(onClick = onOpenShizuku, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.shizuku_open))
-            }
-
-            ShizukuUiState.PERMISSION_NEEDED -> Button(onClick = onAllow, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.shizuku_allow))
-            }
-
-            ShizukuUiState.READY -> Unit
         }
         SkipForNow(onSkip)
     }
@@ -315,6 +317,7 @@ private fun NotificationsPage(
         when (keepRunning) {
             KeepRunningState.OFF -> OutlinedButton(
                 onClick = onKeepRunning,
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.home_keep_running))
@@ -334,6 +337,7 @@ private fun NotificationsPage(
                 )
                 TextButton(
                     onClick = onOpenBatterySettings,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.align(Alignment.Start),
                 ) {
                     Text(stringResource(R.string.action_open_battery_settings))
@@ -343,6 +347,7 @@ private fun NotificationsPage(
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = onAllow,
+            shapes = ButtonDefaults.shapes(),
             enabled = !notificationsGranted,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -378,7 +383,8 @@ private fun PairPage(onScanQr: () -> Unit) {
     ) {
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+            // Indeterminate: nothing to count, only a Mac to wait for.
+            CircularWavyProgressIndicator(modifier = Modifier.size(32.dp))
             Text(
                 text = stringResource(R.string.onboarding_pair_waiting),
                 style = MaterialTheme.typography.bodyMedium,
@@ -386,7 +392,7 @@ private fun PairPage(onScanQr: () -> Unit) {
             )
         }
         Spacer(Modifier.height(16.dp))
-        OutlinedButton(onClick = onScanQr, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = onScanQr, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
             Icon(painter = painterResource(R.drawable.ic_qr_code_scanner), contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.onboarding_pair_scan))

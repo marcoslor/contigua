@@ -2,7 +2,8 @@
 
 Principle: **only what's necessary.** One primary action per screen, short copy, no
 settings the user doesn't need. Status is shown, not explained. macOS uses Liquid
-Glass materials throughout; Android uses Material 3 (dynamic color, light/dark).
+Glass materials throughout; Android uses Material 3 Expressive (dynamic color,
+light/dark, spring motion).
 Visual system: [DESIGN.md](DESIGN.md).
 
 ## Pairing model (both sides)
@@ -193,7 +194,7 @@ without a connection. Errors are one line, inline, never modal.
 
 ## Android app
 
-Material 3, edge-to-edge, dynamic color, light/dark.
+Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
 
 1. **Onboarding** (first run, pager with a progress indicator, each step auto-advances
    when its condition becomes true):

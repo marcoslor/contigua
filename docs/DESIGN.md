@@ -240,14 +240,15 @@ using the phone with fingers.
 - The Deck's status pill opens the same view in a `.popover` (one component, one copy, no footer, no gear).
 - Nothing is modal: pairing failures are inline in the code sheet.
 
-## 2. Android (Compose + Material 3, minSdk 34)
+## 2. Android (Compose + Material 3 Expressive, minSdk 34)
 
 ### Theme
-- `ContiguaTheme`: `dynamicLight/DarkColorScheme(context)` (every supported release has dynamic color), dark from `isSystemInDarkTheme()`.
+- `ContiguaTheme` is a `MaterialExpressiveTheme` (Compose BOM 2026.11.01, `material3` 1.5.0): `dynamicLight/DarkColorScheme(context)` (every supported release has dynamic color), dark from `isSystemInDarkTheme()`, `motionScheme = MotionScheme.expressive()` (Motion below). Colour, shapes and type are passed explicitly, so the expressive theme changes motion only.
 - Fallback schemes: generate with Material Theme Builder from **seed `#5B6CF0`** (scheme "Tonal Spot"), paste all roles into `ui/theme/Color.kt`. No other hex in code.
 - Typography: default `Typography()`; used styles: `headlineMedium` (onboarding titles), `titleLarge` (status card title), `titleMedium` (list headers), `bodyLarge`/`bodyMedium`, `labelLarge` (buttons), `labelSmall` (grid labels).
 - Pairing code: `displayLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = 6.sp, fontFeatureSettings = "tnum")`, formatted "482 913", color `primary`.
 - Shapes: default `Shapes()` (4/8/12/16/28). Status card `extraLarge`, list group `large`; grid app icons are drawn as the system provides them (already masked), no extra clip.
+- Buttons: every `Button`, `FilledTonalButton`, `OutlinedButton` and `TextButton` passes `shapes = ButtonDefaults.shapes()` — round at rest, morphing to a small-corner shape while pressed (the expressive press feedback; no other state is drawn by shape) — and so takes the expressive small-button padding (16 dp at the sides). `OutlinedButton` uses material3 1.5.0's own colours (`outlineVariant` border, `onSurfaceVariant` label). The Ring face's Stop uses `ButtonDefaults.shapesFor(64.dp)`.
 - Icons: Material Symbols Rounded exported as vector drawables in `res/drawable/ic_*.xml` (no icons-extended dependency).
 
 ### Layout & insets
@@ -255,15 +256,15 @@ using the phone with fingers.
 - Horizontal margins 16.dp (compact), 24.dp (≥600dp). Vertical rhythm 8/16/24.dp.
 
 ### Motion
-- Easing: emphasized decelerate `CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)` (enter), emphasized accelerate `CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)` (exit), standard `CubicBezierEasing(0.2f, 0f, 0f, 1f)`.
-- Durations: enter 400 ms, exit 200 ms, small state changes (card content) 300 ms via `AnimatedContent` (`fadeIn + slideInVertically { it / 4 }` togetherWith `fadeOut`), pager auto-advance `animateScrollToPage` with `tween(500, easing = emphasized)`.
-- Respect `Settings.Global.ANIMATOR_DURATION_SCALE` (Compose does by default).
+- Springs, not curves: `MotionScheme.expressive()` (`ui/theme/Motion.kt`), read through `MaterialTheme.motionScheme`; no screen keeps an easing or a duration of its own. Spatial specs move or grow things (default: damping 0.8, stiffness 380; slow: 0.8, 200 — a slight settle), effects specs fade (default: damping 1, stiffness 1600; fast: 1, 3800 — no bounce).
+- Status card content: `AnimatedContent` with `fadeIn(defaultEffectsSpec) + slideInVertically(defaultSpatialSpec) { it / 4 }` togetherWith `fadeOut(fastEffectsSpec)`. Onboarding: the progress bar grows on `defaultSpatialSpec`, the pager advances with `animateScrollToPage(…, slowSpatialSpec)`.
+- `Settings.Global.ANIMATOR_DURATION_SCALE` is respected through Compose's `MotionDurationScale`: at 0 ("Remove animations") a spring lands on its end value at once and the indeterminate indicator holds still.
 
 ### Onboarding
 - `Scaffold` without top bar; top: `LinearProgressIndicator(progress = { (page + 1) / 4f }, Modifier.fillMaxWidth())` with `animateFloatAsState`. `HorizontalPager(state, userScrollEnabled = false)`; each page: Column, 24.dp padding, illustration/icon 96.dp at top, `headlineMedium` title, one `bodyLarge` line, actions pinned bottom (`Button` full width primary, `OutlinedButton` secondary).
 - Steps 2 and 3 end with one `TextButton` **Skip for now** under the primary action: it finishes onboarding and lands on Home, where the status card names anything still missing (PHONE-11). Welcome and the pair page have no skip; Welcome's own **Get started** is the way on.
 - Shizuku page: one `ListItem` in an `OutlinedCard` with leading status icon + `supportingContent` state; button changes per state (**Get Shizuku** / **Open Shizuku** / **Allow**); "How to start it" = 3 numbered `bodyMedium` lines. Ready = `ic_check_circle` tinted `primary`.
-- Pair page: `OutlinedButton` **Scan QR code** with `ic_qr_code_scanner`; `CircularProgressIndicator` 24.dp + "Waiting for your Mac…" `bodyMedium onSurfaceVariant`.
+- Pair page: `OutlinedButton` **Scan QR code** with `ic_qr_code_scanner`; indeterminate `CircularWavyProgressIndicator` 32.dp (default colours and wave) + "Waiting for your Mac…" `bodyMedium onSurfaceVariant`. The step bar at the top stays a flat `LinearProgressIndicator`: a page count is not a wait.
 
 ### Home
 - `LargeTopAppBar(title = "Contigua")` + `exitUntilCollapsedScrollBehavior`; the top bar's overflow (`ic_more_vert`, "More options") holds one `DropdownMenuItem`, "Export diagnostics" (PHONE-25).
