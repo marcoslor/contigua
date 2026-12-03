@@ -1268,6 +1268,12 @@ final class WindowManager {
         return Array(streams.values)
     }
 
+    /// The window in front, for a report that describes the live picture
+    /// (SET-WIN-11). Nil with no window open.
+    func frontController() -> StreamWindowController? {
+        frontToBack(allControllers()).first
+    }
+
     private func allocateStream() -> UInt32 {
         defer { nextStream += 1 }
         onStreamAllocated?(nextStream)

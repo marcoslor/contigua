@@ -14,7 +14,7 @@ paired-clients list). Pairings are remembered; reconnection is automatic and sil
 |---|---|---|
 | **Automatic (default)** | Phone appears in "Nearby" via Bonjour → click **Pair** → the sheet shows a 6-digit code | Notification/sheet: "Pair with *Studio Mac*?" shows the same code · **Allow** / Deny |
 | **QR code** | "Pair with QR" shows a QR (`contigua://pair?c=<clientId>&n=<mac name>&f=<mac fingerprint>&s=<32-hex secret>`) | **Scan QR** → the app pins the Mac's fingerprint and the one-time secret with the server → done (scanning is the consent; no code, no Allow) |
-| **Manual** | "Connect manually…" → host + port fields → then the same comparison | same as Automatic |
+| **Manual** | "Connect manually…" → host + port, prefilled from the phone's last address when known, with one line saying where the phone's diagnostics show its port → then the same comparison | same as Automatic |
 
 Automatic flow detail (numeric comparison, nothing is typed): the Mac sheet reads **"Pair with *phone name*"**, the code in
 large monospaced digits grouped "123 456", and the line **"Tap Allow on your phone if it shows the same code."** with **Cancel**.
@@ -281,8 +281,6 @@ Material 3, edge-to-edge, dynamic color, light/dark.
    card adds "Notifications are off, so this request shows only while Contigua
    is open."
    It disappears by itself when the Mac cancels or the request expires.
-4. **Phone-mode launcher** (runs on the virtual display, shown on the Mac): Material
-   search bar + app grid, nothing else.
 
 ## Mac windows
 
