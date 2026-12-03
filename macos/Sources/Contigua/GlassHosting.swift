@@ -92,11 +92,17 @@ final class GlassPillView: NSGlassEffectView {
 
     override var fittingSize: NSSize { host.fittingSize }
 
-    func fade(to alpha: CGFloat) {
+    func fade(to alpha: CGFloat, reduceMotion: Bool = false, completion: (() -> Void)? = nil) {
         fadeTarget = alpha
-        NSAnimationContext.runAnimationGroup { context in
+        guard !reduceMotion else {
+            // Reduce Motion: the pill comes or goes at once (CONV-MAC-22).
+            alphaValue = alpha
+            completion?()
+            return
+        }
+        NSAnimationContext.runAnimationGroup({ context in
             context.duration = alpha > 0 ? 0.2 : 0.3
             animator().alphaValue = alpha
-        }
+        }, completionHandler: completion)
     }
 }

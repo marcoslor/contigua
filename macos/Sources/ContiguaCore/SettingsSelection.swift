@@ -80,6 +80,21 @@ public enum SettingsSelectionMachine {
         return .general
     }
 
+    /// The event a window that is not open yet runs when it mounts: a named
+    /// page request (DECK-30's "Phone Settings…") chooses that page, and no
+    /// request restores the stored one (SET-WIN-03/04). A request for a phone
+    /// that is gone falls back to the stored page, never to a dead row.
+    public static func mountEvent(reveal: SettingsSelection?, stored: String?,
+                                  phones: [String], inUse: String?) -> SettingsSelectionEvent {
+        if let reveal {
+            if case .phone(let id) = reveal, !phones.contains(id) {
+                return .open(stored: stored, phones: phones, inUse: inUse)
+            }
+            return .choose(reveal, phones: phones)
+        }
+        return .open(stored: stored, phones: phones, inUse: inUse)
+    }
+
     public static func step(from current: SettingsSelection, event: SettingsSelectionEvent) -> SettingsSelectionStep {
         switch event {
         case .open(let stored, let phones, let inUse):

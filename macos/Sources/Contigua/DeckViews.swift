@@ -660,7 +660,9 @@ struct PhoneTitleMenu: View {
                 }
             }
             Divider()
-            Button("Phone Settings…") { controller.openSettingsWindow() }
+            Button("Phone Settings…") {
+                controller.openSettingsWindow(selecting: controller.activePhone.map { .phone($0.id) })
+            }
         } label: {
             HStack(spacing: 4) {
                 Text(controller.activePhone.map { controller.displayName(for: $0) } ?? "Contigua")
@@ -684,10 +686,16 @@ struct PhoneTitleMenu: View {
 enum GridDirection { case left, right, up, down }
 
 enum GridNavigation {
+    /// [DECK-8] The words on the tile and the package the phone launched by:
+    /// a label-less app draws its package's last part (DECK-3), so matching the
+    /// package too finds what the person reads on the grid, as Spotlight does.
     static func filter(_ apps: [AppInfo], query: String) -> [AppInfo] {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return apps }
-        return apps.filter { $0.label.localizedCaseInsensitiveContains(query) }
+        return apps.filter {
+            $0.displayLabel.localizedCaseInsensitiveContains(query)
+                || $0.pkg.localizedCaseInsensitiveContains(query)
+        }
     }
 }
 

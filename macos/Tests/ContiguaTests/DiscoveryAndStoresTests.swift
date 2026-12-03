@@ -220,4 +220,27 @@ final class GridNavigationTests: XCTestCase {
         XCTAssertEqual(GridNavigation.filter(apps, query: "  ").count, 2)
         XCTAssertTrue(GridNavigation.filter(apps, query: "zzz").isEmpty)
     }
+
+    /// [DECK-8] What the tile draws is what search finds: a label-less app is
+    /// drawn with its package's last part (DECK-3), so typing that name must
+    /// match it, as the Spotlight index already does by package.
+    func testFilterMatchesADrawnLabellessAppByItsPackageTail() {
+        let notes = AppInfo(json: ["pkg": "com.example.notes", "label": ""])!
+        XCTAssertEqual(notes.displayLabel, "notes", "the tile draws the package's last part")
+        XCTAssertEqual(GridNavigation.filter([notes], query: "notes").map(\.pkg), ["com.example.notes"])
+        XCTAssertEqual(GridNavigation.filter([notes], query: "NOTES").map(\.pkg), ["com.example.notes"],
+                       "the drawn label matches case-insensitively")
+    }
+
+    /// [DECK-8] A package name finds its app, with or without dots, whatever
+    /// its label says — the same words Spotlight indexes.
+    func testFilterMatchesAPackageName() {
+        let apps = [AppInfo(json: ["pkg": "com.example.notes", "label": "Notes"])!,
+                    AppInfo(json: ["pkg": "com.example.maps", "label": "Maps"])!]
+        XCTAssertEqual(GridNavigation.filter(apps, query: "example").count, 2)
+        XCTAssertEqual(GridNavigation.filter(apps, query: "com.example.maps").map(\.pkg),
+                       ["com.example.maps"])
+        XCTAssertEqual(GridNavigation.filter(apps, query: "extraordinary").count, 0,
+                       "a query matching no label and no package says nothing matches")
+    }
 }
