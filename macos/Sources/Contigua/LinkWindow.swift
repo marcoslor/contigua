@@ -39,7 +39,7 @@ final class LinkWindowController: StreamWindowController {
     }
 
     /// One-click Back beside Live Text (WIN-22), and Open Page on Mac once
-    /// the adopted app is a browser (WIN-83).
+    /// the adopted app is a browser (WIN-84).
     override func headerActions() -> [HeaderAction] {
         isBrowserWindow ? [backAction(), pageAction()] : [backAction()]
     }

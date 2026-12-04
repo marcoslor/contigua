@@ -66,7 +66,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// Esc over one of this window's standing overlays, after the paste pill
     /// (SHARE-16). Returns true when the window took the key, so Esc does not
     /// become the phone's Back. The Open Page on Mac notice is every window's
-    /// (WIN-83); the handoff's "Opened fresh" notice comes first (SHARE-10).
+    /// (WIN-84); the handoff's "Opened fresh" notice comes first (SHARE-10).
     func handleOverlayEscape() -> Bool {
         guard isPageNoticeVisible else { return false }
         dismissPageNotice()
@@ -488,7 +488,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     /// The bar's actions follow what they depend on (an app window's "+"
     /// follows its app's New item, WIN-27; a browser window's page capsule
-    /// follows the app list and its request, WIN-83); the bar rebuilds only on
+    /// follows the app list and its request, WIN-84); the bar rebuilds only on
     /// a change, and the window's minimum follows a bar that grew or shrank.
     func refreshHeaderActions() {
         let actions = headerActions()
@@ -2176,7 +2176,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         chrome.setOffline(down)
         if down {
             // A request out to a phone that is away is answered by nobody: it
-            // ends without a notice (WIN-83).
+            // ends without a notice (WIN-84).
             stepPage(.disconnected)
             liveText.exit(.disconnect)
             applyPicture(.linkDown, at: time)
@@ -2521,7 +2521,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         applyStoredDensity()
     }
 
-    // MARK: Open Page on Mac (WIN-83, MENU-20)
+    // MARK: Open Page on Mac (WIN-84, MENU-21)
 
     /// The package whose app-list entry says whether this window shows a
     /// browser: an app window's own, an adopted link or handoff window's once

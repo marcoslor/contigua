@@ -1567,14 +1567,14 @@ on the Mac. It is a **pull**, never a watch:
      dark while the read ran sends nothing and answers `locked` or `screen_off`. The
      phone never wakes the screen, never unlocks and never dismisses the keyguard.
 3. Success: `{"t":"page.front","seq":S,"ok":true,"url":"https://…","exact":true}`. The
-   phone checks the URL before it sends it (docs/specs/share-clipboard.md SHARE-22):
+   phone checks the URL before it sends it (docs/specs/share-clipboard.md SHARE-23):
    `http` or `https` with a host, at most 8 KiB, no whitespace or control characters, and
    not a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `0.0.0.0`, `::1`). A
    private LAN address or a `.local` host is allowed: it is the person's own network.
    A read of the phone's own screen may add `"title":"…"`: the browser task's own
    description (`RecentTaskInfo.taskDescription.label`), trimmed, control characters
    and line breaks turned into spaces, at most 120 characters, and absent when it is
-   blank or only the app's name (SHARE-24).
+   blank or only the app's name (SHARE-25).
 4. Failure: `{"t":"page.front","seq":S,"ok":false,"code":C}`, with `C`:
    - `no_window` — no stream `N` on this session;
    - `no_page` — no web page the phone may send: not a browser, a browser's own start

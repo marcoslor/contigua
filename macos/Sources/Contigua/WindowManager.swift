@@ -64,7 +64,7 @@ final class WindowManager {
     /// the package that displays the link. pkg, stream.
     var onAppWindowOpened: ((String, UInt32) -> Void)?
 
-    /// Open Page on Mac's browser (WIN-83): the page a browser window showed,
+    /// Open Page on Mac's browser (WIN-84): the page a browser window showed,
     /// already validated (`PageFrontURL`). The controller routes it through the
     /// share opener (SHARE-4: the Mac's default browser, or the share log in
     /// the e2e); a test replaces it so nothing launches.
@@ -79,7 +79,7 @@ final class WindowManager {
         return pageFrontSeq
     }
 
-    /// Phone ▸ Open Page on Mac ⌥⌘O: the key stream window's page (MENU-20).
+    /// Phone ▸ Open Page on Mac ⌥⌘O: the key stream window's page (MENU-21).
     /// The window's own rule decides; anything else key does nothing.
     func openKeyWindowPage() {
         (NSApp.keyWindow?.windowController as? StreamWindowController)?.openCurrentPageOnMac()
@@ -866,7 +866,7 @@ final class WindowManager {
     /// Each app window's "+" from its app's New item (WIN-25, WIN-27): the
     /// window set, the app list, the cap, the link and an opening window all
     /// change it. The app list also says which app is a browser, so app, link
-    /// and handoff windows gain or lose the page capsule here (WIN-83). A
+    /// and handoff windows gain or lose the page capsule here (WIN-84). A
     /// window whose actions did not change keeps its bar.
     func refreshNewWindowActions() {
         for controller in allControllers() where !(controller is PhoneWindowController) {
@@ -1442,7 +1442,7 @@ final class WindowManager {
             (controller(for: stream) as? AppWindowController)?.taskId = taskId
         case .pageFront(let reply):
             // The seq is unique per Mac: the window whose request it answers
-            // takes it, every other one ignores it as stale (WIN-83).
+            // takes it, every other one ignores it as stale (WIN-84).
             if let stream = reply.stream, let window = controller(for: stream) {
                 window.pageFrontReplied(reply)
             } else {

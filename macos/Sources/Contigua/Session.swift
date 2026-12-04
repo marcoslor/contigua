@@ -131,7 +131,7 @@ enum SessionEvent {
     /// (docs/PROTOCOL.md "Foreground app"). `seq` echoes the request; `pkg` is
     /// nil when nothing continuable was in front.
     case frontApp(seq: Int, pkg: String?)
-    /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-83): the page a
+    /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-84): the page a
     /// browser window shows, or why the phone could not read it. `seq` echoes
     /// the request; the URL is never logged.
     case pageFront(PageFrontReply)
@@ -2323,7 +2323,7 @@ final class Session {
     func requestFront(seq: Int) {
         sendJSON(["t": "task.front", "seq": seq])
     }
-    /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-83): one read of the
+    /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-84): one read of the
     /// page the stream's browser window shows; the reply echoes `seq`.
     func requestFrontPage(stream: UInt32, seq: Int) {
         sendJSON(Self.pageFrontRequest(stream: stream, seq: seq))

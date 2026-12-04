@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * The **Send Page to Mac** Quick Settings tile (SHARE-23, PHONE-30): the
+ * The **Send Page to Mac** Quick Settings tile (SHARE-24, PHONE-30): the
  * webpage in front on the phone's own screen goes to the Mac as `share.text`.
  *
  * The phone stays locked: a locked phone shows the tile unavailable and a tap

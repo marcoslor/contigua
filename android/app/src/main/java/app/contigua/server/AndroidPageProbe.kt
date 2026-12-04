@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * `page.front`'s read at shell UID (SHARE-22, docs/PROTOCOL.md "Current
+ * `page.front`'s read at shell UID (SHARE-23, docs/PROTOCOL.md "Current
  * webpage"): the task's assist content through the hidden
  * `IActivityTaskManager.requestAssistDataForTask`, the browser's own
  * `AssistContent.webUri`.

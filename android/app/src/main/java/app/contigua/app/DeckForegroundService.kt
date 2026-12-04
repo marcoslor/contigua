@@ -138,7 +138,7 @@ class DeckForegroundService : Service() {
             NoFrameStore.record(this@DeckForegroundService, episode, json ?: return)
         }
 
-        /** SHARE-24, PHONE-31: the Mac's Browser switch moved; the home switch follows. */
+        /** SHARE-25, PHONE-31: the Mac's Browser switch moved; the home switch follows. */
         override fun onPageReadingChanged(on: Boolean) {
             PageReadingSync.fromMac(this@DeckForegroundService, on)
         }
@@ -175,7 +175,7 @@ class DeckForegroundService : Service() {
         createChannels()
         DeckState.enabled = Prefs.isEnabled(this)
         DeckState.paired = Prefs.paired(this)
-        // SHARE-23: the "Send to Mac" Direct Share target follows the paired Macs.
+        // SHARE-24: the "Send to Mac" Direct Share target follows the paired Macs.
         ShareShortcuts.sync(this)
         // PHONE-29: a pause that ended while nothing ran ends now, and a live
         // one gets its alarm back, before the gates are first pushed.
@@ -285,7 +285,7 @@ class DeckForegroundService : Service() {
                 updateOngoing()
                 return
             }
-            // SHARE-24: the stored "Share open webpage" value, before any
+            // SHARE-25: the stored "Share open webpage" value, before any
             // session can reach `welcome` and announce it.
             PageReadingSync.push(this, svc)
             val port = svc.startServer()

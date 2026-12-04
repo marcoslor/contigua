@@ -328,7 +328,7 @@ extension MenuMarks {
             edits.append(.mark(["Turn Off Phone Screen"], phone.panelOff))
         }
         // Open Page on Mac follows the key window: a live browser window with
-        // the phone online (MENU-20, WIN-83).
+        // the phone online (MENU-21, WIN-84).
         if items.contains(where: { !$0.isSeparator && $0.title == MenuModel.openPageTitle }) {
             let item = stream.openPage
             edits.append(.enable([MenuModel.openPageTitle], item.enabled))

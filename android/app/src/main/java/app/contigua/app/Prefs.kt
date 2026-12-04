@@ -13,7 +13,7 @@ object Prefs {
     /** PHONE-29: while connections are off, when they come back on by themselves (epoch ms; 0 = no pause). */
     private const val KEY_ALLOW_CONNECTIONS_OFF_UNTIL = "allow_connections_off_until"
     private const val KEY_ALLOW_PAIRINGS = "allow_pairings"
-    /** SHARE-24, PHONE-31: "Share open webpage"; off until the person turns it on. */
+    /** SHARE-25, PHONE-31: "Share open webpage"; off until the person turns it on. */
     const val KEY_ALLOW_PAGE_READ = "allow_page_read"
     private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_DEVICE_NAME = "device_name"
@@ -81,7 +81,7 @@ object Prefs {
     fun setAllowPairings(ctx: Context, value: Boolean) =
         sp(ctx).edit().putBoolean(KEY_ALLOW_PAIRINGS, value).apply()
 
-    /** SHARE-24, PHONE-31: the phone owns this value; default off (personal data is opt-in). */
+    /** SHARE-25, PHONE-31: the phone owns this value; default off (personal data is opt-in). */
     fun isAllowPageRead(ctx: Context): Boolean =
         sp(ctx).getBoolean(KEY_ALLOW_PAGE_READ, false)
 

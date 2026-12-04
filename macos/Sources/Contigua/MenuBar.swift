@@ -403,7 +403,7 @@ struct AppCommands: Commands {
             .accessibilityHint(phone.continueHelp ?? "")
             .disabled(!phone.continueEnabled)
             // The page the key browser window shows, in the Mac's browser
-            // (MENU-20, WIN-83). Read on the pick, never when the menu opens;
+            // (MENU-21, WIN-84). Read on the pick, never when the menu opens;
             // MenuMarks writes the flag and sentence when it does. ⌥⌘O never
             // reaches the phone (WIN-15: every ⌥ chord stays on the Mac).
             Button {

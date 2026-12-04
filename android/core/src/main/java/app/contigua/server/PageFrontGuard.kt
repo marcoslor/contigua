@@ -28,7 +28,7 @@ sealed interface PageDecision {
 }
 
 /**
- * Whether a `page.front` may read anything (SHARE-22, SHARE-24). Pure: the
+ * Whether a `page.front` may read anything (SHARE-23, SHARE-25). Pure: the
  * session hands in what it knows and acts on the answer. The order is the order
  * of the checks a person would want explained: a window that is not there, then
  * the phone's own screen while its switch is off, then (display 0 only) a locked
@@ -44,7 +44,7 @@ object PageFrontGuard {
      * @param probeAvailable this phone can read assist content.
      * @param busy a `page.front` read is still running on this session.
      * @param display0Allowed the opt-in switch for the phone's own screen
-     *   ([PageGate], SHARE-24).
+     *   ([PageGate], SHARE-25).
      * @param locked the phone's last known lock state, from memory; null (never
      *   read) counts as locked. Checked only for display 0.
      * @param screenOn display 0 is on, from memory; null counts as off. Checked
@@ -81,7 +81,7 @@ object PageFrontGuard {
 }
 
 /**
- * The optional `title` a Display-0 `page.front` success carries (SHARE-24):
+ * The optional `title` a Display-0 `page.front` success carries (SHARE-25):
  * the browser task's own description, made safe to show in one line.
  */
 object PageTitle {

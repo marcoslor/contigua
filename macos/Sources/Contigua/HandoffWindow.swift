@@ -23,7 +23,7 @@ final class HandoffWindowController: StreamWindowController {
     }
 
     /// One-click Back beside Live Text (WIN-22), and Open Page on Mac once
-    /// the adopted app is a browser (WIN-83).
+    /// the adopted app is a browser (WIN-84).
     override func headerActions() -> [HeaderAction] {
         isBrowserWindow ? [backAction(), pageAction()] : [backAction()]
     }
@@ -138,7 +138,7 @@ final class HandoffWindowController: StreamWindowController {
     }
 
     /// Esc over the note: it goes before it can become the phone's Back.
-    /// With no note up, the window's own Open Page on Mac notice (WIN-83).
+    /// With no note up, the window's own Open Page on Mac notice (WIN-84).
     override func handleOverlayEscape() -> Bool {
         guard isFreshNoticeVisible else { return super.handleOverlayEscape() }
         dismissFreshNotice()

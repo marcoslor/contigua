@@ -76,7 +76,7 @@ final class AppWindowController: StreamWindowController {
     /// of this app (WIN-22, WIN-25): the File item's own state, so a
     /// single-window app, the cap and an opening window dim it with the
     /// item's sentence (WIN-27). A browser's window carries Open Page on Mac
-    /// after Back (WIN-83): Back · Page · Live Text · +. The bar places them
+    /// after Back (WIN-84): Back · Page · Live Text · +. The bar places them
     /// (HeaderBar.isTrailing); all hide with the bar in full screen and under
     /// the cover.
     override func headerActions() -> [HeaderAction] {
@@ -88,7 +88,7 @@ final class AppWindowController: StreamWindowController {
         return actions
     }
 
-    /// The app list says whether this app is a browser (WIN-83).
+    /// The app list says whether this app is a browser (WIN-84).
     override var pagePackage: String? { pkg }
 
     /// The "+": the same call File ▸ New <App> Window makes, for this

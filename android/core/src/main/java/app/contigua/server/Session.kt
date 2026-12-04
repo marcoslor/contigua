@@ -160,19 +160,19 @@ class Session(
     private val uiTree: UiTreeSource? = null,
     /**
      * `page.front`: the webpage a window's task shows, from its assist content
-     * (docs/PROTOCOL.md "Current webpage", SHARE-22); null answers `not_available`.
+     * (docs/PROTOCOL.md "Current webpage", SHARE-23); null answers `not_available`.
      */
     private val pageProbe: PageProbe? = null,
     /**
-     * SHARE-24: the Display-0 webpage switch the shell shares across sessions
+     * SHARE-25: the Display-0 webpage switch the shell shares across sessions
      * (`page.enable` / `page.state`). A fresh one is off: nothing on the
      * phone's own screen is read until the app pushes its stored value.
      */
     private val pageReading: PageReadingSwitch = PageReadingSwitch(),
-    /** SHARE-24: the Mac flipped the switch; the app persists it and moves the Home switch. */
+    /** SHARE-25: the Mac flipped the switch; the app persists it and moves the Home switch. */
     private val onPageEnableFromMac: (Boolean) -> Unit = {},
     /**
-     * SHARE-24: whether a package is a browser (the app's `BrowserClassifier`).
+     * SHARE-25: whether a package is a browser (the app's `BrowserClassifier`).
      * Display 0 asks for assist content only from a browser; the default reads nothing.
      */
     private val isBrowserPackage: (String) -> Boolean = { false },
@@ -281,7 +281,7 @@ class Session(
     /** One `ui.*` request at a time per session (WIN-79 item 4, PROTOCOL "UI tree" item 6). */
     private val uiBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    /** One `page.front` read at a time per session, apart from `ui.*`'s (SHARE-22). */
+    /** One `page.front` read at a time per session, apart from `ui.*`'s (SHARE-23). */
     private val pageBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Each stream's negotiated codec, for the drop line's NAL scan. */
@@ -1602,7 +1602,7 @@ class Session(
         pathMachine.startLive(firstPathId)
         log("session ${sessionId.take(8)}: welcome (protocol ${app.contigua.proto.PathVersion.CURRENT})")
         runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
-        // SHARE-24: the phone's stored switch goes first, so a Mac that comes
+        // SHARE-25: the phone's stored switch goes first, so a Mac that comes
         // back after the person turned it off here can never turn it on again
         // by itself.
         performPageGate(pageReading.apply(PageGateEvent.Welcome))
@@ -2024,7 +2024,7 @@ class Session(
     }
 
     /**
-     * `page.front` (docs/PROTOCOL.md "Current webpage", SHARE-22, SHARE-24): the
+     * `page.front` (docs/PROTOCOL.md "Current webpage", SHARE-23, SHARE-25): the
      * address of the page a streamed window shows, or — with no `stream`, or the
      * Phone Mirror's — the page in front on the phone's own screen while its
      * switch is on. [PageFrontGuard] decides whether to read; the read runs off
@@ -2104,7 +2104,7 @@ class Session(
     }
 
     /**
-     * SHARE-24: the page in front on the phone's own screen. The front task
+     * SHARE-25: the page in front on the phone's own screen. The front task
      * must be a browser before any assist read; the lock and screen are read
      * again (from memory) after the read, so a phone that locked or went dark
      * mid-read sends nothing. The optional `title` is the task's own
@@ -2181,7 +2181,7 @@ class Session(
     }
 
     /**
-     * `page.enable` (SHARE-24): the Mac's Settings ▸ Browser switch. The value
+     * `page.enable` (SHARE-25): the Mac's Settings ▸ Browser switch. The value
      * becomes the phone's, the app is told when it changed, and the answer is
      * always `page.state`.
      */
@@ -2197,7 +2197,7 @@ class Session(
         performPageGate(actions)
     }
 
-    /** The phone's switch changed in the app: the live Mac hears `page.state` (SHARE-24). */
+    /** The phone's switch changed in the app: the live Mac hears `page.state` (SHARE-25). */
     override fun pageReadingChanged(on: Boolean) {
         if (isReady) sendPageState(on)
     }
@@ -2232,7 +2232,7 @@ class Session(
         sendJson(reply)
     }
 
-    /** SHARE-22's only log line: ids, the code, a closed source token, the time and a length. */
+    /** SHARE-23's only log line: ids, the code, a closed source token, the time and a length. */
     private fun logPageFront(seq: Int?, stream: Int?, code: String?, source: String?, ms: Long, len: Int) {
         log(
             "page.front seq=${seq ?: -1} stream=${stream ?: -1} ok=${code == null} " +

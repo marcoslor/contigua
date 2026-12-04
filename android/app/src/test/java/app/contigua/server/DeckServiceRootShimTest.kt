@@ -259,8 +259,8 @@ class DeckServiceRootShimTest {
     }
 
     @Test
-    fun `SHARE-24 the root shim refuses setPageReading and a serving service with no server takes it`() {
-        // [SHARE-24] the shim holds no switch: the call is refused like every serving call.
+    fun `SHARE-25 the root shim refuses setPageReading and a serving service with no server takes it`() {
+        // [SHARE-25] the shim holds no switch: the call is refused like every serving call.
         for (uid in listOf(0, 10123)) assertShimRefuses(service(uid), SET_PAGE_READING_CODE) { writeInt(1) }
         // A serving service with no server stores the value and sends nothing.
         val shell = service(SHELL_UID)

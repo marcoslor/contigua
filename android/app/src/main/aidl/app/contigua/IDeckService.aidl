@@ -131,7 +131,7 @@ interface IDeckService {
     int routeShell(String nonce) = 19;
 
     /**
-     * The "Send Page to Mac" Quick Settings tile (SHARE-23): read the webpage in
+     * The "Send Page to Mac" Quick Settings tile (SHARE-24): read the webpage in
      * front on the phone's own screen (display 0) from its task's assist content,
      * check it (PageUrl) and send it as `share.text`. Refused while the phone is
      * locked or its screen is off; nothing is read while no Mac is connected.
@@ -141,7 +141,7 @@ interface IDeckService {
     int shareFrontPage() = 20;
 
     /**
-     * The home's "Share open webpage" switch (SHARE-24, PHONE-31): whether a
+     * The home's "Share open webpage" switch (SHARE-25, PHONE-31): whether a
      * Mac's `page.front` may read the page in front on the phone's own screen.
      * Off until the app pushes its stored value (at bind, with the gates, and on
      * every flip). A live session hears `page.state` when the value changes.

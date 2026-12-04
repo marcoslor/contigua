@@ -89,7 +89,7 @@ fun HomeScreen(
     onForgetAll: () -> Unit,
     /** PHONE-25: the top bar's overflow saves and shares the redacted report. */
     onExportDiagnostics: () -> Unit = {},
-    /** PHONE-31: the "Share open webpage" switch (SHARE-24). */
+    /** PHONE-31: the "Share open webpage" switch (SHARE-25). */
     onToggleAllowPageRead: (Boolean) -> Unit = {},
     /** PHONE-28: turns Allow connections off and returns the snackbar text. */
     onDisconnect: () -> String = { "" },

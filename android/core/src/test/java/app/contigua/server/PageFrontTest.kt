@@ -9,10 +9,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * [SHARE-22] `page.front` (docs/PROTOCOL.md "Current webpage"): the pure guard
+ * [SHARE-23] `page.front` (docs/PROTOCOL.md "Current webpage"): the pure guard
  * on every input, then the session's answers over a loopback connection.
- * [SHARE-23] the tile's send (`PageShare`) through a live session.
- * [SHARE-24] the Display-0 switch (`PageGate`, `page.enable`/`page.state`),
+ * [SHARE-24] the tile's send (`PageShare`) through a live session.
+ * [SHARE-25] the Display-0 switch (`PageGate`, `page.enable`/`page.state`),
  * the phone's own screen behind the lock and screen guards, and `PageTitle`.
  */
 class PageFrontTest : SessionFixture() {
@@ -26,25 +26,25 @@ class PageFrontTest : SessionFixture() {
         available: Boolean = true,
         busy: Boolean = false,
         display0: Boolean = false,
-        // An unlocked, lit phone unless a case says otherwise (SHARE-24).
+        // An unlocked, lit phone unless a case says otherwise (SHARE-25).
         locked: Boolean? = false,
         screenOn: Boolean? = true,
     ) = PageFrontGuard.decide(stream, displayId, mirror, available, busy, display0, locked, screenOn)
 
-    /** [SHARE-22] a streamed app window with a free reader proceeds on its display. */
+    /** [SHARE-23] a streamed app window with a free reader proceeds on its display. */
     @Test
     fun guardProceedsOnTheStreamsDisplay() {
         assertEquals(PageDecision.Proceed(100), decide())
     }
 
-    /** [SHARE-22] no stream is the phone's own screen: disabled in v1, read once allowed. */
+    /** [SHARE-23] no stream is the phone's own screen: disabled in v1, read once allowed. */
     @Test
     fun guardNoStreamIsDisabledUntilDisplayZeroIsAllowed() {
         assertEquals(PageDecision.Refuse(PageCodes.DISABLED), decide(stream = null, displayId = null))
         assertEquals(PageDecision.Proceed(0), decide(stream = null, displayId = null, display0 = true))
     }
 
-    /** [SHARE-22] a stream this session does not have is `no_window`. */
+    /** [SHARE-23] a stream this session does not have is `no_window`. */
     @Test
     fun guardUnknownStreamIsNoWindow() {
         assertEquals(PageDecision.Refuse(PageCodes.NO_WINDOW), decide(displayId = null))
@@ -55,7 +55,7 @@ class PageFrontTest : SessionFixture() {
         )
     }
 
-    /** [SHARE-22] the Phone Mirror (display 0) is disabled in v1, by flag or by display id. */
+    /** [SHARE-23] the Phone Mirror (display 0) is disabled in v1, by flag or by display id. */
     @Test
     fun guardThePhoneMirrorIsDisabled() {
         assertEquals(PageDecision.Refuse(PageCodes.DISABLED), decide(displayId = 0, mirror = true))
@@ -65,20 +65,20 @@ class PageFrontTest : SessionFixture() {
         assertEquals(PageDecision.Proceed(0), decide(displayId = 0, mirror = true, display0 = true))
     }
 
-    /** [SHARE-22] a phone that cannot read assist content is `not_available`, before `busy`. */
+    /** [SHARE-23] a phone that cannot read assist content is `not_available`, before `busy`. */
     @Test
     fun guardNoReaderIsNotAvailable() {
         assertEquals(PageDecision.Refuse(PageCodes.NOT_AVAILABLE), decide(available = false))
         assertEquals(PageDecision.Refuse(PageCodes.NOT_AVAILABLE), decide(available = false, busy = true))
     }
 
-    /** [SHARE-22] one read at a time. */
+    /** [SHARE-23] one read at a time. */
     @Test
     fun guardARunningReadIsBusy() {
         assertEquals(PageDecision.Refuse(PageCodes.BUSY), decide(busy = true))
     }
 
-    /** [SHARE-22] a probe's source reaches the log only as a short closed token. */
+    /** [SHARE-23] a probe's source reaches the log only as a short closed token. */
     @Test
     fun theLogSourceIsAClosedToken() {
         assertEquals("assist", PageCodes.source("assist"))
@@ -87,7 +87,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals("other", PageCodes.source(""))
     }
 
-    /** [SHARE-24] the phone's own screen is read only when known unlocked and lit; unknown fails closed. */
+    /** [SHARE-25] the phone's own screen is read only when known unlocked and lit; unknown fails closed. */
     @Test
     fun guardDisplayZeroNeedsAnUnlockedLitPhone() {
         for ((stream, displayId, mirror) in listOf(Triple<Int?, Int?, Boolean>(null, null, false), Triple(2, 0, true))) {
@@ -109,7 +109,7 @@ class PageFrontTest : SessionFixture() {
         )
     }
 
-    /** [SHARE-24] the order: switch, lock, screen, then reader and busy; a streamed window ignores lock and screen. */
+    /** [SHARE-25] the order: switch, lock, screen, then reader and busy; a streamed window ignores lock and screen. */
     @Test
     fun guardDisplayZeroOrder() {
         // The switch is first: off is `disabled` whatever else is true.
@@ -119,14 +119,14 @@ class PageFrontTest : SessionFixture() {
         assertEquals(PageDecision.Refuse(PageCodes.SCREEN_OFF), decide(stream = null, displayId = null, display0 = true, screenOn = false, available = false, busy = true))
         assertEquals(PageDecision.Refuse(PageCodes.NOT_AVAILABLE), decide(stream = null, displayId = null, display0 = true, available = false, busy = true))
         assertEquals(PageDecision.Refuse(PageCodes.BUSY), decide(stream = null, displayId = null, display0 = true, busy = true))
-        // An app window on its own display does not depend on the phone's lock or screen (SHARE-22).
+        // An app window on its own display does not depend on the phone's lock or screen (SHARE-23).
         assertEquals(PageDecision.Proceed(100), decide(locked = true, screenOn = false))
         assertEquals(PageDecision.Proceed(100), decide(locked = null, screenOn = null))
     }
 
     // ---- PageGate ---------------------------------------------------------
 
-    /** [SHARE-24] every state × event of the Display-0 switch. */
+    /** [SHARE-25] every state × event of the Display-0 switch. */
     @Test
     fun pageGateEveryTransition() {
         val send = { on: Boolean -> PageGateAction.SendState(on) }
@@ -147,7 +147,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(PageGateStep(PageGate.OFF, listOf(send(false))), PageGates.transition(PageGate.OFF, PageGateEvent.MacSaid(false)))
     }
 
-    /** [SHARE-24] the shell's switch starts off and keeps what it was told. */
+    /** [SHARE-25] the shell's switch starts off and keeps what it was told. */
     @Test
     fun pageReadingSwitchStartsOff() {
         val switch = PageReadingSwitch()
@@ -160,7 +160,7 @@ class PageFrontTest : SessionFixture() {
 
     // ---- PageTitle --------------------------------------------------------
 
-    /** [SHARE-24] the title is one trimmed line, at most 120 characters, absent when blank or the app's name. */
+    /** [SHARE-25] the title is one trimmed line, at most 120 characters, absent when blank or the app's name. */
     @Test
     fun pageTitleNormalizes() {
         assertEquals(null, PageTitle.normalize(null, "Browser"))
@@ -215,7 +215,7 @@ class PageFrontTest : SessionFixture() {
 
     private fun Map<String, Any?>.seq(): Int? = (this["seq"] as? Number)?.toInt()
 
-    /** [SHARE-22] a streamed window's page goes out with `exact`, read on its display and task. */
+    /** [SHARE-23] a streamed window's page goes out with `exact`, read on its display and task. */
     @Test
     fun aStreamedWindowsPageIsSent() {
         connectWithWindow()
@@ -230,7 +230,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(listOf(FakePlatform.PageRead(display, 42)), platform.pageReads.toList())
     }
 
-    /** [SHARE-22] the one log line carries codes, a length and a time; never the URL or its host. */
+    /** [SHARE-23] the one log line carries codes, a length and a time; never the URL or its host. */
     @Test
     fun theLogLineCarriesNoUrl() {
         connectWithWindow()
@@ -243,7 +243,7 @@ class PageFrontTest : SessionFixture() {
         assertFalse(logs.any { "secret-host" in it || "/private/path" in it })
     }
 
-    /** [SHARE-22] a stream this session does not have reads nothing. */
+    /** [SHARE-23] a stream this session does not have reads nothing. */
     @Test
     fun anUnknownStreamIsNoWindow() {
         connectWithWindow()
@@ -254,7 +254,7 @@ class PageFrontTest : SessionFixture() {
         assertTrue(platform.pageReads.isEmpty())
     }
 
-    /** [SHARE-22] the probe's own miss (a private tab, a start page) is the generic `no_page`. */
+    /** [SHARE-23] the probe's own miss (a private tab, a start page) is the generic `no_page`. */
     @Test
     fun theProbesMissIsNoPage() {
         connectWithWindow()
@@ -267,7 +267,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(PageCodes.NO_PAGE, reply["code"])
     }
 
-    /** [SHARE-22] a URL `PageUrl` refuses is `no_page`, never sent. */
+    /** [SHARE-23] a URL `PageUrl` refuses is `no_page`, never sent. */
     @Test
     fun aRefusedUrlIsNoPage() {
         connectWithWindow()
@@ -280,7 +280,7 @@ class PageFrontTest : SessionFixture() {
         }
     }
 
-    /** [SHARE-22] a reader that throws answers `not_available` and frees the next read. */
+    /** [SHARE-23] a reader that throws answers `not_available` and frees the next read. */
     @Test
     fun aFailingReaderIsNotAvailable() {
         connectWithWindow()
@@ -291,7 +291,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(true, answer(2, 1)["ok"])
     }
 
-    /** [SHARE-22] a second request while a read runs is `busy`; the first still answers. */
+    /** [SHARE-23] a second request while a read runs is `busy`; the first still answers. */
     @Test
     fun aSecondRequestWhileReadingIsBusy() {
         connectWithWindow()
@@ -311,7 +311,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(1, platform.pageReads.size)
     }
 
-    /** [SHARE-22] the Phone Mirror and a request with no stream are `disabled` in v1. */
+    /** [SHARE-23] the Phone Mirror and a request with no stream are `disabled` in v1. */
     @Test
     fun theMirrorAndNoStreamAreDisabled() {
         connectWithWindow()
@@ -322,7 +322,7 @@ class PageFrontTest : SessionFixture() {
         assertTrue(platform.pageReads.isEmpty())
     }
 
-    /** [SHARE-22] a session with no reader answers `not_available`. */
+    /** [SHARE-23] a session with no reader answers `not_available`. */
     @Test
     fun noReaderIsNotAvailable() {
         connectWithWindow(pageProbe = false)
@@ -331,7 +331,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(PageCodes.NOT_AVAILABLE, reply["code"])
     }
 
-    /** [SHARE-22] `apps` carries `browser:true` only for a browser; every other app omits it. */
+    /** [SHARE-23] `apps` carries `browser:true` only for a browser; every other app omits it. */
     @Test
     fun appsMarkOnlyBrowsers() {
         connect()
@@ -346,7 +346,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(true, apps[0]["multi"])
     }
 
-    // ---- Session: Display 0 and the switch (SHARE-24) --------------------
+    // ---- Session: Display 0 and the switch (SHARE-25) --------------------
 
     private val unlockedLit = DeviceState(false, 55, false, screen = ScreenState.ON)
 
@@ -389,7 +389,7 @@ class PageFrontTest : SessionFixture() {
         return switch
     }
 
-    /** [SHARE-24] `page.state` follows `welcome` with the phone's stored value, before the first `state`. */
+    /** [SHARE-25] `page.state` follows `welcome` with the phone's stored value, before the first `state`. */
     @Test
     fun welcomeAnnouncesTheSwitch() {
         connect(pageReading = PageReadingSwitch(PageGate.ON))
@@ -404,14 +404,14 @@ class PageFrontTest : SessionFixture() {
         assertTrue("$seen", seen.indexOf("page.state") < seen.indexOf("state"))
     }
 
-    /** [SHARE-24] a fresh shell switch is off: the Mac hears off. */
+    /** [SHARE-25] a fresh shell switch is off: the Mac hears off. */
     @Test
     fun welcomeAnnouncesOffByDefault() {
         connect()
         assertEquals(false, readUntil("page.state")["on"])
     }
 
-    /** [SHARE-24] `page.enable` sets the switch, tells the app once and is answered with `page.state`. */
+    /** [SHARE-25] `page.enable` sets the switch, tells the app once and is answered with `page.state`. */
     @Test
     fun pageEnableFlipsTheSwitchAndAnswers() {
         val fromMac = mutableListOf<Boolean>()
@@ -430,7 +430,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(listOf(true, false), fromMac)
     }
 
-    /** [SHARE-24] a `page.enable` without a boolean `on` is `bad_request` and changes nothing. */
+    /** [SHARE-25] a `page.enable` without a boolean `on` is `bad_request` and changes nothing. */
     @Test
     fun pageEnableWithoutABooleanIsBadRequest() {
         val fromMac = mutableListOf<Boolean>()
@@ -443,7 +443,7 @@ class PageFrontTest : SessionFixture() {
         assertTrue(fromMac.isEmpty())
     }
 
-    /** [SHARE-24] the phone's own flip reaches the live Mac as `page.state`; a repeat sends nothing. */
+    /** [SHARE-25] the phone's own flip reaches the live Mac as `page.state`; a repeat sends nothing. */
     @Test
     fun thePhonesFlipSendsPageState() {
         val switch = connectDisplay0(switchOn = false)
@@ -458,7 +458,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(true, answer(1, null)["ok"])
     }
 
-    /** [SHARE-24] the switch off is `disabled` for no stream and for the mirror, with no system call. */
+    /** [SHARE-25] the switch off is `disabled` for no stream and for the mirror, with no system call. */
     @Test
     fun switchOffIsDisabledAndReadsNothing() {
         val tasks = Tasks(listOf(browserTask))
@@ -472,7 +472,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(before, tasks.calls.get())
     }
 
-    /** [SHARE-24] a locked phone is `locked` before anything is asked of the system. */
+    /** [SHARE-25] a locked phone is `locked` before anything is asked of the system. */
     @Test
     fun aLockedPhoneIsLockedWithNoCall() {
         val tasks = Tasks(listOf(browserTask))
@@ -484,7 +484,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(0, tasks.calls.get())
     }
 
-    /** [SHARE-24] a dark screen is `screen_off`; an unread screen state counts as dark. */
+    /** [SHARE-25] a dark screen is `screen_off`; an unread screen state counts as dark. */
     @Test
     fun aDarkScreenIsScreenOffWithNoCall() {
         val tasks = Tasks(listOf(browserTask))
@@ -496,7 +496,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(0, tasks.calls.get())
     }
 
-    /** [SHARE-24] a non-browser in front, or nothing continuable, is `no_page` with no assist read. */
+    /** [SHARE-25] a non-browser in front, or nothing continuable, is `no_page` with no assist read. */
     @Test
     fun aNonBrowserInFrontIsNoPageWithNoRead() {
         val tasks = Tasks(listOf(SystemTask(9, "org.example.notes", null, 0, isHome = false, isSystemUi = false)))
@@ -510,7 +510,7 @@ class PageFrontTest : SessionFixture() {
         assertTrue(platform.pageReads.isEmpty())
     }
 
-    /** [SHARE-24] a browser's page on the phone's own screen goes out with its normalized title. */
+    /** [SHARE-25] a browser's page on the phone's own screen goes out with its normalized title. */
     @Test
     fun theFrontBrowsersPageIsSentWithItsTitle() {
         connectDisplay0(label = "  Morning\nnews  ")
@@ -524,7 +524,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(listOf(FakePlatform.PageRead(0, 7)), platform.pageReads.toList())
     }
 
-    /** [SHARE-24] the Phone Mirror's stream reads the phone's own screen by the same rules. */
+    /** [SHARE-25] the Phone Mirror's stream reads the phone's own screen by the same rules. */
     @Test
     fun theMirrorStreamReadsTheFrontBrowser() {
         connectDisplay0()
@@ -536,7 +536,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(listOf(FakePlatform.PageRead(0, 7)), platform.pageReads.toList())
     }
 
-    /** [SHARE-24] a title that is only the app's name, or blank, is left out. */
+    /** [SHARE-25] a title that is only the app's name, or blank, is left out. */
     @Test
     fun anAppNameTitleIsLeftOut() {
         connectDisplay0(label = "browser", appLabel = "Browser")
@@ -546,7 +546,7 @@ class PageFrontTest : SessionFixture() {
         assertFalse(reply.containsKey("title"))
     }
 
-    /** [SHARE-24] a phone that locks during the read sends nothing it read and answers `locked`. */
+    /** [SHARE-25] a phone that locks during the read sends nothing it read and answers `locked`. */
     @Test
     fun aLockDuringTheReadDropsTheUrl() {
         connectDisplay0()
@@ -560,7 +560,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(1, platform.pageReads.size)
     }
 
-    /** [SHARE-24] a screen that goes dark during the read answers `screen_off`. */
+    /** [SHARE-25] a screen that goes dark during the read answers `screen_off`. */
     @Test
     fun aScreenOffDuringTheReadDropsTheUrl() {
         connectDisplay0()
@@ -571,7 +571,7 @@ class PageFrontTest : SessionFixture() {
         assertFalse(reply.containsKey("url"))
     }
 
-    /** [SHARE-24] the log carries no URL, host, title or app. */
+    /** [SHARE-25] the log carries no URL, host, title or app. */
     @Test
     fun theDisplayZeroLogCarriesNoUrlOrTitle() {
         connectDisplay0(label = "Secret title words")
@@ -605,7 +605,7 @@ class PageFrontTest : SessionFixture() {
         log = { shareLogs.add(it) },
     )
 
-    /** [SHARE-23] the front page goes out as `share.text` on the live session. */
+    /** [SHARE-24] the front page goes out as `share.text` on the live session. */
     @Test
     fun theTileSendsTheFrontPageAsShareText() {
         connect()
@@ -623,7 +623,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(listOf(FakePlatform.PageRead(0, 7)), platform.pageReads.toList())
     }
 
-    /** [SHARE-23] a locked phone reads nothing and sends nothing. */
+    /** [SHARE-24] a locked phone reads nothing and sends nothing. */
     @Test
     fun aLockedPhoneReadsNothing() {
         var reads = 0
@@ -638,7 +638,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(0, sends)
     }
 
-    /** [SHARE-23] with no Mac connected nothing is read. */
+    /** [SHARE-24] with no Mac connected nothing is read. */
     @Test
     fun noSessionReadsNothing() {
         var reads = 0
@@ -647,7 +647,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(0, reads)
     }
 
-    /** [SHARE-23] no continuable task, no page, or a refused URL is `no page`. */
+    /** [SHARE-24] no continuable task, no page, or a refused URL is `no page`. */
     @Test
     fun nothingToSendIsNoPage() {
         assertEquals(PageShareStatus.NO_PAGE, sharer(tasks = listOf(task(1, "org.example.home", home = true))).share())
@@ -659,7 +659,7 @@ class PageFrontTest : SessionFixture() {
         )
     }
 
-    /** [SHARE-23] the send's own answer maps to the tile's closed codes. */
+    /** [SHARE-24] the send's own answer maps to the tile's closed codes. */
     @Test
     fun theSendsAnswerMapsToTheTilesCodes() {
         assertEquals(PageShareStatus.OK, sharer().share())
@@ -668,7 +668,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(PageShareStatus.FAILED, sharer(send = { error("closed") }).share())
     }
 
-    /** [SHARE-23] a phone that cannot list tasks or read pages fails without sending. */
+    /** [SHARE-24] a phone that cannot list tasks or read pages fails without sending. */
     @Test
     fun noTaskListOrReaderFails() {
         assertEquals(PageShareStatus.FAILED, sharer(tasks = null).share())
@@ -676,7 +676,7 @@ class PageFrontTest : SessionFixture() {
         assertEquals(PageShareStatus.FAILED, sharer(probe = PageProbe { _, _ -> error("binder died") }).share())
     }
 
-    /** [SHARE-23] the log carries the status and the time only. */
+    /** [SHARE-24] the log carries the status and the time only. */
     @Test
     fun theShareLogCarriesNoUrl() {
         sharer(probe = PageProbe { _, _ -> PageProbeResult.Found("https://secret-host.example.org/a", true, "assist") }).share()

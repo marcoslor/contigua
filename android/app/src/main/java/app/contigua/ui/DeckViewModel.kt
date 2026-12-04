@@ -349,7 +349,7 @@ class DeckViewModel(
     /**
      * PHONE-31: "Share open webpage". Stored first (the phone owns it), then
      * handed to the shell off the main thread, which tells a live Mac with
-     * `page.state` (SHARE-24). With no shell bound the next bind pushes it.
+     * `page.state` (SHARE-25). With no shell bound the next bind pushes it.
      */
     fun setAllowPageRead(value: Boolean) {
         val ctx = getApplication<Application>()
@@ -419,7 +419,7 @@ class DeckViewModel(
             pendingForgets.remove(mac.clientId)
             Prefs.forget(ctx, mac.clientId)
             DeckState.paired = Prefs.paired(ctx)
-            // SHARE-23: with no Mac left the Direct Share target goes too.
+            // SHARE-24: with no Mac left the Direct Share target goes too.
             ShareShortcuts.sync(ctx)
             pushPaired()
             refresh()

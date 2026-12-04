@@ -107,7 +107,7 @@
     <string name="home_allow_connections">Allow connections</string>
     <string name="home_allow_pairings">Allow new pairings</string>
     <string name="home_allow_pairings_hint">Turn on Allow connections first.</string>
-    <!-- PHONE-31, SHARE-24: the Display-0 webpage switch, mirrored with the Mac's Browser setting. -->
+    <!-- PHONE-31, SHARE-25: the Display-0 webpage switch, mirrored with the Mac's Browser setting. -->
     <string name="home_allow_page_read">Share open webpage</string>
     <string name="home_allow_page_read_hint">Lets your Mac offer the page open on this phone while it is unlocked.</string>
     <string name="home_paired_title">Paired Macs</string>

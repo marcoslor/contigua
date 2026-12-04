@@ -45,10 +45,10 @@ enum MenuModel {
         "\(Int((Double(value) * 100).rounded())) %"
     }
 
-    /// Phone ▸ Open Page on Mac ⌥⌘O (MENU-20): its title, always shown.
+    /// Phone ▸ Open Page on Mac ⌥⌘O (MENU-21): its title, always shown.
     static let openPageTitle = "Open Page on Mac"
 
-    /// The item's state: enabled only for a key browser window (WIN-83) with a
+    /// The item's state: enabled only for a key browser window (WIN-84) with a
     /// live picture and the phone online; disabled, never hidden, with the
     /// sentence that says what would make it work.
     struct OpenPageItem: Equatable {

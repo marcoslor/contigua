@@ -30,7 +30,7 @@ public struct AppInfo: Equatable {
     /// launcher declares it and the platform allows another task. A phone that
     /// says nothing counts as "one window at a time".
     public var multi = false
-    /// Whether the phone counts the app as a web browser (WIN-83): its windows
+    /// Whether the phone counts the app as a web browser (WIN-84): its windows
     /// carry Open Page on Mac. A phone that says nothing counts as "not one".
     public var browser = false
 

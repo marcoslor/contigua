@@ -3,7 +3,7 @@ package app.contigua.app
 import app.contigua.server.PageShareStatus
 
 /**
- * The **Send to Mac** Direct Share target (SHARE-23, PHONE-30): one long-lived
+ * The **Send to Mac** Direct Share target (SHARE-24, PHONE-30): one long-lived
  * dynamic sharing shortcut that routes through `ShareActivity` and
  * `share.text`. Pure, so its rules are JVM tests; the app pushes it.
  */
@@ -21,7 +21,7 @@ object SendToMacShortcut {
 }
 
 /**
- * The **Send Page to Mac** Quick Settings tile (SHARE-23, PHONE-30). Pure: the
+ * The **Send Page to Mac** Quick Settings tile (SHARE-24, PHONE-30). Pure: the
  * tile service asks it how to look, whether a tap may send, and what to say.
  * A locked phone refuses at once and stays locked — the tile never calls
  * `unlockAndRun()`.

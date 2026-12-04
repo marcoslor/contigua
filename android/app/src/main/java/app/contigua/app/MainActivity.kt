@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         // PHONE-26: a phone that gave up advertising (or is between retries)
         // tries again the moment the person looks at it.
         DeckForegroundService.readvertise(this)
-        // SHARE-23: the Direct Share target follows the paired Macs.
+        // SHARE-24: the Direct Share target follows the paired Macs.
         ShareShortcuts.sync(this)
     }
 }

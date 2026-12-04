@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** [SHARE-23] [PHONE-30] the "Send to Mac" Direct Share target's rules. */
+/** [SHARE-24] [PHONE-30] the "Send to Mac" Direct Share target's rules. */
 class ShareShortcutsTest {
 
-    /** [SHARE-23] [PHONE-30] the target is published only while a Mac is paired. */
+    /** [SHARE-24] [PHONE-30] the target is published only while a Mac is paired. */
     @Test
     fun publishedOnlyWhileAMacIsPaired() {
         assertFalse(SendToMacShortcut.shouldPublish(0))
@@ -17,7 +17,7 @@ class ShareShortcutsTest {
         assertTrue(SendToMacShortcut.shouldPublish(3))
     }
 
-    /** [SHARE-23] [PHONE-30] one long-lived shortcut, its id, label, category and type. */
+    /** [SHARE-24] [PHONE-30] one long-lived shortcut, its id, label, category and type. */
     @Test
     fun theShortcutsIdentity() {
         assertEquals("send_to_mac", SendToMacShortcut.ID)

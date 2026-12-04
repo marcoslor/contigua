@@ -68,7 +68,7 @@ struct MenuSnapshot: Equatable {
     var phoneWindow = false
     var phoneOffline = false
     var panelOff = false
-    /// Phone ▸ Open Page on Mac ⌥⌘O for the key window (MENU-20).
+    /// Phone ▸ Open Page on Mac ⌥⌘O for the key window (MENU-21).
     var openPage = MenuModel.openPage(hasStream: false, browser: false, frozen: false, offline: false)
     var revealDelay: RevealDelay = .short
     var densityPackage: String?

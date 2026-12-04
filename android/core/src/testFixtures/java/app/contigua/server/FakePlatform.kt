@@ -411,7 +411,7 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
         clipRegistration?.onChange?.invoke()
     }
 
-    // ---- PageProbe (SHARE-22) -----------------------------------------
+    // ---- PageProbe (SHARE-23) -----------------------------------------
 
     data class PageRead(val displayId: Int, val taskId: Int?)
 

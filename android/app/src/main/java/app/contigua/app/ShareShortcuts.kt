@@ -10,7 +10,7 @@ import app.contigua.R
 import app.contigua.server.failureClasses
 
 /**
- * Publishes the **Send to Mac** Direct Share target (SHARE-23, PHONE-30) while
+ * Publishes the **Send to Mac** Direct Share target (SHARE-24, PHONE-30) while
  * a Mac is paired and removes it when none is. The share sheet hands a picked
  * target to `ShareActivity` through `res/xml/shortcuts.xml`'s `<share-target>`;
  * the shortcut's own intent only opens Contigua (a launcher's long-press menu

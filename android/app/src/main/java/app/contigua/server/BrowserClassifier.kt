@@ -30,7 +30,7 @@ internal object BrowserClassifier {
     }.getOrDefault(emptySet())
 
     /**
-     * SHARE-24: whether [pkg] is one of [browsers], asked fresh each time (a
+     * SHARE-25: whether [pkg] is one of [browsers], asked fresh each time (a
      * Display-0 `page.front` is a person's request, never a timer). False when
      * the package manager cannot answer: nothing is read then.
      */

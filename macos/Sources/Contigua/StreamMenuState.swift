@@ -25,8 +25,8 @@ struct StreamMenuValues: Equatable {
     var panelOff = false
     var densityPackage: String?
     var densityOverride: Double?
-    /// The window shows an app the phone reports as a browser (WIN-83): Phone ▸
-    /// Open Page on Mac can act on it (MENU-20).
+    /// The window shows an app the phone reports as a browser (WIN-84): Phone ▸
+    /// Open Page on Mac can act on it (MENU-21).
     var browser = false
     /// Window ▸ Keep on Top: the window's own choice (WIN-81, MENU-19).
     var keepOnTop = false
@@ -180,7 +180,7 @@ final class StreamMenuState {
     var densityPackage: String? { machine.values?.densityPackage }
     var densityOverride: Double? { machine.values?.densityOverride }
     var browser: Bool { machine.values?.browser ?? false }
-    /// Phone ▸ Open Page on Mac for the key window (MENU-20).
+    /// Phone ▸ Open Page on Mac for the key window (MENU-21).
     var openPage: MenuModel.OpenPageItem {
         MenuModel.openPage(hasStream: hasStream, browser: browser, frozen: frozen,
                            offline: phoneOffline)

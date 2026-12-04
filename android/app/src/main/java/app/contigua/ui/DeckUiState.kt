@@ -181,7 +181,7 @@ data class DeckUiState(
     /** PHONE-29: connections are off until this moment; null when not paused. */
     val connectionsPausedUntil: Long? = null,
     val allowPairings: Boolean = true,
-    /** PHONE-31: "Share open webpage" (SHARE-24); off until the person turns it on. */
+    /** PHONE-31: "Share open webpage" (SHARE-25); off until the person turns it on. */
     val allowPageRead: Boolean = false,
     /** The Mac asked for notifications but this phone's listener grant is missing. */
     val notifyNoAccess: Boolean = false,

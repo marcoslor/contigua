@@ -822,7 +822,7 @@ PY
     # makes SwiftUI re-evaluate the commands: with the fake phone online, the
     # controls that can work are enabled, and the one that cannot — Turn Off
     # Phone Screen, with no phone window — stays disabled.
-    python3 - "$WORK/menus-1.json" <<'PY' && ok "[MENU-5] [MENU-20] the Phone menu: ⌘P/⇧⌘C/⌥⌘O, its controls enabled for the online phone, Turn Off Phone Screen and Open Page on Mac disabled" \
+    python3 - "$WORK/menus-1.json" <<'PY' && ok "[MENU-5] [MENU-21] the Phone menu: ⌘P/⇧⌘C/⌥⌘O, its controls enabled for the online phone, Turn Off Phone Screen and Open Page on Mac disabled" \
         || bad "[MENU-5] a Phone control that cannot work is enabled"
 import json, sys
 root = json.load(open(sys.argv[1]))
@@ -844,7 +844,7 @@ for title in ("Phone Mirror", "Paste from Phone", "Do Not Disturb", "Ring Phone"
         print(title, "is disabled while the phone is online"); sys.exit(1)
 if not handoff["enabled"]:
     print("the handoff item is disabled while the phone is online"); sys.exit(1)
-# MENU-20: Open Page on Mac carries ⌥⌘O and, with no browser window key (the
+# MENU-21: Open Page on Mac carries ⌥⌘O and, with no browser window key (the
 # fake phone lists no browser by default), is disabled, never hidden.
 page = by_title.get("Open Page on Mac")
 if page is None or page.get("hidden"):

@@ -248,7 +248,7 @@ data class TopTask(val pkg: String, val label: String, val taskId: Int = 0, val 
 
 /**
  * What a `page.front` read found (docs/PROTOCOL.md "Current webpage",
- * SHARE-22). [Found.url] is the browser's own report and is checked again by
+ * SHARE-23). [Found.url] is the browser's own report and is checked again by
  * [PageUrl] before anything is sent; [Found.source] is a closed token for the
  * log (`assist`), never a package or a host.
  */
@@ -602,7 +602,7 @@ interface ClipboardPort {
      * Whether this process may read the clip now without the owner check
      * clearing it (SHARE-19): false for a process with root privileges whose
      * helper is not ready. A Paste from Phone answers `unavailable` then
-     * (SHARE-23) instead of a read.
+     * (SHARE-24) instead of a read.
      */
     val readable: Boolean get() = true
 

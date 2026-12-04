@@ -46,7 +46,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- SHARE-23: the "Send to Mac" Direct Share target's share-target. -->
+            <!-- SHARE-24: the "Send to Mac" Direct Share target's share-target. -->
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
@@ -130,7 +130,7 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- "Send Page to Mac" (SHARE-23, PHONE-30): a Quick Settings tile that
+        <!-- "Send Page to Mac" (SHARE-24, PHONE-30): a Quick Settings tile that
              sends the webpage in front to the Mac. Only the system may bind it;
              a locked phone refuses and stays locked. -->
         <service

@@ -1242,7 +1242,7 @@ class EventLog(object):
         self._emit({"ev": "front", "seq": seq, "present": present, "ts": time.time()})
 
     def page_front(self, seq, stream, ok, code=None):
-        """`page.front` was answered (WIN-83, PANEL-30 with no stream): the
+        """`page.front` was answered (WIN-84, PANEL-30 with no stream): the
         outcome only, never the URL or the title."""
         self._emit({"ev": "page.front", "seq": seq, "stream": stream, "ok": ok,
                     "code": code, "ts": time.time()})
@@ -5095,7 +5095,7 @@ class Session(object):
             apps = revised_apps(apps, set(self.phone.args.apps_drop), self.phone.args.apps_add)
         browsers = set(getattr(self.phone.args, "browser_pkg", None) or [])
         if browsers:
-            # `--browser-pkg`: those apps say `browser: true` (WIN-83); every
+            # `--browser-pkg`: those apps say `browser: true` (WIN-84); every
             # other entry omits the key, as a phone that says nothing does.
             apps = [dict(app, browser=True) if app.get("pkg") in browsers else app
                     for app in apps]
@@ -5402,7 +5402,7 @@ class Session(object):
             reply["seq"] = seq
         self._send(reply)
 
-    # -- page.front (docs/PROTOCOL.md "Current webpage", WIN-83): the page a
+    # -- page.front (docs/PROTOCOL.md "Current webpage", WIN-84): the page a
     # browser window shows. The fake phone has no browser: `--page-url` is the
     # page every browser window "shows"; without it the tab has none
     # (`--page-code`, default no_page). `--ignore-page-front` never answers.
@@ -6997,7 +6997,7 @@ def build_parser():
     p.add_argument("--ignore-task-front", action="store_true",
                    help="never answer task.front (the panel must keep its row hidden)")
     p.add_argument("--browser-pkg", action="append", default=[], metavar="PKG",
-                   help="list this app with browser: true in apps (WIN-83); repeatable")
+                   help="list this app with browser: true in apps (WIN-84); repeatable")
     p.add_argument("--page-url", default=None, metavar="URL",
                    help="answer page.front with this page (ok: true, exact: true); "
                         "without it page.front answers --page-code")
