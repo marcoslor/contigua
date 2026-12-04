@@ -604,7 +604,8 @@ final class MCPCoreTests: XCTestCase {
             result: MCPActMachine.Answer(settle: deadlineSettle, state: state, tree: treeJSON))
             .merging(["frame": frame]) { a, _ in a }
         let typed = MCPActEnvelope.answer(
-            window: 3, did: MCPActDid.type(characters: 2, clear: false, submit: false), frameAtInput: nil,
+            window: 3, did: MCPActDid.type(ref: "e3", characters: 2, clear: false, submit: false, snapshot: 8),
+            frameAtInput: nil,
             result: MCPActMachine.Answer(settle: settle, state: state, entry: "inserted", via: "keys"))
             .merging(["frame": frame]) { a, _ in a }
         var waited = MCPWaitAnswer(waitedMs: 5004, until: "met",
@@ -815,6 +816,44 @@ final class MCPCoreTests: XCTestCase {
         }
         XCTAssertEqual(try MCPArguments.call("tap", ["window": 3, "ref": "e2147483647"]),
                        .tapRef(window: 3, ref: "e2147483647"))
+    }
+
+    // [MCP-113] type_text takes a ref with MCP-71's rule: a key, at most the
+    // phone's 32-bit key; anything else is the same argument error as tap's.
+    func testTypeTextRefIsAKey_MCP113() async throws {
+        XCTAssertEqual(try MCPArguments.call("type_text", ["window": 3, "text": "a", "ref": "e5"]),
+                       .typeText(window: 3, text: "a", ref: "e5"))
+        XCTAssertEqual(try MCPArguments.call("type_text", ["window": 3, "text": "a", "ref": "e2147483647"]),
+                       .typeText(window: 3, text: "a", ref: "e2147483647"))
+        for ref in ["s3e1", "x", "e", "e2147483648", "e" + String(repeating: "9", count: 25)] {
+            let data = await MCPDispatcher.handle(
+                line: callRequest("type_text", ["window": 3, "text": "a", "ref": ref]),
+                client: MCPClientID(1), perform: { _, _ in .answer([:]) })
+            XCTAssertEqual(try errorCode(data), -32602, ref)
+            let message = try XCTUnwrap((try decode(data)["error"] as? [String: Any])?["message"] as? String)
+            XCTAssertTrue(message.contains("ref must look like e12: use a ref from ui_tree"), ref)
+        }
+        let tools = try await listedTools(devTools: true)
+        let tool = try XCTUnwrap(tools.first { $0["name"] as? String == "type_text" })
+        let ref = ((tool["inputSchema"] as? [String: Any])?["properties"] as? [String: Any])?["ref"]
+            as? [String: Any]
+        XCTAssertEqual(ref?["pattern"] as? String, "^e[0-9]+$")
+    }
+
+    // [MCP-113] [MCP-5] [MCP-7] The type envelope declares the ref it may
+    // carry and no other key, and type_text's description is design/mcp.md's.
+    func testTypeTextEnvelopeDeclaresRef_MCP113() async throws {
+        let schema = MCPOutputSchemas.schema(for: .typeText)
+        let did = try XCTUnwrap((schema["properties"] as? [String: Any])?["did"] as? [String: Any])
+        XCTAssertEqual(did["additionalProperties"] as? Bool, false)
+        let properties = try XCTUnwrap(did["properties"] as? [String: Any])
+        XCTAssertNotNil(properties["ref"], "type_text's did does not declare ref")
+        let listed = try await listedTools(devTools: true)
+        let tool = try XCTUnwrap(listed.first { $0["name"] as? String == "type_text" })
+        let doc = try designDocDescriptions()
+        XCTAssertEqual(tool["description"] as? String, doc["type_text"],
+                       "tools/list and docs/design/mcp.md disagree on type_text")
+        XCTAssertTrue((tool["description"] as? String ?? "").contains("ref"))
     }
 
     // [MCP-71] T10: the tap and ui_tree descriptions state the key rule.
