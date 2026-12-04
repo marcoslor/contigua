@@ -25,6 +25,9 @@ waiting for a hands-on check on a real Mac and phone.
   Window Style or ⌥⌘F; the choice is remembered per app.
 - **Open <App> on Mac (handoff)** — move the task in the phone's foreground onto
   the Mac (the card's row, the Phone menu, or ⌘⇧C): same app, a new window.
+- **Continue on Phone** — the way back: Phone ▸ Continue on Phone (⌘⇧↩) moves
+  the key app window's app to the phone's own screen, where it left off, and
+  closes the window; a locked phone keeps it behind the lock screen.
 - **Live Text** — View ▸ Live Text (⌘⇧T) freezes a window on its current frame:
   select and copy text, use data detectors, lift an image subject, Visual Look
   Up, translate where macOS offers it. ⌘C without a selection copies the

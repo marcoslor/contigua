@@ -26,19 +26,23 @@ class FakeTaskEvents : TaskStackEvents {
     }
 }
 
-/** A task list + move seam; [adoptResult] is what `startActivityFromRecents` answered. */
+/**
+ * A task list + move seam; [adoptResult] is what `startActivityFromRecents`
+ * answered and [moveResult] what the verified `moveRootTaskToDisplay` did.
+ */
 class FakeTaskMove : TaskMove {
     val adoptCalls = CopyOnWriteArrayList<Pair<Int, Int>>()
     val moves = CopyOnWriteArrayList<Pair<Int, Int>>()
     val removes = CopyOnWriteArrayList<Int>()
     var adoptResult = true
+    @Volatile var moveResult = false
     var tasks: List<SystemTask> = emptyList()
 
     override fun tasks(): List<SystemTask> = tasks
 
     override fun move(taskId: Int, displayId: Int): Boolean {
         moves.add(taskId to displayId)
-        return false
+        return moveResult
     }
 
     override fun remove(taskId: Int): Boolean {

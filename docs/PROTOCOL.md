@@ -726,6 +726,7 @@ Mac → phone (after `welcome`):
 | `link.open` | `stream`, `w`, `h`, `dpi`, `url` | like `window.open`, but the phone starts `ACTION_VIEW` for `url` on the new display and Android picks the app; see "Links" |
 | `window.launch` | `stream`, `pkg` (+`activity`) | launch an app onto an existing window's display (phone mode) |
 | `task.continue` | `stream`, `w`, `h`, `dpi` | "Open <App> on Mac" (docs/design/handoff.md): open a virtual display for [stream] like `window.open` and move the app that is in the foreground on the phone's own screen onto it, keeping the task. On success `window.opened` (see below) with `"started":"moved"`; when the move is refused the package is relaunched on the display instead and `started` is `"fresh"`; when nothing continuable runs in the foreground the phone answers `error code nothing_to_continue` and opens nothing |
+| `task.release` | `stream` | **wire addition:** "Continue on Phone" (WIN-83), the inverse of `task.continue`: move that app, link or handoff stream's task back to the phone's own display 0 (`IActivityTaskManager.moveRootTaskToDisplay(taskId, 0)` at shell UID, verified against the task list). The phone wakes nothing, unlocks nothing and presses no key: a locked phone keeps the task behind its lock screen. A verified move closes the stream with `window.closed reason: "moved_to_phone"` (WIN-49); a refusal answers `error code cannot_return` (or `no_stream` for a stream the phone does not know) and the stream stays live. See "Continue on Phone" |
 | `task.front` | `seq` | a one-shot read of the app in front on the phone's own screen (display 0), for the panel's "Open <App> on Mac" row (docs/design/handoff.md). The phone answers `task.front` with the same `seq` and `pkg` (the package) or `pkg: null` when nothing continuable is in front (our app, the launcher/home or SystemUI); it opens nothing, sends no HOME key and keeps no watch. `error code not_available` when the phone cannot read its task list. The Mac asks only while the card is open, at most once every 2 s, and ignores a reply whose `seq` is not its newest request |
 | `nav` | `stream`, `action`: `back`/`home`/`recents` | back = KEYCODE_BACK on that display; home/recents (HOME / APP_SWITCH on display 0) only in phone mode |
 | `text` | `stream`, `text` | type text into the focused field of that display |
@@ -773,7 +774,7 @@ Phone → Mac:
 | `icon` | `pkg`, `png` (base64, 96×96 px, or 2/3 of `px` when the request had one); for an adaptive icon also the whole 108 dp layers as base64 PNGs at the requested `px` (216×216 px by default): `fg`, `bg` and, when present (API 33+), `mono` — optional, so an old Mac ignores them. Mac ▸ docs/design/dock.md §Icons for how the icons are drawn |
 | `window.opened` | `stream`, `displayId`, `w`, `h`, `taskId` — the task the display shows (0 for the Phone Mirror, which has none, or when the phone could not read its task list); `started`: `"moved"` (default; the task the display shows was moved to it, state kept — the normal answer to `window.open` and the only answer to a successful `window.adopt`) or `"fresh"` (the phone couldn't move the task and relaunched the same package; the app's state may be lost; never sent for `window.adopt`) |
 | `window.task` | `stream`, `taskId`, `pkg`, `label` — the app started a task of its own while one of its apps was streamed (WIN-44): the new task's id, its package and its own label. Sent once per task, at most once a second per package, only for a fresh `onTaskCreated` that the phone itself did not launch or move; the only other stream message is `window.title`'s app/pkgs (WIN-48). `label` is phone content: never logged, never used as a file name. The Mac decides with the New-item rule and answers with `window.adopt` (WIN-45) |
-| `window.closed` | `stream`, `reason` (`requested`/`app_exited`/`moved_to_phone`/`error`) — `moved_to_phone` is the person opening the streamed app on the phone's own screen: the display's task (same id) changed display and left the streamed display empty (WIN-49); `app_exited` stays for `onTaskRemoved` or a real exit |
+| `window.closed` | `stream`, `reason` (`requested`/`app_exited`/`moved_to_phone`/`error`) — `moved_to_phone` is the person opening the streamed app on the phone's own screen: the display's task (same id) changed display and left the streamed display empty (WIN-49), or the Mac's `task.release` moved it there (WIN-83); `app_exited` stays for `onTaskRemoved` or a real exit |
 | `window.resize.ack` | `stream`, `w`, `h`, `dpi` (the request echoed), `outcome`: `"resized"` (new size, new encoder), `"density"` (same size, new dpi, no encoder rebuild), `"same"` (the display already showed it) or `"kept"` (the encoder refused; the stream keeps its old size) or `"refused"` (the phone cannot apply it: no such stream, or a size of zero). Every `window.resize` is answered with one, the early returns included; the Mac keeps one resize in flight and sends the newest waiting value when this arrives, or when the stall limit passes without one |
 | `stream.stats` | `stream`, `windowMs`, `codec`, `frames`, `kf`, `keyIdr`, `keyNotIdr`, `kfReq`, `bytes`, `drop`, `dropEp`, `dropGapMs`, `skip`, `susp`, `suspMs`, `refine`, `targetBps`, optional `encP50`/`encP95`/`queueP50`/`queueP95` (µs), `qpP50`/`qpP95`/`qpAvg` (average QP), `retrans`/`rto`/`lost_retrans` (system-wide TCP counter deltas), optional `noFrame` (one no-frame episode state, see "Stream stats") — the stream's counters over the last `windowMs` (2 s since the previous message); optional fields are absent when there is no measurement; see "Stream stats" |
 | `window.still` | `stream` — the stream is live but its encoder has produced no output buffer for 1000 ms; sent again once a second while the silence lasts. A heartbeat for the Mac's picture rule (WIN-17), never a first frame; see "Video rules" |
@@ -1536,6 +1537,36 @@ The panel's "Open <App> on Mac" row names the app in front without opening a str
    stale and ignored. `not_available` (no task-manager access) and `pkg: null` both leave
    the row off; nothing else changes on the phone.
 
+## Continue on Phone
+
+**Wire addition.** Phone ▸ Continue on Phone (WIN-83, MENU-20) sends one app window's task
+back to the phone's own screen: the inverse of `task.continue`. It is one request and one
+answer, with no new teardown path:
+
+1. Mac → `{"t":"task.release","stream":N}`, only for an app, link or handoff window whose
+   stream is live (never the Phone Mirror, which has no task of its own).
+2. The phone looks up the stream. A stream it does not know answers `error code no_stream`
+   (as for every stream request). The Phone Mirror, a stream with no content yet, a stream
+   whose task id the phone could not read, and a phone with no task-manager access answer
+   `error code cannot_return` with the `stream`; nothing moves.
+3. Otherwise the phone calls `IActivityTaskManager.moveRootTaskToDisplay(taskId, 0)` at shell
+   UID and re-reads the task list: only a task that now reports display 0 is a move. A
+   refused call or a task that did not land answers `cannot_return`; the stream, its display
+   and its task stay exactly as they were, and the Mac keeps its window.
+4. A verified move closes the stream as the person opening the app on the phone does:
+   `{"t":"window.closed","stream":N,"reason":"moved_to_phone"}` (WIN-49). The display is
+   released and the task is never removed. If the task stack's own display-change report
+   closes the stream first, the phone still sends one `window.closed`, never two.
+5. The phone stays locked: the release presses no HOME key, wakes nothing, dismisses no
+   keyguard and changes no screen-timeout or panel setting. A locked phone keeps the task
+   behind its lock screen until the person unlocks it.
+6. The phone's log carries the stream, the task id and a closed token
+   (`outcome=moved_to_phone`, `refused=mirror|no_content|no_task|no_mover|refused|unknown_stream`),
+   never a package or a label.
+
+The Mac sends it at most once per window while one is in flight, and gives up after 5 s
+without an answer: the window stays and says it could not move (WIN-83).
+
 ## UI tree
 
 The MCP `ui_tree` tool reads a window's screen as accessibility nodes instead of pixels
@@ -1856,7 +1887,9 @@ video, an unreadable or unsupported codec, or the answer did not fit 256 KiB)
 and `fs_busy` (more than 8 reads, or more than 3 thumbnail ids, in flight), `too_many_windows` (a `window.open` past
 the phone's `maxWindows`; no display is created). The sections above define the
 rest: `mirror_unavailable` (`window.open` `mode: phone`), `cannot_adopt`
-(`window.adopt`), `bad_request` and `unsupported` (the device commands),
+(`window.adopt`), `cannot_return` (`task.release` on the Phone Mirror, without a task id or
+task-manager access, or a move the system refused or did not land; it carries the `stream`,
+which stays live: "Continue on Phone"), `bad_request` and `unsupported` (the device commands),
 `fs_exists`, `fs_too_large` and `fs_unknown` ("Phone files"). `internal` is the
 phone's answer when its handler for a request failed in a way no other code
 names: it carries the request's `stream` (or its `id` for an `fs.*` request,

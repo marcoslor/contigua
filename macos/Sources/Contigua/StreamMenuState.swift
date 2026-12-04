@@ -27,11 +27,15 @@ struct StreamMenuValues: Equatable {
     var densityOverride: Double?
     /// Window ▸ Keep on Top: the window's own choice (WIN-81, MENU-19).
     var keepOnTop = false
+    /// Phone ▸ Continue on Phone may act on this window: a live app, link or
+    /// handoff window, not frozen, online, nothing in flight (WIN-83, MENU-20).
+    var continueOnPhone = false
 
     init(stream: UInt32, style: WindowStyle = .standard, liveText: Bool = false,
          frozen: Bool = false, phoneOffline: Bool = false, phoneWindow: Bool = false,
          panelOff: Bool = false, densityPackage: String? = nil,
-         densityOverride: Double? = nil, keepOnTop: Bool = false) {
+         densityOverride: Double? = nil, keepOnTop: Bool = false,
+         continueOnPhone: Bool = false) {
         self.stream = stream
         self.style = style
         self.liveText = liveText
@@ -42,6 +46,7 @@ struct StreamMenuValues: Equatable {
         self.densityPackage = densityPackage
         self.densityOverride = densityOverride
         self.keepOnTop = keepOnTop
+        self.continueOnPhone = continueOnPhone
     }
 }
 
@@ -176,6 +181,9 @@ final class StreamMenuState {
     var densityPackage: String? { machine.values?.densityPackage }
     var densityOverride: Double? { machine.values?.densityOverride }
     var keepOnTop: Bool { machine.values?.keepOnTop ?? false }
+    /// Off with no stream window key: the Deck, Settings and sheets carry no
+    /// task to move (MENU-20).
+    var continueOnPhone: Bool { machine.values?.continueOnPhone ?? false }
 
     // MARK: Driving the machine
 

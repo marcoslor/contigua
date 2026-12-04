@@ -515,7 +515,12 @@ interface TaskMove {
     /** The system's tasks, most recently active first; null = not available. */
     fun tasks(): List<SystemTask>?
 
-    /** Moves an existing task to a display. false means the system refused: relaunch instead. */
+    /**
+     * Moves an existing task to a display, verified against the task list.
+     * false means the system refused or the task did not land there: for
+     * `task.continue` the session relaunches instead; for `task.release`
+     * (display 0, WIN-83) it answers `cannot_return`. Never wakes or unlocks.
+     */
     fun move(taskId: Int, displayId: Int): Boolean
 
     /**

@@ -87,6 +87,7 @@
     "window.launch":    {"direction": "mac_to_phone", "required": ["stream", "pkg"], "optional": ["activity"]},
     "link.open":        {"direction": "mac_to_phone", "required": ["stream", "w", "h", "dpi", "url"], "optional": []},
     "task.continue":    {"direction": "mac_to_phone", "required": ["stream", "w", "h", "dpi"], "optional": []},
+    "task.release":     {"direction": "mac_to_phone", "required": ["stream"], "optional": []},
     "task.front":       {"direction": "both",
                          "mac_to_phone": {"required": ["seq"], "optional": []},
                          "phone_to_mac": {"required": ["seq", "pkg"], "optional": []}},
@@ -204,7 +205,7 @@
       "pair_commit", "pair_exporter", "pair_timeout", "version", "protocol", "forgotten",
       "connections_off", "pairing_off",
       "no_stream", "launch_failed", "windows_unsupported", "mirror_unavailable", "cannot_adopt",
-      "too_many_windows", "bad_url", "bad_size", "not_available", "nothing_to_continue",
+      "cannot_return", "too_many_windows", "bad_url", "bad_size", "not_available", "nothing_to_continue",
       "bad_request", "dnd_on", "unavailable", "unsupported", "internal",
       "fs_not_found", "fs_denied", "fs_not_a_dir", "fs_stale", "fs_no_thumb", "fs_busy",
       "fs_exists", "fs_too_large", "fs_unknown"

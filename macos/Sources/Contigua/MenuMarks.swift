@@ -320,6 +320,12 @@ extension MenuMarks {
         for item in items where !item.isSeparator && item.title == PasteFromPhoneCopy.title {
             edits.append(.enable([item.title], phone.pasteFromPhoneEnabled))
         }
+        // Continue on Phone acts on the key app, link or handoff window only:
+        // the Deck, Settings, a sheet, the Phone Mirror, a frozen or offline
+        // window, or a release in flight leave it disabled (WIN-83, MENU-20).
+        for item in items where !item.isSeparator && item.title == ContinueOnPhoneCopy.title {
+            edits.append(.enable([item.title], stream.continueOnPhone && phone.connection.isOnline))
+        }
         if items.contains(where: { !$0.isSeparator && $0.title == "Turn Off Phone Screen" }) {
             edits.append(.enable(["Turn Off Phone Screen"],
                                  stream.phoneWindow && !stream.phoneOffline))
