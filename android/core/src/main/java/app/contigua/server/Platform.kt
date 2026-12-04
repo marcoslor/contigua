@@ -316,6 +316,18 @@ interface TaskStackEvents {
     fun stop()
 }
 
+/**
+ * The phone's own user's package changes (DECK-35): an app added, removed,
+ * replaced or changed, or packages made (un)available or (un)suspended. Each
+ * change calls `onChange` once, on any thread, with nothing about the package:
+ * the session only needs to know that the list may differ. `start` answers
+ * false when the phone refuses the watch.
+ */
+interface PackageEvents {
+    fun start(onChange: () -> Unit): Boolean
+    fun stop()
+}
+
 /** Owns the VirtualDisplay + encoder for one window stream. */
 interface DisplayLayer {
     /** The codecs the Mac's `hello` said it decodes (HEVC is the opt-in arm). */

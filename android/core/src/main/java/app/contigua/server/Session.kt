@@ -182,6 +182,10 @@ class Session(
      * the Mac on its own rule.
      */
     private val encoderReportProbe: () -> EncoderReport? = { null },
+    /** The phone's package changes for the `apps` push (DECK-35); null pushes nothing. */
+    private val packageEvents: PackageEvents? = null,
+    /** The push's debounce (DECK-35); the tests shorten it. */
+    private val appsPushTiming: AppsPush.Timing = AppsPush.Timing(),
 ) : VideoSink, AudioSink, LiveSession {
 
     /** What the TLS layer knows about this connection (§1/§4b). */

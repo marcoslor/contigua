@@ -96,7 +96,7 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
     /** R-8: every protocol version a Mac's hello was refused for (null = absent). */
     val versionRefusals = CopyOnWriteArrayList<Int?>()
 
-    var apps: List<AppEntry> = emptyList()
+    @Volatile var apps: List<AppEntry> = emptyList()
     var iconResult: String? = null
     var iconLayersResult: IconLayers? = null
     val iconPngPx = mutableListOf<Int?>()

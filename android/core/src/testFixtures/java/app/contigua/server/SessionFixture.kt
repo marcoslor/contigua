@@ -43,6 +43,8 @@ abstract class SessionFixture {
         onPageEnableFromMac: (Boolean) -> Unit = {},
         /** SHARE-25: the browser check for display 0; the default sees no browser. */
         isBrowserPackage: (String) -> Boolean = { false },
+        packageEvents: PackageEvents? = null,
+        appsPushTiming: AppsPush.Timing = AppsPush.Timing(),
     ) {
         platform = FakePlatform()
         serverSocket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
@@ -83,6 +85,8 @@ abstract class SessionFixture {
                 pageReading = pageReading,
                 onPageEnableFromMac = onPageEnableFromMac,
                 isBrowserPackage = isBrowserPackage,
+                packageEvents = packageEvents,
+                appsPushTiming = appsPushTiming,
             )
             session = sess
             sess.run()
@@ -168,6 +172,34 @@ abstract class SessionFixture {
         } finally {
             client.soTimeout = previous
         }
+    }
+
+    /** Every JSON message the phone sends within [ms]; the wait is bounded by [ms]. */
+    protected fun jsonWithin(ms: Long): List<Map<String, Any?>> {
+        val out = ArrayList<Map<String, Any?>>()
+        val previous = client.soTimeout
+        val deadline = System.currentTimeMillis() + ms
+        try {
+            while (true) {
+                val left = deadline - System.currentTimeMillis()
+                if (left <= 0) break
+                client.soTimeout = left.toInt().coerceAtLeast(1)
+                val m = try {
+                    readJson()
+                } catch (_: java.net.SocketTimeoutException) {
+                    break
+                }
+                out.add(m)
+            }
+        } finally {
+            client.soTimeout = previous
+        }
+        return out
+    }
+
+    /** Ends the Mac's side of the connection, as a quit or a lost link would. */
+    protected fun closeClient() {
+        runCatching { client.close() }
     }
 
     protected fun readUntil(t: String): Map<String, Any?> {
