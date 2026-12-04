@@ -1766,6 +1766,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// Live Text both call it.
     func updateFrozen() {
         chrome.setFrozen(frozen)
+        // A frozen picture takes no input: marked text goes unsent (WIN-82).
+        if frozen { videoView.cancelComposition(isLinkDown ? .offline : .frozen) }
         if window?.isKeyWindow ?? false {
             refreshMenuState()
         }

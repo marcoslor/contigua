@@ -1,6 +1,7 @@
-// NSEvent -> protocol message mapping. Nothing is coalesced except ASCII text,
-// which is batched for up to 8 ms so a fast typist produces one `text` frame
-// instead of one per character, and the moves of the coarse pinch emulation,
+// NSEvent -> protocol message mapping. Nothing is coalesced except typed text
+// (plain keys and an input method's commits, WIN-82), which is batched for up
+// to 8 ms so a fast typist produces one `text` frame instead of one per
+// character, and the moves of the coarse pinch emulation,
 // which are held to at most one per display refresh. Touch/scroll/keys are sent
 // immediately.
 
@@ -181,6 +182,7 @@ final class InputMapper {
     }
 
     static let keyCodeEscape: UInt16 = 53
+    static let keyCodeDelete: UInt16 = 51
     static let keyCodeF: UInt16 = 3
     static let keyCodeH: UInt16 = 4
     static let keyCodeUpArrow: UInt16 = 126
@@ -645,19 +647,33 @@ final class InputMapper {
     // MARK: Keyboard
 
     func keyDown(_ event: NSEvent) {
+        if localKeyDown(event) { return }
+        phoneKeyDown(event)
+    }
+
+    /// The window's own keys, before the phone or an input method sees one.
+    /// True when the key was taken (or dropped) here.
+    func localKeyDown(_ event: NSEvent) -> Bool {
         // The bar's own keys first (MIRROR-13): ⌃Tab takes the keyboard to the
         // bar, and while it has it the bar's keys never reach the phone. They
         // are local UI, so a frozen picture (Live Text, stall, link down) must
         // not kill them. The paste pill's Esc is the same: it dismisses the
         // overlay, not the phone's Back.
-        if barKey?(event) == true { return }
-        if overlayKey?(event) == true { return }
+        if barKey?(event) == true { return true }
+        if overlayKey?(event) == true { return true }
         if suspended {
             // Esc is the mode's own key: it leaves, and nothing reaches the
             // phone. Every other key is dropped while the frame is frozen.
             if event.keyCode == Self.keyCodeEscape { onLiveTextEscape?() }
-            return
+            return true
         }
+        return false
+    }
+
+    /// The direct key path (WIN-15, WIN-82): the key map, the chords and the
+    /// shortcuts, and plain characters as batched text. The stream view sends
+    /// a key here when no input method takes it.
+    func phoneKeyDown(_ event: NSEvent) {
         let flags = event.modifierFlags
         // The window's own ⌥⌘F (View ▸ Framed/Compact), before the phone's
         // ⌘F: a disabled menu item does not consume its key equivalent, so the
@@ -804,6 +820,26 @@ final class InputMapper {
         flushText()
         heldChords[event.keyCode] = key
         send?(.key(key))
+    }
+
+    // MARK: Input-method text (WIN-82)
+
+    /// An input method's final text: the same batched `text` message as a
+    /// plain key's characters, so typed and composed text keep their order.
+    func typeCommitted(_ text: String) {
+        guard !suspended, !text.isEmpty else { return }
+        appendText(text)
+    }
+
+    /// The characters an input method replaces (the accent menu's): one
+    /// Backspace down and up each, after the text before them.
+    func deleteBackward(_ count: Int) {
+        guard !suspended, count > 0, let code = Self.keyMap[Self.keyCodeDelete] else { return }
+        flushText()
+        for _ in 0..<count {
+            send?(.key(KeyEvent(action: 0, keycode: code)))
+            send?(.key(KeyEvent(action: 1, keycode: code)))
+        }
     }
 
     // MARK: Text batching
