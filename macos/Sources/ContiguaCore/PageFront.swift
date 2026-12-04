@@ -3,6 +3,10 @@
 // Phone ▸ Open Page on Mac ⌥⌘O ask the phone for the page its window shows
 // (`page.front`) and open it in the Mac's default browser.
 //
+// The menu-bar card reads the same message for Display 0 (PANEL-30/31): while
+// it is open and the person switched it on (SET-DEV-27), its handoff row
+// offers the page in front in the phone's browser.
+//
 // Everything here is pure: the reply as a value, the URL rule that decides
 // whether the Mac may open what the phone sent, and the request's state
 // machine. The window (StreamWindow.swift) is its shell: the clock, the send,
@@ -24,18 +28,26 @@ public struct PageFrontReply: Equatable, Sendable {
     public var url: String?
     public var exact: Bool
     public var code: String?
+    /// The page's title on `ok: true` when the phone sends one: trimmed, at
+    /// most `maxTitle` characters, nil when blank. Shown on the panel's page
+    /// row (PANEL-31), never logged.
+    public var title: String?
 
     /// The failure codes the phone may send (PROTOCOL.md "Current webpage").
-    public static let codes: Set<String> = ["no_window", "no_page", "busy", "disabled", "not_available"]
+    public static let codes: Set<String> = ["no_window", "no_page", "busy", "disabled", "not_available",
+                                            "locked", "screen_off"]
+    /// The longest title the Mac keeps (PROTOCOL.md "Current webpage").
+    public static let maxTitle = 120
 
     public init(seq: Int, stream: UInt32? = nil, ok: Bool, url: String? = nil,
-                exact: Bool = false, code: String? = nil) {
+                exact: Bool = false, code: String? = nil, title: String? = nil) {
         self.seq = seq
         self.stream = stream
         self.ok = ok
         self.url = url
         self.exact = exact
         self.code = code
+        self.title = ok ? Self.cleanTitle(title) : nil
     }
 
     /// Nil when the message is not a usable reply (no `seq`, no `ok`): it is
@@ -48,6 +60,16 @@ public struct PageFrontReply: Equatable, Sendable {
         self.url = ok ? message.string("url") : nil
         self.exact = message.bool("exact") ?? false
         self.code = ok ? nil : message.string("code")
+        self.title = ok ? Self.cleanTitle(message.string("title")) : nil
+    }
+
+    /// A title as the Mac shows it: trimmed, capped at `maxTitle` characters,
+    /// nil when nothing is left.
+    public static func cleanTitle(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return String(trimmed.prefix(maxTitle))
     }
 
     /// The code as a closed token for the log: a known code, `ok`, or `other`.
@@ -218,5 +240,190 @@ public struct PageFrontMachine: Equatable, Sendable {
         let (next, actions) = Self.step(self, event)
         self = next
         return actions
+    }
+}
+
+// MARK: - The panel's page (PANEL-30/31)
+
+/// The page in front in the phone's browser, as the panel shows it: the URL
+/// `PageFrontURL` let through, its host (verbatim, so `docs.swift.org` reads
+/// as itself) and the phone's title when it sent one. Kept only while the
+/// card is open; never logged, never stored.
+public struct FrontPage: Equatable, Sendable {
+    public var url: URL
+    public var host: String
+    public var title: String?
+
+    public init(url: URL, host: String, title: String? = nil) {
+        self.url = url
+        self.host = host
+        self.title = title
+    }
+
+    /// The page a `page.front` reply names, or nil when it names none the Mac
+    /// may open: a refusal, or a URL `PageFrontURL` refuses.
+    public init?(reply: PageFrontReply) {
+        guard reply.ok, let url = PageFrontURL.validate(reply.url),
+              let host = url.host, !host.isEmpty else { return nil }
+        self.init(url: url, host: host, title: reply.title)
+    }
+
+    /// The row's first line: "Open <host> on Mac" (PANEL-31).
+    public var actionTitle: String { "Open \(host) on Mac" }
+}
+
+/// The panel's read of Display 0's browser page (PANEL-30) as a pure machine,
+/// alongside the foreground machine it depends on.
+///
+/// States: Idle (not reading), Asking(seq, shown), Known(page), None.
+/// Events and what they do:
+/// - `activate(seq)` (the card is open, the phone online and unlocked, the
+///   switch on and a browser in front): from Idle, Asking(seq, nil) and one
+///   `send`; while already reading it changes nothing.
+/// - `tick(seq)` (the 2 s cadence while reading): Asking(seq) keeping the page
+///   on show (PANEL-29: the row never blinks between a question and its
+///   answer) and one `send`; in Idle it changes nothing.
+/// - `reply` for the newest request: Known(page) for a URL the Mac may open;
+///   `busy` keeps the page on show (Known, or None with nothing shown); every
+///   other refusal (`no_page`, `locked`, `screen_off`, `disabled`,
+///   `not_available`, anything unknown) and a refused URL is None. A reply for
+///   any other seq, or with nothing asked, is stale and changes nothing.
+/// - `deactivate` (the card closed) and `reset` (the phone away or switched,
+///   locked, the switch off, the front app no longer a browser): Idle, and the
+///   page is dropped — nothing outlives the open card.
+public struct PanelPageMachine: Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        case idle
+        case asking(seq: Int, shown: FrontPage?)
+        case known(FrontPage)
+        case none
+    }
+
+    public enum Event: Equatable, Sendable {
+        case activate(seq: Int)
+        case tick(seq: Int)
+        case reply(PageFrontReply)
+        case deactivate
+        case reset
+    }
+
+    public enum Action: Equatable, Sendable {
+        case send(seq: Int)
+    }
+
+    /// The cadence while the card is open.
+    public static let interval: Duration = .seconds(2)
+
+    public private(set) var state: State = .idle
+
+    public init() {}
+
+    /// Whether the panel is reading: anything but Idle.
+    public var isActive: Bool { state != .idle }
+
+    /// The page on show: the newest answer, or the one before it while the
+    /// next request is out.
+    public var page: FrontPage? {
+        switch state {
+        case .idle, .none: return nil
+        case .asking(_, let shown): return shown
+        case .known(let page): return page
+        }
+    }
+
+    public static func step(_ machine: PanelPageMachine, _ event: Event) -> (PanelPageMachine, [Action]) {
+        var next = machine
+        switch (machine.state, event) {
+        case (.idle, .activate(let seq)):
+            next.state = .asking(seq: seq, shown: nil)
+            return (next, [.send(seq: seq)])
+        case (.asking, .activate), (.known, .activate), (.none, .activate):
+            return (machine, [])
+        case (.asking(_, let shown), .tick(let seq)):
+            next.state = .asking(seq: seq, shown: shown)
+            return (next, [.send(seq: seq)])
+        case (.known(let page), .tick(let seq)):
+            next.state = .asking(seq: seq, shown: page)
+            return (next, [.send(seq: seq)])
+        case (.none, .tick(let seq)):
+            next.state = .asking(seq: seq, shown: nil)
+            return (next, [.send(seq: seq)])
+        case (.idle, .tick):
+            return (machine, [])
+        case (.asking(let out, let shown), .reply(let reply)):
+            guard reply.seq == out else { return (machine, []) }
+            if let page = FrontPage(reply: reply) {
+                next.state = .known(page)
+            } else if !reply.ok, reply.code == "busy", let shown {
+                next.state = .known(shown)
+            } else {
+                next.state = .none
+            }
+            return (next, [])
+        case (.idle, .reply), (.known, .reply), (.none, .reply):
+            return (machine, [])
+        case (_, .deactivate), (_, .reset):
+            next.state = .idle
+            return (next, [])
+        }
+    }
+
+    /// The step as a mutation, returning the actions to run.
+    public mutating func handle(_ event: Event) -> [Action] {
+        let (next, actions) = Self.step(self, event)
+        self = next
+        return actions
+    }
+}
+
+// MARK: - Settings ▸ <Phone> ▸ Browser (SET-DEV-27)
+
+/// The Mac's copy of one phone's "Read the page open in the phone's browser"
+/// switch: per phone, off by default, in the profile's defaults under
+/// `pageRead.<deviceId>`. The phone owns the switch; the Mac stores the last
+/// value it reported (`page.state`) so an offline page shows it.
+public enum PageReadSetting {
+    public static func key(_ deviceId: String) -> String { "pageRead.\(deviceId)" }
+
+    public static func read(from defaults: UserDefaults, deviceId: String) -> Bool {
+        guard !deviceId.isEmpty else { return false }
+        return defaults.bool(forKey: key(deviceId))
+    }
+
+    public static func write(_ on: Bool, for deviceId: String, to defaults: UserDefaults) {
+        guard !deviceId.isEmpty else { return }
+        if on { defaults.set(true, forKey: key(deviceId)) } else { defaults.removeObject(forKey: key(deviceId)) }
+    }
+}
+
+/// The Browser section's switch as a value (SET-DEV-27): its position, whether
+/// it can be changed (only while that phone is connected, since the phone
+/// holds the switch), and the words under it.
+public struct PageSettingState: Equatable, Sendable {
+    public var isOn: Bool
+    /// That phone is connected and in use, so a change reaches it now.
+    public var connected: Bool
+
+    public init(isOn: Bool, connected: Bool) {
+        self.isOn = isOn
+        self.connected = connected
+    }
+
+    public static let label = "Read the page open in the phone's browser"
+    public static let offlineHint = "Connect this phone to change this setting."
+
+    public var isEnabled: Bool { connected }
+
+    /// The line under a disabled switch; nil while it can be changed.
+    public var hint: String? { connected ? nil : Self.offlineHint }
+
+    public var footer: String { Self.footerText(isOn: isOn, connected: connected) }
+
+    public static func footerText(isOn: Bool, connected: Bool) -> String {
+        let what = "While this is on, the Mac reads the address of the page in front in the phone's browser, only while the menu-bar card is open and the phone is unlocked, so the card can offer to open it here. Private tabs are never read, and nothing is saved."
+        let state = isOn
+            ? "The phone shows the same switch; turning it off on either side stops the reads."
+            : "Off: the Mac never asks for the page. The phone shows the same switch."
+        return "\(what) \(state)"
     }
 }

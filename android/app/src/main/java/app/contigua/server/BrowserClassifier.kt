@@ -28,4 +28,11 @@ internal object BrowserClassifier {
             .mapNotNull { it.activityInfo?.packageName }
             .toSet()
     }.getOrDefault(emptySet())
+
+    /**
+     * SHARE-22: whether [pkg] is one of [browsers], asked fresh each time (a
+     * Display-0 `page.front` is a person's request, never a timer). False when
+     * the package manager cannot answer: nothing is read then.
+     */
+    fun isBrowser(pm: PackageManager, pkg: String): Boolean = pkg.isNotEmpty() && pkg in browsers(pm)
 }

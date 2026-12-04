@@ -333,4 +333,12 @@ class UiStateTest {
             mapStatus(readyInput.copy(allowConnections = false, notVisible = true)).attention,
         )
     }
+
+    /** [PHONE-28] "Share open webpage" starts off and never moves the status card. */
+    @Test
+    fun `share open webpage defaults off and leaves the card alone`() {
+        assertFalse(DeckUiState().allowPageRead)
+        val on = DeckUiState(allowPageRead = true, status = mapStatus(readyInput))
+        assertEquals(DeckStatus(StatusState.READY, AttentionKind.NONE), on.status)
+    }
 }

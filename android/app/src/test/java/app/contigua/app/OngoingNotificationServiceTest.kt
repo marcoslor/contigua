@@ -247,5 +247,6 @@ class OngoingNotificationServiceTest {
         override fun clipImageDone(id: String?, ok: Boolean) = Unit
         override fun routeShell(nonce: String?): Int = 0
         override fun shareFrontPage(): Int = 1
+        override fun setPageReading(on: Boolean) = Unit
     }
 }

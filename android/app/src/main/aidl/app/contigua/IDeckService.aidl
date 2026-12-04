@@ -139,4 +139,12 @@ interface IDeckService {
      * 4 failed). Logs only that code and the time.
      */
     int shareFrontPage() = 20;
+
+    /**
+     * The home's "Share open webpage" switch (SHARE-22, PHONE-28): whether a
+     * Mac's `page.front` may read the page in front on the phone's own screen.
+     * Off until the app pushes its stored value (at bind, with the gates, and on
+     * every flip). A live session hears `page.state` when the value changes.
+     */
+    void setPageReading(boolean on) = 21;
 }

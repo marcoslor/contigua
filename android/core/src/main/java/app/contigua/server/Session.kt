@@ -163,6 +163,19 @@ class Session(
      */
     private val pageProbe: PageProbe? = null,
     /**
+     * SHARE-22: the Display-0 webpage switch the shell shares across sessions
+     * (`page.enable` / `page.state`). A fresh one is off: nothing on the
+     * phone's own screen is read until the app pushes its stored value.
+     */
+    private val pageReading: PageReadingSwitch = PageReadingSwitch(),
+    /** SHARE-22: the Mac flipped the switch; the app persists it and moves the Home switch. */
+    private val onPageEnableFromMac: (Boolean) -> Unit = {},
+    /**
+     * SHARE-22: whether a package is a browser (the app's `BrowserClassifier`).
+     * Display 0 asks for assist content only from a browser; the default reads nothing.
+     */
+    private val isBrowserPackage: (String) -> Boolean = { false },
+    /**
      * The encoder's limits for `welcome.device.encoder` (ISS-39), probed once
      * per session; the platform's is `AndroidEncoderReport.probe`. Null keeps
      * the Mac on its own rule.
@@ -1586,6 +1599,10 @@ class Session(
         pathMachine.startLive(firstPathId)
         log("session ${sessionId.take(8)}: welcome (protocol ${app.contigua.proto.PathVersion.CURRENT})")
         runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
+        // SHARE-22: the phone's stored switch goes first, so a Mac that comes
+        // back after the person turned it off here can never turn it on again
+        // by itself.
+        performPageGate(pageReading.apply(PageGateEvent.Welcome))
         startStateWatch()
         startClipboardSync()
         startClipImagePoll()
@@ -1657,6 +1674,7 @@ class Session(
                 "task.continue" -> onTaskContinue(obj, frame)
                 "task.front" -> onTaskFront(obj)
                 "page.front" -> onPageFront(obj)
+                "page.enable" -> onPageEnable(obj)
                 "ui.tree" -> onUiTree(obj)
                 "ui.settle" -> onUiSettle(obj)
                 "ui.press" -> onUiPress(obj)
@@ -2002,23 +2020,33 @@ class Session(
     }
 
     /**
-     * `page.front` (docs/PROTOCOL.md "Current webpage", SHARE-20): the address
-     * of the page a streamed window shows. [PageFrontGuard] decides whether to
-     * read; the read runs off the reader thread, one at a time, and its answer
-     * is checked by [PageUrl] before it is sent. Never the clipboard, never a
-     * key or a screenshot. The log line carries codes, lengths and times only.
+     * `page.front` (docs/PROTOCOL.md "Current webpage", SHARE-20, SHARE-22): the
+     * address of the page a streamed window shows, or — with no `stream`, or the
+     * Phone Mirror's — the page in front on the phone's own screen while its
+     * switch is on. [PageFrontGuard] decides whether to read; the read runs off
+     * the reader thread, one at a time, and its answer is checked by [PageUrl]
+     * before it is sent. Never the clipboard, never a key or a screenshot. The
+     * log line carries codes, lengths and times only.
      */
     private fun onPageFront(obj: Map<String, Any?>) {
         val seq = Json.int(obj["seq"])
         val stream = Json.int(obj["stream"])
         val state = stream?.let { synchronized(streams) { streams[it] } }
         val probe = pageProbe
+        val mirror = state?.content is WindowContent.Phone
+        // Display 0 also needs the task list: it reads only a browser's task.
+        val wantsDisplay0 = stream == null || mirror || state?.displayId == PHONE_DISPLAY
+        val known = stateTracker.current
         val decision = PageFrontGuard.decide(
             stream = stream,
             displayId = state?.displayId,
-            isMirrorDisplay = state?.content is WindowContent.Phone,
-            probeAvailable = probe != null,
+            isMirrorDisplay = mirror,
+            probeAvailable = probe != null && (!wantsDisplay0 || taskMove != null),
             busy = pageBusy.get(),
+            display0Allowed = pageReading.isOn,
+            // Memory only: no binder call before the phone is known unlocked and lit.
+            locked = known?.locked,
+            screenOn = known?.screen?.let { it == ScreenState.ON },
         )
         val target = when (decision) {
             is PageDecision.Refuse -> {
@@ -2034,8 +2062,12 @@ class Session(
             sendPageFront(seq, null, false, code)
             return
         }
-        val taskId = state?.taskId?.takeIf { it > 0 }
         val started = now()
+        if (target == PHONE_DISPLAY) {
+            Thread({ readDisplay0Page(seq, stream, probe, started) }, "page-front").start()
+            return
+        }
+        val taskId = state?.taskId?.takeIf { it > 0 }
         Thread({
             val result = try {
                 probe.readPage(target, taskId)
@@ -2067,8 +2099,120 @@ class Session(
         }, "page-front").start()
     }
 
-    /** One `page.front` reply: `ok` with `url`/`exact`, or `ok:false` with `code`. */
-    private fun sendPageFront(seq: Int?, url: String?, exact: Boolean, code: String?) {
+    /**
+     * SHARE-22: the page in front on the phone's own screen. The front task
+     * must be a browser before any assist read; the lock and screen are read
+     * again (from memory) after the read, so a phone that locked or went dark
+     * mid-read sends nothing. The optional `title` is the task's own
+     * description, never logged.
+     */
+    private fun readDisplay0Page(seq: Int?, stream: Int?, probe: PageProbe, started: Long) {
+        var code: String? = null
+        var url: String? = null
+        var exact = false
+        var source: String? = null
+        var title: String? = null
+        try {
+            val tasks = taskMove?.let { mover -> runCatching { mover.tasks() }.getOrNull() }
+            val task = tasks?.let { ForegroundTaskPicker.pick(it, OWN_PACKAGE) }
+            code = when {
+                tasks == null -> PageCodes.NOT_AVAILABLE
+                task == null -> PageCodes.NO_PAGE
+                !runCatching { isBrowserPackage(task.pkg) }.getOrDefault(false) -> PageCodes.NO_PAGE
+                else -> null
+            }
+            if (code == null && task != null) {
+                val result = try {
+                    probe.readPage(PHONE_DISPLAY, task.taskId)
+                } catch (t: Throwable) {
+                    if (t is VirtualMachineError) throw t
+                    PageProbeResult.Missing(PageCodes.NOT_AVAILABLE)
+                }
+                when (result) {
+                    is PageProbeResult.Found -> {
+                        source = PageCodes.source(result.source)
+                        url = PageUrl.accept(result.url, result.exact)
+                        exact = result.exact
+                        if (url == null) code = PageCodes.NO_PAGE
+                    }
+                    is PageProbeResult.Missing ->
+                        code = result.code.takeIf { it in PageCodes.PROBE } ?: PageCodes.NO_PAGE
+                }
+                // The phone may have locked or gone dark while the read ran: what
+                // was read is dropped, never sent.
+                val after = stateTracker.current
+                val raced = when {
+                    after == null || after.locked -> PageCodes.LOCKED
+                    after.screen != ScreenState.ON -> PageCodes.SCREEN_OFF
+                    else -> null
+                }
+                if (raced != null) {
+                    url = null
+                    code = raced
+                }
+                if (url != null) {
+                    val raw = runCatching { taskPresence?.taskLabel(task.taskId) }.getOrNull()
+                    val appLabel = runCatching { titleObserver?.topTask(PHONE_DISPLAY) }.getOrNull()
+                        ?.takeIf { it.pkg == task.pkg }?.label
+                    title = PageTitle.normalize(raw, appLabel)
+                }
+            }
+        } catch (t: Throwable) {
+            if (t is VirtualMachineError) throw t
+            url = null
+            code = PageCodes.NOT_AVAILABLE
+        } finally {
+            pageBusy.set(false)
+        }
+        val took = now() - started
+        val sent = url
+        if (sent == null) {
+            val failure = code ?: PageCodes.NO_PAGE
+            logPageFront(seq, stream, failure, source, took, 0)
+            sendPageFront(seq, null, false, failure)
+        } else {
+            logPageFront(seq, stream, null, source, took, sent.length)
+            sendPageFront(seq, sent, exact, null, title)
+        }
+    }
+
+    /**
+     * `page.enable` (SHARE-22): the Mac's Settings ▸ Browser switch. The value
+     * becomes the phone's, the app is told when it changed, and the answer is
+     * always `page.state`.
+     */
+    private fun onPageEnable(obj: Map<String, Any?>) {
+        val on = Json.bool(obj["on"]) ?: run {
+            sendError("bad_request", "page.enable needs a boolean on", 0)
+            return
+        }
+        val before = pageReading.state
+        val actions = pageReading.apply(PageGateEvent.MacSaid(on))
+        val after = pageReading.state
+        if (after != before) log("page gate: ${before.name.lowercase()} -> ${after.name.lowercase()} (mac)")
+        performPageGate(actions)
+    }
+
+    /** The phone's switch changed in the app: the live Mac hears `page.state` (SHARE-22). */
+    override fun pageReadingChanged(on: Boolean) {
+        if (isReady) sendPageState(on)
+    }
+
+    private fun performPageGate(actions: List<PageGateAction>) {
+        for (action in actions) {
+            when (action) {
+                is PageGateAction.SendState -> sendPageState(action.on)
+                is PageGateAction.NotifyApp -> runCatching { onPageEnableFromMac(action.on) }
+            }
+        }
+    }
+
+    private fun sendPageState(on: Boolean) {
+        sendJson(mapOf("t" to "page.state", "on" to on))
+    }
+
+    /** One `page.front` reply: `ok` with `url`/`exact` (+ `title`), or `ok:false` with `code`. */
+    private fun sendPageFront(seq: Int?, url: String?, exact: Boolean, code: String?, title: String? = null) {
         val reply = LinkedHashMap<String, Any?>()
         reply["t"] = "page.front"
         if (seq != null) reply["seq"] = seq
@@ -2076,6 +2220,7 @@ class Session(
             reply["ok"] = true
             reply["url"] = url
             reply["exact"] = exact
+            if (title != null) reply["title"] = title
         } else {
             reply["ok"] = false
             reply["code"] = code ?: PageCodes.NO_PAGE

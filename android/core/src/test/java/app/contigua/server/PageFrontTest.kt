@@ -12,6 +12,8 @@ import org.junit.Test
  * [SHARE-20] `page.front` (docs/PROTOCOL.md "Current webpage"): the pure guard
  * on every input, then the session's answers over a loopback connection.
  * [SHARE-21] the tile's send (`PageShare`) through a live session.
+ * [SHARE-22] the Display-0 switch (`PageGate`, `page.enable`/`page.state`),
+ * the phone's own screen behind the lock and screen guards, and `PageTitle`.
  */
 class PageFrontTest : SessionFixture() {
 
@@ -24,7 +26,10 @@ class PageFrontTest : SessionFixture() {
         available: Boolean = true,
         busy: Boolean = false,
         display0: Boolean = false,
-    ) = PageFrontGuard.decide(stream, displayId, mirror, available, busy, display0)
+        // An unlocked, lit phone unless a case says otherwise (SHARE-22).
+        locked: Boolean? = false,
+        screenOn: Boolean? = true,
+    ) = PageFrontGuard.decide(stream, displayId, mirror, available, busy, display0, locked, screenOn)
 
     /** [SHARE-20] a streamed app window with a free reader proceeds on its display. */
     @Test
@@ -80,6 +85,105 @@ class PageFrontTest : SessionFixture() {
         assertEquals("other", PageCodes.source("org.example.browser"))
         assertEquals("other", PageCodes.source("https://example.org/"))
         assertEquals("other", PageCodes.source(""))
+    }
+
+    /** [SHARE-22] the phone's own screen is read only when known unlocked and lit; unknown fails closed. */
+    @Test
+    fun guardDisplayZeroNeedsAnUnlockedLitPhone() {
+        for ((stream, displayId, mirror) in listOf(Triple<Int?, Int?, Boolean>(null, null, false), Triple(2, 0, true))) {
+            assertEquals(PageDecision.Proceed(0), decide(stream, displayId, mirror, display0 = true))
+            assertEquals(PageDecision.Refuse(PageCodes.LOCKED), decide(stream, displayId, mirror, display0 = true, locked = true))
+            assertEquals(PageDecision.Refuse(PageCodes.LOCKED), decide(stream, displayId, mirror, display0 = true, locked = null))
+            assertEquals(PageDecision.Refuse(PageCodes.SCREEN_OFF), decide(stream, displayId, mirror, display0 = true, screenOn = false))
+            assertEquals(PageDecision.Refuse(PageCodes.SCREEN_OFF), decide(stream, displayId, mirror, display0 = true, screenOn = null))
+            // Locked is named before a dark screen.
+            assertEquals(
+                PageDecision.Refuse(PageCodes.LOCKED),
+                decide(stream, displayId, mirror, display0 = true, locked = null, screenOn = null),
+            )
+        }
+        // The public default (no lock or screen said) fails closed.
+        assertEquals(
+            PageDecision.Refuse(PageCodes.LOCKED),
+            PageFrontGuard.decide(null, null, false, probeAvailable = true, busy = false, display0Allowed = true),
+        )
+    }
+
+    /** [SHARE-22] the order: switch, lock, screen, then reader and busy; a streamed window ignores lock and screen. */
+    @Test
+    fun guardDisplayZeroOrder() {
+        // The switch is first: off is `disabled` whatever else is true.
+        assertEquals(PageDecision.Refuse(PageCodes.DISABLED), decide(stream = null, displayId = null, locked = true, screenOn = false, available = false, busy = true))
+        // Lock and screen come before the reader and a running read.
+        assertEquals(PageDecision.Refuse(PageCodes.LOCKED), decide(stream = null, displayId = null, display0 = true, locked = true, available = false, busy = true))
+        assertEquals(PageDecision.Refuse(PageCodes.SCREEN_OFF), decide(stream = null, displayId = null, display0 = true, screenOn = false, available = false, busy = true))
+        assertEquals(PageDecision.Refuse(PageCodes.NOT_AVAILABLE), decide(stream = null, displayId = null, display0 = true, available = false, busy = true))
+        assertEquals(PageDecision.Refuse(PageCodes.BUSY), decide(stream = null, displayId = null, display0 = true, busy = true))
+        // An app window on its own display does not depend on the phone's lock or screen (SHARE-20).
+        assertEquals(PageDecision.Proceed(100), decide(locked = true, screenOn = false))
+        assertEquals(PageDecision.Proceed(100), decide(locked = null, screenOn = null))
+    }
+
+    // ---- PageGate ---------------------------------------------------------
+
+    /** [SHARE-22] every state × event of the Display-0 switch. */
+    @Test
+    fun pageGateEveryTransition() {
+        val send = { on: Boolean -> PageGateAction.SendState(on) }
+        val tell = { on: Boolean -> PageGateAction.NotifyApp(on) }
+        for (state in PageGate.values()) {
+            // Welcome: the phone's value goes to the Mac; nothing changes.
+            assertEquals(PageGateStep(state, listOf(send(state.isOn))), PageGates.transition(state, PageGateEvent.Welcome))
+        }
+        // The phone's own flip: a change tells the Mac; a repeat says nothing.
+        assertEquals(PageGateStep(PageGate.ON, listOf(send(true))), PageGates.transition(PageGate.OFF, PageGateEvent.PhoneSaid(true)))
+        assertEquals(PageGateStep(PageGate.OFF, listOf(send(false))), PageGates.transition(PageGate.ON, PageGateEvent.PhoneSaid(false)))
+        assertEquals(PageGateStep(PageGate.ON, emptyList()), PageGates.transition(PageGate.ON, PageGateEvent.PhoneSaid(true)))
+        assertEquals(PageGateStep(PageGate.OFF, emptyList()), PageGates.transition(PageGate.OFF, PageGateEvent.PhoneSaid(false)))
+        // The Mac's flip: a change tells the app; the Mac is always answered.
+        assertEquals(PageGateStep(PageGate.ON, listOf(tell(true), send(true))), PageGates.transition(PageGate.OFF, PageGateEvent.MacSaid(true)))
+        assertEquals(PageGateStep(PageGate.OFF, listOf(tell(false), send(false))), PageGates.transition(PageGate.ON, PageGateEvent.MacSaid(false)))
+        assertEquals(PageGateStep(PageGate.ON, listOf(send(true))), PageGates.transition(PageGate.ON, PageGateEvent.MacSaid(true)))
+        assertEquals(PageGateStep(PageGate.OFF, listOf(send(false))), PageGates.transition(PageGate.OFF, PageGateEvent.MacSaid(false)))
+    }
+
+    /** [SHARE-22] the shell's switch starts off and keeps what it was told. */
+    @Test
+    fun pageReadingSwitchStartsOff() {
+        val switch = PageReadingSwitch()
+        assertFalse(switch.isOn)
+        assertEquals(listOf(PageGateAction.SendState(true)), switch.apply(PageGateEvent.PhoneSaid(true)))
+        assertTrue(switch.isOn)
+        assertEquals(listOf(PageGateAction.NotifyApp(false), PageGateAction.SendState(false)), switch.apply(PageGateEvent.MacSaid(false)))
+        assertFalse(switch.isOn)
+    }
+
+    // ---- PageTitle --------------------------------------------------------
+
+    /** [SHARE-22] the title is one trimmed line, at most 120 characters, absent when blank or the app's name. */
+    @Test
+    fun pageTitleNormalizes() {
+        assertEquals(null, PageTitle.normalize(null, "Browser"))
+        assertEquals(null, PageTitle.normalize("", "Browser"))
+        assertEquals(null, PageTitle.normalize(" \n\t\u0000 ", "Browser"))
+        assertEquals("A story", PageTitle.normalize("  A story  ", null))
+        assertEquals("Line one line two", PageTitle.normalize("Line one\nline\r\ntwo", null))
+        assertEquals("Tab separated", PageTitle.normalize("Tab\tseparated\u0007", null))
+        assertEquals("Para two", PageTitle.normalize("Para\u2029two", null))
+        // The app's own name is not a page title, in any case.
+        assertEquals(null, PageTitle.normalize("Browser", "Browser"))
+        assertEquals(null, PageTitle.normalize(" browser ", "Browser"))
+        assertEquals("Browser news", PageTitle.normalize("Browser news", "Browser"))
+        // The cap.
+        val long = "x".repeat(200)
+        assertEquals("x".repeat(PageTitle.MAX), PageTitle.normalize(long, null))
+        assertEquals(120, PageTitle.MAX)
+        assertEquals("y".repeat(120), PageTitle.normalize("y".repeat(120), null))
+        // Never half a surrogate pair at the cut.
+        val emoji = "a".repeat(119) + "\uD83D\uDE00" + "b"
+        val cut = PageTitle.normalize(emoji, null)!!
+        assertEquals("a".repeat(119), cut)
+        assertTrue(cut.length <= PageTitle.MAX)
     }
 
     // ---- Session --------------------------------------------------------
@@ -240,6 +344,243 @@ class PageFrontTest : SessionFixture() {
         assertEquals(true, apps[0]["browser"])
         assertFalse(apps[1].containsKey("browser"))
         assertEquals(true, apps[0]["multi"])
+    }
+
+    // ---- Session: Display 0 and the switch (SHARE-22) --------------------
+
+    private val unlockedLit = DeviceState(false, 55, false, screen = ScreenState.ON)
+
+    private class Tasks(@Volatile var list: List<SystemTask>?) : TaskMove {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        override fun tasks(): List<SystemTask>? {
+            calls.incrementAndGet()
+            return list
+        }
+        override fun move(taskId: Int, displayId: Int): Boolean = false
+    }
+
+    private val browserTask = SystemTask(7, "org.example.browser", null, 0, isHome = false, isSystemUi = false)
+
+    /** A live session with the switch as given, the phone unlocked and lit, a browser in front. */
+    private fun connectDisplay0(
+        switchOn: Boolean = true,
+        tasks: Tasks = Tasks(listOf(browserTask)),
+        state: DeviceState? = unlockedLit,
+        label: String? = "Morning news",
+        appLabel: String = "Browser",
+        fromMac: MutableList<Boolean> = mutableListOf(),
+    ): PageReadingSwitch {
+        val switch = PageReadingSwitch(PageGate.of(switchOn))
+        val labels = object : TaskPresence {
+            override fun hasTask(displayId: Int): Boolean? = true
+            override fun taskLabel(taskId: Int): String? = if (taskId == 7) label else null
+        }
+        connect(
+            taskPresence = labels,
+            taskMove = tasks,
+            titleObserver = { display -> if (display == 0) TopTask("org.example.browser", appLabel, 7) else null },
+            log = { logs.add(it) },
+            pageReading = switch,
+            onPageEnableFromMac = { fromMac += it },
+            isBrowserPackage = { it == "org.example.browser" },
+        )
+        assertEquals(switchOn, readUntil("page.state")["on"])
+        if (state != null) platform.pushState(state)
+        return switch
+    }
+
+    /** [SHARE-22] `page.state` follows `welcome` with the phone's stored value, before the first `state`. */
+    @Test
+    fun welcomeAnnouncesTheSwitch() {
+        connect(pageReading = PageReadingSwitch(PageGate.ON))
+        val seen = mutableListOf<String>()
+        while ("state" !in seen && seen.size < 20) {
+            val message = readJson()
+            val t = message["t"] as String
+            if (t == "page.state") assertEquals(true, message["on"])
+            seen += t
+        }
+        assertTrue("$seen", "page.state" in seen)
+        assertTrue("$seen", seen.indexOf("page.state") < seen.indexOf("state"))
+    }
+
+    /** [SHARE-22] a fresh shell switch is off: the Mac hears off. */
+    @Test
+    fun welcomeAnnouncesOffByDefault() {
+        connect()
+        assertEquals(false, readUntil("page.state")["on"])
+    }
+
+    /** [SHARE-22] `page.enable` sets the switch, tells the app once and is answered with `page.state`. */
+    @Test
+    fun pageEnableFlipsTheSwitchAndAnswers() {
+        val fromMac = mutableListOf<Boolean>()
+        val switch = connectDisplay0(switchOn = false, fromMac = fromMac)
+        send(mapOf("t" to "page.enable", "on" to true))
+        assertEquals(true, readUntil("page.state")["on"])
+        assertTrue(switch.isOn)
+        assertEquals(listOf(true), fromMac)
+        // A repeat is answered but the app is not told again.
+        send(mapOf("t" to "page.enable", "on" to true))
+        assertEquals(true, readUntil("page.state")["on"])
+        assertEquals(listOf(true), fromMac)
+        send(mapOf("t" to "page.enable", "on" to false))
+        assertEquals(false, readUntil("page.state")["on"])
+        assertFalse(switch.isOn)
+        assertEquals(listOf(true, false), fromMac)
+    }
+
+    /** [SHARE-22] a `page.enable` without a boolean `on` is `bad_request` and changes nothing. */
+    @Test
+    fun pageEnableWithoutABooleanIsBadRequest() {
+        val fromMac = mutableListOf<Boolean>()
+        val switch = connectDisplay0(switchOn = false, fromMac = fromMac)
+        send(mapOf("t" to "page.enable"))
+        assertEquals("bad_request", readUntil("error")["code"])
+        send(mapOf("t" to "page.enable", "on" to "yes"))
+        assertEquals("bad_request", readUntil("error")["code"])
+        assertFalse(switch.isOn)
+        assertTrue(fromMac.isEmpty())
+    }
+
+    /** [SHARE-22] the phone's own flip reaches the live Mac as `page.state`; a repeat sends nothing. */
+    @Test
+    fun thePhonesFlipSendsPageState() {
+        val switch = connectDisplay0(switchOn = false)
+        val live = session!!
+        for (action in switch.apply(PageGateEvent.PhoneSaid(true))) {
+            if (action is PageGateAction.SendState) live.pageReadingChanged(action.on)
+        }
+        assertEquals(true, readUntil("page.state")["on"])
+        assertTrue(switch.apply(PageGateEvent.PhoneSaid(true)).isEmpty())
+        // And the Mac's next read of the phone's screen now goes through.
+        platform.pageResult = PageProbeResult.Found("https://example.org/a", true, "assist")
+        assertEquals(true, answer(1, null)["ok"])
+    }
+
+    /** [SHARE-22] the switch off is `disabled` for no stream and for the mirror, with no system call. */
+    @Test
+    fun switchOffIsDisabledAndReadsNothing() {
+        val tasks = Tasks(listOf(browserTask))
+        connectDisplay0(switchOn = false, tasks = tasks)
+        open(2, "", phone = true)
+        readUntil("window.opened")
+        val before = tasks.calls.get()
+        assertEquals(PageCodes.DISABLED, answer(1, null)["code"])
+        assertEquals(PageCodes.DISABLED, answer(2, 2)["code"])
+        assertTrue(platform.pageReads.isEmpty())
+        assertEquals(before, tasks.calls.get())
+    }
+
+    /** [SHARE-22] a locked phone is `locked` before anything is asked of the system. */
+    @Test
+    fun aLockedPhoneIsLockedWithNoCall() {
+        val tasks = Tasks(listOf(browserTask))
+        connectDisplay0(tasks = tasks, state = DeviceState(true, 55, false, screen = ScreenState.ON))
+        val reply = answer(1, null)
+        assertEquals(false, reply["ok"])
+        assertEquals(PageCodes.LOCKED, reply["code"])
+        assertTrue(platform.pageReads.isEmpty())
+        assertEquals(0, tasks.calls.get())
+    }
+
+    /** [SHARE-22] a dark screen is `screen_off`; an unread screen state counts as dark. */
+    @Test
+    fun aDarkScreenIsScreenOffWithNoCall() {
+        val tasks = Tasks(listOf(browserTask))
+        connectDisplay0(tasks = tasks, state = DeviceState(false, 55, false, screen = ScreenState.OFF))
+        assertEquals(PageCodes.SCREEN_OFF, answer(1, null)["code"])
+        platform.pushState(DeviceState(false, 55, false, screen = null))
+        assertEquals(PageCodes.SCREEN_OFF, answer(2, null)["code"])
+        assertTrue(platform.pageReads.isEmpty())
+        assertEquals(0, tasks.calls.get())
+    }
+
+    /** [SHARE-22] a non-browser in front, or nothing continuable, is `no_page` with no assist read. */
+    @Test
+    fun aNonBrowserInFrontIsNoPageWithNoRead() {
+        val tasks = Tasks(listOf(SystemTask(9, "org.example.notes", null, 0, isHome = false, isSystemUi = false)))
+        connectDisplay0(tasks = tasks)
+        platform.pageResult = PageProbeResult.Found("https://example.org/a", true, "assist")
+        assertEquals(PageCodes.NO_PAGE, answer(1, null)["code"])
+        tasks.list = listOf(SystemTask(3, "org.example.home", null, 0, isHome = true, isSystemUi = false))
+        assertEquals(PageCodes.NO_PAGE, answer(2, null)["code"])
+        tasks.list = null
+        assertEquals(PageCodes.NOT_AVAILABLE, answer(3, null)["code"])
+        assertTrue(platform.pageReads.isEmpty())
+    }
+
+    /** [SHARE-22] a browser's page on the phone's own screen goes out with its normalized title. */
+    @Test
+    fun theFrontBrowsersPageIsSentWithItsTitle() {
+        connectDisplay0(label = "  Morning\nnews  ")
+        platform.pageResult = PageProbeResult.Found("https://example.org/story", true, "assist")
+        val reply = answer(4, null)
+        assertEquals(4, reply.seq())
+        assertEquals(true, reply["ok"])
+        assertEquals("https://example.org/story", reply["url"])
+        assertEquals(true, reply["exact"])
+        assertEquals("Morning news", reply["title"])
+        assertEquals(listOf(FakePlatform.PageRead(0, 7)), platform.pageReads.toList())
+    }
+
+    /** [SHARE-22] the Phone Mirror's stream reads the phone's own screen by the same rules. */
+    @Test
+    fun theMirrorStreamReadsTheFrontBrowser() {
+        connectDisplay0()
+        open(2, "", phone = true)
+        readUntil("window.opened")
+        platform.pageResult = PageProbeResult.Found("https://example.org/story", true, "assist")
+        val reply = answer(1, 2)
+        assertEquals(true, reply["ok"])
+        assertEquals(listOf(FakePlatform.PageRead(0, 7)), platform.pageReads.toList())
+    }
+
+    /** [SHARE-22] a title that is only the app's name, or blank, is left out. */
+    @Test
+    fun anAppNameTitleIsLeftOut() {
+        connectDisplay0(label = "browser", appLabel = "Browser")
+        platform.pageResult = PageProbeResult.Found("https://example.org/story", true, "assist")
+        val reply = answer(1, null)
+        assertEquals(true, reply["ok"])
+        assertFalse(reply.containsKey("title"))
+    }
+
+    /** [SHARE-22] a phone that locks during the read sends nothing it read and answers `locked`. */
+    @Test
+    fun aLockDuringTheReadDropsTheUrl() {
+        connectDisplay0()
+        platform.pageResult = PageProbeResult.Found("https://example.org/secret", true, "assist")
+        platform.onReadPage = { platform.pushState(DeviceState(true, 55, false, screen = ScreenState.ON)) }
+        val reply = answer(1, null)
+        assertEquals(false, reply["ok"])
+        assertEquals(PageCodes.LOCKED, reply["code"])
+        assertFalse(reply.containsKey("url"))
+        assertFalse(reply.containsKey("title"))
+        assertEquals(1, platform.pageReads.size)
+    }
+
+    /** [SHARE-22] a screen that goes dark during the read answers `screen_off`. */
+    @Test
+    fun aScreenOffDuringTheReadDropsTheUrl() {
+        connectDisplay0()
+        platform.pageResult = PageProbeResult.Found("https://example.org/secret", true, "assist")
+        platform.onReadPage = { platform.pushState(DeviceState(false, 55, false, screen = ScreenState.OFF)) }
+        val reply = answer(1, null)
+        assertEquals(PageCodes.SCREEN_OFF, reply["code"])
+        assertFalse(reply.containsKey("url"))
+    }
+
+    /** [SHARE-22] the log carries no URL, host, title or app. */
+    @Test
+    fun theDisplayZeroLogCarriesNoUrlOrTitle() {
+        connectDisplay0(label = "Secret title words")
+        platform.pageResult = PageProbeResult.Found("https://secret-host.example.org/private/path", true, "assist")
+        answer(5, null)
+        await { logs.any { it.startsWith("page.front ") } }
+        val line = logs.single { it.startsWith("page.front ") }
+        assertTrue(line, line.startsWith("page.front seq=5 stream=-1 ok=true code=none source=assist ms="))
+        assertFalse(logs.any { "secret-host" in it || "/private/path" in it || "Secret title" in it || "org.example.browser" in it })
     }
 
     // ---- PageShare (the tile) -------------------------------------------

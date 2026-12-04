@@ -55,6 +55,10 @@ class DeckViewModel(
     },
     /** The shell push; a test hands in a recorder instead of the binder. */
     private val push: (String) -> Unit = ::pushToShell,
+    /** PHONE-28: hands "Share open webpage" to the shell; a test records it. */
+    private val pushPageReading: (Boolean) -> Unit = { on ->
+        ShizukuClient.current()?.let { runCatching { it.setPageReading(on) } }
+    },
 ) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(DeckUiState())
@@ -168,6 +172,7 @@ class DeckViewModel(
             keepRunning = keepRunningState(enabled, BatteryExemption.isExempt(ctx)),
             allowConnections = allowConnections,
             allowPairings = Prefs.isAllowPairings(ctx),
+            allowPageRead = Prefs.isAllowPageRead(ctx),
             notifyNoAccess = DeckState.notifyNoAccess,
             shizukuInstalled = installed,
             shizukuRunning = running,
@@ -308,6 +313,18 @@ class DeckViewModel(
         Prefs.setAllowPairings(ctx, value)
         pushGates()
         DeckForegroundService.gatesChanged(ctx)
+        refresh()
+    }
+
+    /**
+     * PHONE-28: "Share open webpage". Stored first (the phone owns it), then
+     * handed to the shell off the main thread, which tells a live Mac with
+     * `page.state` (SHARE-22). With no shell bound the next bind pushes it.
+     */
+    fun setAllowPageRead(value: Boolean) {
+        val ctx = getApplication<Application>()
+        Prefs.setAllowPageRead(ctx, value)
+        background.execute { pushPageReading(value) }
         refresh()
     }
 

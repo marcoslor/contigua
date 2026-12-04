@@ -188,6 +188,14 @@ class Server(
         sessions.current()?.takeIf { it.isReady }?.listenerAccessChanged(granted)
     }
 
+    /**
+     * SHARE-22: the phone's webpage switch changed in the app; the live Mac
+     * hears `page.state`. With no ready session the next `welcome` carries it.
+     */
+    fun pageReadingChanged(on: Boolean) {
+        sessions.current()?.takeIf { it.isReady }?.pageReadingChanged(on)
+    }
+
     /** One listener event push (app process → shell service → session). */
     fun onDeviceEvent(t: String, obj: Map<String, Any?>) {
         sessions.current()?.takeIf { it.isReady }?.onDeviceEvent(t, obj)

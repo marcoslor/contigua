@@ -216,6 +216,20 @@ final class ConnectionController {
     }()
     @ObservationIgnored private var frontWatchCount = 0
     @ObservationIgnored private var frontTimer: Timer?
+    /// PANEL-30: the page in front in the phone's browser, read only while
+    /// the card is open, the phone is unlocked, the person switched it on and
+    /// a browser is in front. Its seqs come from the windows' `page.front`
+    /// counter, so a reply finds the one asker it answers.
+    private(set) var panelPage = PanelPageMachine()
+    @ObservationIgnored private var panelPageTimer: Timer?
+    /// The cadence's clock: PanelPageMachine's 2 s; a test sets it out of
+    /// reach and drives `panelPageTick()` by hand.
+    @ObservationIgnored var panelPageInterval: TimeInterval =
+        Double(PanelPageMachine.interval.components.seconds)
+    /// SET-DEV-27: each phone's "read the browser's page" switch as the phone
+    /// last reported it (`page.state`), mirrored in the profile's defaults so
+    /// an offline page shows it.
+    private(set) var pageReadingById: [String: Bool] = [:]
     /// `ui.tree` (WIN-79): each MCP read waits for the reply carrying its seq.
     @ObservationIgnored private var uiTreeBroker = UITreeBroker()
     /// `ui.settle` (MCP-81): each settle waits for the reply carrying its seq.
@@ -1343,6 +1357,7 @@ final class ConnectionController {
         guard frontWatchCount == 0 else { return }
         frontTimer?.invalidate()
         frontTimer = nil
+        reconcilePanelPage()
     }
 
     /// One card ask, then the next one at the budget's `nextAsk`: 2 s after
@@ -1370,6 +1385,7 @@ final class ConnectionController {
         frontReads.reply(seq: seq, pkg: pkg)
         guard frontApp.reply(seq: seq, pkg: pkg) else { return }
         frontAppRepliedAt = Date()
+        reconcilePanelPage()
         let presence = pkg == nil ? "none" : "present"
         Log.app.debug("front: \(presence, privacy: .public)")  // log-ok: only "present"/"none", never the package
     }
@@ -1382,6 +1398,7 @@ final class ConnectionController {
         guard case .asking = frontApp.state else { return }
         frontApp.reset()
         frontAppRepliedAt = Date()
+        reconcilePanelPage()
         Log.app.debug("front: none")
     }
 
@@ -1391,6 +1408,121 @@ final class ConnectionController {
         frontApp.reset()
         frontAppRepliedAt = nil
         frontReads.reset()
+        reconcilePanelPage()
+    }
+
+    // MARK: The browser's page (PANEL-30, SET-DEV-27)
+
+    /// The phone's switch for one phone: the value it last reported, else the
+    /// stored copy, else off.
+    func pageReadingEnabled(deviceId: String) -> Bool {
+        pageReadingById[deviceId] ?? PageReadSetting.read(from: profile.defaults, deviceId: deviceId)
+    }
+
+    /// The switch of the phone the card acts on.
+    var pageReadingEnabled: Bool {
+        guard let id = link.phone?.id else { return false }
+        return pageReadingEnabled(deviceId: id)
+    }
+
+    /// Whether Settings may change this phone's switch now: it is connected
+    /// and in use, so `page.enable` reaches it (SET-DEV-27).
+    func canSetPageReading(deviceId: String) -> Bool {
+        link.isOnline && session != nil && link.phone?.id == deviceId
+    }
+
+    /// Settings ▸ <Phone> ▸ Browser: send the person's choice to the phone.
+    /// Nothing is stored here: the phone's `page.state` answer is what the
+    /// switch then shows (it never claims a change the phone did not make).
+    func setPageReading(_ on: Bool, for deviceId: String) {
+        guard canSetPageReading(deviceId: deviceId), let session else { return }
+        Log.app.notice("page.enable on=\(on, privacy: .public)")
+        session.setPageReading(on: on)
+    }
+
+    /// The phone's `page.state`: stored for that phone and never echoed back.
+    private func pageStateReported(on: Bool) {
+        guard let id = link.phone?.id else { return }
+        Log.app.notice("page.state on=\(on, privacy: .public)")
+        pageReadingById[id] = on
+        PageReadSetting.write(on, for: id, to: profile.defaults)
+        reconcilePanelPage()
+    }
+
+    /// The page the card's row offers: only while online with an app row on
+    /// show (PANEL-31).
+    var frontPage: FrontPage? {
+        guard link.isOnline, frontAppRow != nil else { return nil }
+        return panelPage.page
+    }
+
+    /// Every condition PANEL-30 reads under: the card open, online, the phone
+    /// reported unlocked, the switch on, and a browser in front.
+    private var panelPageWanted: Bool {
+        guard frontWatchCount > 0, link.isOnline, session != nil, status?.locked == false,
+              pageReadingEnabled, let pkg = frontApp.pkg else { return false }
+        return (windows.appsByPkg[pkg] ?? apps.first { $0.pkg == pkg })?.browser == true
+    }
+
+    /// Starts or stops the page read to match `panelPageWanted`. Idempotent:
+    /// every change that can move a condition calls it.
+    func reconcilePanelPage() {
+        if panelPageWanted {
+            guard !panelPage.isActive else { return }
+            stepPanelPage(.activate(seq: windows.nextPageFrontSeq()))
+            startPanelPageTimer()
+        } else {
+            stopPanelPageTimer()
+            guard panelPage.isActive else { return }
+            stepPanelPage(frontWatchCount == 0 ? .deactivate : .reset)
+        }
+    }
+
+    /// One 2 s step while the card reads (the timer's, or a test's hand).
+    func panelPageTick() {
+        guard panelPageWanted else { return reconcilePanelPage() }
+        stepPanelPage(.tick(seq: windows.nextPageFrontSeq()))
+    }
+
+    private func startPanelPageTimer() {
+        stopPanelPageTimer()
+        let timer = Timer(timeInterval: panelPageInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.panelPageTick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        panelPageTimer = timer
+    }
+
+    private func stopPanelPageTimer() {
+        panelPageTimer?.invalidate()
+        panelPageTimer = nil
+    }
+
+    private func stepPanelPage(_ event: PanelPageMachine.Event) {
+        for action in panelPage.handle(event) {
+            switch action {
+            case .send(let seq):
+                session?.requestDisplay0FrontPage(seq: seq)
+            }
+        }
+    }
+
+    /// A `page.front` reply: the card's when its seq is the one out; a
+    /// window's otherwise (WindowManager routes those).
+    private func pageFrontReplied(_ reply: PageFrontReply) {
+        guard case .asking(let out, _) = panelPage.state, out == reply.seq else { return }
+        stepPanelPage(.reply(reply))
+        let presence = panelPage.page == nil ? "none" : "present"
+        Log.app.debug("panel.page seq=\(reply.seq, privacy: .public) ok=\(reply.ok, privacy: .public) code=\(reply.closedCode, privacy: .public) page=\(presence, privacy: .public)")  // log-ok: closed tokens only, never the URL
+    }
+
+    /// The row's page button: the page goes to the Mac's default browser
+    /// through the windows' opener (the share opener, SHARE-4). Only the fact
+    /// is logged.
+    func openFrontPage() {
+        guard let page = frontPage, let url = PageFrontURL.validate(page.url.absoluteString) else { return }
+        Log.app.notice("panel.page open")
+        windows.openPage(url)
     }
 
     // MARK: The accessibility tree (WIN-79)
@@ -3469,6 +3601,11 @@ final class ConnectionController {
             recheckOpenWindows()
         case .frontApp(let seq, let pkg):
             frontReplied(seq: seq, pkg: pkg)
+        case .pageFront(let reply):
+            // The card's own read; a window's reply goes on to WindowManager.
+            pageFrontReplied(reply)
+        case .pageState(let on):
+            pageStateReported(on: on)
         case .uiTree(let tree):
             uiTreeReplied(tree)
         case .uiSettle(let reply):
@@ -3494,6 +3631,8 @@ final class ConnectionController {
             }
             reconcileFocusOnFirstState(dnd)
             runPendingDebugDnd()
+            // PANEL-30: a lock stops the page read; an unlock may start it.
+            reconcilePanelPage()
         case .ringState(let playing):
             ringing = playing
         case .powerLocked:
@@ -3970,6 +4109,7 @@ final class ConnectionController {
         appsLoaded = true
         resolveAppsRefresh()
         windows.appsByPkg = Dictionary(list.map { ($0.pkg, $0) }, uniquingKeysWith: { first, _ in first })
+        reconcilePanelPage()
         windows.applyLabels()
         prunePins(installed: list)
         if let id = link.phone?.id { appsCache.store(list, deviceId: id) }

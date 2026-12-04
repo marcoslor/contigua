@@ -11,6 +11,8 @@ object Prefs {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_ALLOW_CONNECTIONS = "allow_connections"
     private const val KEY_ALLOW_PAIRINGS = "allow_pairings"
+    /** SHARE-22, PHONE-28: "Share open webpage"; off until the person turns it on. */
+    const val KEY_ALLOW_PAGE_READ = "allow_page_read"
     private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_DEVICE_NAME = "device_name"
     private const val KEY_PAIRED = "paired"
@@ -57,6 +59,13 @@ object Prefs {
 
     fun setAllowPairings(ctx: Context, value: Boolean) =
         sp(ctx).edit().putBoolean(KEY_ALLOW_PAIRINGS, value).apply()
+
+    /** SHARE-22, PHONE-28: the phone owns this value; default off (personal data is opt-in). */
+    fun isAllowPageRead(ctx: Context): Boolean =
+        sp(ctx).getBoolean(KEY_ALLOW_PAGE_READ, false)
+
+    fun setAllowPageRead(ctx: Context, value: Boolean) =
+        sp(ctx).edit().putBoolean(KEY_ALLOW_PAGE_READ, value).apply()
 
     fun isOnboardingDone(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_ONBOARDING_DONE, false)
 

@@ -134,6 +134,13 @@ class DeckService internal constructor(
      */
     @Volatile private var gates: GateSettings? = null
 
+    /**
+     * SHARE-22: the "Share open webpage" switch, shared by every session. Off
+     * until the app pushes its stored value ([setPageReading]); a Mac's
+     * `page.enable` changes it here and is relayed to the app.
+     */
+    private val pageReading = PageReadingSwitch()
+
     /** Last battery reading relayed by the app process (this process cannot receive it). */
     @Volatile private var batteryPercent = 0
     @Volatile private var batteryCharging = false
@@ -348,6 +355,11 @@ class DeckService internal constructor(
                 // One source per process, shared across sessions (F3).
                 uiTree = uiTreeSource.get(),
                 pageProbe = pageProbe,
+                // SHARE-22: the Display-0 switch, the Mac's flip relayed to the
+                // app, and the browser check before any assist read.
+                pageReading = pageReading,
+                onPageEnableFromMac = { on -> sendToApp { it.onPageReadingChanged(on) } },
+                isBrowserPackage = { pkg -> BrowserClassifier.isBrowser(shell.packageManager, pkg) },
                 encoderReportProbe = AndroidEncoderReport::probe,
                 preReadHello = hello,
                 tlsView = Session.TlsView.from(socket, AndroidTlsExporter::tryExportKeyingMaterial).also { view ->
@@ -547,6 +559,25 @@ class DeckService internal constructor(
         gates = GateSettings(allowConnections, allowPairings)
         log("gates: connections=$allowConnections pairings=$allowPairings")
         server?.applyGates()
+    }
+
+    /**
+     * SHARE-22, PHONE-28: the home's "Share open webpage" switch, pushed at
+     * every bind and on every flip. A change reaches a live Mac as
+     * `page.state`. The root shim never reaches here ([onTransact]).
+     */
+    override fun setPageReading(on: Boolean) {
+        if (mode() != Mode.SERVE) return
+        val before = pageReading.state
+        val actions = pageReading.apply(PageGateEvent.PhoneSaid(on))
+        if (pageReading.state != before) log("page gate: ${before.name.lowercase()} -> ${pageReading.state.name.lowercase()} (phone)")
+        for (action in actions) {
+            when (action) {
+                is PageGateAction.SendState -> server?.pageReadingChanged(action.on)
+                // The app made this change itself: nothing to tell it.
+                is PageGateAction.NotifyApp -> Unit
+            }
+        }
     }
 
     /**

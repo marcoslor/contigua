@@ -135,6 +135,10 @@ enum SessionEvent {
     /// browser window shows, or why the phone could not read it. `seq` echoes
     /// the request; the URL is never logged.
     case pageFront(PageFrontReply)
+    /// `page.state` (docs/PROTOCOL.md "Current webpage", SET-DEV-27): the
+    /// phone's "read the browser's page" switch, sent after `welcome` and on
+    /// every change from either side. The Mac stores it and never echoes it.
+    case pageState(on: Bool)
     /// `ui.tree` (docs/PROTOCOL.md "UI tree", WIN-79): the accessibility tree of
     /// the display a stream's window lives on. `seq` echoes the request.
     case uiTree(UITree)
@@ -1772,6 +1776,8 @@ final class Session {
             emit(.frontApp(seq: message.int("seq") ?? 0, pkg: message.string("pkg")))
         case "page.front":
             if let reply = PageFrontReply(message: message) { emit(.pageFront(reply)) }
+        case "page.state":
+            if let on = message.bool("on") { emit(.pageState(on: on)) }
         case "ui.tree":
             if let tree = UITree(message: message) { emit(.uiTree(tree)) }
         case "ui.settle":
@@ -2312,7 +2318,23 @@ final class Session {
     /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-81): one read of the
     /// page the stream's browser window shows; the reply echoes `seq`.
     func requestFrontPage(stream: UInt32, seq: Int) {
-        sendJSON(["t": "page.front", "seq": seq, "stream": Int(stream)])
+        sendJSON(Self.pageFrontRequest(stream: stream, seq: seq))
+    }
+    /// `page.front` with no `stream` (PANEL-30): the page in front on the
+    /// phone's own screen, Display 0, for the menu-bar card.
+    func requestDisplay0FrontPage(seq: Int) {
+        sendJSON(Self.pageFrontRequest(stream: nil, seq: seq))
+    }
+    /// The request's JSON: `stream` only when a window names one.
+    nonisolated static func pageFrontRequest(stream: UInt32?, seq: Int) -> [String: Any] {
+        var json: [String: Any] = ["t": "page.front", "seq": seq]
+        if let stream { json["stream"] = Int(stream) }
+        return json
+    }
+    /// `page.enable` (SET-DEV-27): the person flipped Settings ▸ <Phone> ▸
+    /// Browser while this phone is connected. The phone answers `page.state`.
+    func setPageReading(on: Bool) {
+        sendJSON(["t": "page.enable", "on": on])
     }
     /// `ui.tree` (docs/PROTOCOL.md "UI tree", WIN-79): one read of the display a
     /// stream's window lives on. The reply echoes `seq` and is not a watch.

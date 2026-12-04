@@ -127,5 +127,6 @@ class ServiceStartIdentityTest {
         override fun clipImageDone(id: String?, ok: Boolean) {}
         override fun routeShell(nonce: String?): Int = app.contigua.server.RouteResult.SELF
         override fun shareFrontPage(): Int = 1
+        override fun setPageReading(on: Boolean) = Unit
     }
 }

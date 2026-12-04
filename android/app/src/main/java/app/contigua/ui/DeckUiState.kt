@@ -171,6 +171,8 @@ data class DeckUiState(
     val keepRunning: KeepRunningState = KeepRunningState.OFF,
     val allowConnections: Boolean = true,
     val allowPairings: Boolean = true,
+    /** PHONE-28: "Share open webpage" (SHARE-22); off until the person turns it on. */
+    val allowPageRead: Boolean = false,
     /** The Mac asked for notifications but this phone's listener grant is missing. */
     val notifyNoAccess: Boolean = false,
     val shizukuInstalled: Boolean = false,

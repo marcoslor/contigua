@@ -82,4 +82,11 @@ oneway interface IDeckCallback {
      * newest 20.
      */
     void onNoFrameEpisode(int episode, String json);
+
+    /**
+     * SHARE-22, PHONE-28: the connected Mac flipped its Browser switch
+     * (`page.enable`). The app stores `on` as its "Share open webpage" value
+     * and moves the home switch.
+     */
+    void onPageReadingChanged(boolean on);
 }

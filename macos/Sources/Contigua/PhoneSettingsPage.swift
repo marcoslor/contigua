@@ -1,7 +1,8 @@
 // One phone's settings page (docs/specs/settings.md): a header with the phone's
 // icon, name, state and Use This Phone, then plain sections — Phone (model,
-// Rename…), Notifications (sharing, click target, Muted apps), Screen (the
-// keep-off option) and Forget. It reads and writes only that phone's stores
+// Rename…), Notifications (sharing, click target, Muted apps), Browser (the
+// mirrored page-read switch, SET-DEV-27), Applications, Screen (the keep-off
+// option) and Forget. It reads and writes only that phone's stores
 // (`notify.<deviceId>`, the click target, the muted set, its panel preference),
 // so the page is the same wherever it is hosted. The phone's name appears in
 // the header and the window title, never in a section heading.
@@ -41,6 +42,7 @@ enum PhonePageHeaderAction: Equatable {
 enum PhonePageSection: String, CaseIterable {
     case phone = "Phone"
     case notifications = "Notifications"
+    case browser = "Browser"
     case applications = "Applications"
     case screen = "Screen"
     case forget = "Forget"
@@ -111,6 +113,8 @@ struct PhoneSettingsPage: View {
             Text("Notifications and Now Playing come from this phone only while it is paired and connected. Nothing is shared until you turn it on here.")
         }
 
+        browser(phone)
+
         Section {
             Toggle(isOn: Binding(
                 get: { controller.saveAllShortcuts(deviceId: phone.id) },
@@ -149,6 +153,39 @@ struct PhoneSettingsPage: View {
         } footer: {
             Text("Removes this Mac's pairing with \(displayName(phone)). You'll need to pair it again to use it here.")
         }
+    }
+
+    /// SET-DEV-27: the phone's own "read the browser's page" switch, mirrored.
+    /// It changes only while that phone is connected and in use (the phone
+    /// holds it, so a change goes to it as `page.enable` and the switch shows
+    /// its `page.state` answer); otherwise it shows the last reported value,
+    /// disabled, with the one line that says how to change it.
+    private func browser(_ phone: RememberedPhone) -> some View {
+        let setting = pageSetting(phone)
+        return Section {
+            Toggle(isOn: Binding(
+                get: { controller.pageReadingEnabled(deviceId: phone.id) },
+                set: { controller.setPageReading($0, for: phone.id) },
+            )) {
+                Text(PageSettingState.label)
+            }
+            .disabled(!setting.isEnabled)
+            .help("Let the menu-bar card offer to open the page in front in the phone's browser on this Mac.")
+            if let hint = setting.hint {
+                Text(hint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(PhonePageSection.browser.rawValue)
+        } footer: {
+            Text(setting.footer)
+        }
+    }
+
+    private func pageSetting(_ phone: RememberedPhone) -> PageSettingState {
+        PageSettingState(isOn: controller.pageReadingEnabled(deviceId: phone.id),
+                         connected: controller.canSetPageReading(deviceId: phone.id))
     }
 
     /// The page header: the phone's icon and name, its state in words (and when
@@ -429,10 +466,14 @@ struct PhoneSettingsPage: View {
         lines.append("header.model=\(phone.model)")
         lines.append("title.phone=\(PhonePageSection.phone.rawValue)")
         lines.append("title.notifications=\(PhonePageSection.notifications.rawValue)")
+        lines.append("title.browser=\(PhonePageSection.browser.rawValue)")
         lines.append("title.applications=\(PhonePageSection.applications.rawValue)")
         lines.append("title.screen=\(PhonePageSection.screen.rawValue)")
         lines.append("title.forget=\(PhonePageSection.forget.rawValue)")
         lines.append("share=\(shareOn ? 1 : 0)")
+        let page = pageSetting(phone)
+        lines.append("pageRead=\(page.isOn ? 1 : 0)")
+        lines.append("pageReadEnabled=\(page.isEnabled ? 1 : 0)")
         lines.append("saveAllShortcuts=\(controller.saveAllShortcuts(deviceId: phone.id) ? 1 : 0)")
         let missingAccess = controller.notifyAccessMissing(deviceId: phone.id)
         lines.append("accessHint=\(DevicesTabModel.accessHint(noAccess: missingAccess) ?? "")")

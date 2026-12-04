@@ -3,7 +3,8 @@
 // item model, one copy. The panel is a fixed-width Control Center-style card:
 // a header with the gear that opens the icon's menu, one full-width Sound
 // module, the 2×2 modules Focus / Ringer / Ring Phone / Turn Off Screen, what
-// the phone plays, its live notifications, the app in front as one read and
+// the phone plays, its live notifications, the app in front as one read (with
+// the browser's page beside it when the person switched that on, PANEL-31) and
 // the two window buttons. It never reads the track title, performer or
 // artwork: the Mac's own Now Playing already shows those.
 //
@@ -63,6 +64,10 @@ struct PhoneControlsState: Equatable {
     /// the Phone menu's always-present item is disabled with that reason.
     var frontFresh = false
     var frontNone = false
+    /// The page in front in the phone's browser (PANEL-30/31): only while the
+    /// handoff row shows a browser, the phone is unlocked and the person
+    /// switched the read on. It upgrades the handoff row to two actions.
+    var frontPage: FrontPage?
 
     /// The battery the header draws: none while the phone is away. The last
     /// reading belongs to a phone that isn't there any more, and a stale level
@@ -125,6 +130,9 @@ struct PhoneControlsState: Equatable {
     }
 
     var showsHandoff: Bool { connection.isOnline && handoff != nil }
+
+    /// The handoff row carries the page as its first action (PANEL-31).
+    var showsFrontPage: Bool { showsHandoff && frontPage != nil }
 
     /// The Ringer menu's rows in one place: the mode, its word and whether it is
     /// the phone's current mode (the menu's checkmark).
@@ -297,6 +305,9 @@ struct PhoneControlsActions {
     var openPhoneScreen: () -> Void = {}
     var findApps: () -> Void = {}
     var continueOnMac: () -> Void = {}
+    /// The handoff row's page button: the browser's page in the Mac's default
+    /// browser (PANEL-31).
+    var openFrontPage: () -> Void = {}
     var installApk: () -> Void = {}
     var turnOffScreen: () -> Void = {}
     var disconnectAgent: () -> Void = {}
@@ -320,6 +331,7 @@ struct PhoneControlsActions {
             controller?.requestSearchFocus()
         }
         continueOnMac = { [weak controller] in controller?.continueOnMac() }
+        openFrontPage = { [weak controller] in controller?.openFrontPage() }
         installApk = { [weak controller] in controller?.chooseApk() }
         turnOffScreen = { [weak controller] in controller?.windows.togglePhonePanelOff() }
         disconnectAgent = { [weak controller] in controller?.mcp.disconnectAgents() }
@@ -384,6 +396,7 @@ extension PhoneControlsState {
         handoff = controller.frontAppRow
         frontFresh = controller.frontAppFresh
         frontNone = controller.frontAppNone
+        frontPage = controller.frontPage
         agentCount = controller.mcp.clientCount
         media = controller.mediaNow
         sessions = controller.mediaSessions
@@ -407,7 +420,7 @@ extension PhoneControlsState {
 /// through and what `PhonePanelProbe` maps the hosting view's key views to.
 enum PhonePanelItem: String, CaseIterable {
     case phonePicker, volume, dnd, ringer, ring, screen, sessions, live, liveDismiss,
-         continueOnMac, phoneScreen, findApps, installApk, disconnectAgent, gear
+         openPage, continueOnMac, phoneScreen, findApps, installApk, disconnectAgent, gear
 
     var id: String { "panel.\(rawValue)" }
 
@@ -422,6 +435,7 @@ enum PhonePanelItem: String, CaseIterable {
         case .sessions: return "Now Playing follows"
         case .live: return "Live notification"
         case .liveDismiss: return "Dismiss notification"
+        case .openPage: return "Open Page on Mac"
         case .continueOnMac: return "Open Current App on Mac"
         case .phoneScreen: return "Phone Mirror"
         case .findApps: return "Find Apps"
@@ -438,7 +452,8 @@ enum PhonePanelItem: String, CaseIterable {
     /// header's gear first (it is the card's first control, top-right), then
     /// the phone pop-up with 2+ phones, the agent row's Disconnect while an
     /// agent is connected, the Sound slider, the four modules, the picker, the
-    /// live rows (each with its Dismiss), the handoff row when shown, and the
+    /// live rows (each with its Dismiss), the handoff row when shown (its page
+    /// button first when it carries the browser's page, PANEL-31), and the
     /// two window buttons (PANEL-20). Install APK… is the Phone menu's, never
     /// a card row.
     static func focusOrder(for state: PhoneControlsState, showsGear: Bool = false) -> [PhonePanelItem] {
@@ -453,7 +468,10 @@ enum PhonePanelItem: String, CaseIterable {
             items.append(.live)
             items.append(.liveDismiss)
         }
-        if state.showsHandoff { items.append(.continueOnMac) }
+        if state.showsHandoff {
+            if state.showsFrontPage { items.append(.openPage) }
+            items.append(.continueOnMac)
+        }
         items += [.phoneScreen, .findApps]
         return items
     }
@@ -516,6 +534,10 @@ enum PhonePanelMetrics {
     static let soundMinHeight: CGFloat = 54
     static let nowPlayingMinHeight: CGFloat = 46
     static let handoffMinHeight: CGFloat = 42
+    /// The handoff row with the browser's page (PANEL-31): two lines, 8 pt
+    /// taller, and the app's own button trailing at 48 pt.
+    static let pageHandoffMinHeight: CGFloat = 50
+    static let pageAppButtonWidth: CGFloat = 48
     /// The WINDOWS row: two normal-text buttons, 8 pt apart, 32 pt tall.
     static let windowGap: CGFloat = 8
     static let windowMinHeight: CGFloat = 32
@@ -561,7 +583,7 @@ extension PhonePanelItem {
             if state.ringer == nil { return .ringerUnreported }
             if state.dndOn && state.dnd != nil { return .ringerNeedsDndOff }
             return nil
-        case .ring, .phoneScreen, .continueOnMac:
+        case .ring, .phoneScreen, .continueOnMac, .openPage:
             return state.connection.isOnline ? nil : .offline
         case .screen:
             // The same offline gate as every other control: a request sent
@@ -730,8 +752,14 @@ struct PhonePanelView: View {
                 liveSection.padding(.top, PhonePanelMetrics.sectionGap)
             }
             if let handoff = state.handoff, state.connection.isOnline {
-                handoffModule(handoff)
-                    .padding(.top, PhonePanelMetrics.sectionGap)
+                Group {
+                    if let page = state.frontPage {
+                        pageHandoffModule(page, app: handoff)
+                    } else {
+                        handoffModule(handoff)
+                    }
+                }
+                .padding(.top, PhonePanelMetrics.sectionGap)
             }
             windowsRow.padding(.top, PhonePanelMetrics.sectionGap)
         }
@@ -1378,6 +1406,103 @@ struct PhonePanelView: View {
         .accessibilityHint(handoff.help)
         .accessibilityIdentifier(item.id)
         .help(handoff.help)
+    }
+
+    /// PANEL-31: the handoff row with the browser's page. Its first action
+    /// opens the page in the Mac's default browser ("Open <host> on Mac", the
+    /// page's title under it, never its path); a hairline, then the app's own
+    /// 48 pt button opens the app in its Mac window, as PANEL-28's row does.
+    /// One fill, two controls, Tab walks them left to right.
+    private func pageHandoffModule(_ page: FrontPage, app handoff: FrontAppRow) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                actions.openFrontPage()
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 14, weight: .medium))
+                        .frame(width: 18, height: 18)
+                        .foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(page.actionTitle)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        if let title = page.title {
+                            Text(title)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                }
+                .padding(.horizontal, PhonePanelMetrics.tilePadding)
+                .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.pageHandoffMinHeight,
+                       maxHeight: .infinity, alignment: .leading)
+                .contentShape(.rect(cornerRadius: PhonePanelMetrics.tileCorner))
+            }
+            .buttonStyle(PanelControlStyle(kind: .row, corner: PhonePanelMetrics.tileCorner,
+                                           hoverID: PhonePanelItem.openPage.id))
+            .accessibilityLabel(page.actionTitle)
+            .accessibilityHint(page.title ?? "")
+            .accessibilityIdentifier(PhonePanelItem.openPage.id)
+            .help("Opens \(page.host) in this Mac's browser")
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(width: 1)
+                .padding(.vertical, 10)
+                .accessibilityHidden(true)
+
+            Button {
+                actions.continueOnMac()
+            } label: {
+                pageAppIcon(handoff)
+                    .frame(width: PhonePanelMetrics.pageAppButtonWidth)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(.rect(cornerRadius: PhonePanelMetrics.tileCorner))
+            }
+            .buttonStyle(PanelControlStyle(kind: .row, corner: PhonePanelMetrics.tileCorner,
+                                           hoverID: PhonePanelItem.continueOnMac.id))
+            .accessibilityLabel(handoff.title)
+            .accessibilityHint(handoff.help)
+            .accessibilityIdentifier(PhonePanelItem.continueOnMac.id)
+            .help("\(handoff.title) (⇧⌘C)")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.pageHandoffMinHeight)
+        .background(Color.primary.opacity(PanelFill.filledRest),
+                    in: RoundedRectangle(cornerRadius: PhonePanelMetrics.tileCorner))
+        .accessibilityElement(children: .contain)
+    }
+
+    /// The browser's icon with a small arrow badge: the app's own button on
+    /// the page row (PANEL-31).
+    private func pageAppIcon(_ handoff: FrontAppRow) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            Group {
+                if let icon = handoff.icon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .clipShape(.rect(cornerRadius: 5, style: .continuous))
+                } else {
+                    Image(systemName: "app.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 22, height: 22)
+            Image(systemName: "arrow.up.forward")
+                .font(.system(size: 6, weight: .bold))
+                .foregroundStyle(.secondary)
+                .frame(width: 11, height: 11)
+                .background(.regularMaterial, in: .circle)
+                .offset(x: 3, y: 3)
+        }
+        .accessibilityHidden(true)
     }
 
     /// The two normal-text window buttons, Phone Mirror and Apps, each with its

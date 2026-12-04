@@ -155,10 +155,15 @@ struct MenuBarContent: View {
         let openPhoneMirror = actions.openPhoneScreen
         let findApps = actions.findApps
         let continueOnMac = actions.continueOnMac
+        let openFrontPage = actions.openFrontPage
         let installApk = actions.installApk
         actions.openPhoneScreen = { openPhoneMirror(); close?() }
         actions.findApps = { findApps(); close?() }
         actions.continueOnMac = { continueOnMac(); close?() }
+        actions.openFrontPage = {
+            openFrontPage()
+            close?()
+        }
         actions.installApk = { installApk(); close?() }
         return actions
     }

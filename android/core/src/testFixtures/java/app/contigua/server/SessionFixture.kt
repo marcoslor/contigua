@@ -37,6 +37,12 @@ abstract class SessionFixture {
         uiTree: UiTreeSource? = null,
         /** SHARE-20: the platform's page reader; false leaves the session without one. */
         pageProbe: Boolean = true,
+        /** SHARE-22: the shell's Display-0 webpage switch; a fresh one is off. */
+        pageReading: PageReadingSwitch = PageReadingSwitch(),
+        /** SHARE-22: the Mac flipped the switch (the app's callback). */
+        onPageEnableFromMac: (Boolean) -> Unit = {},
+        /** SHARE-22: the browser check for display 0; the default sees no browser. */
+        isBrowserPackage: (String) -> Boolean = { false },
     ) {
         platform = FakePlatform()
         serverSocket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
@@ -74,6 +80,9 @@ abstract class SessionFixture {
                 gateProvider = { GateSettings(true, true) },
                 uiTree = uiTree,
                 pageProbe = if (pageProbe) platform else null,
+                pageReading = pageReading,
+                onPageEnableFromMac = onPageEnableFromMac,
+                isBrowserPackage = isBrowserPackage,
             )
             session = sess
             sess.run()

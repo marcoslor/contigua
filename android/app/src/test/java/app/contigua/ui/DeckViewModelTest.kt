@@ -10,7 +10,9 @@ import app.contigua.app.NsdState
 import app.contigua.app.Prefs
 import app.contigua.proto.Json
 import org.junit.After
+import app.contigua.app.PageReadingSync
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -190,6 +192,61 @@ class DeckViewModelTest {
     }
 
     /** Sets Shizuku's two process-global readings the way its provider would. */
+    /** [PHONE-28] "Share open webpage" is off on a fresh install and in the home's state. */
+    @Test
+    fun `share open webpage is off by default`() {
+        clearPageRead()
+        assertFalse(Prefs.isAllowPageRead(ctx))
+        val vm = DeckViewModel(ctx, Executor { }, { })
+        assertFalse(vm.state.value.allowPageRead)
+    }
+
+    /** [PHONE-28] a flip stores the pref at once and hands it to the shell off the main thread. */
+    @Test
+    fun `flipping share open webpage stores it and pushes it to the shell`() {
+        clearPageRead()
+        val queued = ArrayDeque<Runnable>()
+        val pushed = mutableListOf<Boolean>()
+        val vm = DeckViewModel(ctx, Executor { queued.addLast(it) }, { }, { pushed += it })
+
+        vm.setAllowPageRead(true)
+        assertTrue(Prefs.isAllowPageRead(ctx))
+        assertTrue(vm.state.value.allowPageRead)
+        assertTrue("the push ran on the main thread", pushed.isEmpty())
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertEquals(listOf(true), pushed)
+
+        vm.setAllowPageRead(false)
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertFalse(Prefs.isAllowPageRead(ctx))
+        assertFalse(vm.state.value.allowPageRead)
+        assertEquals(listOf(true, false), pushed)
+    }
+
+    /** [PHONE-28] the Mac's flip (`onPageReadingChanged`) stores the value and moves the home switch. */
+    @Test
+    fun `the macs flip moves the home switch`() {
+        clearPageRead()
+        val pushed = mutableListOf<Boolean>()
+        val vm = DeckViewModel(ctx, Executor { it.run() }, { }, { pushed += it })
+        assertFalse(vm.state.value.allowPageRead)
+
+        PageReadingSync.fromMac(ctx, true)
+        assertTrue(Prefs.isAllowPageRead(ctx))
+        assertTrue(vm.state.value.allowPageRead)
+
+        PageReadingSync.fromMac(ctx, false)
+        assertFalse(Prefs.isAllowPageRead(ctx))
+        assertFalse(vm.state.value.allowPageRead)
+        // The shell already holds the Mac's value: the app sends nothing back.
+        assertTrue(pushed.isEmpty())
+    }
+
+    private fun clearPageRead() {
+        ctx.getSharedPreferences("contigua", android.content.Context.MODE_PRIVATE).edit()
+            .remove(Prefs.KEY_ALLOW_PAGE_READ).commit()
+    }
+
     private fun fakeShizuku(running: Boolean, granted: Boolean) {
         runCatching {
             Shizuku::class.java.getDeclaredField("binder").apply { isAccessible = true }

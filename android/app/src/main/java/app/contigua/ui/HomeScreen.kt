@@ -86,6 +86,8 @@ fun HomeScreen(
     onForgetAll: () -> Unit,
     /** PHONE-25: the top bar's overflow saves and shares the redacted report. */
     onExportDiagnostics: () -> Unit = {},
+    /** PHONE-28: the "Share open webpage" switch (SHARE-22). */
+    onToggleAllowPageRead: (Boolean) -> Unit = {},
     relativeTime: (Long) -> String = { DateUtils.getRelativeTimeSpanString(it).toString() },
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
@@ -102,7 +104,7 @@ fun HomeScreen(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
                     // PHONE-25: support actions live behind the overflow, so the
-                    // home keeps exactly its three switches (PHONE-5).
+                    // home keeps exactly its four switches (PHONE-5).
                     Box {
                         IconButton(
                             onClick = { overflowOpen = true },
@@ -164,6 +166,15 @@ fun HomeScreen(
                 } else {
                     null
                 },
+            )
+            // PHONE-28: off until the person turns it on; greyed out with its
+            // value kept while Allow connections is off, like the row above.
+            SwitchRow(
+                headline = stringResource(R.string.home_allow_page_read),
+                checked = state.allowPageRead,
+                enabled = state.allowConnections,
+                onToggle = onToggleAllowPageRead,
+                supporting = stringResource(R.string.home_allow_page_read_hint),
             )
             Spacer(Modifier.height(24.dp))
             Row(

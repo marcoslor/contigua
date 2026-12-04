@@ -727,7 +727,8 @@ Mac → phone (after `welcome`):
 | `window.launch` | `stream`, `pkg` (+`activity`) | launch an app onto an existing window's display (phone mode) |
 | `task.continue` | `stream`, `w`, `h`, `dpi` | "Open <App> on Mac" (docs/design/handoff.md): open a virtual display for [stream] like `window.open` and move the app that is in the foreground on the phone's own screen onto it, keeping the task. On success `window.opened` (see below) with `"started":"moved"`; when the move is refused the package is relaunched on the display instead and `started` is `"fresh"`; when nothing continuable runs in the foreground the phone answers `error code nothing_to_continue` and opens nothing |
 | `task.front` | `seq` | a one-shot read of the app in front on the phone's own screen (display 0), for the panel's "Open <App> on Mac" row (docs/design/handoff.md). The phone answers `task.front` with the same `seq` and `pkg` (the package) or `pkg: null` when nothing continuable is in front (our app, the launcher/home or SystemUI); it opens nothing, sends no HOME key and keeps no watch. `error code not_available` when the phone cannot read its task list. The Mac asks only while the card is open, at most once every 2 s, and ignores a reply whose `seq` is not its newest request |
-| `page.front` | `seq`, `stream` | **wire addition** (#367): a one-shot read of the webpage the streamed window `stream` shows; the phone answers `page.front` with the same `seq` and either `ok: true`, `url`, `exact` or `ok: false`, `code`. See "Current webpage" |
+| `page.front` | `seq`, `stream`? | **wire addition** (#367): a one-shot read of the webpage the streamed window `stream` shows — or, with no `stream` or the Phone Mirror's, the page in front on the phone's own screen while its "Share open webpage" switch is on; the phone answers `page.front` with the same `seq` and either `ok: true`, `url`, `exact`, `title`? or `ok: false`, `code`. See "Current webpage" |
+| `page.enable` | `on` | **wire addition** (#367): the Mac's Settings ▸ \<Phone\> ▸ Browser switch for reading the phone's own screen, sent when the person flips it there. The phone stores the value as its own and answers `page.state`; a missing or non-boolean `on` is `error bad_request`. See "Current webpage" |
 | `nav` | `stream`, `action`: `back`/`home`/`recents` | back = KEYCODE_BACK on that display; home/recents (HOME / APP_SWITCH on display 0) only in phone mode |
 | `text` | `stream`, `text` | type text into the focused field of that display |
 | `clip.set` | `text` | plain-text clipboard, either direction; see "Clipboard sync" |
@@ -779,7 +780,8 @@ Phone → Mac:
 | `window.still` | `stream` — the stream is live but its encoder has produced no output buffer for 1000 ms; sent again once a second while the silence lasts. A heartbeat for the Mac's picture rule (WIN-17), never a first frame; see "Video rules" |
 | `window.title` | `stream`, `label`, `pkg` — the display's task and its app: `pkg` is the task's own app (the root's package from `baseActivity`, then `baseIntent.component`), and only a task that reports no root falls back to its top activity, then `topActivityInfo`; another package's activity on top of the task never becomes the app (WIN-28). Every stream sends it at once when that app changes (`label` is the app's label, `pkg` its package). An app or link stream also carries `title`: the task's own description (`RecentTaskInfo.taskDescription.label`), or the app's label while the phone describes none. A change to `title` alone goes out at most once a second (the newest label always goes out); a message whose `label`/`pkg` changed carries the current `title` and counts as that send. The Mac titles a window with `title` while the app has several windows, and takes a link or handoff window's Dock identity from `pkg` |
 | `task.front` | `seq` (the request echoed), `pkg`: string or null — the app in front on the phone's own screen when the Mac asked (docs/design/handoff.md); `null` when nothing continuable is in front. A read: it opens nothing and changes nothing on the phone, and the phone never sends it unasked |
-| `page.front` | `seq` (the request echoed), `ok`; success: `url` (an `http`/`https` URL the phone checked, at most 8 KiB) and `exact` (bool: `true` when the browser itself reported the page's address); failure: `code` — `no_window`, `no_page`, `busy`, `disabled` or `not_available` ("Current webpage"). A read: the phone never sends it unasked |
+| `page.front` | `seq` (the request echoed), `ok`; success: `url` (an `http`/`https` URL the phone checked, at most 8 KiB), `exact` (bool: `true` when the browser itself reported the page's address) and, for the phone's own screen only, an optional `title` (the browser task's own description, at most 120 characters, one line; absent when the phone has none or it is only the app's name); failure: `code` — `no_window`, `no_page`, `busy`, `disabled`, `locked`, `screen_off` or `not_available` ("Current webpage"). A read: the phone never sends it unasked |
+| `page.state` | `on`: bool — the phone's "Share open webpage" switch (**wire addition**, #367): sent right after `welcome`, whenever the person flips it on the phone, and as the answer to every `page.enable`. The Mac's own switch follows it. See "Current webpage" |
 | `state` | `locked`: bool, `battery`: int, `charging`: bool, `dnd`: `"off"`/`"priority"`/`"alarms"`/`"none"`, `ringer`: `"normal"`/`"vibrate"`/`"silent"`, `volume`: int, `volumeMax`: int, `screen`: `"on"`/`"off"`, `secure`: bool, `panel`: `"on"`/`"off"`, `maxWindows`: int (the most app windows this phone allows at once; 4 today), `lockSource`: `"keyguard_listener"`/`"broadcast"`/`"app_relay"`/`"initial_read"` (**wire addition**: which source gave the current `locked`: the hidden window-manager keyguard listener, the screen broadcasts, the app process's relay, or the read at start that no event has replaced since; a change of source alone is a change) — sent on change; `dnd`/`ringer` are absent on a phone that does not support them (old builds), `volume`/`volumeMax` are both absent on one that cannot read its music stream, `secure` while no phone window is open; see "Phone screen", "Volume" and "Secure screens" |
 | `audio.state` | `on`: bool, `codec`: int — audio capture on/off (for the UI dot) |
 | `ring.state` | `ringing`: bool — a `phone.ring` started (`true`) or ended (`false`) |
@@ -1500,35 +1502,70 @@ The panel's "Open <App> on Mac" row names the app in front without opening a str
 ## Current webpage
 
 **Wire addition** (#367, protocol v4 unchanged). The Mac's "Open Page on Mac" command
-reads the address of the page a streamed browser window shows, so the person can open
-it on the Mac. It is a **pull**, never a watch:
+reads the address of the page a browser on the phone shows, so the person can open it
+on the Mac. It is a **pull**, never a watch:
 
-1. Mac → `{"t":"page.front","seq":S,"stream":N}`. v1 addresses a streamed app window by
-   its `stream`. A request with no `stream`, or naming the Phone Mirror (the stream whose
-   `displayId` is 0), answers `disabled` until a later, opt-in switch for the phone's own
-   screen exists.
-2. The phone resolves the window's top task (the stream's `taskId`, else the display's
-   top task) and asks the system for that task's assist content at shell UID
-   (`IActivityTaskManager.requestAssistDataForTask`, no screenshot, a 1 s deadline). The
-   page's address is the browser's own `AssistContent.webUri`. No accessibility read, no
-   key press, no screenshot, and never the clipboard.
+1. Mac → `{"t":"page.front","seq":S,"stream":N}` reads the page a streamed app window
+   shows. Mac → `{"t":"page.front","seq":S}` (no `stream`), or a `stream` that is the
+   Phone Mirror (its `displayId` is 0), reads the page in front on the phone's **own
+   screen** (display 0), only while the "Share open webpage" switch is on (item 6).
+2. The phone resolves the task to read and asks the system for that task's assist
+   content at shell UID (`IActivityTaskManager.requestAssistDataForTask`, no
+   screenshot, a 1 s deadline). The page's address is the browser's own
+   `AssistContent.webUri`. No accessibility read, no key press, no screenshot, and
+   never the clipboard.
+   - A streamed window: the stream's `taskId`, else the display's top task.
+   - The phone's own screen, checked in this order, each from what the phone already
+     holds in memory, with no system call before the last: the switch is on (else
+     `disabled`); the phone is known **unlocked** (else `locked` — a phone whose lock
+     state was never read counts as locked); display 0 is known **on** (else
+     `screen_off`, the same rule); then the newest task on display 0 that is not this
+     app, the launcher or SystemUI, which must be a **browser** (the same test as
+     `apps.browser`) — anything else is `no_page` and no assist content is asked for.
+     After the read the lock and screen are checked again: a phone that locked or went
+     dark while the read ran sends nothing and answers `locked` or `screen_off`. The
+     phone never wakes the screen, never unlocks and never dismisses the keyguard.
 3. Success: `{"t":"page.front","seq":S,"ok":true,"url":"https://…","exact":true}`. The
    phone checks the URL before it sends it (docs/specs/share-clipboard.md SHARE-20):
    `http` or `https` with a host, at most 8 KiB, no whitespace or control characters, and
    not a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `0.0.0.0`, `::1`). A
    private LAN address or a `.local` host is allowed: it is the person's own network.
+   A read of the phone's own screen may add `"title":"…"`: the browser task's own
+   description (`RecentTaskInfo.taskDescription.label`), trimmed, control characters
+   and line breaks turned into spaces, at most 120 characters, and absent when it is
+   blank or only the app's name (SHARE-22).
 4. Failure: `{"t":"page.front","seq":S,"ok":false,"code":C}`, with `C`:
    - `no_window` — no stream `N` on this session;
-   - `no_page` — the window shows no web page the phone may send: not a browser, a
-     browser's own start page (a non-`http(s)` address), a private/incognito or secure
-     tab, or an address the check refuses. Private browsing is never told apart: there is
-     no `private` code;
+   - `no_page` — no web page the phone may send: not a browser, a browser's own start
+     page (a non-`http(s)` address), a private/incognito or secure tab, an address the
+     check refuses, or nothing but this app, the launcher or SystemUI in front. Private
+     browsing is never told apart: there is no `private` code;
    - `busy` — the last `page.front` read is still running (one at a time per session);
-   - `disabled` — the Phone Mirror or no `stream` (item 1);
-   - `not_available` — this phone cannot read assist content (no task-manager access).
-5. The Mac sends it only on the person's command, never on a timer. A reply whose `seq`
-   is not its newest request is stale and ignored. Both sides log the outcome code,
-   the length and the time only — never the URL, its host or the app.
+   - `disabled` — the phone's own screen (no `stream`, or the Phone Mirror) while the
+     "Share open webpage" switch is off;
+   - `locked` — the phone's own screen while the phone is locked, or its lock state is
+     unknown, or it locked during the read;
+   - `screen_off` — the phone's own screen while display 0 is off, or its state is
+     unknown, or it went dark during the read;
+   - `not_available` — this phone cannot read assist content or its task list (no
+     task-manager access).
+5. The Mac asks only in answer to the person: their command, or, for the phone's own
+   screen, while its panel is open (docs/specs/panel.md). A reply whose
+   `seq` is not its newest request is stale and ignored. Both sides log the outcome
+   code, the length and the time only — never the URL, its host, the title or the app.
+6. **The switch** for the phone's own screen is one value both sides show: the phone's
+   Home screen "Share open webpage" and the Mac's Settings ▸ \<Phone\> ▸ Browser. It
+   is **off** until a person turns it on, and the phone owns the stored value:
+   - Phone → `{"t":"page.state","on":B}` right after `welcome`, carrying the phone's
+     stored value, so a phone switched off while the Mac was away is never turned
+     back on by a reconnecting Mac; and again whenever the person flips it on the
+     phone while a session is live.
+   - Mac → `{"t":"page.enable","on":B}` when the person flips it on the Mac. The phone
+     stores `B` as its own value, moves its Home switch, and answers
+     `{"t":"page.state","on":B}`. A `page.enable` without a boolean `on` is
+     `error bad_request` and changes nothing.
+   - The Mac shows the phone's last `page.state`; it never assumes the switch is on.
+     A streamed app window's read (item 1's `stream`) does not depend on the switch.
 
 ## UI tree
 
@@ -1863,7 +1900,7 @@ The `ui.*` exchanges answer in their own reply with `ok: false` and a `code`, ne
 `covered`, `changed`, `no_window`, `busy`, `failed`; `ui.type` (**wire addition**) `no_field`,
 `not_supported`, `no_window`, `busy`, `failed` ("UI tree" §3, §7, §8, §10). `page.front`
 (**wire addition**) answers the same way: `no_window`, `no_page`, `busy`, `disabled`,
-`not_available` ("Current webpage").
+`locked`, `screen_off`, `not_available` ("Current webpage").
 Oversized frames close the session without a reply. JSON nesting is capped at
 64 arrays/objects; deeper input is rejected like any malformed JSON (before
 `welcome` it simply gets no answer).

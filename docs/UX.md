@@ -135,7 +135,11 @@ work is disabled, never hidden.
    Screen off), **Now playing** with the chosen app when several apps play, one **Live** row per notification (app · state · age, a
    thin drawn progress bar, an ended row muted for a minute) each
    with its own **Dismiss** (it hides that row on the Mac only), **Open <App> on Mac** ⇧⌘C only while the phone
-   reports an app in front ("Open Current App on Mac" with a generic icon when the app list does not know it), and one
+   reports an app in front ("Open Current App on Mac" with a generic icon when the app list does not know it) — when that
+   app is a browser, the phone is unlocked and the person switched on the page read (Settings ▸ the phone ▸ **Browser**),
+   the same row grows 8 pt and offers the page first: a globe, **Open <host> on Mac** with the page's title under it
+   (never its path), then, after a hairline, the browser's own icon button for **Open <App> on Mac**; a private tab, a
+   new tab, a locked phone or the switch off leaves the plain row — and one
    **WINDOWS** row (**Phone Mirror** ⌘P · **Apps** ⌘K). **Install APK…** is not on the card: it stays in the Phone
    menu, the Deck's drop and Finder's Open With. A **gear** at the card's top-right opens the icon's own menu.
    When the phone no longer trusts this Mac (or its connections switch is off) one banner row sits under the header
@@ -171,7 +175,11 @@ work is disabled, never hidden.
    a header with its icon, name, state and **In Use** or **Use This Phone** (**Pair Again…** when it no longer
    trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**), **Notifications** (**Share notifications
    and Now Playing**, **When I click a notification** with **Open on this Mac** / **Open on the phone** / **Do
-   nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column), **Applications**
+   nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column), **Browser**
+   (**Read the page open in the phone's browser**, off by default: the phone's own switch, mirrored — the phone's Home
+   shows the same one — so it changes only while that phone is connected and otherwise says "Connect this phone to
+   change this setting."; its footer says the Mac reads the page's address only while the menu-bar card is open and the
+   phone is unlocked, never a private tab, and saves nothing), **Applications**
    (**Save all apps as shortcuts**, with the sentence that it gives every app of that phone a real Mac app in
    Applications — Launchpad, Spotlight and other launchers — and that off removes only the ones this switch made),
    **Screen** (**Keep the phone screen off until I turn it on from the Mac**) and **Forget** (**Forget This
@@ -256,6 +264,10 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      shows **Notification access is off** with **Allow**, which opens the
      system's Notification access screen. A later grant starts forwarding on
      its own.
+   - Switch: the browser page read (its words in docs/specs/phone-app.md) — the
+     same switch as the Mac's Settings ▸ the phone ▸ **Browser**, mirrored both
+     ways (`page.enable` / `page.state`). Default off; private tabs are never
+     read, and the phone answers only while it is unlocked with the screen on.
    - The card, every switch row and the "Paired Macs" title share one left
      edge; no extra indent on the list rows.
    - "Paired Macs" list (name, last connected, Forget via swipe or overflow).
