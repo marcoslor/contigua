@@ -111,6 +111,9 @@
     "clip.image.end":   {"direction": "both", "required": ["id", "size", "sha256"], "optional": []},
     "clip.image.abort": {"direction": "both", "required": ["id"], "optional": []},
     "clip.image.done":  {"direction": "phone_to_mac", "required": ["id", "ok"], "optional": []},
+    "clip.pull":        {"direction": "mac_to_phone", "required": ["seq"], "optional": ["text", "image"]},
+    "clip.pull.result": {"direction": "phone_to_mac", "required": ["seq", "kind"], "optional": ["text", "id", "mime", "size"],
+                         "codes": {"field": "kind", "set": "clipPull"}},
 
     "apk.install":      {"direction": "mac_to_phone", "required": ["id", "files"], "optional": []},
     "apk.cancel":       {"direction": "mac_to_phone", "required": ["id"], "optional": []},
@@ -195,6 +198,7 @@
   "retiredAbout": "`t` values no v4 peer serves. A peer may still recognise one to name the mismatch (the Mac reads a v1 phone's `challenge` as `version`); a vector never carries one.",
   "retired": ["challenge"],
   "errorCodes": {
+    "clipPull": ["text", "image", "sensitive", "none", "too_large", "unavailable"],
     "sessionError": [
       "busy", "no_session", "too_many_paths", "bad_pin", "not_paired", "pair_denied", "pair_cooldown",
       "pair_commit", "pair_exporter", "pair_timeout", "version", "protocol", "forgotten",

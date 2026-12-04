@@ -2,6 +2,7 @@ package app.contigua.server
 
 import android.content.ClipData
 import android.content.ClipDescription
+import android.os.PersistableBundle
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -182,6 +183,67 @@ class ClipRootTest : SessionFixture() {
         assertTrue("no paste key", shellKeys.any { it.keyCode == KeyEvent.KEYCODE_PASTE })
     }
 
+    /**
+     * [SHARE-21] [SHARE-19] Paste from Phone at UID 0 without a helper: the
+     * pull answers `unavailable` and makes no read the owner check could
+     * answer by clearing the clip; the person's copy is still there.
+     */
+    @Test
+    fun `SHARE-21 uid 0 without a helper answers unavailable and the clip survives`() {
+        val service = service()
+        service.copy("synthetic-root-pull-" + "g".repeat(4))
+        val port = shell(0, service)
+        connect(clipboard = port, clipImages = port)
+
+        send(mapOf("t" to "clip.pull", "seq" to 1))
+        assertEquals("unavailable", readUntil("clip.pull.result")["kind"])
+
+        assertEquals("getPrimaryClip ran at uid 0", 0, service.gets.get())
+        assertEquals("a read wiped the clip", 0, service.wipes.get())
+        assertTrue("the phone's copy was wiped", service.present())
+        assertTrue("the pull wrote the clipboard", service.writes.isEmpty())
+    }
+
+    /**
+     * [SHARE-21] [SHARE-14] A copy the system marks sensitive is refused from
+     * its description alone: `getPrimaryClip` never runs for it.
+     */
+    @Test
+    fun `SHARE-21 a sensitive copy is refused from its description alone`() {
+        val service = service()
+        service.copy("synthetic-secret-" + "h".repeat(4), sensitive = true)
+        val port = shell(2000, service)
+        connect(clipboard = port, clipImages = port)
+
+        send(mapOf("t" to "clip.pull", "seq" to 2))
+        assertEquals("sensitive", readUntil("clip.pull.result")["kind"])
+
+        assertEquals("the sensitive clip itself was read", 0, service.gets.get())
+        assertTrue("the phone's copy was wiped", service.present())
+    }
+
+    /**
+     * [SHARE-21] The shell user reads the copy once for a pull with the gate
+     * off; nothing is written and the gate stays off.
+     */
+    @Test
+    fun `SHARE-21 uid 2000 pulls the copy with the gate off and leaves it`() {
+        val service = service()
+        val text = "synthetic-shell-pull-" + "i".repeat(4)
+        service.copy(text)
+        val port = shell(2000, service)
+        connect(clipboard = port, clipImages = port)
+
+        send(mapOf("t" to "clip.pull", "seq" to 3))
+        val result = readUntil("clip.pull.result")
+
+        assertEquals("text", result["kind"])
+        assertEquals(text, result["text"])
+        assertTrue("the phone's copy was wiped", service.present())
+        assertTrue("the pull wrote the clipboard", service.writes.isEmpty())
+        assertTrue("the pull turned the gate on", session?.clipboardGateOn == false)
+    }
+
     /** Reads every frame up to a pong and counts any clip.set in between. */
     private fun clipsUntilPong(ts: Int): Int {
         send(mapOf("t" to "ping", "ts" to ts))
@@ -233,8 +295,7 @@ class ClipRootTest : SessionFixture() {
                     return null
                 }
                 val value = text ?: return null
-                val description = ClipDescription("test", arrayOf("text/plain"))
-                return ClipData(description, ClipData.Item(value))
+                return ClipData(description(), ClipData.Item(value))
             }
         }
 
@@ -242,8 +303,19 @@ class ClipRootTest : SessionFixture() {
             descriptions.incrementAndGet()
             synchronized(lock) {
                 text ?: return null
-                return ClipDescription("test", arrayOf("text/plain"))
+                return description()
             }
+        }
+
+        /** The description a real clip carries, with the system's sensitive mark when set. */
+        private fun description(): ClipDescription {
+            val description = ClipDescription("test", arrayOf("text/plain"))
+            if (sensitive) {
+                description.extras = PersistableBundle().apply {
+                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+            return description
         }
 
         override fun setPrimaryClip(clip: ClipData, packageName: String, uid: Int) {

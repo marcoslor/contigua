@@ -80,6 +80,12 @@ LOW_PENDING_DELTA = 4
 
 FAKE_DEBUG = os.environ.get("FAKE_DEBUG")
 
+# A 1x1 opaque PNG: what --pull-clip image answers with by default.
+FAKE_PULL_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f"
+    "15c4890000000d49444154789c63504858f01f0003e402207b860edc0000"
+    "000049454e44ae426082")
+
 # The counters the NFR checks read (docs/NFR.md): a write is a request that
 # changes what the phone stores or shows (a file write/move/delete, the
 # clipboard, a drop, an APK, a link, a media command, a notification action);
@@ -1224,6 +1230,12 @@ class EventLog(object):
     def task_continue(self, stream, mode, started):
         self._emit({"ev": "task.continue", "stream": stream, "mode": mode,
                     "started": started, "ts": time.time()})
+
+    def clip_pull(self, seq, kind, size, **extra):
+        """`clip.pull` was answered (SHARE-21): the kind and a size, never the text."""
+        event = {"ev": "clip.pull", "seq": seq, "kind": kind, "size": size, "ts": time.time()}
+        event.update(extra)
+        self._emit(event)
 
     def task_front(self, seq, present):
         """`task.front` was read; only presence is recorded (no package)."""
@@ -3541,6 +3553,7 @@ class Session(object):
             "clip.image.start": self._on_clip_image_start,
             "clip.image.end": self._on_clip_image_end,
             "clip.image.abort": self._on_clip_image_abort,
+            "clip.pull": self._on_clip_pull,
             "audio.start": self._on_audio_start,
             "audio.stop": self._on_audio_stop,
             "notify.enable": self._on_notify_enable,
@@ -4517,6 +4530,48 @@ class Session(object):
         on = msg.get("on") is True
         self.clip_gate = on
         self.phone.events.clip_gate(on)
+
+    def _on_clip_pull(self, msg):
+        """Paste from Phone (SHARE-21): one read, answered once, whatever the
+        Mac's clip.enable said; the gate is never touched and nothing else is
+        sent. --pull-clip picks what the phone's clipboard holds; the event
+        line carries the kind and a size, never the text."""
+        seq = msg.get("seq")
+        if not isinstance(seq, int) or isinstance(seq, bool):
+            self._send({"t": "error", "code": "bad_request", "message": "clip.pull needs a seq"})
+            return
+        kind = self.phone.args.pull_clip
+        if kind == "silent":
+            self.phone.events.clip_pull(seq, "silent", 0)
+            return
+        if self.phone.args.pull_clip_delay > 0:
+            time.sleep(self.phone.args.pull_clip_delay)
+        want_text = msg.get("text") is not False
+        want_image = msg.get("image") is not False
+        if kind == "text" and want_text:
+            text = self.phone.args.pull_clip_text
+            self._send({"t": "clip.pull.result", "seq": seq, "kind": "text", "text": text})
+            self.phone.events.clip_pull(seq, "text", len(text.encode("utf-8")))
+            return
+        if kind == "image" and want_image and self.sender is not None:
+            data = FAKE_PULL_PNG if not self.phone.args.pull_clip_image else open(self.phone.args.pull_clip_image, "rb").read()
+            self._pull_image_id = getattr(self, "_pull_image_id", 1000) + 1
+            image_id = self._pull_image_id
+            mime = "image/jpeg" if data[:2] == b"\xff\xd8" else "image/png"
+            sender = self.sender
+            sender.send_in_order(proto.pack_json({"t": "clip.pull.result", "seq": seq, "kind": "image",
+                                                  "id": image_id, "mime": mime, "size": len(data)}))
+            for offset in range(0, len(data), 256 * 1024):
+                sender.send_in_order(proto.pack_frame(proto.TYPE_CLIP_DATA, image_id, data[offset:offset + 256 * 1024]))
+            digest = hashlib.sha256(data).hexdigest()
+            sender.send_in_order(proto.pack_json({"t": "clip.image.end", "id": image_id,
+                                                  "size": len(data), "sha256": digest}))
+            self.phone.events.clip_pull(seq, "image", len(data), sha256=digest)
+            return
+        if kind in ("text", "image"):
+            kind = "none"
+        self._send({"t": "clip.pull.result", "seq": seq, "kind": kind})
+        self.phone.events.clip_pull(seq, kind, 0)
 
     def _send_clip_copy(self):
         """--clip-copy: what the person copies on the phone, after --clip-copy-after.
@@ -6808,6 +6863,16 @@ def build_parser():
                         "as suppressed")
     p.add_argument("--clip-copy-after", type=float, default=2.0, metavar="SECONDS",
                    help="when --clip-copy happens, counted from welcome (default 2)")
+    p.add_argument("--pull-clip", default="none",
+                   choices=["text", "image", "sensitive", "none", "too_large", "unavailable", "silent"],
+                   help="what a Paste from Phone (clip.pull, SHARE-21) finds on the phone's "
+                        "clipboard; silent never answers (the Mac's timeout). Default none")
+    p.add_argument("--pull-clip-text", default="pulled from the phone", metavar="TEXT",
+                   help="the text --pull-clip text answers with")
+    p.add_argument("--pull-clip-image", default=None, metavar="PATH",
+                   help="the PNG/JPEG --pull-clip image answers with (default: a built-in 1x1 PNG)")
+    p.add_argument("--pull-clip-delay", type=float, default=0.0, metavar="SECONDS",
+                   help="wait this long before answering clip.pull")
     p.add_argument("--share", metavar="KIND:VALUE", action="append", default=[],
                    help="after welcome, share with the Mac like Share -> Send to Mac: "
                         "text:<text or URL> or image:<path to .png/.jpg>; repeatable, sent in order")

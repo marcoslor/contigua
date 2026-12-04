@@ -69,6 +69,28 @@ internal class ClipImageSender(
         if (!bulkJson(mapOf("t" to "clip.image.start", "id" to id, "mime" to image.mime, "size" to image.bytes.size))) {
             return false
         }
+        stream(id, image, digest)
+    }
+
+    /**
+     * Paste from Phone (SHARE-21): the `clip.pull.result` of kind `image` takes
+     * the start's place, then the same chunks and end. The id comes from the one
+     * counter, and the lock keeps a synced image from interleaving with it.
+     */
+    fun sendPulled(seq: Int, image: ClipImage): Boolean = synchronized(lock) {
+        val digest = ClipImagePolicy.sha256(image.bytes) ?: return false.also {
+            log("clip pull $seq: ${image.bytes.size} bytes rejected (cap ${ClipImagePolicy.MAX_BYTES})")
+        }
+        val id = nextId++
+        val result = mapOf(
+            "t" to "clip.pull.result", "seq" to seq, "kind" to ClipPullKinds.IMAGE,
+            "id" to id, "mime" to image.mime, "size" to image.bytes.size,
+        )
+        if (!bulkJson(result)) return false
+        stream(id, image, digest)
+    }
+
+    private fun stream(id: Int, image: ClipImage, digest: String): Boolean {
         var offset = 0
         while (offset < image.bytes.size) {
             val end = minOf(offset + chunkBytes, image.bytes.size)
@@ -78,7 +100,7 @@ internal class ClipImageSender(
             }
             offset = end
         }
-        bulkJson(mapOf("t" to "clip.image.end", "id" to id, "size" to image.bytes.size, "sha256" to digest))
+        return bulkJson(mapOf("t" to "clip.image.end", "id" to id, "size" to image.bytes.size, "sha256" to digest))
     }
 
     fun abort(id: Int) {

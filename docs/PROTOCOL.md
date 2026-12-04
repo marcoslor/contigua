@@ -731,6 +731,7 @@ Mac → phone (after `welcome`):
 | `text` | `stream`, `text` | type text into the focused field of that display |
 | `clip.set` | `text` | plain-text clipboard, either direction; see "Clipboard sync" |
 | `clip.enable` | `on` | the Mac's clipboard switch for the background sync: while it is off the phone sends and applies no `clip.set` or unprompted `clip.image.*`; a `clip.image.start` with `paste:true` still applies (a person's ⌘V); see "Clipboard sync" |
+| `clip.pull` | `seq`, `text`?, `image`? | **wire addition:** one read of the phone's clipboard on the person's own Paste from Phone; the phone answers `clip.pull.result` once, whatever `clip.enable` says, and changes nothing; see "Paste from Phone" |
 | `apk.install` | `id`, `files`: `[{"name","size","sha256"}]` | start an APK install; `APK_DATA` frames follow; see "APK install" |
 | `apk.cancel` | `id` | abandon that install |
 | `drop.start` | `id`, `name`, `mime`, `size`, `sha256`, optional `resume`, optional `target`, optional `index`, optional `count` | start a file drop (a Finder drag onto a phone window); `DROP_DATA` frames follow; `target` is the package of the window's app, so the finished batch is shared straight to it; `index`/`count` place this file in one gesture's batch; see "Drop Mac → phone" |
@@ -793,6 +794,7 @@ Phone → Mac:
 | `drop.result` | `id`, `ok`; success: `path`; failure: `code`, `message` |
 | `clip.image.start` | `id`, `mime`, `size`, `paste`? — sent by either side; `paste:true` only by the Mac |
 | `clip.image.done` | `id`, `ok` — the phone finished a Mac image: `ok:true` means the bytes verified and its clipboard holds the image, and only then may a paste follow; `ok:false` means it was refused (see "Clipboard images") |
+| `clip.pull.result` | `seq` (the request echoed), `kind`: `"text"`/`"image"`/`"sensitive"`/`"none"`/`"too_large"`/`"unavailable"`; `text` with `"text"`; `id`, `mime`, `size` with `"image"`, whose bytes follow as `CLIP_DATA` + `clip.image.end` — **wire addition**, the one answer to `clip.pull`; see "Paste from Phone" |
 | `fs.items` | `id`, `page` (null = last), `items`: `[{"name","dir","size","mtime","ino","etag"}]` — no path per item; the parent is implicit |
 | `fs.item` | `id`, `item` (same shape) |
 | `fs.read.end` | `id`, `size`, `sha256` — the requested range is complete and correct |
@@ -886,7 +888,9 @@ Plain text only, in both directions, while a session is ready
   the bytes stay on the phone, and the Mac's own side reads the setting for
   its sends and its applies. The exception is a person's own ⌘V in a window:
   a `clip.image.start` with `"paste":true` is explicit like a drop and the
-  phone applies it even while the switch is off (SHARE-16).
+  phone applies it even while the switch is off (SHARE-16); so is a person's
+  Paste from Phone, one `clip.pull` the phone answers once without turning
+  the switch on ("Paste from Phone", SHARE-21).
 - A pasteboard item that carries `public.file-url` is a file copy, not text:
   its text is the file's name and is never sent as `clip.set`. The Mac sends a
   file copy of exactly one image file at or under 8 MiB as a clipboard image;
@@ -1381,6 +1385,43 @@ the sender may be either side:
   with `ok:true` the Mac sends one `KEY` frame with keycode 279 (`KEYCODE_PASTE`) and
   `metaState` 0 for that stream (docs/specs/share-clipboard.md SHARE-16).
 
+## Paste from Phone
+
+One read of the phone's clipboard, on the person's own command (Phone ▸ Paste from Phone ⌥⌘V,
+or the Paste from Phone shortcut; docs/specs/share-clipboard.md SHARE-21). It is not the
+background sync: it answers while `clip.enable` is off and leaves that switch where it is.
+
+- The Mac sends `{"t":"clip.pull","seq":N,"text":true,"image":true}`. `seq` is the Mac's own
+  counter, from 1; `text` and `image` say which kinds it takes (absent means `true`). The Mac
+  keeps one pull in flight and ignores a result whose `seq` is not its newest request.
+- The phone reads its primary clip once, through the reader the sync uses (`ClipReader`,
+  SHARE-19): it never makes a read the owner check would answer by clearing the clip (UID 0
+  without the helper), never writes, clears or changes the clip, and starts no listener or poll.
+  Its clipboard gate stays as it was, and a pull never causes a `clip.set` or `clip.image.start`.
+  The phone is never woken or unlocked for it; what the system lets the shell read is the answer.
+- It answers exactly once with `{"t":"clip.pull.result","seq":N,"kind":K}`:
+  - `"text"` adds `"text"`: the first item's text, UTF-8, 1 byte to 1 MiB. Text wins over an
+    image when the first item carries both, as in the sync.
+  - `"image"` adds `"id"`, `"mime"` (`image/png` or `image/jpeg`) and `"size"` (1 byte to 8 MiB).
+    The bytes follow on the bulk lane as `CLIP_DATA` frames (`stream` = `id`), then
+    `{"t":"clip.image.end","id","size","sha256"}` — or `clip.image.abort` — exactly as after a
+    `clip.image.start`: the result takes the start's place. `id` comes from the phone's own image
+    counter, so a pulled image and a synced one never share an id, and it holds the direction's
+    one image slot ("Clipboard images").
+  - `"sensitive"`: the clip's description carries `ClipDescription.EXTRA_IS_SENSITIVE` (or
+    `android.content.extra.IS_SENSITIVE`); the description is read without the clip, and nothing
+    of it leaves the phone (SHARE-14).
+  - `"none"`: no clip, an empty one, or nothing of a kind the Mac asked for and can take (an
+    image that is not PNG or JPEG, or an image URI the shell cannot open, counts as none).
+  - `"too_large"`: text over 1 MiB or an image over 8 MiB; nothing is sent.
+  - `"unavailable"`: the phone cannot read its clipboard now — no clipboard service, a process
+    with root privileges whose helper is not ready, or a pull already running.
+- The Mac waits 5 s for the result and, for an image, 10 s more for its `clip.image.end`; when
+  either passes, or the session ends, the pull is over and anything later on that `seq` or `id` is
+  ignored. It writes the text or the verified image to its general pasteboard with the sync's
+  echo record (SHARE-1/2), so a sync that happens to be on never sends it back.
+- Neither side logs the text or the bytes: the `seq`, the kind and sizes only.
+
 ## Ring
 
 `phone.ring` finds the phone (docs/design/intents.md): the **app** — not the shell service,
@@ -1821,6 +1862,8 @@ phone's answer when its handler for a request failed in a way no other code
 names: it carries the request's `stream` (or its `id` for an `fs.*` request,
 whose `fs.result` it may also be), nothing else changes, and the session stays
 up.
+`clip.pull` answers in its own `clip.pull.result` with a `kind`, never with an `error` message
+(`sensitive`, `none`, `too_large` and `unavailable` are its refusals; "Paste from Phone").
 The `ui.*` exchanges answer in their own reply with `ok: false` and a `code`, never with an
 `error` message: `ui.tree` `no_window`, `not_available`, `busy`, `no_display`, `no_a11y`,
 `failed`; `ui.settle` (**wire addition**) `no_window`, `no_display`, `not_available`,

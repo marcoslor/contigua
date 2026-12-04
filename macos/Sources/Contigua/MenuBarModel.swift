@@ -30,6 +30,8 @@ struct MenuSnapshot: Equatable {
         var continueEnabled = false
         var continueTitle = FrontAppRow.fallbackTitle
         var continueHelp: String?
+        /// Paste from Phone ⌥⌘V (SHARE-21): enabled while the phone is online.
+        var pasteEnabled = false
         var dndEnabled = false
         var dndOn = false
         var ringEnabled = false
@@ -47,6 +49,7 @@ struct MenuSnapshot: Equatable {
             continueEnabled = state.continueEnabled
             continueTitle = state.continueTitle
             continueHelp = state.continueReason
+            pasteEnabled = state.pasteFromPhoneEnabled
             dndEnabled = PhonePanelItem.dnd.isEnabled(in: state)
             dndOn = state.dnd?.isOn ?? false
             ringEnabled = PhonePanelItem.ring.isEnabled(in: state)
