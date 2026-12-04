@@ -561,7 +561,7 @@ final class WindowManager {
             raise(existing)
             return existing
         }
-        let label = appsByPkg[pkg]?.label ?? pkg.split(separator: ".").last.map(String.init) ?? pkg
+        let label = appLabel(for: pkg)
         let controller = open {
             AppWindowController(stream: $0, pkg: pkg, activity: activity, label: label,
                                 deviceId: deviceId ?? activeDeviceId, manager: self)
@@ -585,7 +585,7 @@ final class WindowManager {
         // absent, even for an app that opens one window at a time (MCP-40, WIN-36, #183).
         if existing.isEmpty { return openOrRaise(pkg: pkg, activity: activity, deviceId: phone) }
         guard newWindowItem(for: pkg, deviceId: phone).enabled else { return nil }
-        let label = appsByPkg[pkg]?.label ?? pkg.split(separator: ".").last.map(String.init) ?? pkg
+        let label = appLabel(for: pkg)
         let stream = allocateStream()
         let controller = AppWindowController(stream: stream, pkg: pkg, activity: activity,
                                              label: label, deviceId: phone, manager: self)
@@ -633,7 +633,7 @@ final class WindowManager {
         let item = newWindowItem(for: pkg)
         guard item.enabled else {
             if item.blocker == .atCap {
-                let app = appsByPkg[pkg]?.label ?? pkg.split(separator: ".").last.map(String.init) ?? pkg
+                let app = appLabel(for: pkg)
                 onTooManyWindows?(NewWindowBlocker.atCap.sentence(app: app) ?? "")
             }
             return nil
@@ -648,7 +648,7 @@ final class WindowManager {
                          deviceId: String? = nil) -> AppWindowController? {
         let phone = deviceId ?? activeDeviceId
         guard newWindowItem(for: pkg, deviceId: phone).enabled else { return nil }
-        let appLabel = appsByPkg[pkg]?.label ?? pkg.split(separator: ".").last.map(String.init) ?? pkg
+        let appLabel = appLabel(for: pkg)
         let stream = allocateStream()
         let adopted = AppWindowController(stream: stream, pkg: pkg, activity: nil,
                                           label: appLabel, deviceId: phone, manager: self)
@@ -785,7 +785,7 @@ final class WindowManager {
                                       cap: maxWindows, link: linkPhase)
         }
         let windows = appWindows(pkg: pkg, deviceId: deviceId)
-        return NewWindowItem.make(app: info.label,
+        return NewWindowItem.make(app: appLabel(for: pkg),
                                   windowCount: appWindows(deviceId: deviceId).count,
                                   multi: info.multi,
                                   opening: windows.contains { $0.isOpening },
@@ -830,7 +830,7 @@ final class WindowManager {
 
     /// The Dock shim's and the Deck cell's menu for an app (WIN-26).
     func windowMenuRows(pkg: String, deviceId: String? = nil) -> [AppWindowMenuRow] {
-        let label = appsByPkg[pkg]?.label ?? pkg.split(separator: ".").last.map(String.init) ?? pkg
+        let label = appLabel(for: pkg)
         let windows = appWindows(pkg: pkg, deviceId: deviceId).map { (stream: $0.stream, label: $0.taskLabel) }
         return AppWindowMenu.rows(app: label, windows: windows,
                                   newWindow: newWindowItem(for: pkg, deviceId: deviceId))
@@ -1180,11 +1180,25 @@ final class WindowManager {
     func applyLabels() {
         for controller in allControllers() {
             guard let app = controller as? AppWindowController,
-                  let info = appsByPkg[app.pkg] else { continue }
-            app.setAppLabel(info.label)
+                  appsByPkg[app.pkg] != nil else { continue }
+            app.setAppLabel(appLabel(for: app.pkg))
         }
         refreshTitles()
         onChange?()
+    }
+
+    /// The phone's app list — the live `apps` reply, or the last one stored
+    /// for the phone in use until it arrives (WIN-85) — and every open
+    /// window's label from it.
+    func setApps(_ list: [AppInfo]) {
+        appsByPkg = Dictionary(list.map { ($0.pkg, $0) }, uniquingKeysWith: { first, _ in first })
+        applyLabels()
+    }
+
+    /// The app's name on every window surface: its label from the app list,
+    /// else the one stand-in rule (`AppInfo.fallbackLabel`, WIN-85).
+    func appLabel(for pkg: String) -> String {
+        appsByPkg[pkg]?.displayLabel ?? AppInfo.fallbackLabel(pkg: pkg)
     }
 
     /// The windows in the order the person last saw them. A stream that is not
@@ -1484,7 +1498,7 @@ final class WindowManager {
                 // window.close is sent for a window that never opened, and the
                 // Deck carries the cap's sentence.
                 let app = (controller(for: stream) as? AppWindowController)
-                    .map { appsByPkg[$0.pkg]?.label ?? $0.appLabel } ?? ""
+                    .map { appsByPkg[$0.pkg]?.displayLabel ?? $0.appLabel } ?? ""
                 recordClose(stream, cause: .openFailed)  // MCP-52
                 controller(for: stream)?.closeFromRemote()
                 onTooManyWindows?(NewWindowBlocker.atCap.sentence(app: app) ?? "")

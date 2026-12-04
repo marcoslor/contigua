@@ -2939,6 +2939,9 @@ final class ConnectionController {
         windows.setPhoneName(displayName(for: ref))
         apps = appsCache.load(deviceId: ref.id)
         appsLoaded = !apps.isEmpty
+        // Windows opened before the phone's `apps` reply name the app from
+        // this phone's last list, not the package (WIN-85).
+        windows.setApps(apps)
         status = nil
         icons = [:]
         iconLayers = [:]
@@ -4223,9 +4226,8 @@ final class ConnectionController {
         apps = list
         appsLoaded = true
         resolveAppsRefresh()
-        windows.appsByPkg = Dictionary(list.map { ($0.pkg, $0) }, uniquingKeysWith: { first, _ in first })
+        windows.setApps(list)
         reconcilePanelPage()
-        windows.applyLabels()
         prunePins(installed: list)
         if let id = link.phone?.id { appsCache.store(list, deviceId: id) }
         for app in list where icons[app.pkg] == nil {

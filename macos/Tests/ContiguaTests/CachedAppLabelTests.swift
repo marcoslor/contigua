@@ -13,7 +13,7 @@ final class CachedAppLabelTests: XCTestCase {
     private static let aliexpress = AppInfo(json: ["pkg": "com.alibaba.aliexpresshd", "label": "AliExpress"])!
     private static let chrome = AppInfo(json: ["pkg": "com.android.chrome", "label": "Chrome",
                                                "activity": "com.android.chrome/com.android.chrome.Main",
-                                               "multi": true])!
+                                               "multi": true, "browser": true])!
 
     private var profile: Profile!
     private var controller: ConnectionController?
@@ -73,8 +73,9 @@ final class CachedAppLabelTests: XCTestCase {
         XCTAssertEqual(window.chrome.openingCover.displayedTitle, "AliExpress Beta — opening on Galaxy")
     }
 
-    /// The cache keeps whether the app runs more than once, so a cached entry
-    /// does not turn ⌘N into "opens one window at a time" (WIN-24, WIN-27).
+    /// The cache keeps whether the app runs more than once and whether it is a
+    /// browser, so a cached entry does not turn ⌘N into "opens one window at a
+    /// time" (WIN-24, WIN-27) or hide Open Page on Mac (WIN-84).
     func testWIN85_TheCacheKeepsMultiInstance() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("cached-label-\(UUID().uuidString)", isDirectory: true)
@@ -86,6 +87,7 @@ final class CachedAppLabelTests: XCTestCase {
 
         XCTAssertEqual(loaded, [Self.chrome, Self.aliexpress])
         XCTAssertEqual(loaded.first?.multi, true)
+        XCTAssertEqual(loaded.first?.browser, true)
         XCTAssertEqual(loaded.last?.multi, false)
     }
 
