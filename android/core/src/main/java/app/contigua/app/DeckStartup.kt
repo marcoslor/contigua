@@ -96,8 +96,14 @@ sealed interface StartupAction {
 fun startsDeckWhenReady(keepRunning: Boolean, deckRunning: Boolean): Boolean =
     keepRunning && !deckRunning
 
-/** PHONE-32 (issue #288): not yet decided; the failing tests come first. */
-fun startsDeckOnBinder(keepRunning: Boolean, deckRunning: Boolean): Boolean = false
+/**
+ * PHONE-32, issue #288: a Shizuku server that starts or restarts pushes its
+ * binder to the app's provider, starting the app's process if it is gone. A
+ * process with no deck would never bind, so the binder starts the deck when
+ * the person asked it to keep running, by the same rule as a ready binding.
+ */
+fun startsDeckOnBinder(keepRunning: Boolean, deckRunning: Boolean): Boolean =
+    startsDeckWhenReady(keepRunning, deckRunning)
 
 /**
  * One transition function, exhaustive over every (state, event) pair. No

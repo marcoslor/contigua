@@ -238,9 +238,9 @@ sealed interface ShellAction {
 
     /**
      * Restart Contigua's own process so Shizuku's server pushes a binder to a
-     * new pid (PHONE-23). [bounded] is the automatic probe path: one restart
-     * per lost-binder episode, remembered across the restart. A person's tap is
-     * unbounded but never loops by itself.
+     * new pid (PHONE-23). [bounded] is the automatic path (a lost binder, or a
+     * round that fails on the 60 s step): one restart per episode, remembered
+     * across the restart. A person's tap is unbounded but never loops by itself.
      */
     data class RestartSelf(val reason: ShellFailure, val bounded: Boolean) : ShellAction
 }
@@ -249,7 +249,8 @@ sealed interface ShellAction {
  * One transition function, exhaustive over every (state, event) pair, with no
  * unbounded fast loop: a round starts at most [maxTries] binds and ends in
  * [Failed]; from there the slow ladder ([slowDelay]) probes forever, and the
- * 60 s step restarts our own process once for a lost binder.
+ * 60 s step restarts our own process once for a lost binder or for a round
+ * that keeps failing while the binder answers (issue #288).
  */
 class ShellBinding(
     private val maxTries: Int = MAX_TRIES,
@@ -519,7 +520,13 @@ class ShellBinding(
         ShellState.Routing(tries, slowStep) to
             listOf(ShellAction.CancelTimers, ShellAction.RouteShell, ShellAction.ArmTimeout(routeTimeoutMs))
 
-    /** The next try, or the end of this round and the next slow wait. */
+    /**
+     * The next try, or the end of this round and the next slow wait. The
+     * round that ends on the 60 s step while the binder answers restarts our
+     * own process once (issue #288, PHONE-23): binds that keep timing out
+     * against a server that came back are what a tap's restart cured. A
+     * root-drop failure is not cured by a new pid, so it never restarts.
+     */
     private fun retryOrFail(
         tries: Int,
         slowStep: Int,
@@ -529,11 +536,14 @@ class ShellBinding(
             ShellState.WaitingRetry(tries, failure, slowStep) to
                 listOf(ShellAction.CancelTimers, ShellAction.WaitThenRetry(backoffMs(tries)))
         } else {
-            ShellState.Failed(failure, slowStep + 1) to
-                listOf(
+            val step = slowStep + 1
+            val restart = step == RESTART_STEP && !failure.isRootDropFailure()
+            ShellState.Failed(failure, step) to
+                listOfNotNull(
                     ShellAction.CancelTimers,
                     ShellAction.ReportFailure(failure),
-                    ShellAction.WaitThenRetry(slowDelay(slowStep + 1)),
+                    if (restart) ShellAction.RestartSelf(failure, bounded = true) else null,
+                    ShellAction.WaitThenRetry(slowDelay(step)),
                 )
         }
 
@@ -557,7 +567,10 @@ class ShellBinding(
          */
         val SLOW_RETRY_MS = longArrayOf(10_000L, 30_000L, 60_000L)
 
-        /** The step whose tick restarts our own process once (PHONE-23). */
+        /**
+         * The step that restarts our own process once (PHONE-23): the tick
+         * that reaches it with no binder, or the round that fails on it.
+         */
         const val RESTART_STEP = 3
 
         fun slowDelay(step: Int): Long = SLOW_RETRY_MS[(step - 1).coerceIn(0, SLOW_RETRY_MS.size - 1)]

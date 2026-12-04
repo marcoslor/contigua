@@ -240,6 +240,13 @@ and the switch is on (`startsDeckWhenReady`), the app starts the deck, so the
 pairings and gates are pushed. The deck service's own listener remains the one
 caller of `onServiceReady`.
 
+The third path (PHONE-32, issue #288): `BinderStart`, registered by
+`DeckApplication` when the process starts, hears every binder Shizuku pushes to
+the process — a server that starts or restarts pushes it through the app's
+Shizuku provider and starts the process if it is gone — and starts the deck
+when the switch is on and none runs (`startsDeckOnBinder`). The deck's attach
+then binds; the hook keeps no binding state.
+
 ### The stream heartbeat (PHONE-21)
 
 `android/core/src/main/java/app/contigua/server/IdleFrameWatchdog.kt` is the one
