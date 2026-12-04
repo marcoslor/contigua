@@ -3,6 +3,7 @@ package app.contigua.server
 import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
@@ -25,7 +26,16 @@ import java.io.ByteArrayOutputStream
  * `START_CLASS_NOT_FOUND`) means the activity was not started, so the next
  * overload / the `am` fallback is tried.
  */
-internal class AndroidLauncher(private val ctx: Context, private val log: (String) -> Unit) : Launcher, AppCatalog {
+internal class AndroidLauncher(
+    private val ctx: Context,
+    private val log: (String) -> Unit,
+    /**
+     * The launcher activity's `PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI`. The
+     * default reads it from PackageManager; a test passes its own, since
+     * Robolectric has no shadow for the property.
+     */
+    private val multiProperty: (ActivityInfo) -> Boolean = { ai -> platformMultiInstance(ctx.packageManager, ai) },
+) : Launcher, AppCatalog {
 
     private val activityManager: Any? = Hidden.proxy("android.app.IActivityManager", "activity")
     private val activityManagerClass = Hidden.iface("android.app.IActivityManager")
@@ -94,7 +104,7 @@ internal class AndroidLauncher(private val ctx: Context, private val log: (Strin
             val facts = LaunchFacts(
                 launchMode = ai.launchMode,
                 documentLaunchMode = ai.documentLaunchMode,
-                multiInstanceProperty = supportsMultiInstance(ai),
+                multiInstanceProperty = multiProperty(ai),
             )
             out.add(
                 AppEntry(
@@ -113,21 +123,6 @@ internal class AndroidLauncher(private val ctx: Context, private val log: (Strin
         // #367: a count only, never which apps are browsers.
         log("apps: browsers=${sorted.count { it.browser }}")
         return sorted
-    }
-
-    /**
-     * `PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` for the launcher activity:
-     * API 35+, and false on a phone that cannot answer (the property is the
-     * app's own claim, not the platform's decision).
-     */
-    private fun supportsMultiInstance(ai: android.content.pm.ActivityInfo): Boolean {
-        if (Build.VERSION.SDK_INT < 35) return false
-        return runCatching {
-            pm.getProperty(
-                android.view.WindowManager.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI,
-                ComponentName(ai.packageName, ai.name),
-            ).boolean
-        }.getOrDefault(false)
     }
 
     override fun iconPng(pkg: String, px: Int?): String? {
@@ -278,6 +273,21 @@ internal class AndroidLauncher(private val ctx: Context, private val log: (Strin
             false
         }
     }
+}
+
+/**
+ * `PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` for the launcher activity:
+ * API 35+, and false on a phone that cannot answer (the property is the
+ * app's own claim, not the platform's decision).
+ */
+private fun platformMultiInstance(pm: PackageManager, ai: ActivityInfo): Boolean {
+    if (Build.VERSION.SDK_INT < 35) return false
+    return runCatching {
+        pm.getProperty(
+            android.view.WindowManager.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI,
+            ComponentName(ai.packageName, ai.name),
+        ).boolean
+    }.getOrDefault(false)
 }
 
 /**
