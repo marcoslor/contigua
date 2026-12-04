@@ -398,6 +398,22 @@ hidden.
   phone paired at all: **Pair a phone to install apps on it.**) The install runs
   by itself when the link returns; Cancel drops the file.
 
+### Sending files from Finder
+
+- Select files in Finder, then right-click ▸ Services ▸ **Send to Phone**. The files go exactly
+  as if they were dropped on the Deck: the same progress and result, the same 200 MiB cap and
+  "one transfer at a time" refusal, and with no phone connected the Deck says
+  **Connect a phone to send files to it.** A lone `.apk`/`.apks`/`.xapk` installs instead.
+- Folders are not offered; a selection with no file says **Only files can be sent to the phone.**
+  No dialog and no setting of its own.
+
+### Links in phone notifications
+
+- A forwarded notification whose text carries exactly one web link (`http`/`https`) gets an
+  **Open link** button after the phone's own buttons and **Copy code**, while the banner has
+  fewer than three of them. It opens the link in the Mac's default browser; nothing is sent to
+  the phone and nothing is copied. Two links, or any other kind of link, get no button.
+
 ### The Phone Mirror's bar from the keyboard
 
 The window's keys are the phone's: Tab types on Android, Esc is Back, ⌘F is

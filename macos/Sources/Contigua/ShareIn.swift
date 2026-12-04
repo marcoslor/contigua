@@ -27,11 +27,18 @@ enum ShareInPolicy {
         guard bytes > 0, bytes <= maxTextBytes else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let candidates = trimmed.split(whereSeparator: { $0.isWhitespace })
-            .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "()<>[]\"'.,;:!?")) }
-            .filter { $0.lowercased().hasPrefix("http://") || $0.lowercased().hasPrefix("https://") }
+        let candidates = webLinkCandidates(trimmed)
         if candidates.count == 1, let url = webURL(candidates[0]) { return .link(url) }
         return .text(raw)
+    }
+
+    /// Every word of `text` that starts with `http://` or `https://`, with the
+    /// punctuation around it trimmed: what "exactly one link" counts. Shared
+    /// with a notification's Open link (NOTIFY-24), so both read text alike.
+    static func webLinkCandidates(_ text: String) -> [String] {
+        text.split(whereSeparator: { $0.isWhitespace })
+            .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "()<>[]\"'.,;:!?")) }
+            .filter { $0.lowercased().hasPrefix("http://") || $0.lowercased().hasPrefix("https://") }
     }
 
     /// An http/https URL with a host that `LinkPolicy` accepts, else nil.
