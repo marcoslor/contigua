@@ -110,9 +110,10 @@ than a key nobody declared. So `ui_tree`'s `omitted` (and its `ok`,
 `description` saying what it is: `screenshot`'s `image` is the PNG's pixel
 dimensions (`[w, h]`, the PNG itself is the `image` content block), `size` is
 the window's display pixels — the space of `ui_tree`'s `box` —, `blank` is
-present only for a single flat colour, and `frame.still` only when the window
-was still and answered its displayed frame. Round 1's agents read `image:
-[590, 1280]` as "2 bytes".
+present only for a single flat colour, `frame.still` only when the window
+was still and answered its displayed frame, and `ocr`'s `box` is display
+pixels while its `at` is `0..1` of the window (MCP-117). Round 1's agents read
+`image: [590, 1280]` as "2 bytes".
 
 **Errors (MCP-6).** A failure of the moment (no phone, a window that closed, a
 ref whose element is gone) is a tool result with `isError: true` and one text
@@ -207,7 +208,7 @@ window) or `"window"` (MCP-100, "A window an agent opens" below).
 | `send_file` | `path` | Copy one file from this Mac to the phone's Download/Contigua folder and wait until the phone has it. Nothing on the phone is replaced or removed. |
 | `list_windows` | — | Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs. |
 | `close_window` | `window`, `force`? | Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened needs force: true. |
-| `screenshot` | `window`, `ref`?, `wait`? | A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px. A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. |
+| `screenshot` | `window`, `ref`?, `wait`?, `ocr`?, `grid`? | A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px. A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. ocr: true reads the picture's text on this Mac and answers every line in ocr with its box and at, a tap point in 0..1 of the window; grid: true draws a labelled 0.1-step grid on the returned picture, in the same 0..1 space tap takes. |
 | `ui_tree` | `window`, `wait`? (default `"none"`), `format`? (`"tree"`/`"text"`), `find`? | What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. format: "text" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window. |
 | `wait` | `window`, one of `ms` (1–30000), `text` (+ `gone`?), `id` (+ `gone`?), `any` (1–16 of `{text?}` or `{id?}`, each (+ `gone`?)), or `settle: true`; `timeoutMs`? (≤ 30000, default 10000), `observe`? | Wait on a window: for ms milliseconds, until text or a view id appears on it (with gone: true, until it disappears), until any of several conditions (any) is met, or with settle: true until it stops changing and nothing on it is loading, at most timeoutMs; if timeoutMs ends first, reason says whether it was still loading. Use this instead of sleeping or re-reading the tree as a clock. |
 | `tap` | `window`, `ref` or `x`+`y`, `holdMs`? (1–3000), `wait`?, `observe`? | Tap an element by its ref from ui_tree (preferred), or a point x, y (0..1 of the window); holdMs makes it a long press. A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. A ref whose element is off screen or covered is refused too, and nothing is pressed. The answer names what was pressed (its role and label). By default the call waits for the screen to settle and returns the new tree. |
@@ -346,6 +347,30 @@ Content: the PNG block, then the text block of
 display pixels, the ref's `box` plus 8 on each side, clamped to `size`; the
 Mac scales it by frame/`size` to cut the decoded frame. `crop` only with `ref`, `blank` only when true, `settle` only with
 `wait: "settle"`, `frame.still` only when true.
+
+`ocr: true` reads the picture's text on this Mac (Apple Vision, on-device) and
+adds `ocr`: every line, in reading order (top to bottom, left to right), even
+when none was found (`[]`):
+
+```json
+{"ocr": [{"text": "Continue", "box": [144, 1060, 1296, 1140], "at": [0.5, 0.651]},
+         {"text": "Skip", "box": [48, 1180, 216, 1240], "at": [0.052, 0.708]}]}
+```
+
+`box` is in the same display pixels as `ui_tree`'s `box` — a `ref` crop's
+offset added back and the box clamped to `size` — and `at` in the same `0..1`
+space as `ui_tree`'s `at`, rounded to three decimals, so a line's point goes
+straight into `tap {window, x, y}`. Vision's own boxes have their origin at the
+bottom left, which the tool converts. Recognition runs on the clean picture
+after the crop and before `grid` draws, so a grid line never reaches a word.
+The recognized text is screen content: it lives in the tool result only and
+never in a log line (MCP-14).
+
+`grid: true` draws a subtle labelled grid at 0.1…0.9 of both axes onto the PNG
+the `image` block carries, in the same `0..1` space `tap` takes: the way to
+place an icon an accessibility tree does not name. A `ref` crop draws only the
+steps it covers, still labelled with their whole-window value. It leaves the
+PNG's pixel dimensions as `image` says and touches no other field.
 
 A still window answers the frame on the display, and says so in that frame:
 

@@ -656,7 +656,10 @@ final class ScreenshotSourceTests: XCTestCase {
         let source = FakeSource(newestSeq: 0, deliver: frame(makeBuffer(width: 64, height: 64, value: 90), seq: 1))
         do {
             _ = try await Screenshot.result(id: 3, state: { "live" }, source: source,
-                                            size: (64, 64), crop: nil, encode: { _, _ in nil })
+                                            size: (64, 64), crop: nil,
+                                            render: { _ in
+                                                ScreenshotRender(png: nil, blank: false, ocr: nil)
+                                            })
             XCTFail("expected failed")
         } catch let error as MCPToolError {
             XCTAssertEqual(error.code, .failed)
@@ -680,6 +683,25 @@ final class ScreenshotSourceTests: XCTestCase {
         let elapsed = ProcessInfo.processInfo.systemUptime - started
         XCTAssertLessThan(elapsed, 2.3, "the whole call stays inside the 2 s bound")
         XCTAssertLessThanOrEqual(source.askedTimeout ?? 99, 0.6)
+    }
+
+    // [MCP-117] `ocr` is in the answer only when asked, and present and empty
+    // when the picture has no text; the image is untouched either way.
+    func testOcrIsAnsweredOnlyWhenAsked_MCP117() async throws {
+        let source = FakeSource(newestSeq: 0, deliver: frame(
+            makeBuffer(width: 64, height: 64, value: 90), seq: 1))
+        let plain = try await shot(id: 3, state: "live", source: source, size: (64, 64), crop: nil)
+        XCTAssertNil(plain["ocr"])
+        let result = try await Screenshot.result(id: 3, state: { "live" }, source: source,
+                                                 size: (64, 64), crop: nil, ocr: true)
+        guard case .image(let png, let answer) = result else {
+            XCTFail("expected an image")
+            return
+        }
+        XCTAssertEqual(Array(png.prefix(8)), [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+        let ocr = try XCTUnwrap(answer["ocr"] as? [[String: Any]])
+        XCTAssertTrue(ocr.isEmpty, "a flat frame has no text")
+        XCTAssertEqual(answer["image"] as? [Int], [64, 64])
     }
 
     // [MCP-20] `frame.ageMs` is the frame's age when the answer is made, not

@@ -102,8 +102,10 @@ public enum MCPCall: Equatable {
     /// An open answers like an action: first frame, settle, tree (MCP-41).
     case openApp(String, newWindow: Bool, shape: MCPWindowShape = .phone, wait: MCPWait = .settle, observe: MCPObserve = .tree)
     case listWindows
-    /// `wait: settle` settles the window first (MCP-64).
-    case screenshot(window: Int, ref: String?, wait: MCPWait = .none)
+    /// `wait: settle` settles the window first (MCP-64). `ocr` reads the
+    /// picture's text on this Mac, `grid` draws the 0..1 overlay (MCP-117).
+    case screenshot(window: Int, ref: String?, wait: MCPWait = .none,
+                    ocr: Bool = false, grid: Bool = false)
     /// WIN-79: the display's accessibility tree, for finding a node by its text.
     /// MCP-74, MCP-75: `format: text` answers the text view; `find` keeps the matches.
     case uiTree(window: Int, wait: MCPWait = .none, format: MCPTreeFormat = .tree, find: String? = nil)
@@ -139,7 +141,7 @@ extension MCPCall {
         switch self {
         case .phoneStatus, .listApps, .openApp, .listWindows, .sendLink, .sendFile:
             return nil
-        case .screenshot(let window, _, _), .uiTree(let window, _, _, _), .closeWindow(let window, _),
+        case .screenshot(let window, _, _, _, _), .uiTree(let window, _, _, _), .closeWindow(let window, _),
              .wait(let window, _, _, _),
              .tap(let window, _, _, _, _, _), .tapRef(let window, _, _, _, _),
              .swipe(let window, _, _, _, _, _, _, _), .swipeDirection(let window, _, _, _, _, _),
@@ -274,12 +276,16 @@ public enum MCPTools {
                 description: "Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs.",
                 schema: object([:], required: [])),
         MCPTool(name: .screenshot,
-                description: "A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px. A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element.",
+                description: "A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px. A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. ocr: true reads the picture's text on this Mac and answers every line in ocr with its box and at, a tap point in 0..1 of the window; grid: true draws a labelled 0.1-step grid on the returned picture, in the same 0..1 space tap takes.",
                 schema: object([
                     "window": window,
                     "ref": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
                             "description": "Element ref from ui_tree, e.g. \"e5\". Crop the picture to that element's box plus 8 px."],
                     "wait": wait,
+                    "ocr": ["type": "boolean",
+                            "description": "true recognizes the picture's text on this Mac (Apple Vision) and answers the ocr array: every line with its box in the window's pixels and at, a tap point in 0..1 of the window."],
+                    "grid": ["type": "boolean",
+                             "description": "true draws a labelled grid at 0.1 steps of both axes on the returned picture, in the same 0..1 space tap takes, so an unlabelled icon can be placed by eye."],
                 ], required: ["window"])),
         MCPTool(name: .uiTree,
                 description: "What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. format: \"text\" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window.",
@@ -630,6 +636,16 @@ public enum MCPOutputSchemas {
                                                                      "closedBy", "closedAgoMs"]))],
                           required: ["windows", "recentlyClosed"])
         case .screenshot:
+            // MCP-117's `ocr`: one item per line Vision read, in reading order.
+            let ocrLine = object([
+                "text": describing(string, "The line as Apple Vision read it, in the tool result only (never logged)."),
+                "box": describing(
+                    array(integer),
+                    "The line's box [left, top, right, bottom] in the window's display pixels (the space of ui_tree box)."),
+                "at": describing(
+                    array(number),
+                    "[x, y] centre of box, 0..1 of the window (the space tap takes), rounded to three decimals."),
+            ], required: ["text", "box", "at"])
             return object(["window": integer, "state": stateToken, "frame": screenshotFrameObject,
                            "image": describing(
                                array(integer),
@@ -640,7 +656,10 @@ public enum MCPOutputSchemas {
                            "blank": describing(
                                boolean,
                                "Present and true only when the frame is a single flat colour (e.g. a blank splash or secure screen)."),
-                           "crop": array(integer), "settle": settleObject],
+                           "crop": array(integer), "settle": settleObject,
+                           "ocr": describing(
+                               array(ocrLine),
+                               "Present only when the call passed ocr: true: every recognized line in reading order (top to bottom, left to right), empty when none was found.")],
                           required: ["window", "state", "frame", "image", "size"])
         case .uiTree:
             // `format: text` answers `text` in place of the rows (MCP-74);
@@ -945,7 +964,9 @@ public enum MCPArguments {
         case .screenshot:
             let window = try integer(args, "window", minimum: 1, maximum: 1_000_000)
             let ref = args["ref"] != nil ? try key(args, "ref") : nil
-            return .screenshot(window: window, ref: ref, wait: try wait(args, default: .none))
+            return .screenshot(window: window, ref: ref, wait: try wait(args, default: .none),
+                               ocr: try boolean(args, "ocr", default: false),
+                               grid: try boolean(args, "grid", default: false))
         case .uiTree:
             return .uiTree(window: try integer(args, "window", minimum: 1, maximum: 1_000_000),
                            wait: try wait(args, default: .none),
