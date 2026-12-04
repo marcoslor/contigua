@@ -1666,6 +1666,24 @@ def cmd_ui_press(client, args):
     return 0
 
 
+def cmd_ui_scroll(client, args):
+    """`ui.scroll` on the phone (docs/PROTOCOL.md "UI tree" item 11, MCP-118):
+    open a phone mirror, read its tree once, then send each `--step K:ACTION`
+    (ACTION forward, backward or show), printing each reply as one JSON line."""
+    stream = 1
+    client.send_json({"t": "window.open", "stream": stream, "w": args.w, "h": args.h,
+                      "dpi": args.dpi, "mode": "phone"})
+    _await_json(client, "window.opened", args.wait)
+    # The phone resolves a key in its latest read: read once, off-screen rows too.
+    client.send_json({"t": "ui.tree", "stream": stream, "seq": 1, "offscreen": True})
+    _await_json(client, "ui.tree", args.wait)
+    for seq, step in enumerate(args.step, start=2):
+        k, _, action = step.partition(":")
+        client.send_json({"t": "ui.scroll", "stream": stream, "seq": seq, "k": int(k), "action": action})
+        print(json.dumps(_await_json(client, "ui.scroll", args.wait), sort_keys=True))
+    return 0
+
+
 def cmd_ui_type(client, args):
     """`ui.type` on the phone (docs/PROTOCOL.md "UI tree" item 10): open a phone
     mirror and type `--text` into its focused field, printing the reply as one
@@ -3367,6 +3385,14 @@ def build_parser():
                     help="ask with offscreen: true, so off-screen rows are sent marked off (MCP-106)")
     sp.add_argument("--wait", type=float, default=5.0, help="seconds to wait for each reply")
 
+    sp = sub.add_parser("ui-scroll", help="open a phone mirror, read ui.tree and ui.scroll keys", **spp)
+    sp.add_argument("--w", type=int, default=400)
+    sp.add_argument("--h", type=int, default=800)
+    sp.add_argument("--dpi", type=int, default=160)
+    sp.add_argument("--step", action="append", required=True,
+                    help="K:ACTION, ACTION forward, backward or show (repeat)")
+    sp.add_argument("--wait", type=float, default=5.0, help="seconds to wait for each reply")
+
     sp = sub.add_parser("ui-press", help="open a phone mirror, read ui.tree and ui.press keys", **spp)
     sp.add_argument("--w", type=int, default=400)
     sp.add_argument("--h", type=int, default=800)
@@ -4030,6 +4056,7 @@ COMMANDS = {
     "pause-test": cmd_pause_test,
     "ui-tree": cmd_ui_tree,
     "ui-press": cmd_ui_press,
+    "ui-scroll": cmd_ui_scroll,
     "ui-settle": cmd_ui_settle,
     "ui-type": cmd_ui_type,
     "latency": cmd_latency,

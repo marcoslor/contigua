@@ -975,4 +975,213 @@ final class MCPActMachineTests: XCTestCase {
         XCTAssertEqual(state, .done)
         XCTAssertEqual(actions, [])
     }
+
+    // MARK: Scrolling and until (MCP-118)
+
+    private func tree(_ rows: [[String: Any]]) -> String {
+        MCPJSON.string(["window": 3, "nodes": rows])
+    }
+
+    private func loop(_ condition: MCPSwipeUntil.Condition, maxSteps: Int = 10, path: M.Path = .scroll,
+                      wait: MCPWait = .none, observe: MCPObserve = .none) -> M {
+        M(path: path, wait: wait, observe: observe, until: MCPSwipeUntil(condition, maxSteps: maxSteps))
+    }
+
+    /// Rows "Queued | turn, scroll path" and "Scrolling | scroll.ok(moved)".
+    func testAPageScrollAnswersMoved_MCP118() {
+        var (state, actions, m) = step(machine(.queued, path: .scroll), .turn(.live))
+        XCTAssertEqual(state, .scrolling)
+        XCTAssertEqual(actions, [.sendScroll])
+        (state, actions, m) = step(m, .scrollOK(moved: false))
+        XCTAssertEqual(state, .settling(1))
+        XCTAssertEqual(actions, [.sendSettle(req: 1, quietMs: 300, timeoutMs: 2000)])
+        (state, actions, m) = step(m, .settleReply(req: 1, settled: true, waitedMs: 300, reason: nil))
+        XCTAssertEqual(state, .observing(2))
+        (state, actions, m) = step(m, .treeReply(req: 2, "{}"))
+        XCTAssertEqual(state, .done)
+        guard case .answer(let answer) = actions.first else { return XCTFail("\(actions)") }
+        XCTAssertEqual(answer.moved, false)
+        XCTAssertNil(answer.steps, "no until: no steps")
+        XCTAssertNil(answer.until)
+    }
+
+    /// Rows "Scrolling | scroll.failed(…)": nothing scrolled, a closed code.
+    func testAPageScrollRefusalsMapToClosedCodes_MCP118() {
+        let cases = ["gone": "stale_ref", "not_supported": "not_supported", "no_window": "no_window",
+                     "timeout": "timeout", "phone_offline": "phone_offline", "busy": "failed", "failed": "failed"]
+        for (phone, mcp) in cases {
+            let (state, actions, _) = step(machine(.scrolling, path: .scroll), .scrollFailed(phone))
+            XCTAssertEqual(state, .done, phone)
+            XCTAssertEqual(actions, [.fail(mcp)], phone)
+        }
+    }
+
+    /// Row "Scrolling | deadline": the phone may still scroll, so the turn drains.
+    func testADeadlineWhileScrollingDrains_MCP118() {
+        var (state, actions, m) = step(machine(.scrolling, path: .scroll), .deadline(waitedMs: nil))
+        XCTAssertEqual(state, .draining)
+        XCTAssertEqual(actions, [.fail("timeout")])
+        (state, actions, m) = step(m, .scrollOK(moved: true))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [])
+        // A client that leaves while the scroll is out drains too.
+        (state, actions, _) = step(machine(.scrolling, path: .scroll), .clientGone)
+        XCTAssertEqual(state, .draining)
+        XCTAssertEqual(actions, [])
+    }
+
+    /// Rows "Scrolling | windowClosed · linkLost" before any step: as Pressing.
+    func testAScrollThatNeverWentOutFailsOnCloseOrLinkLoss_MCP118() {
+        var (state, actions, _) = step(machine(.scrolling, path: .scroll),
+                                       .windowClosed(reason: "app_exited", by: "phone"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.fail("no_window")])
+        (state, actions, _) = step(machine(.scrolling, path: .scroll), .linkLost)
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.fail("phone_offline")])
+    }
+
+    /// Row "Observing | tree.reply with until, a row meets it".
+    func testUntilStopsWhenMet_MCP118() {
+        var m = loop(.text("row 8"))
+        var actions: [M.Action]
+        (_, actions, m) = step(m, .turn(.live))
+        XCTAssertEqual(actions, [.sendScroll])
+        (_, actions, m) = step(m, .scrollOK(moved: true))
+        XCTAssertEqual(actions, [.sendTree(req: 1)], "wait none: read at once")
+        let shown = tree([["i": 0, "ref": "e18", "text": "Row 7", "id": "row7"],
+                          ["i": 1, "ref": "e19", "text": "Rów 8", "id": "row8"]])
+        let state: M.State
+        (state, actions, m) = step(m, .treeReply(req: 1, shown))
+        XCTAssertEqual(state, .done)
+        guard case .answer(let answer) = actions.first else { return XCTFail("\(actions)") }
+        XCTAssertEqual(answer.until, "met")
+        XCTAssertEqual(answer.steps, 1)
+        XCTAssertEqual(answer.match, MCPUntilMatch(ref: "e19", text: "Rów 8", id: "row8"),
+                       "case and accents ignored, as wait text")
+        XCTAssertEqual(answer.tree, shown)
+        // By id: exact, and an off row never meets it.
+        let byId = MCPSwipeUntil(.id("row8"))
+        XCTAssertNil(byId.match(tree: tree([["ref": "e19", "id": "row8", "off": true]])))
+        XCTAssertNil(byId.match(tree: tree([["ref": "e19", "id": "row80"]])))
+        XCTAssertEqual(byId.match(tree: tree([["ref": "e19", "id": "row8"]]))?.ref, "e19")
+    }
+
+    /// Row "Observing | tree.reply with until, … moved: false".
+    func testUntilStopsAtTheEnd_MCP118() {
+        var m = loop(.text("never"))
+        var actions: [M.Action]
+        (_, actions, m) = step(m, .turn(.live))
+        (_, actions, m) = step(m, .scrollOK(moved: false))
+        let state: M.State
+        (state, actions, m) = step(m, .treeReply(req: 1, tree([["text": "Row 8"]])))
+        XCTAssertEqual(state, .done)
+        guard case .answer(let answer) = actions.first else { return XCTFail("\(actions)") }
+        XCTAssertEqual(answer.until, "end")
+        XCTAssertEqual(answer.steps, 1)
+        XCTAssertEqual(answer.moved, false)
+        XCTAssertNil(answer.match)
+    }
+
+    /// Rows "… steps left" and "… steps = maxSteps": a gesture loops in one
+    /// turn, then stops at its limit.
+    func testUntilStopsAtTheLimit_MCP118() {
+        var m = loop(.id("never"), maxSteps: 3, path: .input, wait: .settle)
+        var state: M.State
+        var actions: [M.Action]
+        (state, actions, m) = step(m, .turn(.live))
+        for n in 1...3 {
+            XCTAssertEqual(state, .sending, "step \(n)")
+            XCTAssertEqual(actions, [.sendInput], "step \(n)")
+            (state, actions, m) = step(m, .inputSent)
+            guard case .sendSettle(let req, _, _) = actions.first else { return XCTFail("\(actions)") }
+            (state, actions, m) = step(m, .settleReply(req: req, settled: true, waitedMs: 300, reason: nil))
+            guard case .sendTree(let read) = actions.first else { return XCTFail("\(actions)") }
+            (state, actions, m) = step(m, .treeReply(req: read, tree([["text": "Row"]])))
+        }
+        XCTAssertEqual(state, .done)
+        guard case .answer(let answer) = actions.first else { return XCTFail("\(actions)") }
+        XCTAssertEqual(answer.until, "limit")
+        XCTAssertEqual(answer.steps, 3)
+        XCTAssertEqual(answer.settle, settledLoopStep, "the last step's settle")
+    }
+
+    private var settledLoopStep: M.Settle { M.Settle(state: "settled", waitedMs: 300) }
+
+    /// `observe: none` still reads every step: `until` needs the screen.
+    func testUntilReadsEveryStepWhateverObserve_MCP118() {
+        var m = loop(.text("x"), observe: .none)
+        var actions: [M.Action]
+        (_, actions, m) = step(m, .turn(.live))
+        (_, actions, m) = step(m, .scrollOK(moved: true))
+        XCTAssertEqual(actions, [.sendTree(req: 1)])
+        (_, actions, m) = step(m, .treeReply(req: 1, "{}"))
+        XCTAssertEqual(actions, [.sendScroll], "not met, moved, steps left: the next page")
+        XCTAssertEqual(m.state, .scrolling)
+    }
+
+    /// Row "any | deadline" with until: what was done is answered at its limit.
+    func testUntilAnswersTheDeadlineAsLimit_MCP118() {
+        var m = loop(.text("x"), path: .input, wait: .settle)
+        var actions: [M.Action]
+        (_, actions, m) = step(m, .turn(.live))
+        (_, actions, m) = step(m, .inputSent)
+        let state: M.State
+        (state, actions, m) = step(m, .deadline(waitedMs: 700))
+        XCTAssertEqual(state, .done)
+        guard case .answer(let answer) = actions.first else { return XCTFail("\(actions)") }
+        XCTAssertEqual(answer.until, "limit")
+        XCTAssertEqual(answer.steps, 1)
+        XCTAssertEqual(answer.settle, M.Settle(state: "still_changing", waitedMs: 700, reason: "deadline"))
+        // A loop past its first step whose next page is still out drains.
+        var paging = loop(.text("x"))
+        (_, _, paging) = step(paging, .turn(.live))
+        (_, _, paging) = step(paging, .scrollOK(moved: true))
+        (_, _, paging) = step(paging, .treeReply(req: 1, "{}"))
+        let (drained, out, _) = step(paging, .deadline(waitedMs: nil))
+        XCTAssertEqual(drained, .draining)
+        guard case .answer(let late) = out.first else { return XCTFail("\(out)") }
+        XCTAssertEqual(late.until, "limit")
+        XCTAssertEqual(late.steps, 1)
+    }
+
+    /// A window that closes mid-loop answers closed with its steps and no until.
+    func testUntilWithTheWindowClosedHasNoUntil_MCP118() {
+        var m = loop(.text("x"))
+        (_, _, m) = step(m, .turn(.live))
+        (_, _, m) = step(m, .scrollOK(moved: true))
+        (_, _, m) = step(m, .treeReply(req: 1, "{}"))
+        XCTAssertEqual(m.state, .scrolling)
+        let (state, actions, _) = step(m, .windowClosed(reason: "app_exited", by: "phone"))
+        XCTAssertEqual(state, .done)
+        guard case .answer(let answer) = actions.first else { return XCTFail("\(actions)") }
+        XCTAssertEqual(answer.state, "closed")
+        XCTAssertEqual(answer.steps, 1)
+        XCTAssertNil(answer.until)
+        let (_, lost, _) = step(m, .linkLost)
+        guard case .answer(let offline) = lost.first else { return XCTFail("\(lost)") }
+        XCTAssertEqual(offline.state, "offline")
+        XCTAssertNil(offline.until)
+    }
+
+    /// MCP-8: maxSteps × (ms + 5 s), at most 60 s.
+    func testTheUntilBoundIsPerStepAndCapped_MCP118() {
+        XCTAssertEqual(MCPSwipeUntil(.text("x"), maxSteps: 2).boundMs(gestureMs: 300), 10_600)
+        XCTAssertEqual(MCPSwipeUntil(.text("x"), maxSteps: 20).boundMs(gestureMs: 300), 60_000)
+    }
+
+    /// Through the runner: the loop holds one turn, scroll → read per step.
+    @MainActor
+    func testUntilRunsInOneTurnThroughTheRunner_MCP118() async {
+        let env = FakeActEnvironment(name: "a")
+        env.logReads = true
+        env.trees = ["{}", tree([["ref": "e19", "text": "Row 8"]])]
+        let outcome = await MCPActRunner.run(
+            MCPActMachine(path: .scroll, wait: .none, observe: .tree, until: MCPSwipeUntil(.text("Row 8"))),
+            window: 3, queue: WindowActQueue(), deadline: .seconds(5), env: env, ref: true)
+        guard case .answer(let answer) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(answer.until, "met")
+        XCTAssertEqual(answer.steps, 2)
+        XCTAssertEqual(env.log, ["a.scroll", "a.read", "a.scroll", "a.read"])
+    }
 }

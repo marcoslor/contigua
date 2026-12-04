@@ -152,6 +152,8 @@ enum SessionEvent {
     /// `link.navigate` (PROTOCOL.md "Links", MCP-114): the link started on
     /// an open window's display, or the code the phone refused it with.
     case linkNavigate(LinkNavigateReply)
+    /// `ui.scroll` (PROTOCOL.md "UI tree" item 11, MCP-118).
+    case uiScroll(UIScrollReply)
     /// `ring.state`: a `phone.ring` started or ended.
     case ringState(ringing: Bool)
     /// `power.locked`: the phone's own power press with app streams up (its VD
@@ -1793,6 +1795,8 @@ final class Session {
             if let reply = UITypeReply(message: message) { emit(.uiType(reply)) }
         case "link.navigate":
             if let reply = LinkNavigateReply(message: message) { emit(.linkNavigate(reply)) }
+        case "ui.scroll":
+            if let reply = UIScrollReply(message: message) { emit(.uiScroll(reply)) }
         case "state":
             phoneScreenOn = (message.string("screen") ?? "on") == "on"
             if let cap = message.int("maxWindows") {
@@ -2397,6 +2401,12 @@ final class Session {
     func requestUIType(stream: UInt32, seq: Int, text: String, clear: Bool, submit: Bool) {
         sendJSON(["t": "ui.type", "stream": Int(stream), "seq": seq, "text": text,
                   "clear": clear, "submit": submit])
+    }
+    /// `ui.scroll` (docs/PROTOCOL.md "UI tree" item 11, MCP-118): scroll the
+    /// node keyed `k` one page `forward` or `backward`, or bring it on screen
+    /// (`show`), by its accessibility action. No text travels.
+    func requestUIScroll(stream: UInt32, seq: Int, k: Int, action: String) {
+        sendJSON(["t": "ui.scroll", "stream": Int(stream), "seq": seq, "k": k, "action": action])
     }
     func requestUIPress(stream: UInt32, seq: Int, k: Int, holdMs: Int?, expect: String?) {
         var message: [String: Any] = ["t": "ui.press", "stream": Int(stream), "seq": seq, "k": k]

@@ -87,6 +87,21 @@ public enum MCPKey: String, CaseIterable {
 /// The way the finger moves in a `swipe {direction}` (MCP-90).
 public enum MCPSwipeDirection: String, CaseIterable {
     case up, down, left, right
+
+    /// `mode: "page"` (MCP-118): the finger moving up (or left) brings what is
+    /// further down (or right) into view, the list's `forward`.
+    public var scrollAction: String {
+        switch self {
+        case .up, .left: return "forward"
+        case .down, .right: return "backward"
+        }
+    }
+}
+
+/// `mode` on a `swipe {direction}` (MCP-118): a TOUCH gesture, or one page
+/// of the ref's list by its accessibility scroll action.
+public enum MCPSwipeMode: String, CaseIterable {
+    case gesture, page
 }
 
 /// `format` on `ui_tree` (MCP-74): the nodes, or the text view.
@@ -121,11 +136,16 @@ public enum MCPCall: Equatable {
     /// WIN-79: tap the element a `ui_tree` ref named.
     case tapRef(window: Int, ref: String, holdMs: Int? = nil,
                 wait: MCPWait = .settle, observe: MCPObserve = .tree)
+    /// MCP-118: `until` repeats the swipe until the screen shows a match.
     case swipe(window: Int, x1: Double, y1: Double, x2: Double, y2: Double, ms: Int,
-               wait: MCPWait = .settle, observe: MCPObserve = .tree)
+               until: MCPSwipeUntil? = nil, wait: MCPWait = .settle, observe: MCPObserve = .tree)
     /// MCP-90: through the centre of the ref's box, else the window's.
+    /// MCP-118: `mode: page` scrolls the ref's list one page instead.
     case swipeDirection(window: Int, direction: MCPSwipeDirection, ref: String?, ms: Int,
+                        mode: MCPSwipeMode = .gesture, until: MCPSwipeUntil? = nil,
                         wait: MCPWait = .settle, observe: MCPObserve = .tree)
+    /// MCP-118: bring the ref's element on screen in one step (`ui.scroll` show).
+    case swipeShow(window: Int, toRef: String, wait: MCPWait = .settle, observe: MCPObserve = .tree)
     /// MCP-113: with `ref`, the element is pressed first, then typed into.
     case typeText(window: Int, text: String, clear: Bool = false, submit: Bool = false,
                   ref: String? = nil, wait: MCPWait = .settle, observe: MCPObserve = .tree)
@@ -152,7 +172,8 @@ extension MCPCall {
         case .screenshot(let window, _, _, _, _), .uiTree(let window, _, _, _, _), .closeWindow(let window, _),
              .wait(let window, _, _, _),
              .tap(let window, _, _, _, _, _), .tapRef(let window, _, _, _, _),
-             .swipe(let window, _, _, _, _, _, _, _), .swipeDirection(let window, _, _, _, _, _),
+             .swipe(let window, _, _, _, _, _, _, _, _), .swipeDirection(let window, _, _, _, _, _, _, _),
+             .swipeShow(let window, _, _, _),
              .typeText(let window, _, _, _, _, _, _), .pressKey(let window, _, _, _),
              .inputProbe(let window, _, _, _, _):
             return window
@@ -258,6 +279,9 @@ public enum MCPTools {
     /// MCP-90: a swipe's `ms` when the call gives none.
     public static let defaultSwipeMs = 300
 
+    /// MCP-7, MCP-118: `swipe`'s description, word for word design/mcp.md's.
+    public static let swipeDescription = "Swipe in a window. direction is the way the finger moves (swipe up to see what is further down), through the centre of ref's element or of the window; or give the points x1,y1 to x2,y2. mode: \"page\" with direction and a list's ref scrolls that list one page by its accessibility action instead (up or left: forward, further down the list; down or right: backward), with no fling and nothing tapped; did.moved: false means the list was already at its end. toRef: a ref from ui_tree's find, even one off screen, brings that element on screen in one step. until: {text} or {id} repeats the swipe, at most maxSteps times (default 10), until an element on screen matches; the answer's until is met (with match), end (a page that no longer moved) or limit, and steps counts the swipes. By default the call waits for the screen to settle and returns the new tree."
+
     /// The list `tools/list` returns, in a fixed order.
     public static let all: [MCPTool] = [
         MCPTool(name: .phoneStatus,
@@ -345,13 +369,28 @@ public enum MCPTools {
                     "wait": wait, "observe": observe,
                 ], required: ["window"])),
         MCPTool(name: .swipe,
-                description: "Swipe in a window. direction is the way the finger moves (swipe up to see what is further down), through the centre of ref's element or of the window; or give the points x1,y1 to x2,y2. By default the call waits for the screen to settle and returns the new tree.",
+                description: swipeDescription,
                 schema: object([
                     "window": window,
                     "direction": ["type": "string", "enum": MCPSwipeDirection.allCases.map(\.rawValue),
                                   "description": "The way the finger moves, through the centre of ref's element or of the window, over 60 % of it. Not with x1, y1, x2, y2."],
                     "ref": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
-                            "description": "With direction: element ref from ui_tree, e.g. \"e5\", to swipe through (a list)."],
+                            "description": "With direction: element ref from ui_tree, e.g. \"e5\", to swipe through (a list). Needed with mode: \"page\": the scrollable list's ref."],
+                    "mode": ["type": "string", "enum": MCPSwipeMode.allCases.map(\.rawValue),
+                             "description": "gesture (the default) moves a finger; page scrolls ref's list one page by its accessibility action, with no fling and nothing tapped: up or left is forward (further down the list), down or right backward. Needs direction and ref; no x1, y1, x2, y2 or ms."],
+                    "toRef": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
+                              "description": "Element ref from ui_tree's find, even one off screen: bring it on screen in one step. Alone: no direction, ref, points, mode, ms, until or maxSteps."],
+                    "until": ["type": "object",
+                              "properties": [
+                                "text": ["type": "string", "minLength": 1, "maxLength": maxQuery,
+                                         "description": "Stop when an element on screen has this in its text or description (case and accents ignored)."],
+                                "id": ["type": "string", "minLength": 1, "maxLength": maxQuery,
+                                       "description": "Stop when an element on screen has this view id."],
+                              ],
+                              "additionalProperties": false, "minProperties": 1, "maxProperties": 1,
+                              "description": "Repeat the swipe, up to maxSteps times, until an element on screen matches: exactly one of text or id."],
+                    "maxSteps": ["type": "integer", "minimum": 1, "maximum": MCPSwipeUntil.maxMaxSteps,
+                                 "description": "With until: the most swipes to make (1 to \(MCPSwipeUntil.maxMaxSteps), default \(MCPSwipeUntil.defaultMaxSteps))."],
                     "x1": pointX, "y1": pointY, "x2": pointX, "y2": pointY,
                     "ms": duration(2000, default: MCPTools.defaultSwipeMs), "wait": wait, "observe": observe,
                 ], required: ["window"])),
@@ -570,6 +609,11 @@ public enum MCPOutputSchemas {
             // A swipe (MCP-90).
             "from": array(["type": "number"]), "to": array(["type": "number"]), "ms": integer,
             "direction": ["type": "string", "enum": MCPSwipeDirection.allCases.map(\.rawValue)],
+            // A page or toRef swipe (MCP-118).
+            "mode": ["type": "string", "enum": [MCPSwipeMode.page.rawValue]],
+            "toRef": string,
+            "moved": describing(boolean,
+                                "Whether the list scrolled (or the element came on screen); false: already at its end."),
             // type_text (MCP-92, MCP-109).
             "characters": integer, "clear": boolean, "submit": boolean,
             "entry": ["type": "string", "enum": ["inserted", "replaced", "unknown"]],
@@ -591,6 +635,19 @@ public enum MCPOutputSchemas {
             "text": string,
             "treeError": string,
         ], required: ["window", "did", "on", "settle", "state", "frame"])
+    }()
+
+    /// `swipe`'s envelope: the act envelope plus `until`'s loop (MCP-118).
+    private static let swipeEnvelope: [String: Any] = {
+        var envelope = actEnvelope
+        var properties = envelope["properties"] as? [String: Any] ?? [:]
+        properties["steps"] = describing(integer, "With until: how many swipes were made.")
+        properties["until"] = describing(
+            ["type": "string", "enum": ["met", "end", "limit"]],
+            "With until: met (an element on screen matched), end (a page no longer moved) or limit (maxSteps or the call's bound).")
+        properties["match"] = object(["ref": string, "text": string, "id": string])
+        envelope["properties"] = properties
+        return envelope
     }()
 
     /// MCP-41: `open_app` and `send_link`'s answer.
@@ -695,8 +752,10 @@ public enum MCPOutputSchemas {
                            "state": stateToken, "frame": frameObject,
                            "tree": observedTree, "text": string, "treeError": string],
                           required: ["window", "waitedMs", "state", "frame"])
-        case .tap, .swipe, .pressKey:
+        case .tap, .pressKey:
             return actEnvelope
+        case .swipe:
+            return swipeEnvelope
         case .typeText:
             return typeEnvelope
         case .inputProbe:
@@ -936,10 +995,45 @@ public enum MCPArguments {
         return try integer(args, "holdMs", minimum: 1, maximum: MCPTools.maxHoldMs)
     }
 
+    /// MCP-118: `until` (`{text}` or `{id}`, exactly one non-empty string)
+    /// with its `maxSteps`; `maxSteps` without `until` is no call.
+    private static func swipeUntil(_ args: [String: Any]) throws -> MCPSwipeUntil? {
+        guard let raw = args["until"] else {
+            if args["maxSteps"] != nil { throw MCPArgumentError(message: "maxSteps needs until") }
+            return nil
+        }
+        guard let object = raw as? [String: Any] else {
+            throw MCPArgumentError(message: "“until” must be an object with text or id")
+        }
+        if let extra = Set(object.keys).subtracting(["text", "id"]).sorted().first {
+            throw MCPArgumentError(message: "unknown argument “until.\(extra)”")
+        }
+        guard object.count == 1 else { throw MCPArgumentError(message: "until takes exactly one of text or id") }
+        let condition: MCPSwipeUntil.Condition = object["text"] != nil
+            ? .text(try string(object, "text", maximum: MCPTools.maxQuery))
+            : .id(try string(object, "id", maximum: MCPTools.maxQuery))
+        let maxSteps = args["maxSteps"] != nil
+            ? try integer(args, "maxSteps", minimum: 1, maximum: MCPSwipeUntil.maxMaxSteps)
+            : MCPSwipeUntil.defaultMaxSteps
+        return MCPSwipeUntil(condition, maxSteps: maxSteps)
+    }
+
     /// MCP-90: the points form (`x1`,`y1`,`x2`,`y2`) or the direction form
-    /// (`direction`, `ref`?), never both.
+    /// (`direction`, `ref`?), never both. MCP-118: `mode: page` needs the
+    /// direction form with a ref and takes no `ms`; `toRef` stands alone;
+    /// `until` goes with either form.
     private static func swipeCall(_ args: [String: Any]) throws -> MCPCall {
         let window = try integer(args, "window", minimum: 1, maximum: 1_000_000)
+        if args["toRef"] != nil {
+            let others = ["direction", "ref", "x1", "y1", "x2", "y2", "mode", "ms", "until", "maxSteps"]
+            if let other = others.first(where: { args[$0] != nil }) {
+                throw MCPArgumentError(message: "toRef takes no \(other): it brings that element on screen in one step")
+            }
+            return .swipeShow(window: window, toRef: try key(args, "toRef"),
+                              wait: try wait(args), observe: try observe(args))
+        }
+        let mode: MCPSwipeMode = try token(args, "mode", default: .gesture)
+        let until = try swipeUntil(args)
         let ms = args["ms"] != nil ? try integer(args, "ms", minimum: 1, maximum: 2000) : MCPTools.defaultSwipeMs
         let points = ["x1", "y1", "x2", "y2"].filter { args[$0] != nil }
         if args["direction"] != nil {
@@ -948,15 +1042,22 @@ public enum MCPArguments {
             }
             let direction: MCPSwipeDirection = try token(args, "direction", default: .up)
             let ref = args["ref"] != nil ? try key(args, "ref") : nil
-            return .swipeDirection(window: window, direction: direction, ref: ref, ms: ms,
-                                   wait: try wait(args), observe: try observe(args))
+            if mode == .page {
+                guard ref != nil else {
+                    throw MCPArgumentError(message: "mode page needs ref: the list's ref from ui_tree")
+                }
+                if args["ms"] != nil { throw MCPArgumentError(message: "mode page takes no ms: it is no gesture") }
+            }
+            return .swipeDirection(window: window, direction: direction, ref: ref, ms: ms, mode: mode,
+                                   until: until, wait: try wait(args), observe: try observe(args))
         }
+        if mode == .page { throw MCPArgumentError(message: "mode page needs direction and ref, not x1, y1, x2, y2") }
         if args["ref"] != nil { throw MCPArgumentError(message: "ref needs direction") }
         guard !points.isEmpty else { throw MCPArgumentError(message: "swipe needs direction or x1, y1, x2, y2") }
         return .swipe(window: window,
                       x1: try coordinate(args, "x1"), y1: try coordinate(args, "y1"),
                       x2: try coordinate(args, "x2"), y2: try coordinate(args, "y2"),
-                      ms: ms, wait: try wait(args), observe: try observe(args))
+                      ms: ms, until: until, wait: try wait(args), observe: try observe(args))
     }
 
     /// Validate `arguments` for a tool the client may call (`devTools`:

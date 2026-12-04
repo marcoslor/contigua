@@ -279,8 +279,8 @@ class Session(
     private val streams = LinkedHashMap<Int, StreamState>()
 
     /**
-     * One instantaneous `ui.*` request (`ui.tree`, `ui.press`, `ui.type`) at a
-     * time per session (WIN-79 item 4, PROTOCOL "UI tree" item 6). A
+     * One instantaneous `ui.*` request (`ui.tree`, `ui.press`, `ui.type`,
+     * `ui.scroll`) at a time per session (WIN-79 item 4, PROTOCOL "UI tree" item 6). A
      * `ui.settle` never takes it: its wait is idle (MCP-115).
      */
     private val uiBusy = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1695,6 +1695,7 @@ class Session(
                 "ui.tree" -> onUiTree(obj)
                 "ui.settle" -> onUiSettle(obj)
                 "ui.press" -> onUiPress(obj)
+                "ui.scroll" -> onUiScroll(obj)
                 "ui.type" -> onUiType(obj)
                 "nav" -> onNav(obj, frame)
                 "text" -> onText(obj, frame)
@@ -2491,6 +2492,63 @@ class Session(
     }
 
     /**
+     * `ui.scroll` (docs/PROTOCOL.md "UI tree" item 11, MCP-118): scroll the
+     * node the key `k` names in the latest read of the stream's display one
+     * page forward or backward, or bring it on screen, as an accessibility
+     * action: no touch is injected, so nothing flings and nothing is tapped.
+     * The source decides off the reader thread under the one-`ui.*` rule. The
+     * log line carries the stream, the action, the outcome and the duration,
+     * never the node's text.
+     */
+    private fun onUiScroll(obj: Map<String, Any?>) {
+        val seq = Json.int(obj["seq"])
+        val stream = Json.int(obj["stream"]) ?: run {
+            sendUiScroll(0, seq, UiTree.failure(UiCodes.NO_WINDOW, "There is no window to scroll in."))
+            return
+        }
+        val state = synchronized(streams) { streams[stream] }
+        if (state == null) {
+            sendUiScroll(stream, seq, UiTree.failure(UiCodes.NO_WINDOW, "There is no window $stream."))
+            return
+        }
+        // A key the phone never issued is `gone` (item 11), and so is a request without one.
+        val k = Json.int(obj["k"]) ?: -1
+        val action = obj["action"] as? String
+        // The action word is one of three, or logged as other: never free text.
+        val logged = if (action in UiScroll.ACTIONS) action else "other"
+        val source = uiTree as? UiScrollSource
+        if (source == null) {
+            sendUiScroll(stream, seq, UiTree.failure(UiCodes.FAILED, "This phone cannot scroll by element."))
+            return
+        }
+        if (!uiBusy.compareAndSet(false, true)) {
+            sendUiScroll(stream, seq, UiTree.failure(UiCodes.BUSY, "The last accessibility request is still running."))
+            return
+        }
+        val started = now()
+        Thread({
+            try {
+                val outcome = try {
+                    source.scroll(state.displayId, k, action)
+                } catch (t: Throwable) {
+                    UiScroll.Outcome.Refused(UiCodes.FAILED, "The element could not be scrolled.")
+                }
+                when (outcome) {
+                    is UiScroll.Outcome.Done -> {
+                        if (outcome.performed && state.content != WindowContent.Phone) power.onInput(state.displayId)
+                        log("ui.scroll stream=$stream action=$logged moved=${outcome.moved} took_ms=${now() - started}")
+                    }
+                    is UiScroll.Outcome.Refused ->
+                        log("ui.scroll stream=$stream action=$logged failed=${outcome.code} took_ms=${now() - started}")
+                }
+                sendUiScroll(stream, seq, UiScroll.reply(outcome))
+            } finally {
+                uiBusy.set(false)
+            }
+        }, "ui-scroll-$stream").start()
+    }
+
+    /**
      * TOUCH down at ([x], [y]) display pixels and up after [holdMs], stamped as
      * [handleInput] stamps the Mac's TOUCH frames: one gesture's down time,
      * event times that never go backwards.
@@ -2607,6 +2665,16 @@ class Session(
     private fun sendUiType(stream: Int, seq: Int?, body: Map<String, Any?>) {
         val reply = LinkedHashMap<String, Any?>()
         reply["t"] = "ui.type"
+        reply["stream"] = stream
+        if (seq != null) reply["seq"] = seq
+        reply.putAll(body)
+        sendJson(reply)
+    }
+
+    /** One `ui.scroll` reply: the body, then what every reply carries. */
+    private fun sendUiScroll(stream: Int, seq: Int?, body: Map<String, Any?>) {
+        val reply = LinkedHashMap<String, Any?>()
+        reply["t"] = "ui.scroll"
         reply["stream"] = stream
         if (seq != null) reply["seq"] = seq
         reply.putAll(body)

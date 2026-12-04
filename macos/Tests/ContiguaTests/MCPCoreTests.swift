@@ -620,10 +620,13 @@ final class MCPCoreTests: XCTestCase {
             frameAtInput: 1302,
             result: MCPActMachine.Answer(settle: settle, state: state, tree: treeJSON))
             .merging(["frame": frame]) { a, _ in a }
+        // [MCP-118] A page with until: did.mode, did.moved, steps, until, match.
         let swiped = MCPActEnvelope.answer(
-            window: 3, did: MCPActDid.swipe(from: [0.5, 0.9], to: [0.5, 0.2], ms: 300, direction: .up),
+            window: 3, did: MCPActDid(object: ["action": "swipe", "mode": "page", "direction": "up",
+                                               "ref": "e20"], snapshot: nil),
             frameAtInput: 1302,
-            result: MCPActMachine.Answer(settle: settle, state: state, tree: treeJSON))
+            result: MCPActMachine.Answer(settle: settle, state: state, tree: treeJSON, moved: true, steps: 2,
+                                         until: "met", match: MCPUntilMatch(ref: "e9", text: "Read more", id: "more")))
             .merging(["frame": frame]) { a, _ in a }
         let keyed = MCPActEnvelope.answer(
             window: 3, did: MCPActDid.key("home", ignored: true),
@@ -1060,6 +1063,51 @@ final class MCPCoreTests: XCTestCase {
                        .swipeDirection(window: 3, direction: .left, ref: "e1", ms: 500))
         XCTAssertEqual(try MCPArguments.call("swipe", ["window": 3, "x1": 0.1, "y1": 0.2, "x2": 0.9, "y2": 0.8]),
                        .swipe(window: 3, x1: 0.1, y1: 0.2, x2: 0.9, y2: 0.8, ms: 300))
+    }
+
+    // [MCP-118] mode page, toRef and until are closed forms of swipe.
+    func testSwipePageToRefAndUntilAreClosedForms_MCP118() async throws {
+        let refused: [[String: Any]] = [
+            ["window": 3, "direction": "up", "maxSteps": 3],                       // maxSteps needs until
+            ["window": 3, "direction": "up", "mode": "page"],                      // page needs ref
+            ["window": 3, "mode": "page", "x1": 0.1, "y1": 0.1, "x2": 0.9, "y2": 0.9],
+            ["window": 3, "direction": "up", "ref": "e1", "mode": "page", "ms": 300],
+            ["window": 3, "direction": "up", "mode": "fling"],
+            ["window": 3, "toRef": "e2", "direction": "up"],
+            ["window": 3, "toRef": "e2", "ref": "e1"],
+            ["window": 3, "toRef": "e2", "x1": 0.1],
+            ["window": 3, "toRef": "e2", "mode": "page"],
+            ["window": 3, "toRef": "e2", "ms": 300],
+            ["window": 3, "toRef": "e2", "until": ["text": "a"]],
+            ["window": 3, "toRef": "e2", "maxSteps": 2],
+            ["window": 3, "toRef": "x2"],                                          // MCP-71's check
+            ["window": 3, "direction": "up", "until": [:] as [String: Any]],
+            ["window": 3, "direction": "up", "until": ["text": "a", "id": "b"]],
+            ["window": 3, "direction": "up", "until": ["text": ""]],
+            ["window": 3, "direction": "up", "until": ["text": String(repeating: "a", count: 201)]],
+            ["window": 3, "direction": "up", "until": ["label": "a"]],
+            ["window": 3, "direction": "up", "until": "a"],
+            ["window": 3, "direction": "up", "until": ["text": "a"], "maxSteps": 0],
+            ["window": 3, "direction": "up", "until": ["text": "a"], "maxSteps": 21],
+        ]
+        for args in refused {
+            let data = await MCPDispatcher.handle(line: callRequest("swipe", args), client: MCPClientID(1),
+                                                  perform: { _, _ in .answer([:]) })
+            XCTAssertEqual(try errorCode(data), -32602, "\(args)")
+        }
+        XCTAssertEqual(try MCPArguments.call("swipe", ["window": 3, "direction": "up", "ref": "e1", "mode": "page"]),
+                       .swipeDirection(window: 3, direction: .up, ref: "e1", ms: 300, mode: .page))
+        XCTAssertEqual(try MCPArguments.call("swipe", ["window": 3, "toRef": "e2", "wait": "none"]),
+                       .swipeShow(window: 3, toRef: "e2", wait: .none))
+        XCTAssertEqual(try MCPArguments.call("swipe", ["window": 3, "direction": "down", "until": ["id": "row"]]),
+                       .swipeDirection(window: 3, direction: .down, ref: nil, ms: 300,
+                                       until: MCPSwipeUntil(.id("row"))))
+        XCTAssertEqual(try MCPArguments.call("swipe", ["window": 3, "x1": 0.1, "y1": 0.2, "x2": 0.9, "y2": 0.8,
+                                                       "until": ["text": "Row 8"], "maxSteps": 20]),
+                       .swipe(window: 3, x1: 0.1, y1: 0.2, x2: 0.9, y2: 0.8, ms: 300,
+                              until: MCPSwipeUntil(.text("Row 8"), maxSteps: 20)))
+        // up and left page forward (further down the list); down and right backward.
+        XCTAssertEqual(MCPSwipeDirection.allCases.map(\.scrollAction), ["forward", "backward", "forward", "backward"])
     }
 
     // [MCP-99] input_probe exists only while the app runs with --mcp-dev-tools.

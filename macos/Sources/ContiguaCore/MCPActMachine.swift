@@ -1,7 +1,9 @@
 // One act call (docs/specs/mcp.md "One act call", docs/design/mcp.md "Settle
-// and observe"): queue on the window → press, type or send → settle → read →
-// answer, with the window closing, the link dropping, the deadline and the
-// client leaving as events from every state.
+// and observe"): queue on the window → press, type, scroll or send → settle →
+// read → answer, with the window closing, the link dropping, the deadline and
+// the client leaving as events from every state. A `swipe` with `until`
+// (MCP-118) repeats send/scroll → settle → read inside the one turn until the
+// read matches, a page no longer moves, or `maxSteps` swipes were made.
 //
 // Pure: `step(machine, event) -> (machine, actions)`. The runner
 // (`MCPActRunner`) owns the continuation, the deadline timer and the phone's
@@ -21,6 +23,84 @@ public enum MCPObserve: String, Equatable, CaseIterable {
     case tree, text, none
 }
 
+/// `swipe`'s `until` (MCP-118): the on-screen element a repeated swipe stops
+/// at, and how many swipes it may make.
+public struct MCPSwipeUntil: Equatable {
+    public enum Condition: Equatable {
+        /// A node whose text or description contains it, ignoring case and
+        /// accents, as `wait` matches (MCP-97).
+        case text(String)
+        /// A node whose view id is exactly it (`id` in a row).
+        case id(String)
+    }
+
+    public static let defaultMaxSteps = 10
+    public static let maxMaxSteps = 20
+    /// The call's bound never passes this, whatever `maxSteps` (MCP-8).
+    public static let maxBoundMs = 60_000
+
+    public let condition: Condition
+    public let maxSteps: Int
+
+    public init(_ condition: Condition, maxSteps: Int = MCPSwipeUntil.defaultMaxSteps) {
+        self.condition = condition
+        self.maxSteps = maxSteps
+    }
+
+    /// MCP-8: `maxSteps` × (the gesture's `ms` + 5 s), at most 60 s.
+    public func boundMs(gestureMs: Int) -> Int {
+        min(Self.maxBoundMs, maxSteps * (gestureMs + MCPActMachine.timeoutMs + 3000))
+    }
+
+    /// The first on-screen row of an observed `ui_tree` answer (its JSON
+    /// text) that meets the condition, in reading order; nil when none does.
+    /// An off-screen row never meets it: the read leaves them out.
+    public func match(tree: String) -> MCPUntilMatch? {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(tree.utf8)) as? [String: Any] else {
+            return nil
+        }
+        return match(in: object)
+    }
+
+    public func match(in tree: [String: Any]) -> MCPUntilMatch? {
+        let nodes = tree["nodes"] as? [[String: Any]] ?? []
+        for node in nodes where (node["off"] as? Bool) != true {
+            let text = node["text"] as? String
+            let id = node["id"] as? String
+            let met: Bool
+            switch condition {
+            case .text(let wanted):
+                met = MCPWaitPlan.match(MCPWaitCondition(text: wanted), in: ["nodes": [node]]) != nil
+            case .id(let wanted):
+                met = id == wanted
+            }
+            if met { return MCPUntilMatch(ref: node["ref"] as? String, text: text, id: id) }
+        }
+        return nil
+    }
+}
+
+/// The row `until` met (MCP-118): its ref, its own text and its view id.
+public struct MCPUntilMatch: Equatable {
+    public let ref: String?
+    public let text: String?
+    public let id: String?
+
+    public init(ref: String?, text: String?, id: String?) {
+        self.ref = ref
+        self.text = text
+        self.id = id
+    }
+
+    public var object: [String: Any] {
+        var out: [String: Any] = [:]
+        if let ref { out["ref"] = ref }
+        if let text { out["text"] = text }
+        if let id { out["id"] = id }
+        return out
+    }
+}
+
 public struct MCPActMachine: Equatable {
     /// Fixed by MCP-81: no tool argument changes them.
     public static let quietMs = 300
@@ -34,10 +114,10 @@ public struct MCPActMachine: Equatable {
     /// How the input reaches the phone: as input frames (a point, a key, a
     /// swipe, and S1's ref tap), as `ui.press` (T10), as `ui.type` (T13), as
     /// both — `type_text` with a `ref` presses the element first, then types
-    /// into it (MCP-113) — or as `link.navigate` (`send_link` with `window`,
-    /// MCP-114).
+    /// into it (MCP-113) — as `link.navigate` (`send_link` with `window`,
+    /// MCP-114) or as `ui.scroll` (a page or `toRef`, MCP-118).
     public enum Path: Equatable {
-        case input, press, type, pressThenType, navigate
+        case input, press, type, pressThenType, navigate, scroll
     }
 
     public enum State: Equatable {
@@ -53,6 +133,8 @@ public struct MCPActMachine: Equatable {
         /// `link.navigate` is out: the phone is starting the link on the
         /// window's display (MCP-114).
         case navigating
+        /// A `ui.scroll` is out (MCP-118); like Pressing, the turn drains on a deadline.
+        case scrolling
         case sent
         case settling(Int)
         case observing(Int)
@@ -100,10 +182,19 @@ public struct MCPActMachine: Equatable {
         public var alsoActed: [String]
         public var entry: String?
         public var via: String?
+        /// `ui.scroll`'s `moved`, the last step's (MCP-118).
+        public var moved: Bool?
+        /// With `until`: the swipes made, and why the loop stopped (`met`,
+        /// `end`, `limit`; nil when the window closed, the link dropped or a
+        /// read failed) and what it met (MCP-118).
+        public var steps: Int?
+        public var until: String?
+        public var match: MCPUntilMatch?
 
         public init(settle: Settle, state: String? = nil, closed: Closed? = nil, tree: String? = nil,
              treeError: String? = nil, alsoActed: [String] = [], entry: String? = nil,
-             via: String? = nil) {
+             via: String? = nil, moved: Bool? = nil, steps: Int? = nil, until: String? = nil,
+             match: MCPUntilMatch? = nil) {
             self.settle = settle
             self.state = state
             self.closed = closed
@@ -112,6 +203,10 @@ public struct MCPActMachine: Equatable {
             self.alsoActed = alsoActed
             self.entry = entry
             self.via = via
+            self.moved = moved
+            self.steps = steps
+            self.until = until
+            self.match = match
         }
     }
 
@@ -131,6 +226,9 @@ public struct MCPActMachine: Equatable {
         /// `launch_failed`, `failed`) or never answered (`timeout`,
         /// `phone_offline`).
         case navigateFailed(String)
+        /// The phone's `ui.scroll` answer (MCP-118).
+        case scrollOK(moved: Bool)
+        case scrollFailed(String)
         /// The phone's `window.opened` for the call's window (MCP-41).
         case windowOpened
         /// The window's first frame was shown (MCP-41).
@@ -160,6 +258,7 @@ public struct MCPActMachine: Equatable {
         case sendPress
         case sendType
         case sendNavigate
+        case sendScroll
         case sendSettle(req: Int, quietMs: Int, timeoutMs: Int)
         case sendTree(req: Int)
         /// Feed `closeWaitOver` after `ms` (MCP-83).
@@ -178,15 +277,22 @@ public struct MCPActMachine: Equatable {
     public var settle: Settle?
     public var entry: String?
     public var via: String?
+    /// The last `ui.scroll`'s `moved` (MCP-118).
+    public var moved: Bool?
+    /// `swipe`'s `until` (MCP-118): the loop's condition and step cap.
+    public let until: MCPSwipeUntil?
+    /// Swipes (or pages) whose input went out.
+    public var steps = 0
     /// Opening: what has arrived of the window's open (MCP-41).
     public var sawWindowOpened = false
     public var sawFirstFrame = false
 
-    public init(path: Path, wait: MCPWait, observe: MCPObserve) {
+    public init(path: Path, wait: MCPWait, observe: MCPObserve, until: MCPSwipeUntil? = nil) {
         self.state = .queued
         self.path = path
         self.wait = wait
         self.observe = observe
+        self.until = until
     }
 
     /// `open_app` and `send_link` enter at Opening (T6).
@@ -218,7 +324,8 @@ public struct MCPActMachine: Equatable {
             // its `ui.press`/`ui.type`/`link.navigate` was answered or ran out
             // its own bound.
             switch event {
-            case .inputSent, .pressOK, .pressFailed, .typeOK, .typeFailed, .navigateOK, .navigateFailed:
+            case .inputSent, .pressOK, .pressFailed, .typeOK, .typeFailed, .navigateOK, .navigateFailed,
+                 .scrollOK, .scrollFailed:
                 state = .done
             default: break
             }
@@ -229,12 +336,16 @@ public struct MCPActMachine: Equatable {
             if !alsoActed.contains(source) { alsoActed.append(source) }
             return []
         case .clientGone:
-            return finish(nil, draining: state == .pressing || state == .typing || state == .navigating)
+            return finish(nil, draining: state == .pressing || state == .typing || state == .navigating
+                              || state == .scrolling)
         case .deadline(let waitedMs):
             return onDeadline(waitedMs)
         case .linkLost:
             switch state {
-            case .queued, .opening, .pressing, .typing, .navigating:
+            case .scrolling where steps > 0:
+                // A loop past its first step: what it did stands (MCP-118).
+                return finish(answer(settle: Settle(state: "interrupted"), state: "offline"))
+            case .queued, .opening, .pressing, .typing, .navigating, .scrolling:
                 return finish(.fail("phone_offline"))
             case .sending, .sent, .settling, .observing:
                 return finish(answer(settle: Settle(state: "interrupted"), state: "offline"))
@@ -245,7 +356,10 @@ public struct MCPActMachine: Equatable {
             }
         case .windowClosed(let reason, let by):
             switch state {
-            case .queued, .opening, .pressing, .typing, .navigating:
+            case .scrolling where steps > 0:
+                return finish(answer(settle: Settle(state: "window_closed"), state: "closed",
+                                     closed: Closed(reason: reason, by: by)))
+            case .queued, .opening, .pressing, .typing, .navigating, .scrolling:
                 return finish(.fail("no_window"))
             case .sending, .sent, .settling, .observing, .closing:
                 return finish(answer(settle: Settle(state: "window_closed"), state: "closed",
@@ -268,6 +382,9 @@ public struct MCPActMachine: Equatable {
                 case .type:
                     state = .typing
                     return [.sendType]
+                case .scroll:
+                    state = .scrolling
+                    return [.sendScroll]
                 case .input:
                     state = .sending
                     return [.sendInput]
@@ -323,7 +440,22 @@ public struct MCPActMachine: Equatable {
             default: return finish(.fail("failed"))
             }
 
+        case (.scrolling, .scrollOK(let moved)):
+            self.moved = moved
+            steps += 1
+            state = .sent
+            return []
+        case (.scrolling, .scrollFailed(let why)):
+            // Nothing scrolled. The phone's own codes that are no closed MCP code
+            // (busy) are failed (MCP-6); `gone` is the ref's node gone.
+            switch why {
+            case "gone": return finish(.fail("stale_ref"))
+            case "not_supported", "no_window", "timeout", "phone_offline": return finish(.fail(why))
+            default: return finish(.fail("failed"))
+            }
+
         case (.sending, .inputSent):
+            steps += 1
             state = .sent
             return []
 
@@ -375,6 +507,7 @@ public struct MCPActMachine: Equatable {
             return finish(answer(settle: Settle(state: "window_closed"), state: "closed"))
 
         case (.observing(let req), .treeReply(let got, let tree)) where got == req:
+            if let until { return loopStep(until, tree: tree) }
             return finish(answer(settle: settle ?? Settle(state: "not_waited"), tree: tree))
         case (.observing(let req), .treeFailed(let got, let code)) where got == req:
             return finish(answer(settle: settle ?? Settle(state: "not_waited"), treeError: code))
@@ -393,27 +526,61 @@ public struct MCPActMachine: Equatable {
             // The phone may still be pressing, typing or starting the link:
             // the turn drains (MCP-84).
             return finish(.fail("timeout"), draining: true)
+        case .scrolling:
+            // The phone may still be scrolling: the turn drains (MCP-84). A loop
+            // past its first step answers what it did, at its limit (MCP-118).
+            guard steps > 0 else { return finish(.fail("timeout"), draining: true) }
+            return finish(answer(settle: Settle(state: "not_waited", reason: "deadline"), until: "limit"),
+                          draining: true)
         case .opening:
             return finish(answer(settle: Settle(state: "not_ready"), state: "opening"))
         case .sending, .sent:
-            return finish(answer(settle: Settle(state: "not_waited", reason: "deadline")))
+            return finish(answer(settle: Settle(state: "not_waited", reason: "deadline"), until: "limit"))
         case .settling:
             // waitedMs counts from sendSettle (MCP-8).
             guard let waitedMs else {
-                return finish(answer(settle: Settle(state: "not_waited", reason: "deadline")))
+                return finish(answer(settle: Settle(state: "not_waited", reason: "deadline"), until: "limit"))
             }
             return finish(answer(settle: Settle(state: "still_changing", waitedMs: waitedMs,
-                                                reason: "deadline")))
+                                                reason: "deadline"), until: "limit"))
         case .closing:
             return finish(answer(settle: Settle(state: "window_closed"), state: "closed"))
         case .observing:
-            return finish(answer(settle: settle ?? Settle(state: "not_waited"), treeError: "timeout"))
+            return finish(answer(settle: settle ?? Settle(state: "not_waited"), treeError: "timeout",
+                                 until: "limit"))
         case .draining, .done:
             return []
         }
     }
 
+    /// MCP-118: one step's read is in. Met ends the loop with its match; a
+    /// page that did not move ends it at the list's end; `maxSteps` ends it at
+    /// its limit; otherwise the next swipe goes out in the same turn.
+    private mutating func loopStep(_ until: MCPSwipeUntil, tree: String) -> [Action] {
+        let settled = settle ?? Settle(state: "not_waited")
+        if let match = until.match(tree: tree) {
+            return finish(answer(settle: settled, tree: tree, until: "met", match: match))
+        }
+        if moved == false { return finish(answer(settle: settled, tree: tree, until: "end")) }
+        if steps >= until.maxSteps { return finish(answer(settle: settled, tree: tree, until: "limit")) }
+        settle = nil
+        switch path {
+        case .scroll:
+            state = .scrolling
+            return [.sendScroll]
+        case .input, .press, .type, .pressThenType, .navigate:
+            state = .sending
+            return [.sendInput]
+        }
+    }
+
     private mutating func observeOrAnswer() -> [Action] {
+        // A loop reads every step's screen to check `until` (MCP-118).
+        if until != nil {
+            let req = takeReq()
+            state = .observing(req)
+            return [.sendTree(req: req)]
+        }
         switch observe {
         case .tree, .text:
             // `text` reads the same tree; the answer shows its text view (MCP-82).
@@ -431,10 +598,14 @@ public struct MCPActMachine: Equatable {
         return req
     }
 
+    /// `until` is the loop's outcome; it is kept only on a call with `until`.
     private func answer(settle: Settle, state: String? = nil, closed: Closed? = nil,
-                        tree: String? = nil, treeError: String? = nil) -> Action {
+                        tree: String? = nil, treeError: String? = nil, until outcome: String? = nil,
+                        match: MCPUntilMatch? = nil) -> Action {
         .answer(Answer(settle: settle, state: state, closed: closed, tree: tree,
-                       treeError: treeError, alsoActed: alsoActed, entry: entry, via: via))
+                       treeError: treeError, alsoActed: alsoActed, entry: entry, via: via, moved: moved,
+                       steps: until == nil ? nil : steps, until: until == nil ? nil : outcome,
+                       match: until == nil ? nil : match))
     }
 
     /// End the call. While the input is still going out the call drains:

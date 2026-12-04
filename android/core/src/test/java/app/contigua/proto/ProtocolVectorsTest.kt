@@ -9,6 +9,7 @@ import app.contigua.server.ResizeOutcome
 import app.contigua.server.TextEntry
 import app.contigua.server.UiCodes
 import app.contigua.server.UiPress
+import app.contigua.server.UiScroll
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -417,6 +418,7 @@ class ProtocolVectorsTest {
         assertEquals(errorCodes["uiType"], setOf(TextEntry.NO_FIELD, TextEntry.NOT_SUPPORTED) + common)
         assertEquals(errorCodes["pageFront"], setOf(PageCodes.NO_WINDOW, PageCodes.NO_PAGE, PageCodes.BUSY, PageCodes.DISABLED, PageCodes.LOCKED, PageCodes.SCREEN_OFF, PageCodes.NOT_AVAILABLE))
         assertEquals(errorCodes["linkNavigate"], LinkNavigate.CODES) // [MCP-114]
+        assertEquals(errorCodes["uiScroll"], setOf(UiScroll.GONE, UiScroll.NOT_SUPPORTED) + common) // [MCP-118]
         assertEquals(errorCodes["windowResizeAck"], ResizeOutcome.values().map { it.wire }.toSet())
     }
 

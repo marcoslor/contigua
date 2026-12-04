@@ -1,5 +1,5 @@
 {
-  "about": "`ui.tree`, `ui.settle`, `ui.press` and `ui.type` requests and their ok/failure replies (docs/PROTOCOL.md \"UI tree\"). A reply's `covered` and `coveredBy` name a row's `k` (or \"window\").",
+  "about": "`ui.tree`, `ui.settle`, `ui.press`, `ui.scroll` and `ui.type` requests and their ok/failure replies (docs/PROTOCOL.md \"UI tree\"). A reply's `covered` and `coveredBy` name a row's `k` (or \"window\").",
   "messages": [
     {"name": "tree_request", "dir": "mac_to_phone", "msg": {"t": "ui.tree", "stream": 3, "seq": 1}},
     {"name": "tree_request_offscreen", "dir": "mac_to_phone", "msg": {"t": "ui.tree", "stream": 3, "seq": 2, "offscreen": true}},
@@ -33,6 +33,16 @@
     {"name": "press_no_window", "dir": "phone_to_mac", "msg": {"t": "ui.press", "stream": 99, "seq": 28, "ok": false, "code": "no_window", "message": "There is no window 99."}},
     {"name": "press_busy", "dir": "phone_to_mac", "msg": {"t": "ui.press", "stream": 3, "seq": 29, "ok": false, "code": "busy", "message": "Another request is running."}},
     {"name": "press_failed", "dir": "phone_to_mac", "msg": {"t": "ui.press", "stream": 3, "seq": 30, "ok": false, "code": "failed", "message": "This phone cannot press by element."}},
+    {"name": "scroll_request_forward", "dir": "mac_to_phone", "msg": {"t": "ui.scroll", "stream": 3, "seq": 50, "k": 5, "action": "forward"}},
+    {"name": "scroll_request_backward", "dir": "mac_to_phone", "msg": {"t": "ui.scroll", "stream": 3, "seq": 51, "k": 5, "action": "backward"}},
+    {"name": "scroll_request_show", "dir": "mac_to_phone", "msg": {"t": "ui.scroll", "stream": 3, "seq": 52, "k": 14, "action": "show"}},
+    {"name": "scroll_ok_moved", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 3, "seq": 50, "ok": true, "moved": true}},
+    {"name": "scroll_ok_end", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 3, "seq": 51, "ok": true, "moved": false}},
+    {"name": "scroll_gone", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 3, "seq": 53, "ok": false, "code": "gone", "message": "That element is no longer on the screen."}},
+    {"name": "scroll_not_supported", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 3, "seq": 54, "ok": false, "code": "not_supported", "message": "That element does not scroll."}},
+    {"name": "scroll_no_window", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 99, "seq": 55, "ok": false, "code": "no_window", "message": "There is no window 99."}},
+    {"name": "scroll_busy", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 3, "seq": 56, "ok": false, "code": "busy", "message": "Another request is running."}},
+    {"name": "scroll_failed", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 3, "seq": 57, "ok": false, "code": "failed", "message": "This phone cannot scroll by element."}},
     {"name": "type_request", "dir": "mac_to_phone", "msg": {"t": "ui.type", "stream": 3, "seq": 40, "text": "hello", "clear": true, "submit": true}},
     {"name": "type_ok_keys", "dir": "phone_to_mac", "msg": {"t": "ui.type", "stream": 3, "seq": 40, "ok": true, "entry": "replaced", "via": "keys", "characters": 5}},
     {"name": "type_ok_set_text", "dir": "phone_to_mac", "msg": {"t": "ui.type", "stream": 3, "seq": 41, "ok": true, "entry": "inserted", "via": "set_text", "characters": 3}},

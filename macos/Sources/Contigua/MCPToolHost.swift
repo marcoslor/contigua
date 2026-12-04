@@ -47,7 +47,7 @@ struct MCPToolHost {
         case .phoneStatus, .listApps, .openApp, .listWindows, .screenshot, .closeWindow,
              .sendLink, .sendFile, .wait:
             return result
-        case .tap, .tapRef, .swipe, .swipeDirection, .typeText, .pressKey:
+        case .tap, .tapRef, .swipe, .swipeDirection, .swipeShow, .typeText, .pressKey:
             // The envelope stamps itself: a window that closed during the call
             // keeps `state: closed` and the frame it last had (MCP-83).
             return result
@@ -79,12 +79,19 @@ struct MCPToolHost {
             case .tapRef(let window, let ref, let holdMs, let wait, let observe):
                 return .answer(try await tap(window: window, ref: ref, holdMs: holdMs,
                                              wait: wait, observe: observe))
-            case .swipe(let window, let x1, let y1, let x2, let y2, let ms, let wait, let observe):
+            case .swipe(let window, let x1, let y1, let x2, let y2, let ms, let until, let wait, let observe):
                 return .answer(try await swipe(window: window, x1: x1, y1: y1, x2: x2, y2: y2, ms: ms,
-                                               wait: wait, observe: observe))
-            case .swipeDirection(let window, let direction, let ref, let ms, let wait, let observe):
+                                               until: until, wait: wait, observe: observe))
+            case .swipeDirection(let window, let direction, let ref, let ms, let mode, let until, let wait,
+                                 let observe):
+                if mode == .page, let ref {
+                    return .answer(try await swipePage(window: window, direction: direction, ref: ref,
+                                                       until: until, wait: wait, observe: observe))
+                }
                 return .answer(try await swipe(window: window, direction: direction, ref: ref, ms: ms,
-                                               wait: wait, observe: observe))
+                                               until: until, wait: wait, observe: observe))
+            case .swipeShow(let window, let toRef, let wait, let observe):
+                return .answer(try await swipeShow(window: window, toRef: toRef, wait: wait, observe: observe))
             case .typeText(let window, let text, let clear, let submit, let ref, let wait, let observe):
                 return .answer(try await typeText(window: window, text: text, ref: ref, clear: clear,
                                                   submit: submit, wait: wait, observe: observe))

@@ -393,4 +393,92 @@ class UiTreeSessionTest : SessionFixture() {
         assertTrue(ended.await(2, TimeUnit.SECONDS))
         assertTrue(cancelledOwner != null && cancelledOwner === settleOwner)
     }
+
+    /** A source that scrolls with [outcome], after [release] opens, recording what it was asked. */
+    private class ScrollWith(
+        private val outcome: UiScroll.Outcome,
+        private val release: CountDownLatch? = null,
+    ) : UiTreeSource, UiScrollSource {
+        val started = CountDownLatch(1)
+        @Volatile var asked: Triple<Int, Int, String?>? = null
+        override fun dump(displayId: Int, size: IntSize): UiTree.Answer = UiTree.Answer.Tree(emptyList())
+        override fun scroll(displayId: Int, k: Int, action: String?): UiScroll.Outcome {
+            asked = Triple(displayId, k, action)
+            started.countDown()
+            release?.await(5, TimeUnit.SECONDS)
+            return outcome
+        }
+    }
+
+    @Test
+    fun testUiScrollAnswersMoved() { // [MCP-118]
+        val source = ScrollWith(UiScroll.Outcome.Done(moved = true, performed = true))
+        connect(uiTree = source)
+        openPhoneMirror(640, 480)
+        send(mapOf("t" to "ui.scroll", "stream" to 1, "seq" to 7, "k" to 12, "action" to "forward"))
+        val reply = readUntil("ui.scroll")
+        assertEquals(true, reply["ok"])
+        assertEquals(true, reply["moved"])
+        assertEquals(7L, (reply["seq"] as Number).toLong())
+        assertEquals(Triple(0, 12, "forward"), source.asked)
+        // An accessibility action: no touch is injected.
+        assertTrue(platform.touches.isEmpty())
+    }
+
+    @Test
+    fun testUiScrollAnswersNotMovedAtTheEnd() { // [MCP-118]
+        connect(uiTree = ScrollWith(UiScroll.Outcome.Done(moved = false, performed = false)))
+        openPhoneMirror(640, 480)
+        send(mapOf("t" to "ui.scroll", "stream" to 1, "seq" to 1, "k" to 3, "action" to "backward"))
+        val reply = readUntil("ui.scroll")
+        assertEquals(true, reply["ok"])
+        assertEquals(false, reply["moved"])
+    }
+
+    @Test
+    fun testUiScrollAnswersTheSourcesRefusal() { // [MCP-118]
+        for (code in listOf(UiScroll.GONE, UiScroll.NOT_SUPPORTED)) {
+            closeFixture()
+            connect(uiTree = ScrollWith(UiScroll.Outcome.Refused(code, "no")))
+            openPhoneMirror(640, 480)
+            send(mapOf("t" to "ui.scroll", "stream" to 1, "seq" to 1, "k" to 3, "action" to "show"))
+            val reply = readUntil("ui.scroll")
+            assertEquals(false, reply["ok"])
+            assertEquals(code, reply["code"])
+        }
+    }
+
+    @Test
+    fun testUiScrollAnswersNoWindowAndFailed() { // [MCP-118]
+        connect(uiTree = ScrollWith(UiScroll.Outcome.Done(moved = true, performed = true)))
+        openPhoneMirror(640, 480)
+        send(mapOf("t" to "ui.scroll", "stream" to 99, "seq" to 1, "k" to 3, "action" to "forward"))
+        assertEquals("no_window", readUntil("ui.scroll")["code"])
+        send(mapOf("t" to "ui.scroll", "seq" to 2, "k" to 3, "action" to "forward"))
+        assertEquals("no_window", readUntil("ui.scroll")["code"])
+        // A phone whose tree cannot scroll by element answers failed.
+        closeFixture()
+        connect(uiTree = UiTreeSource { _, _ -> UiTree.Answer.Tree(emptyList()) })
+        openPhoneMirror(640, 480)
+        send(mapOf("t" to "ui.scroll", "stream" to 1, "seq" to 3, "k" to 3, "action" to "forward"))
+        assertEquals("failed", readUntil("ui.scroll")["code"])
+    }
+
+    @Test
+    fun testUiScrollSharesTheOneUiRequestRule() { // [MCP-118] [MCP-9]
+        val release = CountDownLatch(1)
+        val source = ScrollWith(UiScroll.Outcome.Done(moved = true, performed = true), release)
+        connect(uiTree = source)
+        openPhoneMirror(640, 480)
+        send(mapOf("t" to "ui.scroll", "stream" to 1, "seq" to 1, "k" to 3, "action" to "forward"))
+        assertTrue("the scroll is running", source.started.await(2, TimeUnit.SECONDS))
+        send(mapOf("t" to "ui.tree", "stream" to 1, "seq" to 2))
+        assertEquals("busy", readUntil("ui.tree")["code"])
+        send(mapOf("t" to "ui.scroll", "stream" to 1, "seq" to 3, "k" to 3, "action" to "forward"))
+        val second = readUntil("ui.scroll")
+        assertEquals(3L, (second["seq"] as Number).toLong())
+        assertEquals("busy", second["code"])
+        release.countDown()
+        assertEquals(1L, (readUntil("ui.scroll")["seq"] as Number).toLong())
+    }
 }
