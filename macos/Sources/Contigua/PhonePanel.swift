@@ -124,6 +124,9 @@ struct PhoneControlsState: Equatable {
         connection.isOnline && !(frontFresh && frontNone)
     }
 
+    /// Phone ▸ Paste from Phone (SHARE-21): one pull needs the live session.
+    var pasteFromPhoneEnabled: Bool { connection.isOnline }
+
     var continueReason: String? {
         guard connection.isOnline else { return PanelUnavailable.offline.sentence }
         return frontFresh && frontNone ? FrontAppRow.nothingToOpen : nil
@@ -308,6 +311,7 @@ struct PhoneControlsActions {
     /// The handoff row's page button: the browser's page in the Mac's default
     /// browser (PANEL-31).
     var openFrontPage: () -> Void = {}
+    var pasteFromPhone: () -> Void = {}
     var installApk: () -> Void = {}
     var turnOffScreen: () -> Void = {}
     var disconnectAgent: () -> Void = {}
@@ -332,6 +336,7 @@ struct PhoneControlsActions {
         }
         continueOnMac = { [weak controller] in controller?.continueOnMac() }
         openFrontPage = { [weak controller] in controller?.openFrontPage() }
+        pasteFromPhone = { [weak controller] in controller?.pasteFromPhone() }
         installApk = { [weak controller] in controller?.chooseApk() }
         turnOffScreen = { [weak controller] in controller?.windows.togglePhonePanelOff() }
         disconnectAgent = { [weak controller] in controller?.mcp.disconnectAgents() }

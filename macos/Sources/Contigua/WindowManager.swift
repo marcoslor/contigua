@@ -64,7 +64,7 @@ final class WindowManager {
     /// the package that displays the link. pkg, stream.
     var onAppWindowOpened: ((String, UInt32) -> Void)?
 
-    /// Open Page on Mac's browser (WIN-81): the page a browser window showed,
+    /// Open Page on Mac's browser (WIN-83): the page a browser window showed,
     /// already validated (`PageFrontURL`). The controller routes it through the
     /// share opener (SHARE-4: the Mac's default browser, or the share log in
     /// the e2e); a test replaces it so nothing launches.
@@ -79,13 +79,14 @@ final class WindowManager {
         return pageFrontSeq
     }
 
-    /// Phone ▸ Open Page on Mac ⌥⌘O: the key stream window's page (MENU-19).
+    /// Phone ▸ Open Page on Mac ⌥⌘O: the key stream window's page (MENU-20).
     /// The window's own rule decides; anything else key does nothing.
     func openKeyWindowPage() {
         (NSApp.keyWindow?.windowController as? StreamWindowController)?.openCurrentPageOnMac()
     }
 
-    /// Test hook (`--float-windows`): new stream windows float above other apps.
+    /// Test hook (`--float-windows`): new stream windows float above other apps
+    /// whatever their Keep on Top choice (WIN-81); full screen still clears it.
     var floatWindows = false
     /// Where the stream windows write their header state (e2e), if anywhere.
     var chromeStateFile: URL?
@@ -279,6 +280,7 @@ final class WindowManager {
         hasTrackpad = TrackpadPresence.anyTrackpad()
         styleStore = WindowStyleStore(defaults: defaults)
         densityStore = WindowDensityStore(defaults: defaults)
+        keepOnTopStore = KeepOnTopStore(defaults: defaults)
         StreamMenuState.shared.showTouches = ShowTouchesDefault.resolve(
             hasTrackpad: hasTrackpad, stored: defaults.object(forKey: Self.showTouchesKey) as? Bool)
         StreamMenuState.shared.settingsDensity = WindowDensity.value(in: defaults)
@@ -325,6 +327,15 @@ final class WindowManager {
 
     /// The per-package density overrides (WindowDensityStore), same scheme.
     let densityStore: WindowDensityStore
+
+    /// The per-package Keep on Top choices and the Phone Mirror's (WIN-81).
+    let keepOnTopStore: KeepOnTopStore
+
+    /// Window ▸ Keep on Top (⌥⌘T) for the key stream window; nothing with the
+    /// Deck, Settings or a sheet key (MENU-19).
+    func toggleKeyWindowKeepOnTop() {
+        keyStreamController?.toggleKeepOnTop()
+    }
 
     /// Fired when a density override is added, changed or cleared (Settings →
     /// General lists them).
@@ -855,7 +866,7 @@ final class WindowManager {
     /// Each app window's "+" from its app's New item (WIN-25, WIN-27): the
     /// window set, the app list, the cap, the link and an opening window all
     /// change it. The app list also says which app is a browser, so app, link
-    /// and handoff windows gain or lose the page capsule here (WIN-81). A
+    /// and handoff windows gain or lose the page capsule here (WIN-83). A
     /// window whose actions did not change keeps its bar.
     func refreshNewWindowActions() {
         for controller in allControllers() where !(controller is PhoneWindowController) {
@@ -1128,6 +1139,7 @@ final class WindowManager {
             frames.removeObject(forKey: key)
         }
         densityStore.clearAll()
+        keepOnTopStore.clearAll()
         StreamMenuState.shared.showTouches = false
         StreamMenuState.shared.handle(.reset)
         StreamMenuState.shared.settingsDensity = WindowDensity.value(in: frames)
@@ -1430,7 +1442,7 @@ final class WindowManager {
             (controller(for: stream) as? AppWindowController)?.taskId = taskId
         case .pageFront(let reply):
             // The seq is unique per Mac: the window whose request it answers
-            // takes it, every other one ignores it as stale (WIN-81).
+            // takes it, every other one ignores it as stale (WIN-83).
             if let stream = reply.stream, let window = controller(for: stream) {
                 window.pageFrontReplied(reply)
             } else {

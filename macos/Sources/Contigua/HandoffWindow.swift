@@ -4,6 +4,7 @@
 // phone", not for one app.
 
 import AppKit
+import ContiguaCore
 
 final class HandoffWindowController: StreamWindowController {
     /// The window's subject until the phone reports the top app ("Open Current App on Mac").
@@ -22,7 +23,7 @@ final class HandoffWindowController: StreamWindowController {
     }
 
     /// One-click Back beside Live Text (WIN-22), and Open Page on Mac once
-    /// the adopted app is a browser (WIN-81).
+    /// the adopted app is a browser (WIN-83).
     override func headerActions() -> [HeaderAction] {
         isBrowserWindow ? [backAction(), pageAction()] : [backAction()]
     }
@@ -36,6 +37,9 @@ final class HandoffWindowController: StreamWindowController {
     /// The handoff window shows one app once the phone names it; that app's
     /// remembered style applies.
     override var styleKey: String? { pkg.map { WindowStyleStore.key(forPackage: $0) } }
+
+    /// And that package's Keep on Top (WIN-81); nothing before it is known.
+    override var keepOnTopKey: String? { KeepOnTopStore.key(forPackage: pkg) }
 
     /// The bar names the adopted app once the phone reports one; before that
     /// it shows nothing — never the placeholder subject (WIN-68).
@@ -75,6 +79,7 @@ final class HandoffWindowController: StreamWindowController {
         manager.noteAdoptedPackage(pkg, stream: stream)
         reapplyStoredStyle()
         reapplyStoredDensity()
+        reapplyStoredKeepOnTop()
         refreshBarTitle()
         refreshHeaderActions()
     }
@@ -133,7 +138,7 @@ final class HandoffWindowController: StreamWindowController {
     }
 
     /// Esc over the note: it goes before it can become the phone's Back.
-    /// With no note up, the window's own Open Page on Mac notice (WIN-81).
+    /// With no note up, the window's own Open Page on Mac notice (WIN-83).
     override func handleOverlayEscape() -> Bool {
         guard isFreshNoticeVisible else { return super.handleOverlayEscape() }
         dismissFreshNotice()

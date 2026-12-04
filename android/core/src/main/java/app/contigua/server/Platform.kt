@@ -248,7 +248,7 @@ data class TopTask(val pkg: String, val label: String, val taskId: Int = 0, val 
 
 /**
  * What a `page.front` read found (docs/PROTOCOL.md "Current webpage",
- * SHARE-20). [Found.url] is the browser's own report and is checked again by
+ * SHARE-22). [Found.url] is the browser's own report and is checked again by
  * [PageUrl] before anything is sent; [Found.source] is a closed token for the
  * log (`assist`), never a package or a host.
  */
@@ -597,6 +597,21 @@ interface ClipboardPort {
      * earlier one, whose handle becomes stale.
      */
     fun listen(onChange: () -> Unit): ClipRegistration
+
+    /**
+     * Whether this process may read the clip now without the owner check
+     * clearing it (SHARE-19): false for a process with root privileges whose
+     * helper is not ready. A Paste from Phone answers `unavailable` then
+     * (SHARE-23) instead of a read.
+     */
+    val readable: Boolean get() = true
+
+    /**
+     * The system's "never leave this device" mark (SHARE-14) on the primary
+     * clip's description, read without the clip itself: the description has
+     * no owner check, so a sensitive clip is refused before its content is read.
+     */
+    fun primaryIsSensitive(): Boolean = false
 
     /**
      * Stops delivery for [registration], but only while it is the live one. A

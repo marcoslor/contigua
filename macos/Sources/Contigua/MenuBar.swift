@@ -150,21 +150,37 @@ struct MenuBarContent: View {
     }
 
     private var actions: PhoneControlsActions {
-        var actions = PhoneControlsActions(controller: controller) { DeckWindow.open() }
-        let close = onOpenWindow
+        Self.wrap(PhoneControlsActions(controller: controller) { DeckWindow.open() },
+                  onOpenWindow: onOpenWindow)
+    }
+
+    static func wrap(_ base: PhoneControlsActions, onOpenWindow close: (() -> Void)?) -> PhoneControlsActions {
+        var actions = base
         let openPhoneMirror = actions.openPhoneScreen
         let findApps = actions.findApps
         let continueOnMac = actions.continueOnMac
         let openFrontPage = actions.openFrontPage
         let installApk = actions.installApk
-        actions.openPhoneScreen = { openPhoneMirror(); close?() }
-        actions.findApps = { findApps(); close?() }
-        actions.continueOnMac = { continueOnMac(); close?() }
+        actions.openPhoneScreen = {
+            openPhoneMirror()
+            close?()
+        }
+        actions.findApps = {
+            findApps()
+            close?()
+        }
+        actions.continueOnMac = {
+            continueOnMac()
+            close?()
+        }
         actions.openFrontPage = {
             openFrontPage()
             close?()
         }
-        actions.installApk = { installApk(); close?() }
+        actions.installApk = {
+            installApk()
+            close?()
+        }
         return actions
     }
 }
@@ -387,7 +403,7 @@ struct AppCommands: Commands {
             .accessibilityHint(phone.continueHelp ?? "")
             .disabled(!phone.continueEnabled)
             // The page the key browser window shows, in the Mac's browser
-            // (MENU-19, WIN-81). Read on the pick, never when the menu opens;
+            // (MENU-20, WIN-83). Read on the pick, never when the menu opens;
             // MenuMarks writes the flag and sentence when it does. ⌥⌘O never
             // reaches the phone (WIN-15: every ⌥ chord stays on the Mac).
             Button {
@@ -399,6 +415,17 @@ struct AppCommands: Commands {
             .help(menu.openPage.help)
             .accessibilityHint(menu.openPage.enabled ? "" : menu.openPage.help)
             .disabled(!menu.openPage.enabled)
+            // One read of the phone's clipboard onto this Mac's (SHARE-21);
+            // the background sync switch stays as it is.
+            Button {
+                actions.pasteFromPhone()
+            } label: {
+                Label(PasteFromPhoneCopy.title, systemImage: "doc.on.clipboard")
+            }
+            .keyboardShortcut("v", modifiers: [.command, .option])
+            .help(PasteFromPhoneCopy.help)
+            .accessibilityHint(PasteFromPhoneCopy.help)
+            .disabled(!phone.pasteEnabled)
             Divider()
             // The phone holds its own panel's power off while the mirror keeps
             // rendering (docs/design/phone-mirror.md). The check follows the
@@ -477,6 +504,22 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut(KeyEquivalent("`"), modifiers: [.command])
             .disabled(!menu.nextWindowEnabled)
+            // Window ▸ Keep on Top ⌥⌘T (MENU-19, WIN-81): the key stream
+            // window floats above the Mac's other windows, remembered for its
+            // app or the Phone Mirror. Checked from the key stream window and
+            // disabled with the Deck, Settings or a sheet key; MenuMarks
+            // writes both when the menu opens. The pick toggles the window's
+            // own value, never this snapshot's. The help tag says what it
+            // cannot do: a full-screen Space covers it, and it pauses hidden.
+            Toggle(isOn: Binding(
+                get: { menu.keepOnTop },
+                set: { _ in controller.windows.toggleKeyWindowKeepOnTop() })) {
+                Label(KeepOnTopCopy.title, systemImage: "pin")
+            }
+            .keyboardShortcut("t", modifiers: [.command, .option])
+            .disabled(!menu.hasStream)
+            .help(KeepOnTopCopy.help)
+            .accessibilityHint(KeepOnTopCopy.help)
         }
         // Help has no help book and the app has no public issue tracker, so its
         // one item is Export Diagnostics… (MENU-1, SET-WIN-11), the app's only

@@ -192,7 +192,7 @@ class DeckViewModelTest {
     }
 
     /** Sets Shizuku's two process-global readings the way its provider would. */
-    /** [PHONE-28] "Share open webpage" is off on a fresh install and in the home's state. */
+    /** [PHONE-31] "Share open webpage" is off on a fresh install and in the home's state. */
     @Test
     fun `share open webpage is off by default`() {
         clearPageRead()
@@ -201,7 +201,7 @@ class DeckViewModelTest {
         assertFalse(vm.state.value.allowPageRead)
     }
 
-    /** [PHONE-28] a flip stores the pref at once and hands it to the shell off the main thread. */
+    /** [PHONE-31] a flip stores the pref at once and hands it to the shell off the main thread. */
     @Test
     fun `flipping share open webpage stores it and pushes it to the shell`() {
         clearPageRead()
@@ -223,7 +223,7 @@ class DeckViewModelTest {
         assertEquals(listOf(true, false), pushed)
     }
 
-    /** [PHONE-28] the Mac's flip (`onPageReadingChanged`) stores the value and moves the home switch. */
+    /** [PHONE-31] the Mac's flip (`onPageReadingChanged`) stores the value and moves the home switch. */
     @Test
     fun `the macs flip moves the home switch`() {
         clearPageRead()

@@ -117,7 +117,7 @@ class DeckService internal constructor(
     @Volatile private var server: Server? = null
     @Volatile private var power: AndroidPower? = null
 
-    /** SHARE-21's seams, built with the server: the task list and the assist read. */
+    /** SHARE-23's seams, built with the server: the task list and the assist read. */
     @Volatile private var taskMove: AndroidTaskMove? = null
     @Volatile private var pageProbe: AndroidPageProbe? = null
 
@@ -135,7 +135,7 @@ class DeckService internal constructor(
     @Volatile private var gates: GateSettings? = null
 
     /**
-     * SHARE-22: the "Share open webpage" switch, shared by every session. Off
+     * SHARE-24: the "Share open webpage" switch, shared by every session. Off
      * until the app pushes its stored value ([setPageReading]); a Mac's
      * `page.enable` changes it here and is relayed to the app.
      */
@@ -282,7 +282,7 @@ class DeckService internal constructor(
         val audio = AudioCapture(shell, ::log, uids::uidOf)
         val taskMove = AndroidTaskMove(shell, ::log)
         this.taskMove = taskMove
-        // SHARE-20/21: one assist reader per process; a phone without the call
+        // SHARE-24/23: one assist reader per process; a phone without the call
         // answers `not_available` rather than holding a probe that cannot read.
         val pageProbe = AndroidPageProbe(titles, ::log).takeIf { it.available }
         this.pageProbe = pageProbe
@@ -355,7 +355,7 @@ class DeckService internal constructor(
                 // One source per process, shared across sessions (F3).
                 uiTree = uiTreeSource.get(),
                 pageProbe = pageProbe,
-                // SHARE-22: the Display-0 switch, the Mac's flip relayed to the
+                // SHARE-24: the Display-0 switch, the Mac's flip relayed to the
                 // app, and the browser check before any assist read.
                 pageReading = pageReading,
                 onPageEnableFromMac = { on -> sendToApp { it.onPageReadingChanged(on) } },
@@ -524,7 +524,7 @@ class DeckService internal constructor(
         server?.shareText(text ?: "") ?: ShareStatus.NO_SESSION
 
     /**
-     * SHARE-21: the tile's send. The root shim never reaches here (its
+     * SHARE-23: the tile's send. The root shim never reaches here (its
      * [onTransact] refuses every serving call), so the app reads that refusal
      * as "no shell". Logs only the status code and the time ([PageShare]).
      */
@@ -562,7 +562,7 @@ class DeckService internal constructor(
     }
 
     /**
-     * SHARE-22, PHONE-28: the home's "Share open webpage" switch, pushed at
+     * SHARE-24, PHONE-31: the home's "Share open webpage" switch, pushed at
      * every bind and on every flip. A change reaches a live Mac as
      * `page.state`. The root shim never reaches here ([onTransact]).
      */
@@ -759,7 +759,7 @@ class DeckService internal constructor(
     }.getOrDefault(false)
 
     /**
-     * SHARE-21's gate, closed when unsure: a phone whose keyguard cannot be
+     * SHARE-23's gate, closed when unsure: a phone whose keyguard cannot be
      * read counts as locked, and so does a dark screen. It only reads; the
      * phone stays locked.
      */

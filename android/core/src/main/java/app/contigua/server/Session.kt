@@ -26,6 +26,7 @@ import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 import app.contigua.e2ee.KeyPin
@@ -159,19 +160,19 @@ class Session(
     private val uiTree: UiTreeSource? = null,
     /**
      * `page.front`: the webpage a window's task shows, from its assist content
-     * (docs/PROTOCOL.md "Current webpage", SHARE-20); null answers `not_available`.
+     * (docs/PROTOCOL.md "Current webpage", SHARE-22); null answers `not_available`.
      */
     private val pageProbe: PageProbe? = null,
     /**
-     * SHARE-22: the Display-0 webpage switch the shell shares across sessions
+     * SHARE-24: the Display-0 webpage switch the shell shares across sessions
      * (`page.enable` / `page.state`). A fresh one is off: nothing on the
      * phone's own screen is read until the app pushes its stored value.
      */
     private val pageReading: PageReadingSwitch = PageReadingSwitch(),
-    /** SHARE-22: the Mac flipped the switch; the app persists it and moves the Home switch. */
+    /** SHARE-24: the Mac flipped the switch; the app persists it and moves the Home switch. */
     private val onPageEnableFromMac: (Boolean) -> Unit = {},
     /**
-     * SHARE-22: whether a package is a browser (the app's `BrowserClassifier`).
+     * SHARE-24: whether a package is a browser (the app's `BrowserClassifier`).
      * Display 0 asks for assist content only from a browser; the default reads nothing.
      */
     private val isBrowserPackage: (String) -> Boolean = { false },
@@ -280,7 +281,7 @@ class Session(
     /** One `ui.*` request at a time per session (WIN-79 item 4, PROTOCOL "UI tree" item 6). */
     private val uiBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    /** One `page.front` read at a time per session, apart from `ui.*`'s (SHARE-20). */
+    /** One `page.front` read at a time per session, apart from `ui.*`'s (SHARE-22). */
     private val pageBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Each stream's negotiated codec, for the drop line's NAL scan. */
@@ -350,6 +351,8 @@ class Session(
         done = { id, ok -> sendJson(mapOf("t" to "clip.image.done", "id" to id, "ok" to ok)) },
     )
     private var clipImagePoll: Thread? = null
+    /** One Paste from Phone read at a time (SHARE-21); a second answers `unavailable`. */
+    private val clipPullBusy = AtomicBoolean(false)
 
     private var clientId = ""
     private var clientName = "Mac"
@@ -1599,7 +1602,7 @@ class Session(
         pathMachine.startLive(firstPathId)
         log("session ${sessionId.take(8)}: welcome (protocol ${app.contigua.proto.PathVersion.CURRENT})")
         runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
-        // SHARE-22: the phone's stored switch goes first, so a Mac that comes
+        // SHARE-24: the phone's stored switch goes first, so a Mac that comes
         // back after the person turned it off here can never turn it on again
         // by itself.
         performPageGate(pageReading.apply(PageGateEvent.Welcome))
@@ -1707,6 +1710,7 @@ class Session(
                 "clip.image.start" -> onClipImageStart(obj)
                 "clip.image.end" -> onClipImageEnd(obj)
                 "clip.image.abort" -> onClipImageAbort(obj)
+                "clip.pull" -> onClipPull(obj)
                 "audio.start" -> onAudioStart(obj)
                 "audio.stop" -> onAudioStop()
                 "notify.enable" -> onNotifyEnable(obj)
@@ -2020,7 +2024,7 @@ class Session(
     }
 
     /**
-     * `page.front` (docs/PROTOCOL.md "Current webpage", SHARE-20, SHARE-22): the
+     * `page.front` (docs/PROTOCOL.md "Current webpage", SHARE-22, SHARE-24): the
      * address of the page a streamed window shows, or — with no `stream`, or the
      * Phone Mirror's — the page in front on the phone's own screen while its
      * switch is on. [PageFrontGuard] decides whether to read; the read runs off
@@ -2100,7 +2104,7 @@ class Session(
     }
 
     /**
-     * SHARE-22: the page in front on the phone's own screen. The front task
+     * SHARE-24: the page in front on the phone's own screen. The front task
      * must be a browser before any assist read; the lock and screen are read
      * again (from memory) after the read, so a phone that locked or went dark
      * mid-read sends nothing. The optional `title` is the task's own
@@ -2177,7 +2181,7 @@ class Session(
     }
 
     /**
-     * `page.enable` (SHARE-22): the Mac's Settings ▸ Browser switch. The value
+     * `page.enable` (SHARE-24): the Mac's Settings ▸ Browser switch. The value
      * becomes the phone's, the app is told when it changed, and the answer is
      * always `page.state`.
      */
@@ -2193,7 +2197,7 @@ class Session(
         performPageGate(actions)
     }
 
-    /** The phone's switch changed in the app: the live Mac hears `page.state` (SHARE-22). */
+    /** The phone's switch changed in the app: the live Mac hears `page.state` (SHARE-24). */
     override fun pageReadingChanged(on: Boolean) {
         if (isReady) sendPageState(on)
     }
@@ -2228,7 +2232,7 @@ class Session(
         sendJson(reply)
     }
 
-    /** SHARE-20's only log line: ids, the code, a closed source token, the time and a length. */
+    /** SHARE-22's only log line: ids, the code, a closed source token, the time and a length. */
     private fun logPageFront(seq: Int?, stream: Int?, code: String?, source: String?, ms: Long, len: Int) {
         log(
             "page.front seq=${seq ?: -1} stream=${stream ?: -1} ok=${code == null} " +
@@ -3792,6 +3796,59 @@ class Session(
 
     private fun onClipImageAbort(obj: Map<String, Any?>) {
         ((obj["id"] as? Number)?.toInt())?.let(clipImageReceiver::abort)
+    }
+
+    /**
+     * Paste from Phone (SHARE-21, docs/PROTOCOL.md "Paste from Phone"): one read
+     * on the person's own command, answered once with `clip.pull.result`. It
+     * never asks or changes the gate, so a person who keeps the background sync
+     * off still pulls one item; the read runs off the reader thread (an image
+     * is up to 8 MiB through a content URI), one at a time. The log names the
+     * seq, the kind and a size: never the text, never the bytes (SHARE-12).
+     */
+    private fun onClipPull(obj: Map<String, Any?>) {
+        val request = ClipPullRequest.parse(obj) ?: run {
+            sendError("bad_request", "clip.pull needs a positive seq")
+            return
+        }
+        if (!clipPullBusy.compareAndSet(false, true)) {
+            log("clip pull ${request.seq}: unavailable (a pull is running)")
+            sendJson(mapOf("t" to "clip.pull.result", "seq" to request.seq, "kind" to ClipPullKinds.UNAVAILABLE))
+            return
+        }
+        Thread({
+            try {
+                answerClipPull(request)
+            } finally {
+                clipPullBusy.set(false)
+            }
+        }, "contigua-clippull").apply { isDaemon = true }.start()
+    }
+
+    private fun answerClipPull(request: ClipPullRequest) {
+        val answer = runCatching { clipPullRead(request, clipboard, clipImages) }
+            .getOrElse {
+                log("clip pull ${request.seq}: read failed: ${failureClasses(it)}")
+                ClipPullAnswer.Refused(ClipPullKinds.UNAVAILABLE)
+            }
+        when (answer) {
+            is ClipPullAnswer.Text -> {
+                log("clip pull ${request.seq}: text (${answer.text.toByteArray(Charsets.UTF_8).size} bytes)")
+                sendJson(mapOf("t" to "clip.pull.result", "seq" to request.seq, "kind" to ClipPullKinds.TEXT,
+                    "text" to answer.text))
+            }
+            is ClipPullAnswer.Image -> {
+                log("clip pull ${request.seq}: image (${answer.image.bytes.size} bytes)")
+                if (!clipImageSender.sendPulled(request.seq, answer.image)) {
+                    log("clip pull ${request.seq}: the image did not go out")
+                }
+            }
+            is ClipPullAnswer.Refused -> {
+                if (answer.kind == ClipPullKinds.SENSITIVE) sensitiveClipsSkipped++
+                log("clip pull ${request.seq}: ${answer.kind}")
+                sendJson(mapOf("t" to "clip.pull.result", "seq" to request.seq, "kind" to answer.kind))
+            }
+        }
     }
 
     /**

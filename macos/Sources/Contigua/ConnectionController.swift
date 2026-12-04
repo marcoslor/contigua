@@ -254,6 +254,9 @@ final class ConnectionController {
     @ObservationIgnored private var pendingDropRemote: URL?
     /// The phone's clipboard image assembly (docs/design/dragdrop.md).
     private let clipImageBuffer = ClipImageBuffer()
+    /// Paste from Phone's one pull at a time (SHARE-21), and who waits for its line.
+    @ObservationIgnored private var clipPull = ClipPullMachine()
+    @ObservationIgnored private var clipPullWaiters: [(String) -> Void] = []
     /// Shares from the phone (docs/design/sharein.md).
     @ObservationIgnored private lazy var shareActions: SystemShareActions = {
         SystemShareActions(log: options.shareLog.map { URL(fileURLWithPath: $0) }) { [weak self] text in
@@ -914,7 +917,7 @@ final class ConnectionController {
         // either side (share or phone); share responses route back to their
         // actions through it.
         notifyCenter.router.shareActions = shareActions
-        // Open Page on Mac (WIN-81) opens through the share opener (SHARE-4):
+        // Open Page on Mac (WIN-83) opens through the share opener (SHARE-4):
         // the Mac's default browser, or the share log in the e2e.
         windows.openPage = { [weak self] url in
             MainActor.assumeIsolated { self?.shareActions.open(url) }
@@ -3404,6 +3407,7 @@ final class ConnectionController {
                 dropFlow.sessionEnded()
                 dropSender.connectionLost()
                 windows.pasteSessionEnded()
+                clipPullEvent(.sessionEnded)
                 fsClient?.connectionLost()
                 filesBridgeClient?.connectionLost()
                 filesBridgeClient = nil
@@ -3423,6 +3427,7 @@ final class ConnectionController {
                 dropFlow.sessionEnded()
                 dropSender.connectionLost()
                 windows.pasteSessionEnded()
+                clipPullEvent(.sessionEnded)
                 fsClient?.connectionLost()
                 filesBridgeClient?.connectionLost()
                 filesBridgeClient = nil
@@ -3454,13 +3459,20 @@ final class ConnectionController {
         case .clipImageData(let id, let bytes):
             clipImageBuffer.data(id: id, bytes: bytes)
         case .clipImageEnd(let id, let size, let sha256):
-            if let (data, mime) = clipImageBuffer.end(id: id, size: size, sha256: sha256) {
+            if clipPullReceives(id) {
+                // Paste from Phone's image (SHARE-21): it lands whatever the
+                // sync switch says, through the pull, never the sync's receive.
+                let image = clipImageBuffer.end(id: id, size: size, sha256: sha256)
+                clipPullEvent(.imageEnded(id: id, image: image?.data, mime: image?.mime ?? ""))
+            } else if let (data, mime) = clipImageBuffer.end(id: id, size: size, sha256: sha256) {
                 Log.app.notice("clip.image: image from phone (\(data.count) bytes, \(mime, privacy: .public))")
                 clipboardSync?.receiveImage(data, mime: mime)
             }
         case .clipImageAbort(let id):
-            _ = id
             clipImageBuffer.discard()
+            if clipPullReceives(id) { clipPullEvent(.imageEnded(id: id, image: nil, mime: "")) }
+        case .clipPullResult(let seq, let reply):
+            clipPullEvent(.result(seq: seq, reply))
         case .clipImageDone(let id, let ok):
             // The phone wrote the clip (SHARE-16): the flow that owns the id
             // sends its one paste key, or shows why it did not.
@@ -3724,6 +3736,66 @@ final class ConnectionController {
     private func stopClipboardSync() {
         clipboardSync?.stop()
         clipboardSync = nil
+    }
+
+    // MARK: Paste from Phone (docs/specs/share-clipboard.md SHARE-21)
+
+    /// Phone ▸ Paste from Phone, ⌥⌘V and the shortcut: one `clip.pull` to the
+    /// phone in use, whatever "Share clipboard with your phone" says, which it
+    /// never changes. `done` gets the Deck's line when the pull ends; a request
+    /// while one runs is ignored and waits for that one's line.
+    func pasteFromPhone(done: ((String) -> Void)? = nil) {
+        if let done { clipPullWaiters.append(done) }
+        clipPullEvent(.request(online: link.isOnline && session != nil))
+    }
+
+    /// Whether the pull is assembling the image with this id.
+    private func clipPullReceives(_ id: UInt32) -> Bool {
+        if case .receiving(_, let pullId) = clipPull.state { return pullId == id }
+        return false
+    }
+
+    private func clipPullEvent(_ event: ClipPullMachine.Event) {
+        let fromState = clipPull.logState
+        let actions = clipPull.handle(event)
+        if clipPull.logState != fromState {
+            // States are seq and id numbers only: never the text, never the bytes (SHARE-12).
+            Log.app.info("clip pull: \(fromState, privacy: .public) -> \(self.clipPull.logState, privacy: .public)")
+        }
+        for action in actions { runClipPull(action) }
+    }
+
+    private func runClipPull(_ action: ClipPullMachine.Action) {
+        switch action {
+        case .send(let seq):
+            session?.clipPull(seq: seq)
+        case .armTimer(let token, let seconds):
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                self?.clipPullEvent(.timeout(token: token))
+            }
+        case .beginImage(let id, let mime, let size):
+            if !clipImageBuffer.begin(id: id, mime: mime, size: size) {
+                clipPullEvent(.imageEnded(id: id, image: nil, mime: mime))
+            }
+        case .discardImage:
+            clipImageBuffer.discard()
+        case .writeText(let text):
+            // Through the sync's echo record, so a sync that is on never sends it back.
+            if let sync = clipboardSync { sync.adopt(text) } else { SystemPasteboard().write(text: text) }
+        case .writeImage(let data, let mime):
+            if let sync = clipboardSync {
+                sync.adoptImage(data, mime: mime)
+            } else {
+                SystemPasteboard().writeImage(data: data, mime: mime)
+            }
+        case .show(let notice):
+            let line = notice.line(phoneName: shareName())
+            showTransient(line)
+            let waiters = clipPullWaiters
+            clipPullWaiters = []
+            for waiter in waiters { waiter(line) }
+        }
     }
 
     // MARK: Notification share (docs/design/notify.md)

@@ -1,6 +1,7 @@
 // A link stream: the phone picks the app (`link.open`) and the window follows.
 
 import AppKit
+import ContiguaCore
 
 /// A window opened for a link: the phone picks the app (`link.open`), and the
 /// title follows whichever app ends up on top of its display.
@@ -16,6 +17,9 @@ final class LinkWindowController: StreamWindowController {
 
     /// The link wears the style the package remembers, once it is known.
     override var styleKey: String? { pkg.map { WindowStyleStore.key(forPackage: $0) } }
+
+    /// And that package's Keep on Top (WIN-81); nothing before it is known.
+    override var keepOnTopKey: String? { KeepOnTopStore.key(forPackage: pkg) }
 
     /// The bar names the app once the phone has reported its package; before
     /// that it shows nothing — never the host or the URL (WIN-68).
@@ -35,7 +39,7 @@ final class LinkWindowController: StreamWindowController {
     }
 
     /// One-click Back beside Live Text (WIN-22), and Open Page on Mac once
-    /// the adopted app is a browser (WIN-81).
+    /// the adopted app is a browser (WIN-83).
     override func headerActions() -> [HeaderAction] {
         isBrowserWindow ? [backAction(), pageAction()] : [backAction()]
     }
@@ -72,6 +76,7 @@ final class LinkWindowController: StreamWindowController {
         manager.noteAdoptedPackage(pkg, stream: stream)
         reapplyStoredStyle()
         reapplyStoredDensity()
+        reapplyStoredKeepOnTop()
         refreshBarTitle()
         refreshHeaderActions()
     }

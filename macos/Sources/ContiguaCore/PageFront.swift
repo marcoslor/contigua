@@ -1,4 +1,4 @@
-// Open Page on Mac (docs/specs/app-windows.md WIN-81, menus.md MENU-19,
+// Open Page on Mac (docs/specs/app-windows.md WIN-83, menus.md MENU-20,
 // PROTOCOL.md "Current webpage"): a browser window's bar capsule and
 // Phone ▸ Open Page on Mac ⌥⌘O ask the phone for the page its window shows
 // (`page.front`) and open it in the Mac's default browser.

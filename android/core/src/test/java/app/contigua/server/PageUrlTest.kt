@@ -4,10 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** [SHARE-20] which webpage addresses the phone may send to the Mac (`PageUrl`). */
+/** [SHARE-22] which webpage addresses the phone may send to the Mac (`PageUrl`). */
 class PageUrlTest {
 
-    /** [SHARE-20] a web URL is kept whole: path, query and fragment. */
+    /** [SHARE-22] a web URL is kept whole: path, query and fragment. */
     @Test
     fun webUrlsAreSentAsTheyAre() {
         assertEquals("https://example.org/news?id=7#top", PageUrl.accept("https://example.org/news?id=7#top"))
@@ -17,7 +17,7 @@ class PageUrlTest {
         assertEquals("https://[2001:db8::1]/x", PageUrl.accept("https://[2001:db8::1]/x"))
     }
 
-    /** [SHARE-20] surrounding whitespace is trimmed; the scheme's case does not matter. */
+    /** [SHARE-22] surrounding whitespace is trimmed; the scheme's case does not matter. */
     @Test
     fun trimmedAndAnySchemeCase() {
         assertEquals("https://example.org/a", PageUrl.accept("  https://example.org/a \n"))
@@ -25,7 +25,7 @@ class PageUrlTest {
         assertEquals("Http://example.org/", PageUrl.accept("Http://example.org/"))
     }
 
-    /** [SHARE-20] only http and https leave the phone. */
+    /** [SHARE-22] only http and https leave the phone. */
     @Test
     fun everyOtherSchemeIsRefused() {
         for (raw in listOf(
@@ -43,7 +43,7 @@ class PageUrlTest {
         }
     }
 
-    /** [SHARE-20] http(s) needs `//` and a host. */
+    /** [SHARE-22] http(s) needs `//` and a host. */
     @Test
     fun aWebUrlNeedsAHost() {
         assertNull(PageUrl.accept("https:example.org"))
@@ -54,7 +54,7 @@ class PageUrlTest {
         assertNull(PageUrl.accept("https://[::1/x"))
     }
 
-    /** [SHARE-20] a loopback host, in every written form, is never sent. */
+    /** [SHARE-22] a loopback host, in every written form, is never sent. */
     @Test
     fun loopbackHostsAreRefused() {
         for (raw in listOf(
@@ -77,7 +77,7 @@ class PageUrlTest {
         }
     }
 
-    /** [SHARE-20] the person's own network is allowed: private LAN addresses and `.local` hosts. */
+    /** [SHARE-22] the person's own network is allowed: private LAN addresses and `.local` hosts. */
     @Test
     fun lanAndLocalHostsAreAllowed() {
         for (raw in listOf(
@@ -92,7 +92,7 @@ class PageUrlTest {
         }
     }
 
-    /** [SHARE-20] a reading that is not exact needs a path: no bare host, no search words. */
+    /** [SHARE-22] a reading that is not exact needs a path: no bare host, no search words. */
     @Test
     fun aNonExactReadingNeedsAPath() {
         assertEquals("https://example.org/news", PageUrl.accept("example.org/news", exact = false))
@@ -113,14 +113,14 @@ class PageUrlTest {
         assertNull(PageUrl.accept("example.123/x", exact = false))
     }
 
-    /** [SHARE-20] without a scheme an exact reading is not a URL. */
+    /** [SHARE-22] without a scheme an exact reading is not a URL. */
     @Test
     fun anExactReadingNeedsAScheme() {
         assertNull(PageUrl.accept("example.org/news"))
         assertNull(PageUrl.accept("example.org:8080/x"))
     }
 
-    /** [SHARE-20] at most 8 KiB after trimming. */
+    /** [SHARE-22] at most 8 KiB after trimming. */
     @Test
     fun theEightKibCap() {
         val head = "https://example.org/"
@@ -132,7 +132,7 @@ class PageUrlTest {
         assertNull(PageUrl.accept(wide))
     }
 
-    /** [SHARE-20] whitespace or control characters inside refuse the URL. */
+    /** [SHARE-22] whitespace or control characters inside refuse the URL. */
     @Test
     fun whitespaceAndControlCharactersAreRefused() {
         assertNull(PageUrl.accept(null))

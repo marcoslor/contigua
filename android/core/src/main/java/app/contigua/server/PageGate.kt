@@ -1,7 +1,7 @@
 package app.contigua.server
 
 /**
- * The Display-0 webpage switch (SHARE-22, PHONE-28): whether a `page.front`
+ * The Display-0 webpage switch (SHARE-24, PHONE-31): whether a `page.front`
  * may read the page in front on the phone's own screen. The phone owns the
  * persisted value (default off); the Mac mirrors it. One switch, two places
  * to flip it, so it is one machine.

@@ -26,13 +26,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // PHONE-29: a pause whose alarm has not landed yet ends on sight.
+        ConnectionsControl.checkDue(this)
         // Returning from the battery or permissions screen changes what the
         // app can honestly say: re-read it instead of keeping a stale line.
         if (::deck.isInitialized) deck.refresh()
         // PHONE-26: a phone that gave up advertising (or is between retries)
         // tries again the moment the person looks at it.
         DeckForegroundService.readvertise(this)
-        // SHARE-21: the Direct Share target follows the paired Macs.
+        // SHARE-23: the Direct Share target follows the paired Macs.
         ShareShortcuts.sync(this)
     }
 }

@@ -79,6 +79,20 @@ class UiStateTest {
     }
 
     @Test
+    fun `PHONE-29 a pause is connections off and carries its end`() {
+        val status = mapStatus(readyInput.copy(allowConnections = false, connectionsPausedUntil = 42L))
+        assertEquals(
+            DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.CONNECTIONS_OFF, pausedUntilMs = 42L),
+            status,
+        )
+        // A connected Mac cannot outrank it: a pause drops the session.
+        assertEquals(
+            AttentionKind.CONNECTIONS_OFF,
+            mapStatus(readyInput.copy(allowConnections = false, connectionsPausedUntil = 42L, connectedMac = "Studio Mac")).attention,
+        )
+    }
+
+    @Test
     fun `connections off outranks the background switch`() {
         val status = mapStatus(readyInput.copy(enabled = false, allowConnections = false))
         assertEquals(AttentionKind.CONNECTIONS_OFF, status.attention)
@@ -334,7 +348,7 @@ class UiStateTest {
         )
     }
 
-    /** [PHONE-28] "Share open webpage" starts off and never moves the status card. */
+    /** [PHONE-31] "Share open webpage" starts off and never moves the status card. */
     @Test
     fun `share open webpage defaults off and leaves the card alone`() {
         assertFalse(DeckUiState().allowPageRead)

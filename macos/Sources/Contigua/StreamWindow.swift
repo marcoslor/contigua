@@ -66,7 +66,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// Esc over one of this window's standing overlays, after the paste pill
     /// (SHARE-16). Returns true when the window took the key, so Esc does not
     /// become the phone's Back. The Open Page on Mac notice is every window's
-    /// (WIN-81); the handoff's "Opened fresh" notice comes first (SHARE-10).
+    /// (WIN-83); the handoff's "Opened fresh" notice comes first (SHARE-10).
     func handleOverlayEscape() -> Bool {
         guard isPageNoticeVisible else { return false }
         dismissPageNotice()
@@ -301,6 +301,10 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         // refresh here as well, or the file stays at its first-line values.
         startStateRefresh()
         startOpeningCover()
+        // Keep on Top: the choice remembered for this window's app (or the
+        // Phone Mirror's), and the e2e's float hook (WIN-81).
+        keepOnTopMachine = KeepOnTopMachine(forced: manager.floatWindows)
+        runKeepOnTop(.opened(keepOnTop: manager.keepOnTopStore.isOn(forKey: keepOnTopKey)))
         writeChromeState()
         let mapper = InputMapper(stream: stream)
         mapper.videoRectProvider = { [weak self] in self?.videoView.videoRect() ?? .zero }
@@ -466,6 +470,11 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// reports it). Written by every switch the window itself makes.
     var styleKey: String? { nil }
 
+    /// The defaults key this window's Keep on Top choice is remembered under
+    /// (WIN-81): the app's package, the Phone Mirror's own key, or nil while
+    /// the window does not know its app (nothing is remembered then).
+    var keepOnTopKey: String? { nil }
+
     /// The window kind's actions, at the bar's right end (the phone window's
     /// Back/Home/Recents, an app window's Back and "+"), also inside the
     /// immersive pill.
@@ -479,7 +488,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     /// The bar's actions follow what they depend on (an app window's "+"
     /// follows its app's New item, WIN-27; a browser window's page capsule
-    /// follows the app list and its request, WIN-81); the bar rebuilds only on
+    /// follows the app list and its request, WIN-83); the bar rebuilds only on
     /// a change, and the window's minimum follows a bar that grew or shrank.
     func refreshHeaderActions() {
         let actions = headerActions()
@@ -825,6 +834,51 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         guard let key = styleKey else { return }
         let stored = manager.styleStore.style(forKey: key)
         if stored != style { setStyle(stored) }
+    }
+
+    // MARK: Keep on Top (WIN-81)
+
+    /// The window's level: its choice, the float hook and full screen.
+    private(set) var keepOnTopMachine = KeepOnTopMachine()
+
+    /// Window ▸ Keep on Top's check for this window.
+    var keepOnTop: Bool { keepOnTopMachine.keepOnTop }
+
+    /// One transition; the level is written only when it changes, and the
+    /// log line carries closed tokens and the stream id (R-PRIV-1).
+    private func runKeepOnTop(_ event: KeepOnTopMachine.Event) {
+        let before = keepOnTopMachine.name
+        for action in keepOnTopMachine.handle(event) {
+            switch action {
+            case .applyLevel(let level):
+                window?.level = level == .floating ? .floating : .normal
+            }
+        }
+        guard keepOnTopMachine.name != before else { return }
+        Log.video.notice("stream \(self.stream, privacy: .public) level: \(before, privacy: .public) --\(KeepOnTopMachine.name(of: event), privacy: .public)--> \(self.keepOnTopMachine.name, privacy: .public)")  // log-ok: a stream id and closed machine tokens
+    }
+
+    /// Window ▸ Keep on Top (⌥⌘T): this window floats above the Mac's other
+    /// windows, or stops; the choice is remembered for its app (or the Phone
+    /// Mirror) for the next open. Other open windows of the app keep theirs.
+    func setKeepOnTop(_ on: Bool) {
+        guard on != keepOnTop else { return }
+        runKeepOnTop(.setKeepOnTop(on))
+        manager.keepOnTopStore.set(on, forKey: keepOnTopKey)
+        refreshMenuState()
+    }
+
+    func toggleKeepOnTop() { setKeepOnTop(!keepOnTop) }
+
+    /// A link or handoff window learned the app it shows: that package's
+    /// stored Keep on Top applies (a no-op when it agrees). Nothing is
+    /// written: the choice made before is the window's own.
+    func reapplyStoredKeepOnTop() {
+        guard let key = keepOnTopKey else { return }
+        let stored = manager.keepOnTopStore.isOn(forKey: key)
+        guard stored != keepOnTop else { return }
+        runKeepOnTop(.setKeepOnTop(stored))
+        refreshMenuState()
     }
 
     // MARK: Dwell (the Immersive pill's driver)
@@ -1178,7 +1232,6 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                 window.setFrameTopLeftPoint(manager.nextCascadeOrigin(for: window))
             }
         }
-        if manager.floatWindows { window?.level = .floating }
         window?.makeKeyAndOrderFront(nil)
         if let forced = ProcessInfo.processInfo.environment["PD_APPEARANCE"], let window {
             // Debug-only (bisect/screenshot runs): force the window's look.
@@ -1631,7 +1684,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                          phoneWindow: self is PhoneWindowController,
                          panelOff: (self as? PhoneWindowController)?.panelOffShown ?? false,
                          densityPackage: densityPackage, densityOverride: densityOverride,
-                         browser: isBrowserWindow)
+                         browser: isBrowserWindow, keepOnTop: keepOnTop)
     }
 
     /// Publishes this window's values after one of them moved. The machine
@@ -1728,6 +1781,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// Live Text both call it.
     func updateFrozen() {
         chrome.setFrozen(frozen)
+        // A frozen picture takes no input: marked text goes unsent (WIN-82).
+        if frozen { videoView.cancelComposition(isLinkDown ? .offline : .frozen) }
         if window?.isKeyWindow ?? false {
             refreshMenuState()
         }
@@ -1925,6 +1980,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// only chrome in full screen (WIN-14).
     func windowWillEnterFullScreen(_ notification: Notification) {
         agentShapeEvent(.fullScreen)
+        // A full-screen Space carries no floating window (WIN-81).
+        runKeepOnTop(.willEnterFullScreen)
         if let window, !window.styleMask.contains(.fullScreen) {
             windowedFrame = window.frame
         }
@@ -1953,12 +2010,15 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         }
         windowedFrame = nil
         chromeLayoutChanged()
+        // Back in a normal Space: the window's own Keep on Top (WIN-81).
+        runKeepOnTop(.didExitFullScreen)
     }
 
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
         windowedFrame = nil
         chrome.fullScreenOverride = false
         applyChromeConfig(fullScreen: false)
+        runKeepOnTop(.didFailToEnterFullScreen)
         chromeLayoutChanged()
     }
 
@@ -2116,7 +2176,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         chrome.setOffline(down)
         if down {
             // A request out to a phone that is away is answered by nobody: it
-            // ends without a notice (WIN-81).
+            // ends without a notice (WIN-83).
             stepPage(.disconnected)
             liveText.exit(.disconnect)
             applyPicture(.linkDown, at: time)
@@ -2461,7 +2521,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         applyStoredDensity()
     }
 
-    // MARK: Open Page on Mac (WIN-81, MENU-19)
+    // MARK: Open Page on Mac (WIN-83, MENU-20)
 
     /// The package whose app-list entry says whether this window shows a
     /// browser: an app window's own, an adopted link or handoff window's once

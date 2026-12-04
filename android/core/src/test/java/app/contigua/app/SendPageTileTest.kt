@@ -5,10 +5,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** [SHARE-21] [PHONE-27] the "Send Page to Mac" Quick Settings tile's rules. */
+/** [SHARE-23] [PHONE-30] the "Send Page to Mac" Quick Settings tile's rules. */
 class SendPageTileTest {
 
-    /** [SHARE-21] [PHONE-27] a locked phone shows the tile unavailable and a tap sends nothing. */
+    /** [SHARE-23] [PHONE-30] a locked phone shows the tile unavailable and a tap sends nothing. */
     @Test
     fun aLockedPhoneRefusesAndStaysLocked() {
         assertEquals(SendPageTile.Look.UNAVAILABLE, SendPageTile.look(locked = true))
@@ -17,14 +17,14 @@ class SendPageTileTest {
         assertNull(SendPageTile.message(PageShareStatus.LOCKED))
     }
 
-    /** [PHONE-27] unlocked, the tile is ready and a tap sends. */
+    /** [PHONE-30] unlocked, the tile is ready and a tap sends. */
     @Test
     fun anUnlockedPhoneSends() {
         assertEquals(SendPageTile.Look.INACTIVE, SendPageTile.look(locked = false))
         assertEquals(SendPageTile.Tap.SEND, SendPageTile.onTap(locked = false))
     }
 
-    /** [SHARE-21] [PHONE-27] every status has its one toast. */
+    /** [SHARE-23] [PHONE-30] every status has its one toast. */
     @Test
     fun everyStatusHasItsToast() {
         assertEquals("Sent to your Mac", SendPageTile.message(PageShareStatus.OK))
@@ -34,7 +34,7 @@ class SendPageTileTest {
         assertEquals("Couldn't send to your Mac", SendPageTile.message(99))
     }
 
-    /** [SHARE-21] [PHONE-27] no shell bound names this phone's own fix, as SHARE-15 does. */
+    /** [SHARE-23] [PHONE-30] no shell bound names this phone's own fix, as SHARE-15 does. */
     @Test
     fun noShellSaysShizukuIsNeeded() {
         assertEquals("Start Shizuku to send to your Mac.", SendPageTile.message(PageShareStatus.NO_SHELL))

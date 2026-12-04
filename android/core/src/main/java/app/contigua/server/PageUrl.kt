@@ -1,7 +1,7 @@
 package app.contigua.server
 
 /**
- * Which webpage address the phone may send to the Mac (SHARE-20,
+ * Which webpage address the phone may send to the Mac (SHARE-22,
  * docs/PROTOCOL.md "Current webpage"). Pure, so every rule is a JVM test.
  *
  * The browser's own report is trusted for what page it shows, not for what is

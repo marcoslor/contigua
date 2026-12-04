@@ -131,7 +131,7 @@ enum SessionEvent {
     /// (docs/PROTOCOL.md "Foreground app"). `seq` echoes the request; `pkg` is
     /// nil when nothing continuable was in front.
     case frontApp(seq: Int, pkg: String?)
-    /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-81): the page a
+    /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-83): the page a
     /// browser window shows, or why the phone could not read it. `seq` echoes
     /// the request; the URL is never logged.
     case pageFront(PageFrontReply)
@@ -177,6 +177,8 @@ enum SessionEvent {
     case clipImageAbort(id: UInt32)
     /// The phone wrote a clipboard image (SHARE-16's paste flow).
     case clipImageDone(id: UInt32, ok: Bool)
+    /// The one answer to Paste from Phone's `clip.pull` (SHARE-21).
+    case clipPullResult(seq: Int, reply: ClipPullMachine.Reply)
     /// Share phone → Mac (docs/design/sharein.md).
     case shareText(String)
     case shareFileBegin(id: UInt32, name: String, mime: String)
@@ -1861,6 +1863,12 @@ final class Session {
             }
         case "clip.image.abort":
             if let id = message.int("id") { emit(.clipImageAbort(id: UInt32(truncatingIfNeeded: id))) }
+        case "clip.pull.result":
+            if let seq = message.int("seq") {
+                emit(.clipPullResult(seq: seq, reply: .parse(kind: message.string("kind"), text: message.string("text"),
+                                                              id: message.int("id"), mime: message.string("mime"),
+                                                              size: message.int("size"))))
+            }
         case "clip.image.done":
             if let id = message.int("id") {
                 emit(.clipImageDone(id: UInt32(truncatingIfNeeded: id),
@@ -2315,7 +2323,7 @@ final class Session {
     func requestFront(seq: Int) {
         sendJSON(["t": "task.front", "seq": seq])
     }
-    /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-81): one read of the
+    /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-83): one read of the
     /// page the stream's browser window shows; the reply echoes `seq`.
     func requestFrontPage(stream: UInt32, seq: Int) {
         sendJSON(Self.pageFrontRequest(stream: stream, seq: seq))
@@ -2496,6 +2504,8 @@ final class Session {
     }
     func clipImageEnd(id: UInt32, size: Int, sha256: String) { sendJSON(["t": "clip.image.end", "id": Int(id), "size": size, "sha256": sha256]) }
     func clipImageAbort(id: UInt32) { sendJSON(["t": "clip.image.abort", "id": Int(id)]) }
+    /// Paste from Phone (SHARE-21): one read of the phone's clipboard, text or image.
+    func clipPull(seq: Int) { sendJSON(["t": "clip.pull", "seq": seq, "text": true, "image": true]) }
     func sendClipData(id: UInt32, bytes: [UInt8], sent: @escaping @Sendable (Bool) -> Void) { sendData(.clipData, id: id, bytes: bytes, sent: sent) }
 
     // MARK: Phone files (read-only, docs/design/files.md)

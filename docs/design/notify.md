@@ -133,13 +133,14 @@ banner. The Mac itself refuses to send a dismiss for a notification the wire mar
 
 macOS puts action titles in the category, not the notification, so a category is keyed by
 the notification's shape: its button titles, whether it has a reply action, and whether a
-code was found. The id is `pd.n.<16 hex>` of an FNV-1a hash over `[titles…, reply?, code?]`
+code was found. The id is `pd.n.<16 hex>` of an FNV-1a hash over `[titles…, reply?, code?, link?]`
 (never over the notification's text). The registered phone categories live in a bounded LRU
 of 64; when a new shape arrives the oldest is dropped and the whole set is re-registered
 with `setNotificationCategories` together with the share category. Each category carries
 `UNNotificationAction`s for the phone's buttons (ids `pd.a.<i>`, title from the phone), a
 `UNTextInputNotificationAction` for a reply action (id `pd.r.<i>`, the phone's title,
-placeholder "Message"), and `Copy code` (`pd.copy`) when a code was found. Button titles are
+placeholder "Message"), `Copy code` (`pd.copy`) when a code was found, and last `Open link`
+(`pd.link`) when NOTIFY-24 leaves room for it. Button titles are
 part of the hash but are never logged. `.customDismissAction` is set so a banner clear is
 reported.
 
@@ -153,6 +154,16 @@ part of a longer number, a date/time, an amount or a phone number. Unit-tested w
 samples. `Copy code` copies on click only, marks the pasteboard item
 `org.nspasteboard.ConcealedType` + `org.nspasteboard.TransientType`, and clears it after
 90 s if the pasteboard still holds it (changeCount check).
+
+### Open link
+
+`NotifyLink.find(title:text:)` is a pure scan on the Mac (NOTIFY-24): the title and the text
+must hold exactly one distinct word starting `http://` or `https://` (the words Send to Mac
+counts, `ShareInPolicy.webLinkCandidates`), and it must pass `ShareInPolicy.webURL`. No other
+scheme is ever a candidate. `NotifyBannerExtras.plan` then adds `Open link` only while the
+phone's actions plus Copy code are fewer than three; Copy code is never displaced. A click
+opens the link with `NSWorkspace.open` on the Mac only: nothing goes to the phone or the
+pasteboard, and the record line is `notify openlink id=…`.
 
 ### Per-app mute
 

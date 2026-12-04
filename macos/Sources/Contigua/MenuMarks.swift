@@ -64,8 +64,9 @@ enum MenuMarks {
 
     /// The menus whose items carry a mark or a title that follows the window.
     /// Window's own items are AppKit's (the next-window flag is written below,
-    /// and full screen is the system's: MENU-4, MENU-7).
-    static let menus = ["View", "Navigate"]
+    /// and full screen is the system's: MENU-4, MENU-7); its one marked item
+    /// of ours is Keep on Top (MENU-19).
+    static let menus = ["View", "Navigate", "Window"]
 
     /// The Density item that names the Settings default: its own title carries
     /// the percentage, so a rule addresses it by this marker and the applier
@@ -159,6 +160,12 @@ enum MenuMarks {
                 // a cover) and a down link disable them.
                 edits.append(.enable([item.title],
                                      state.hasStream && !state.frozen && !state.phoneOffline))
+            case ("Window", KeepOnTopCopy.title):
+                // The key stream window's own choice; with the Deck, Settings
+                // or a sheet key (or none) it is off and disabled, whatever a
+                // window behind it chose (MENU-19, WIN-81).
+                edits.append(.mark([item.title], state.hasStream && state.keepOnTop))
+                edits.append(.enable([item.title], state.hasStream))
             default:
                 break
             }
@@ -311,13 +318,17 @@ extension MenuMarks {
         for item in items where !item.isSeparator && item.title == "Phone Mirror" {
             edits.append(.enable([item.title], PhonePanelItem.phoneScreen.isEnabled(in: phone)))
         }
+        // Paste from Phone needs the live session too (SHARE-21, MENU-5).
+        for item in items where !item.isSeparator && item.title == PasteFromPhoneCopy.title {
+            edits.append(.enable([item.title], phone.pasteFromPhoneEnabled))
+        }
         if items.contains(where: { !$0.isSeparator && $0.title == "Turn Off Phone Screen" }) {
             edits.append(.enable(["Turn Off Phone Screen"],
                                  stream.phoneWindow && !stream.phoneOffline))
             edits.append(.mark(["Turn Off Phone Screen"], phone.panelOff))
         }
         // Open Page on Mac follows the key window: a live browser window with
-        // the phone online (MENU-19, WIN-81).
+        // the phone online (MENU-20, WIN-83).
         if items.contains(where: { !$0.isSeparator && $0.title == MenuModel.openPageTitle }) {
             let item = stream.openPage
             edits.append(.enable([MenuModel.openPageTitle], item.enabled))

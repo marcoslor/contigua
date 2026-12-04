@@ -30,6 +30,8 @@ struct MenuSnapshot: Equatable {
         var continueEnabled = false
         var continueTitle = FrontAppRow.fallbackTitle
         var continueHelp: String?
+        /// Paste from Phone ⌥⌘V (SHARE-21): enabled while the phone is online.
+        var pasteEnabled = false
         var dndEnabled = false
         var dndOn = false
         var ringEnabled = false
@@ -47,6 +49,7 @@ struct MenuSnapshot: Equatable {
             continueEnabled = state.continueEnabled
             continueTitle = state.continueTitle
             continueHelp = state.continueReason
+            pasteEnabled = state.pasteFromPhoneEnabled
             dndEnabled = PhonePanelItem.dnd.isEnabled(in: state)
             dndOn = state.dnd?.isOn ?? false
             ringEnabled = PhonePanelItem.ring.isEnabled(in: state)
@@ -65,7 +68,7 @@ struct MenuSnapshot: Equatable {
     var phoneWindow = false
     var phoneOffline = false
     var panelOff = false
-    /// Phone ▸ Open Page on Mac ⌥⌘O for the key window (MENU-19).
+    /// Phone ▸ Open Page on Mac ⌥⌘O for the key window (MENU-20).
     var openPage = MenuModel.openPage(hasStream: false, browser: false, frozen: false, offline: false)
     var revealDelay: RevealDelay = .short
     var densityPackage: String?
@@ -77,6 +80,8 @@ struct MenuSnapshot: Equatable {
     /// Window ▸ Next Window ⌘`: enabled only while the key app has two or more
     /// windows open (WIN-29, WIN-30).
     var nextWindowEnabled = false
+    /// Window ▸ Keep on Top: the key stream window's choice (WIN-81, MENU-19).
+    var keepOnTop = false
     var phone = Phone()
 
     init() {}
@@ -98,6 +103,7 @@ struct MenuSnapshot: Equatable {
         densityPackage = stream.densityPackage
         densityOverride = stream.densityOverride
         settingsDensity = stream.settingsDensity
+        keepOnTop = stream.keepOnTop
         self.phone = phone
     }
 }

@@ -4,8 +4,8 @@ import android.content.Context
 import app.contigua.IDeckService
 
 /**
- * The app process's half of the "Share open webpage" switch (SHARE-22,
- * PHONE-28). The phone owns the stored value (off by default); the shell holds
+ * The app process's half of the "Share open webpage" switch (SHARE-24,
+ * PHONE-31). The phone owns the stored value (off by default); the shell holds
  * a copy it is pushed at every bind and on every flip, and the Mac's flip
  * comes back through the callback.
  */

@@ -201,6 +201,16 @@ final class VideoLayerView: NSView {
     private(set) var liveText: LiveTextSession!
 
 
+    /// Input-method composition (VideoLayerView+TextInput.swift, WIN-82): the
+    /// machine, the key downs the input method took, the key
+    /// `interpretKeyEvents` is reading, and the pre-edit strip with its text
+    /// (nil while hidden; the tests' evidence the strip is up). Never logged.
+    var composition = InputComposition()
+    var keyLedger = InputKeyLedger()
+    var inputMethodKey: NSEvent?
+    let preeditStrip = GlassPillView(text: "", showsProgress: false)
+    var preeditText: String?
+
     /// Edge-swipe back gesture (two fingers from the left strip).
     private var edgeSwipe = EdgeSwipeClassifier()
     private var edgeSwipeTracking = false
@@ -231,6 +241,7 @@ final class VideoLayerView: NSView {
     /// `NSApp.windows`, so the layer tree and the decoded frame are dropped
     /// here rather than when the window object finally goes (WIN-33).
     func releasePicture() {
+        cancelComposition(.closed)
         runPresenter(.close)
         runChain(.reset)
         display?.flushAndRemoveImage()
@@ -354,10 +365,15 @@ final class VideoLayerView: NSView {
         updateGravity()
         edgeHint.position = CGPoint(x: edgeHint.position.x, y: bounds.midY)
         liveText.layout(in: videoRect())
+        placePreeditStrip()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        let oldSize = frame.size
         super.setFrameSize(newSize)
+        // A new size moves the picture under the candidate window: the marked
+        // text goes (WIN-82).
+        if newSize != oldSize { cancelComposition(.resize) }
         placeDisplayLayer()
         updateGravity()
         liveText.layout(in: videoRect())
@@ -373,6 +389,7 @@ final class VideoLayerView: NSView {
     /// The first drag event and the app's own zoom both begin here; a second
     /// begin is the same phase.
     func liveResizeBegan() {
+        cancelComposition(.resize)
         applyResizeLayout(.dragBegan)
         noteResizeRequested()
     }
@@ -1298,7 +1315,9 @@ final class VideoLayerView: NSView {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         // A press on the picture is a touch on the phone: the keyboard belongs
-        // to the phone again, not to the bar (MIRROR-13).
+        // to the phone again, not to the bar (MIRROR-13). It may move the
+        // phone's caret, so marked text goes unsent (WIN-82).
+        cancelComposition(.pointer)
         onPointerDown?()
         inputMapper?.mouseDown(event)
     }
@@ -1313,12 +1332,10 @@ final class VideoLayerView: NSView {
     // fired on the down must not repeat and none of it may become a touch.
     override func otherMouseDragged(with event: NSEvent) {}
     override func otherMouseUp(with event: NSEvent) {}
-    override func keyDown(with event: NSEvent) {
-        // The mode's own keys (Esc, ⌘C) are read by a local monitor while it
-        // is on; the mapper's gate drops everything else.
-        inputMapper?.keyDown(event)
-    }
-    override func keyUp(with event: NSEvent) { inputMapper?.keyUp(event) }
+    // Keys go through the input method or the direct path
+    // (VideoLayerView+TextInput.swift, WIN-82).
+    override func keyDown(with event: NSEvent) { routeKeyDown(event) }
+    override func keyUp(with event: NSEvent) { routeKeyUp(event) }
 
     // Mouse utilities deliver a side Back button as a swipe event rather than
     // otherMouseDown (deltaX = +1 back, −1 forward stays inert).
@@ -1359,8 +1376,10 @@ final class VideoLayerView: NSView {
         inputMapper?.trackpadFingers(fingers, surface: surface, cursor: cursor)
     }
 
-    /// The window lost focus: a gesture in flight must not outlive it.
+    /// The window lost focus: a gesture in flight and marked text (WIN-82)
+    /// must not outlive it.
     func windowResignedKey() {
+        cancelComposition(.focusLost)
         inputMapper?.hoverExit()
         inputMapper?.cancelTrackpadGestures()
     }

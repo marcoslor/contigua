@@ -1,6 +1,6 @@
 package app.contigua.server
 
-/** `shareFrontPage()`'s closed result codes (IDeckService, SHARE-21). */
+/** `shareFrontPage()`'s closed result codes (IDeckService, SHARE-23). */
 object PageShareStatus {
     const val OK = 0
     const val NO_SESSION = 1
@@ -13,7 +13,7 @@ object PageShareStatus {
 }
 
 /**
- * The Quick Settings tile's send (SHARE-21): the webpage in front on the
+ * The Quick Settings tile's send (SHARE-23): the webpage in front on the
  * phone's own screen goes to the Mac as `share.text`, as if the person had
  * shared it. Pure over its seams, so every outcome is a JVM test.
  *

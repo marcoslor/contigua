@@ -1,4 +1,4 @@
-// Open Page on Mac (docs/specs/app-windows.md WIN-81, menus.md MENU-19): a
+// Open Page on Mac (docs/specs/app-windows.md WIN-83, menus.md MENU-20): a
 // browser's window carries the page capsule after Back, a click sends one
 // `page.front`, the reply opens the page through the injected opener or says
 // why not in a glass pill, and Phone ▸ Open Page on Mac ⌥⌘O follows the key
@@ -103,13 +103,13 @@ final class BrowserPageActionTests: XCTestCase {
         return condition()
     }
 
-    // MARK: The bar (WIN-81)
+    // MARK: The bar (WIN-83)
 
     func testABrowserWindowsBarIsBackPageLiveTextPlus_WIN81() throws {
         let app = openBrowser()
         XCTAssertTrue(app.isBrowserWindow)
         XCTAssertEqual(app.chrome.actionsForTesting.map(\.kind), [.back, .openPage, .newWindow],
-                       "[WIN-81] Back · Page · Live Text · +")
+                       "[WIN-83] Back · Page · Live Text · +")
         let page = app.chrome.actionsForTesting[1]
         XCTAssertEqual(page.symbol, "globe")
         XCTAssertEqual(page.help, "Open Page on Mac (⌥⌘O)")
@@ -117,8 +117,8 @@ final class BrowserPageActionTests: XCTestCase {
         app.window?.orderFront(nil)
         app.chrome.layoutChrome()
         let button = try XCTUnwrap(app.chrome.headerButton(for: .openPage))
-        XCTAssertEqual(button.toolTip, "Open Page on Mac (⌥⌘O)", "[WIN-81] the help tag names the shortcut")
-        XCTAssertEqual(button.accessibilityLabel(), "Open Page on Mac", "[WIN-81] VoiceOver names the action")
+        XCTAssertEqual(button.toolTip, "Open Page on Mac (⌥⌘O)", "[WIN-83] the help tag names the shortcut")
+        XCTAssertEqual(button.accessibilityLabel(), "Open Page on Mac", "[WIN-83] VoiceOver names the action")
         XCTAssertEqual(button.accessibilityRole(), .button)
         XCTAssertTrue(button.isEnabled)
     }
@@ -127,12 +127,12 @@ final class BrowserPageActionTests: XCTestCase {
         let chrome = fixture.open(MultiWindowFixture.chrome)
         XCTAssertFalse(chrome.isBrowserWindow)
         XCTAssertEqual(chrome.chrome.actionsForTesting.map(\.kind), [.back, .newWindow],
-                       "[WIN-81] a non-browser window is unchanged")
+                       "[WIN-83] a non-browser window is unchanged")
         let settings = fixture.open(MultiWindowFixture.settings)
         XCTAssertEqual(settings.chrome.actionsForTesting.map(\.kind), [.back, .newWindow])
         let phone = fixture.manager.openPhoneWindow()
         XCTAssertEqual(phone.chrome.actionsForTesting.map(\.kind), [.back, .home, .recents, .custom],
-                       "[WIN-81] never on the Phone Mirror")
+                       "[WIN-83] never on the Phone Mirror")
     }
 
     /// In Framed and Compact the capsule sits between Back and Live Text, a
@@ -153,8 +153,8 @@ final class BrowserPageActionTests: XCTestCase {
             let page = pageButton.convert(pageButton.bounds, to: host)
             let live = app.chrome.liveTextButton.frame
             let plus = plusButton.convert(plusButton.bounds, to: host)
-            XCTAssertLessThan(back.maxX, page.minX, "[WIN-81] \(style): Page after Back")
-            XCTAssertLessThan(page.maxX, live.minX, "[WIN-81] \(style): Page before Live Text")
+            XCTAssertLessThan(back.maxX, page.minX, "[WIN-83] \(style): Page after Back")
+            XCTAssertLessThan(page.maxX, live.minX, "[WIN-83] \(style): Page before Live Text")
             XCTAssertLessThan(live.maxX, plus.minX, "\(style): the \"+\" after Live Text")
             XCTAssertEqual(page.minX - back.maxX, HeaderBar.capsuleGap, accuracy: 0.5, "\(style)")
             XCTAssertEqual(live.minX - page.maxX, HeaderBar.capsuleGap, accuracy: 0.5, "\(style)")
@@ -173,10 +173,10 @@ final class BrowserPageActionTests: XCTestCase {
         fixture.manager.appsByPkg[info.pkg] = info
         fixture.manager.applyLabels()
         XCTAssertEqual(app.chrome.actionsForTesting.map(\.kind), [.back, .openPage, .newWindow],
-                       "[WIN-81] the list says browser: the capsule appears")
+                       "[WIN-83] the list says browser: the capsule appears")
         let floor = app.style.windowSize(stream: NSSize(width: 320, height: 240))
         XCTAssertEqual(window.minSize, HeaderBar.minimumWindowSize(floor: floor, actions: app.headerActions()),
-                       "[WIN-81] the minimum follows the longer bar")
+                       "[WIN-83] the minimum follows the longer bar")
         XCTAssertGreaterThanOrEqual(window.minSize.width, before)
         XCTAssertGreaterThan(HeaderBar.minimumWidth(for: app.headerActions()),
                              HeaderBar.minimumWidth(for: [app.backAction()]))
@@ -188,23 +188,23 @@ final class BrowserPageActionTests: XCTestCase {
         XCTAssertEqual(link.chrome.actionsForTesting.map(\.kind), [.back])
         link.adopt(pkg: Self.browser.pkg)
         XCTAssertEqual(link.chrome.actionsForTesting.map(\.kind), [.back, .openPage],
-                       "[WIN-81] an adopted browser: Back · Page · Live Text")
+                       "[WIN-83] an adopted browser: Back · Page · Live Text")
         let handoff = fixture.manager.openHandoffWindow()
         handoff.adopt(pkg: MultiWindowFixture.settings.pkg)
         XCTAssertEqual(handoff.chrome.actionsForTesting.map(\.kind), [.back],
-                       "[WIN-81] an adopted non-browser keeps Back alone")
+                       "[WIN-83] an adopted non-browser keeps Back alone")
     }
 
-    // MARK: Dimmed (WIN-81)
+    // MARK: Dimmed (WIN-83)
 
     func testUnderTheCoverTheCapsuleIsDimmedAndSendsNothing_WIN81() throws {
         let app = openBrowser(firstFrame: false)
         XCTAssertTrue(app.frozen)
         let button = try XCTUnwrap(app.chrome.headerButton(for: .openPage))
-        XCTAssertFalse(button.isEnabled, "[WIN-81] a frozen capsule is dimmed")
+        XCTAssertFalse(button.isEnabled, "[WIN-83] a frozen capsule is dimmed")
         click(button)
         app.openCurrentPageOnMac()
-        XCTAssertTrue(requests.isEmpty, "[WIN-81] a frozen window sends nothing")
+        XCTAssertTrue(requests.isEmpty, "[WIN-83] a frozen window sends nothing")
         app.noteFirstFrame()
         XCTAssertEqual(app.chrome.headerButton(for: .openPage)?.isEnabled, true)
     }
@@ -217,22 +217,22 @@ final class BrowserPageActionTests: XCTestCase {
         XCTAssertEqual(button.disabledReason, "Connect your phone to use these.")
         click(button)
         app.openCurrentPageOnMac()
-        XCTAssertTrue(requests.isEmpty, "[WIN-81] nothing reaches a dead link")
+        XCTAssertTrue(requests.isEmpty, "[WIN-83] nothing reaches a dead link")
         app.setLinkDown(false)
         XCTAssertEqual(app.chrome.headerButton(for: .openPage)?.isEnabled, true)
     }
 
-    // MARK: The request (WIN-81)
+    // MARK: The request (WIN-83)
 
     func testOneClickSendsOnePageFrontAndASecondSendsNothing_WIN81() throws {
         let app = openBrowser()
         click(try XCTUnwrap(app.chrome.headerButton(for: .openPage)))
-        XCTAssertEqual(requests.count, 1, "[WIN-81] one click, one page.front")
+        XCTAssertEqual(requests.count, 1, "[WIN-83] one click, one page.front")
         let request = try XCTUnwrap(requests.first)
-        XCTAssertEqual(request["stream"] as? Int, Int(app.stream), "[WIN-81] the window's stream")
+        XCTAssertEqual(request["stream"] as? Int, Int(app.stream), "[WIN-83] the window's stream")
         XCTAssertNotNil(request["seq"] as? Int)
-        XCTAssertEqual(Set(request.keys), ["t", "seq", "stream"], "[WIN-81] nothing else on the wire")
-        XCTAssertTrue(spin { sleeps.pending == 1 }, "[WIN-81] the 3 s deadline started")
+        XCTAssertEqual(Set(request.keys), ["t", "seq", "stream"], "[WIN-83] nothing else on the wire")
+        XCTAssertTrue(spin { sleeps.pending == 1 }, "[WIN-83] the 3 s deadline started")
         // While it is out the capsule is dimmed with its sentence, and nothing
         // sends a second one.
         let busy = try XCTUnwrap(app.chrome.headerButton(for: .openPage))
@@ -240,7 +240,7 @@ final class BrowserPageActionTests: XCTestCase {
         XCTAssertEqual(busy.disabledReason, "Reading this page…")
         click(busy)
         app.openCurrentPageOnMac()
-        XCTAssertEqual(requests.count, 1, "[WIN-81] a request in flight is not sent twice")
+        XCTAssertEqual(requests.count, 1, "[WIN-83] a request in flight is not sent twice")
     }
 
     func testAValidReplyOpensThePageOnceThroughTheOpener_WIN81() throws {
@@ -248,11 +248,11 @@ final class BrowserPageActionTests: XCTestCase {
         app.openCurrentPageOnMac()
         let seq = try lastSeq()
         reply(PageFrontReply(seq: seq, ok: true, url: "https://example.com/news?id=4", exact: true))
-        XCTAssertEqual(opened, [URL(string: "https://example.com/news?id=4")!], "[WIN-81] the page opens on the Mac")
-        XCTAssertFalse(app.isPageNoticeVisible, "[WIN-81] an opened page shows no pill")
+        XCTAssertEqual(opened, [URL(string: "https://example.com/news?id=4")!], "[WIN-83] the page opens on the Mac")
+        XCTAssertFalse(app.isPageNoticeVisible, "[WIN-83] an opened page shows no pill")
         XCTAssertEqual(app.chrome.headerButton(for: .openPage)?.isEnabled, true, "the capsule is free again")
         reply(PageFrontReply(seq: seq, ok: true, url: "https://example.com/news?id=4", exact: true))
-        XCTAssertEqual(opened.count, 1, "[WIN-81] a repeated reply opens nothing more")
+        XCTAssertEqual(opened.count, 1, "[WIN-83] a repeated reply opens nothing more")
     }
 
     func testAStaleReplyOrALoopbackURLOpensNothing_WIN81() throws {
@@ -260,10 +260,10 @@ final class BrowserPageActionTests: XCTestCase {
         app.openCurrentPageOnMac()
         let seq = try lastSeq()
         reply(PageFrontReply(seq: seq + 1, ok: true, url: "https://example.com/", exact: true))
-        XCTAssertTrue(opened.isEmpty, "[WIN-81] a reply for another request is stale")
+        XCTAssertTrue(opened.isEmpty, "[WIN-83] a reply for another request is stale")
         XCTAssertTrue(app.pageFront.isRequesting)
         reply(PageFrontReply(seq: seq, ok: true, url: "http://127.0.0.1:8080/admin", exact: true))
-        XCTAssertTrue(opened.isEmpty, "[WIN-81] a loopback page is never opened")
+        XCTAssertTrue(opened.isEmpty, "[WIN-83] a loopback page is never opened")
         XCTAssertTrue(app.isPageNoticeVisible)
         XCTAssertEqual(app.pageNoticePill?.text, "Couldn't read this page.")
     }
@@ -274,14 +274,14 @@ final class BrowserPageActionTests: XCTestCase {
         reply(PageFrontReply(seq: try lastSeq(), ok: false, code: "no_page"))
         XCTAssertTrue(opened.isEmpty)
         XCTAssertTrue(app.isPageNoticeVisible)
-        XCTAssertEqual(app.pageNoticePill?.text, "This tab has no page to open.", "[WIN-81] the spec's copy")
+        XCTAssertEqual(app.pageNoticePill?.text, "This tab has no page to open.", "[WIN-83] the spec's copy")
         let mapper = try XCTUnwrap(app.videoView.inputMapper)
         var commands: [InputMapper.Command] = []
         mapper.send = { commands.append($0) }
         mapper.escapeAllowed = { true }
         mapper.keyDown(escEvent())
-        XCTAssertFalse(app.isPageNoticeVisible, "[WIN-81] Esc takes the pill away")
-        XCTAssertTrue(commands.isEmpty, "[WIN-81] Esc over the pill is not the phone's Back")
+        XCTAssertFalse(app.isPageNoticeVisible, "[WIN-83] Esc takes the pill away")
+        XCTAssertTrue(commands.isEmpty, "[WIN-83] Esc over the pill is not the phone's Back")
         mapper.keyDown(escEvent())
         XCTAssertEqual(commands.count, 1, "with no pill Esc is Back again")
     }
@@ -295,7 +295,7 @@ final class BrowserPageActionTests: XCTestCase {
         // The deadline's (cancelled) wait and the pill's hold are both waiting.
         XCTAssertTrue(spin { sleeps.pending == 2 })
         sleeps.fireAll()
-        XCTAssertTrue(spin { !app.isPageNoticeVisible }, "[WIN-81] the pill leaves after 3 s")
+        XCTAssertTrue(spin { !app.isPageNoticeVisible }, "[WIN-83] the pill leaves after 3 s")
     }
 
     func testEveryOtherFailureSaysItCouldNotRead_WIN81() throws {
@@ -303,7 +303,7 @@ final class BrowserPageActionTests: XCTestCase {
         for code in ["busy", "disabled", "no_window", "not_available"] {
             app.openCurrentPageOnMac()
             reply(PageFrontReply(seq: try lastSeq(), ok: false, code: code))
-            XCTAssertEqual(app.pageNoticePill?.text, "Couldn't read this page.", "[WIN-81] \(code)")
+            XCTAssertEqual(app.pageNoticePill?.text, "Couldn't read this page.", "[WIN-83] \(code)")
             app.dismissPageNotice()
         }
         XCTAssertTrue(opened.isEmpty)
@@ -315,11 +315,11 @@ final class BrowserPageActionTests: XCTestCase {
         let seq = try lastSeq()
         XCTAssertTrue(spin { sleeps.pending == 1 })
         sleeps.fireAll()
-        XCTAssertTrue(spin { app.isPageNoticeVisible }, "[WIN-81] the deadline's pill")
+        XCTAssertTrue(spin { app.isPageNoticeVisible }, "[WIN-83] the deadline's pill")
         XCTAssertEqual(app.pageNoticePill?.text, "Couldn't read this page.")
         XCTAssertFalse(app.pageFront.isRequesting)
         reply(PageFrontReply(seq: seq, ok: true, url: "https://example.com/", exact: true))
-        XCTAssertTrue(opened.isEmpty, "[WIN-81] a reply after the deadline opens nothing")
+        XCTAssertTrue(opened.isEmpty, "[WIN-83] a reply after the deadline opens nothing")
     }
 
     func testADropEndsTheRequestWithNoPill_WIN81() throws {
@@ -327,45 +327,45 @@ final class BrowserPageActionTests: XCTestCase {
         app.openCurrentPageOnMac()
         let seq = try lastSeq()
         app.setLinkDown(true, at: ProcessInfo.processInfo.systemUptime)
-        XCTAssertFalse(app.pageFront.isRequesting, "[WIN-81] the drop ends the request")
-        XCTAssertFalse(app.isPageNoticeVisible, "[WIN-81] nobody waits for a pill")
+        XCTAssertFalse(app.pageFront.isRequesting, "[WIN-83] the drop ends the request")
+        XCTAssertFalse(app.isPageNoticeVisible, "[WIN-83] nobody waits for a pill")
         reply(PageFrontReply(seq: seq, ok: true, url: "https://example.com/", exact: true))
         XCTAssertTrue(opened.isEmpty)
     }
 
-    // MARK: Phone ▸ Open Page on Mac (MENU-19)
+    // MARK: Phone ▸ Open Page on Mac (MENU-20)
 
     func testTheMenuItemIsEnabledOnlyForALiveBrowserWindowOnline_MENU19() {
         XCTAssertEqual(MenuModel.openPage(hasStream: true, browser: true, frozen: false, offline: false),
-                       .init(enabled: true, help: MenuModel.openPageHelp), "[MENU-19]")
+                       .init(enabled: true, help: MenuModel.openPageHelp), "[MENU-20]")
         XCTAssertEqual(MenuModel.openPage(hasStream: false, browser: false, frozen: false, offline: false),
                        .init(enabled: false, help: "Works in a browser window from your phone."),
-                       "[MENU-19] the Deck (or nothing) key")
+                       "[MENU-20] the Deck (or nothing) key")
         XCTAssertEqual(MenuModel.openPage(hasStream: true, browser: false, frozen: false, offline: false),
                        .init(enabled: false, help: "Works in a browser window from your phone."),
-                       "[MENU-19] a non-browser window key")
+                       "[MENU-20] a non-browser window key")
         XCTAssertEqual(MenuModel.openPage(hasStream: true, browser: true, frozen: false, offline: true),
-                       .init(enabled: false, help: "Connect your phone to use these."), "[MENU-19] offline")
+                       .init(enabled: false, help: "Connect your phone to use these."), "[MENU-20] offline")
         XCTAssertEqual(MenuModel.openPage(hasStream: true, browser: true, frozen: true, offline: true),
-                       .init(enabled: false, help: "Connect your phone to use these."), "[MENU-19] the link first")
+                       .init(enabled: false, help: "Connect your phone to use these."), "[MENU-20] the link first")
         XCTAssertEqual(MenuModel.openPage(hasStream: true, browser: true, frozen: true, offline: false),
                        .init(enabled: false, help: "Works while the window shows a live picture."),
-                       "[MENU-19] Live Text or a cover")
+                       "[MENU-20] Live Text or a cover")
         XCTAssertEqual(MenuModel.openPageTitle, "Open Page on Mac")
     }
 
     func testTheKeyWindowCarriesItsBrowserFlagToTheMenu_MENU19() {
         let browser = openBrowser()
-        XCTAssertTrue(browser.menuValues.browser, "[MENU-19]")
+        XCTAssertTrue(browser.menuValues.browser, "[MENU-20]")
         let settings = fixture.open(MultiWindowFixture.settings)
-        XCTAssertFalse(settings.menuValues.browser, "[MENU-19]")
+        XCTAssertFalse(settings.menuValues.browser, "[MENU-20]")
         let state = StreamMenuState()
         state.handle(.streamBecameKey(browser.menuValues))
-        XCTAssertTrue(state.openPage.enabled, "[MENU-19] a live browser window key")
+        XCTAssertTrue(state.openPage.enabled, "[MENU-20] a live browser window key")
         state.handle(.streamBecameKey(settings.menuValues))
-        XCTAssertFalse(state.openPage.enabled, "[MENU-19] a non-browser window key")
+        XCTAssertFalse(state.openPage.enabled, "[MENU-20] a non-browser window key")
         state.handle(.otherWindowBecameKey)
-        XCTAssertFalse(state.openPage.enabled, "[MENU-19] the Deck key")
+        XCTAssertFalse(state.openPage.enabled, "[MENU-20] the Deck key")
     }
 
     func testTheMarksWriteTheFlagAndTheSentenceWhenTheItemIsThere_MENU19() {
@@ -374,11 +374,11 @@ final class BrowserPageActionTests: XCTestCase {
         let items = [MenuMarks.Item(title: "Phone Mirror"),
                      MenuMarks.Item(title: "Open Page on Mac", keyEquivalent: "o", modifiers: [.command, .option])]
         let edits = MenuMarks.phoneEdits(items: items, phone: PhoneControlsState(), stream: state)
-        XCTAssertTrue(edits.contains(.enable(["Open Page on Mac"], true)), "[MENU-19]")
-        XCTAssertTrue(edits.contains(.help(["Open Page on Mac"], MenuModel.openPageHelp)), "[MENU-19]")
+        XCTAssertTrue(edits.contains(.enable(["Open Page on Mac"], true)), "[MENU-20]")
+        XCTAssertTrue(edits.contains(.help(["Open Page on Mac"], MenuModel.openPageHelp)), "[MENU-20]")
         state.handle(.streamValuesChanged(StreamMenuValues(stream: 4, phoneOffline: true, browser: true)))
         let offline = MenuMarks.phoneEdits(items: items, phone: PhoneControlsState(), stream: state)
-        XCTAssertTrue(offline.contains(.enable(["Open Page on Mac"], false)), "[MENU-19] disabled, never hidden")
+        XCTAssertTrue(offline.contains(.enable(["Open Page on Mac"], false)), "[MENU-20] disabled, never hidden")
         XCTAssertTrue(offline.contains(.help(["Open Page on Mac"], "Connect your phone to use these.")))
         let without = MenuMarks.phoneEdits(items: [MenuMarks.Item(title: "Phone Mirror")],
                                            phone: PhoneControlsState(), stream: state)
@@ -393,12 +393,12 @@ final class BrowserPageActionTests: XCTestCase {
         _ = openBrowser()
         if NSApp.keyWindow?.windowController is StreamWindowController { return }
         fixture.manager.openKeyWindowPage()
-        XCTAssertTrue(requests.isEmpty, "[MENU-19] no key stream window: nothing to read")
+        XCTAssertTrue(requests.isEmpty, "[MENU-20] no key stream window: nothing to read")
     }
 
     func testOptionCommandOStaysOnTheMac_MENU19() {
         XCTAssertNil(InputMapper.chordKey(keyCode: 31, characters: "o", flags: [.command, .option]),
-                     "[MENU-19] ⌥⌘O never reaches the phone (WIN-15)")
+                     "[MENU-20] ⌥⌘O never reaches the phone (WIN-15)")
         XCTAssertNotNil(InputMapper.chordKey(keyCode: 31, characters: "o", flags: [.command]),
                         "⌘O alone is still the app's Ctrl+O: the ⌥ keeps the chord on the Mac")
     }

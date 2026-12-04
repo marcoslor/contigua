@@ -251,7 +251,8 @@ class SchemaShapeTest(unittest.TestCase):
                 codes = SCHEMA["messages"][vector["msg"]["t"]].get("codes")
                 if codes and codes["field"] in vector["msg"]:
                     seen.setdefault(codes["set"], set()).add(vector["msg"][codes["field"]])
-        for name in ("sessionError", "uiTree", "uiSettle", "uiPress", "uiType", "windowClosed", "windowResizeAck"):
+        for name in ("sessionError", "uiTree", "uiSettle", "uiPress", "uiType", "windowClosed", "windowResizeAck",
+                     "clipPull"):
             self.assertEqual(set(), set(SCHEMA["errorCodes"][name]) - seen.get(name, set()), name)
 
 

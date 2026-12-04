@@ -35,13 +35,13 @@ abstract class SessionFixture {
         log: (String) -> Unit = {},
         exitPollIntervalMs: Long = 50,
         uiTree: UiTreeSource? = null,
-        /** SHARE-20: the platform's page reader; false leaves the session without one. */
+        /** SHARE-22: the platform's page reader; false leaves the session without one. */
         pageProbe: Boolean = true,
-        /** SHARE-22: the shell's Display-0 webpage switch; a fresh one is off. */
+        /** SHARE-24: the shell's Display-0 webpage switch; a fresh one is off. */
         pageReading: PageReadingSwitch = PageReadingSwitch(),
-        /** SHARE-22: the Mac flipped the switch (the app's callback). */
+        /** SHARE-24: the Mac flipped the switch (the app's callback). */
         onPageEnableFromMac: (Boolean) -> Unit = {},
-        /** SHARE-22: the browser check for display 0; the default sees no browser. */
+        /** SHARE-24: the browser check for display 0; the default sees no browser. */
         isBrowserPackage: (String) -> Boolean = { false },
     ) {
         platform = FakePlatform()

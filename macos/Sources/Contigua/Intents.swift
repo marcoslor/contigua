@@ -217,6 +217,25 @@ struct RingPhoneIntent: AppIntent {
     }
 }
 
+/// Paste from Phone (SHARE-21): one read of the connected phone's clipboard
+/// onto this Mac's, the same pull as Phone ▸ Paste from Phone. The dialog is
+/// the Deck's own line; clipboard sharing stays as it is.
+struct PasteFromPhoneIntent: AppIntent {
+    static var title: LocalizedStringResource = "Paste from Phone"
+    static var description = IntentDescription(
+        "Copies what's on your phone's clipboard to this Mac's clipboard, once. Clipboard sharing stays as it is.")
+
+    @Parameter(title: "Phone")
+    var phone: PhoneEntity?
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let target = try IntentsBridge.resolve(phone?.id)
+        let line = await IntentsBridge.pasteFromPhone(target)
+        return .result(dialog: "\(line)")
+    }
+}
+
 // MARK: Spoken phrases (Siri, Spotlight actions)
 struct ContiguaShortcuts: AppShortcutsProvider {
     static var shortcutTileColor: ShortcutTileColor = .navy
@@ -248,6 +267,14 @@ struct ContiguaShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Ring Phone",
             systemImageName: "iphone.radiowaves.left.and.right"
+        )
+        AppShortcut(
+            intent: PasteFromPhoneIntent(),
+            phrases: [
+                "Paste from my phone in \(.applicationName)"
+            ],
+            shortTitle: "Paste from Phone",
+            systemImageName: "doc.on.clipboard"
         )
         AppShortcut(
             intent: OpenPhoneAppIntent(),

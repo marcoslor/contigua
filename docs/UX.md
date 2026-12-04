@@ -44,12 +44,12 @@ The app's own menu items carry SF Symbols, as Apple's apps draw theirs, and the 
 Find Apps · Framed / Compact / Immersive (⌥⌘F cycles) · Hide Controls › (enabled only while the window is Immersive; disabled, never hidden, otherwise) · Show Touches · Live Text · Icon Size › (75 %, 100 %,
 125 %, 150 %, the current one checked; 125 % until the person picks another) · Density › (Default, the other percentages, Larger ⌘+, Smaller ⌘−, Actual Size ⌘0) · the
 system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · **Open Page on Mac** ⌥⌘O
-(enabled only while a live browser window is key and the phone is online; disabled with its reason otherwise) · Turn Off Phone
+(enabled only while a live browser window is key and the phone is online; disabled with its reason otherwise) · Paste from Phone ⌥⌘V (one read of the phone's clipboard onto this Mac's, disabled while the phone is away; clipboard sharing stays as it is) · Turn Off Phone
 Screen · Do Not Disturb · Ring Phone / Stop Ringing · Install APK…. **Navigate** holds Back · Home · Recents, **Window** the
-standard items, the system's window group and Next Window ⌘`, and **Help** holds only **Export Diagnostics…** (there is no help book). **File** is
+standard items, the system's window group, Next Window ⌘` and Keep on Top ⌥⌘T, and **Help** holds only **Export Diagnostics…** (there is no help book). **File** is
 Add Phone… ⇧⌘N · **New <App> Window** ⌘N · Close ⌘W · Close All ⌥⌘W. The Dock icon's own menu (a right-click on it)
 offers **Find Apps** and **Phone Mirror**, with Phone Mirror disabled while the phone is away. The items that act on a stream
-window — Framed/Compact/Immersive, Hide Controls, Show Touches, Live Text, Density and Navigate's three — are off and disabled whenever
+window — Framed/Compact/Immersive, Hide Controls, Show Touches, Live Text, Density, Keep on Top and Navigate's three — are off and disabled whenever
 a window that is not a stream window (the Deck, Settings, a sheet) has the keyboard, and unchecked where they carry a mark.
 A control that cannot
 work is disabled, never hidden.
@@ -254,7 +254,9 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    - Divider, then the connection switches:
    - Switch: "Allow connections" (master: off refuses every Mac, paired or not,
      drops live sessions and stops advertising). Default on. Independent of the
-     background switch: turning it on flips only this one.
+     background switch: turning it on flips only this one. While it is off the
+     card says **Connections are off** · "Turn on Allow connections." with
+     **Turn on**.
    - Switch: "Allow new pairings" (off refuses unknown Macs before any code;
      paired Macs still connect). Greyed out while "Allow connections" is off.
      Default on.
@@ -271,9 +273,25 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    - The card, every switch row and the "Paired Macs" title share one left
      edge; no extra indent on the list rows.
    - "Paired Macs" list (name, last connected, Forget via swipe or overflow).
+   - **Disconnect** (PHONE-28): while a Mac is connected, the Connected card's
+     action and the first item of that Mac's row overflow (above **Forget**).
+     It turns Allow connections off at once — the session ends and the Mac's
+     reconnect is refused, so it says connections are off instead of coming
+     straight back — and keeps the pairing; a snackbar says "Disconnected.
+     Allow connections is off." with **Undo** for 4 s.
+   - **Pause** (PHONE-29): while connections are on, the top bar's overflow
+     offers **Pause connections for 1 hour** and **Pause connections until
+     tomorrow** (08:00 the next day). A pause is off with an end: the card says
+     **Connections are off** · "Back on at *time*." (the weekday too when it is
+     not today) with **Turn on now**, and the phone turns connections back on
+     by itself at that time.
+   - **Quick Settings tile** (PHONE-27): **Contigua**, on with "Connections on",
+     off with "Connections off" or "Back on at *time*" while paused. A tap
+     turns connections off, or on; on a locked phone it only turns them off.
    - No pairing button: a pairing starts on the Mac and arrives as the
      prompt. A finished pairing says "Paired with *Mac name*." once.
-   - The top bar's overflow (**More options**) holds **Export diagnostics**: a
+   - The top bar's overflow (**More options**) holds the two pause items while
+     connections are on, then **Export diagnostics**: a
      redacted text report (versions, health, counts and recent state
      transitions; never names, Wi-Fi names, codes, paths or keys) handed to
      the share sheet (PHONE-25).
@@ -348,6 +366,45 @@ with two or more open is named **<App> — <task label>**; a lone window keeps
 - A phone that refuses one anyway closes the window that asked and the Deck says
   **Close a <App> window to open another.**
 
+### Keep on Top
+
+**Window ▸ Keep on Top** (⌥⌘T) keeps the key stream window — an app, a link or
+handoff window, or the Phone Mirror — above the Mac's other windows, so a chat
+or a monitor stays in sight while you work in another app. Its checkmark is that
+window's own; the Deck, Settings and sheets never float, and with one of them key
+the item is disabled.
+
+- The choice is remembered per app (and once for the Phone Mirror) and comes
+  back the next time that app's window opens; another open window of the same
+  app keeps its own.
+- Full screen still wins: entering the system's full screen lays the window
+  flat, and leaving it puts it back on top. A full-screen Space of another app
+  still covers it.
+- The help tag says what it does not do: **Keeps this window above your other
+  windows. A full-screen Space still covers it. While it stays visible it keeps
+  streaming; hidden or minimised, it pauses.**
+
+### Typing with an input method
+
+A stream window takes the Mac's input methods (WIN-82): a dead key (⌥E then E
+is **é**), holding a letter for the accent menu, Japanese, Chinese or Korean
+candidates, the emoji picker (⌃⌘Space or 🌐E) and dictation. The phone only
+ever receives the finished text, as if it were typed; its own keyboard stays
+hidden.
+
+- While a word is being composed it shows on a small glass strip at the bottom
+  of the picture, never over the bar, and the system's candidate list opens
+  beside it. Nothing reaches the phone until the input method commits.
+- **Esc** while composing throws the word away and is not Back; with nothing
+  being composed, Esc is Back as always.
+- Leaving the window, resizing it, a frozen picture (Live Text, Not responding,
+  a cover), the phone going offline, or a click on the picture also throw the
+  word away, unsent.
+- Shortcuts, the arrows, Return, Delete, Tab and the function keys reach the
+  phone exactly as before, so games and editors behave the same. Holding a
+  letter now opens the accent menu instead of repeating it, as in any Mac text
+  field.
+
 ### Installing an app
 
 - Phone ▸ **Install APK…** (or Open With / the "Install on Phone" Service) shows
@@ -357,6 +414,22 @@ with two or more open is named **<App> — <task label>**; a lone window keeps
   and the sentence **Connect your phone to install apps on it.** (only with no
   phone paired at all: **Pair a phone to install apps on it.**) The install runs
   by itself when the link returns; Cancel drops the file.
+
+### Sending files from Finder
+
+- Select files in Finder, then right-click ▸ Services ▸ **Send to Phone**. The files go exactly
+  as if they were dropped on the Deck: the same progress and result, the same 200 MiB cap and
+  "one transfer at a time" refusal, and with no phone connected the Deck says
+  **Connect a phone to send files to it.** A lone `.apk`/`.apks`/`.xapk` installs instead.
+- Folders are not offered; a selection with no file says **Only files can be sent to the phone.**
+  No dialog and no setting of its own.
+
+### Links in phone notifications
+
+- A forwarded notification whose text carries exactly one web link (`http`/`https`) gets an
+  **Open link** button after the phone's own buttons and **Copy code**, while the banner has
+  fewer than three of them. It opens the link in the Mac's default browser; nothing is sent to
+  the phone and nothing is copied. Two links, or any other kind of link, get no button.
 
 ### The Phone Mirror's bar from the keyboard
 
@@ -410,12 +483,14 @@ Every keyboard shortcut the app defines (CONV-MAC-06). The first cell of each ro
 | ⌘P | Phone Mirror | Phone |
 | ⇧⌘C | Open <App> on Mac | Phone |
 | ⌥⌘O | Open Page on Mac | Phone |
+| ⌥⌘V | Paste from Phone: the phone's clipboard, once, onto this Mac's (clipboard sharing stays as it is) | Phone |
 | ⌘[ | Back | Navigate |
 | ⇧⌘H | Home (phone mode) | Navigate |
 | ⌘↑ | Recents (phone mode) | Navigate |
 | ⌃⌘F | Enter / Exit Full Screen (one hidden View item; fn‑F is the shown system shortcut) | View |
 | ⌘N | New <App> Window: one more window of the key window's app | File |
 | ⌘` | Next Window: the next window of the key window's app, wrapping | Window |
+| ⌥⌘T | Keep on Top: the key stream window stays above other windows (not over a full-screen Space) | Window |
 | ⌘F | Find in the Deck: focus and select the search field (the field's help tag names the key) | Deck |
 | ⌘1–⌘9 | Open the first nine visible tiles in reading order (the sections included) | Deck |
 | ⌘, | Settings | Icon menu, Deck |

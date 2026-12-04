@@ -35,6 +35,8 @@ data class DeckStatus(
     val attention: AttentionKind,
     /** Ready, but only while the app's task lives (background switch off). */
     val untilTaskClosed: Boolean = false,
+    /** PHONE-29: Connections are off until this moment (epoch ms); null when not paused. */
+    val pausedUntilMs: Long? = null,
 )
 
 /** The inputs the status card depends on. */
@@ -58,6 +60,8 @@ data class StatusInput(
     val shellRootFailed: Boolean = false,
     /** PHONE-26: the advertisement gave up after its bounded retries. */
     val notVisible: Boolean = false,
+    /** PHONE-29: connections are off until this moment; null when not paused. */
+    val connectionsPausedUntil: Long? = null,
 )
 
 /**
@@ -66,8 +70,12 @@ data class StatusInput(
  * a running server with nothing connected is "ready".
  */
 fun mapStatus(input: StatusInput): DeckStatus = when {
-    !input.allowConnections ->
-        DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.CONNECTIONS_OFF)
+    // PHONE-29: a pause is "off" to the card too; it carries its end.
+    !input.allowConnections -> DeckStatus(
+        StatusState.NEEDS_ATTENTION,
+        AttentionKind.CONNECTIONS_OFF,
+        pausedUntilMs = input.connectionsPausedUntil,
+    )
     !input.shizukuRunning -> DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.SHIZUKU_NOT_RUNNING)
     !input.shizukuGranted -> DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.SHIZUKU_PERMISSION)
     // ISS-100: Shizuku answers but its shell service never bound; the card
@@ -170,8 +178,10 @@ data class DeckUiState(
     /** The pref plus the battery exemption: what the keep-running row says. */
     val keepRunning: KeepRunningState = KeepRunningState.OFF,
     val allowConnections: Boolean = true,
+    /** PHONE-29: connections are off until this moment; null when not paused. */
+    val connectionsPausedUntil: Long? = null,
     val allowPairings: Boolean = true,
-    /** PHONE-28: "Share open webpage" (SHARE-22); off until the person turns it on. */
+    /** PHONE-31: "Share open webpage" (SHARE-24); off until the person turns it on. */
     val allowPageRead: Boolean = false,
     /** The Mac asked for notifications but this phone's listener grant is missing. */
     val notifyNoAccess: Boolean = false,

@@ -153,15 +153,16 @@ final class PanelBrowserPageTests: XCTestCase {
         XCTAssertEqual(calls, ["page", "app"], "[PANEL-31] the app button opens the handoff window")
     }
 
-    func testTheMenuBarHostClosesTheCardAfterThePage() throws {
+    func testTheMenuBarHostClosesTheCardAfterThePage() {
         // [PANEL-31] the menu-bar host wraps the page action with the card's
         // close, the same way it wraps the handoff (PANEL-2: a window action
         // closes the card).
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/Contigua/MenuBar.swift")
-        let text = try String(contentsOf: url, encoding: .utf8)
-        XCTAssertTrue(text.contains("actions.openFrontPage = { openFrontPage(); close?() }"), "[PANEL-31]")
+        var events: [String] = []
+        var base = PhoneControlsActions()
+        base.openFrontPage = { events.append("page") }
+        let wrapped = MenuBarContent.wrap(base) { events.append("close") }
+        wrapped.openFrontPage()
+        XCTAssertEqual(events, ["page", "close"], "[PANEL-31]")
     }
 
     // MARK: - Settings ▸ <Phone> ▸ Browser

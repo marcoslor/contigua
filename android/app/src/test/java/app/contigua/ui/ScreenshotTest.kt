@@ -144,6 +144,13 @@ class ScreenshotTest {
         compose.onNodeWithText("Last connected 5 minutes ago").fetchSemanticsNode()
     }
 
+    /** [PHONE-29] a pause says when it ends and offers Turn on now. */
+    @Test
+    fun homePausedLight() = shootHome("home_paused_light", false, homeState(pausedUntil = 1_700_000_000_000L))
+
+    @Test
+    fun homePausedDark() = shootHome("home_paused_dark", true, homeState(pausedUntil = 1_700_000_000_000L))
+
     @Test
     fun homeShizukuNotRunningLight() =
         shootHome("home_shizuku_not_running_light", false, homeState(shizukuRunning = false))
@@ -259,6 +266,7 @@ class ScreenshotTest {
         notifyNoAccess: Boolean = false,
         pairNotifyMissing: Boolean = false,
         batteryExempt: Boolean = true,
+        pausedUntil: Long? = null,
     ): DeckUiState {
         val status = mapStatus(
             StatusInput(
@@ -269,9 +277,13 @@ class ScreenshotTest {
                 connectedMac = connectedMac,
                 notifyNoAccess = notifyNoAccess,
                 pairNotifyMissing = pairNotifyMissing,
+                allowConnections = pausedUntil == null,
+                connectionsPausedUntil = pausedUntil,
             ),
         )
         return DeckUiState(
+            allowConnections = pausedUntil == null,
+            connectionsPausedUntil = pausedUntil,
             onboardingDone = true,
             enabled = true,
             keepRunning = keepRunningState(true, batteryExempt),
@@ -307,6 +319,7 @@ class ScreenshotTest {
                 onUndoForget = {},
                 onForgetAll = {},
                 relativeTime = { "5 minutes ago" },
+                resumeTime = { "8:00 AM" },
             )
         }
     }

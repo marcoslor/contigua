@@ -23,6 +23,9 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED -> StartTrigger.Update
             else -> return
         }
+        // PHONE-29: a reboot cleared the resume alarm; arm it again (or end a
+        // pause that is over), whatever the background switch says.
+        ConnectionsControl.checkDue(context)
         StartupRun(context.applicationContext, goAsync()).received(trigger)
     }
 }

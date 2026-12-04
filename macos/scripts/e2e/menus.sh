@@ -25,10 +25,10 @@
 menu_dump_ok() {
     python3 - "$1" <<'PY'
 import json, re, sys
-APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Open Page on Mac", "Show Touches",
+APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Open Page on Mac", "Paste from Phone", "Show Touches",
              "Live Text", "Framed", "Compact", "Immersive", "Hide Controls", "Density",
              "Turn Off Phone Screen", "Do Not Disturb", "Ring Phone", "Install APK…",
-             "Back", "Home", "Recents", "Export Diagnostics…"]
+             "Back", "Home", "Recents", "Keep on Top", "Export Diagnostics…"]
 # SwiftUI items often have no target at all (nil action target); an item the
 # app installed with AppKit carries one of the app's own classes.
 SYSTEM_OWNERS = {"MenuItemCallback", "SwiftUIMenu", "NSMenu", "NSWindow", "NSApplication",
@@ -48,7 +48,7 @@ if titles != ["Contigua", "File", "Edit", "View", "Phone", "Navigate", "Window",
 WANT = {
     "View": ["Find Apps", "—", "Framed", "Compact", "Immersive", "—", "Hide Controls", "—",
              "Show Touches", "Live Text", "—", "Icon Size", "—", "Density"],
-    "Phone": ["Phone Mirror", "Open … on Mac", "Open Page on Mac", "—", "Turn Off Phone Screen",
+    "Phone": ["Phone Mirror", "Open … on Mac", "Open Page on Mac", "Paste from Phone", "—", "Turn Off Phone Screen",
               "Do Not Disturb", "Ring Phone", "—", "Install APK…"],
     "Navigate": ["Back", "Home", "Recents"],
     # File's New item names the key window's app ("New Chrome Window") and
@@ -822,7 +822,7 @@ PY
     # makes SwiftUI re-evaluate the commands: with the fake phone online, the
     # controls that can work are enabled, and the one that cannot — Turn Off
     # Phone Screen, with no phone window — stays disabled.
-    python3 - "$WORK/menus-1.json" <<'PY' && ok "[MENU-5] [MENU-19] the Phone menu: ⌘P/⇧⌘C/⌥⌘O, its controls enabled for the online phone, Turn Off Phone Screen and Open Page on Mac disabled" \
+    python3 - "$WORK/menus-1.json" <<'PY' && ok "[MENU-5] [MENU-20] the Phone menu: ⌘P/⇧⌘C/⌥⌘O, its controls enabled for the online phone, Turn Off Phone Screen and Open Page on Mac disabled" \
         || bad "[MENU-5] a Phone control that cannot work is enabled"
 import json, sys
 root = json.load(open(sys.argv[1]))
@@ -839,12 +839,12 @@ if not (handoff["title"].startswith("Open ") and handoff["title"].endswith(" on 
     print("handoff title:", handoff["title"]); sys.exit(1)
 if by_title["Turn Off Phone Screen"]["enabled"]:
     print("Turn Off Phone Screen is enabled with no phone window"); sys.exit(1)
-for title in ("Phone Mirror", "Do Not Disturb", "Ring Phone", "Install APK…"):
+for title in ("Phone Mirror", "Paste from Phone", "Do Not Disturb", "Ring Phone", "Install APK…"):
     if not by_title[title]["enabled"]:
         print(title, "is disabled while the phone is online"); sys.exit(1)
 if not handoff["enabled"]:
     print("the handoff item is disabled while the phone is online"); sys.exit(1)
-# MENU-19: Open Page on Mac carries ⌥⌘O and, with no browser window key (the
+# MENU-20: Open Page on Mac carries ⌥⌘O and, with no browser window key (the
 # fake phone lists no browser by default), is disabled, never hidden.
 page = by_title.get("Open Page on Mac")
 if page is None or page.get("hidden"):
@@ -853,6 +853,9 @@ if page["keyEquivalent"] != "o" or sorted(page["modifiers"]) != ["command", "opt
     print("Open Page on Mac shortcut:", repr(page["keyEquivalent"]), page["modifiers"]); sys.exit(1)
 if page["enabled"]:
     print("Open Page on Mac is enabled with no browser window key"); sys.exit(1)
+paste = by_title.get("Paste from Phone")
+if paste is None or paste["keyEquivalent"] != "v" or sorted(paste["modifiers"]) != ["command", "option"]:
+    print("Paste from Phone shortcut:", paste and (repr(paste["keyEquivalent"]), paste["modifiers"])); sys.exit(1)
 PY
 
     # The temporary Bar Prototype picker is gone: the bar has one geometry
@@ -934,7 +937,7 @@ def walk(items):
 root = json.load(open(sys.argv[1]))
 items = list(walk(root["items"]))
 missing = []
-for title in ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Open Page on Mac",
+for title in ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Open Page on Mac", "Paste from Phone",
               "Show Touches", "Live Text", "Icon Size", "Density", "Larger", "Smaller", "Actual Size", "Back",
               "Home", "Recents"]:
     found = next((i for i in items if i["title"] == title), None)
@@ -1288,7 +1291,7 @@ by_title = {item["title"]: item for item in phone["submenu"] if not item["isSepa
 problems = []
 if by_title["Turn Off Phone Screen"]["enabled"]:
     problems.append("Turn Off Phone Screen is enabled with the Deck key")
-for title in ("Phone Mirror", "Do Not Disturb", "Ring Phone", "Install APK…"):
+for title in ("Phone Mirror", "Paste from Phone", "Do Not Disturb", "Ring Phone", "Install APK…"):
     if not by_title[title]["enabled"]:
         problems.append(title + " is disabled while the phone is online")
 if problems:
