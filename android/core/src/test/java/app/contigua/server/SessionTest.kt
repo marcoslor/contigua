@@ -890,6 +890,8 @@ class SessionTest {
         closeCurrent()
         connect(pairDecisionTimeoutMs = 30_000, uiTree = source)
         addAndAuthenticate()
+        // MCP-119: the mirror's content is read, pressed and typed only while the phone is unlocked.
+        platform.deviceState = platform.deviceState.copy(locked = false)
         send(mapOf("t" to "window.open", "stream" to 3, "w" to 400, "h" to 800, "dpi" to 160, "mode" to "phone"))
         readUntil("window.opened")
         send(mapOf("t" to "ui.press", "stream" to 3, "seq" to 4, "k" to 5, "holdMs" to 800, "expect" to "Add to cart"))
@@ -942,6 +944,8 @@ class SessionTest {
         closeCurrent()
         connect(pairDecisionTimeoutMs = 30_000, uiTree = source)
         addAndAuthenticate()
+        // MCP-119: the mirror's content is read, pressed and typed only while the phone is unlocked.
+        platform.deviceState = platform.deviceState.copy(locked = false)
         send(mapOf("t" to "window.open", "stream" to 3, "w" to 400, "h" to 800, "dpi" to 160, "mode" to "phone"))
         readUntil("window.opened")
         send(mapOf("t" to "ui.type", "stream" to 3, "seq" to 1, "text" to "café"))
@@ -973,6 +977,8 @@ class SessionTest {
         closeCurrent()
         connect(pairDecisionTimeoutMs = 30_000, uiTree = TypeInto(release))
         addAndAuthenticate()
+        // MCP-119: the mirror's content is read, pressed and typed only while the phone is unlocked.
+        platform.deviceState = platform.deviceState.copy(locked = false)
         send(mapOf("t" to "window.open", "stream" to 3, "w" to 400, "h" to 800, "dpi" to 160, "mode" to "phone"))
         readUntil("window.opened")
         platform.keys.clear()

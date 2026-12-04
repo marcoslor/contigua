@@ -14,11 +14,12 @@ final class MCPToolErrorTests: XCTestCase {
 
     // [MCP-6]
     func testEveryFailureMapsToOneClosedCode() {
-        XCTAssertEqual(MCPErrorCode.allCases.count, 17)
+        // MCP-119 and MCP-120 added `locked` and `secure` (#411, #410).
+        XCTAssertEqual(MCPErrorCode.allCases.count, 19)
         XCTAssertEqual(Set(MCPErrorCode.allCases.map(\.rawValue)), [
             "no_phone", "phone_offline", "no_window", "not_ready", "stale_ref", "off_screen",
-            "covered", "no_field", "not_found", "ambiguous", "too_many_windows", "bad_url",
-            "bad_file", "no_frame", "not_supported", "timeout", "failed",
+            "covered", "no_field", "locked", "secure", "not_found", "ambiguous", "too_many_windows",
+            "bad_url", "bad_file", "no_frame", "not_supported", "timeout", "failed",
         ])
         struct Other: Error {}
         let table: [(Error, MCPErrorCode)] = [
@@ -159,6 +160,42 @@ final class MCPToolErrorTests: XCTestCase {
             XCTAssertEqual(MCPToolError.mapping(error, phone: "Pixel").code, .timeout)
         }
         XCTAssertEqual(UITreeBroker.deadline, 5)
+    }
+
+    // [MCP-119] #411: the Phone Mirror of a locked phone is refused `locked`
+    // for a read, a press by ref and typing, each with the one sentence.
+    func testALockedRefusalNamesTheLock_MCP119() throws {
+        let sentence = "The phone is locked: the Phone Mirror (window 1) shows only its lock screen, so nothing was read, pressed or typed there. Use an app window (open_app works while the phone is locked), or ask the person to unlock the phone."
+        let tree = MCPToolError.uiTreeFailed(code: "locked", message: "The phone said so.", window: 1, phone: "Pixel")
+        XCTAssertEqual(tree.code, .locked)
+        XCTAssertEqual(tree.message, sentence)
+        XCTAssertEqual(tree.extra["window"] as? Int, 1)
+        let press = MCPToolError.pressRefusal(code: "locked", ref: "e4", window: 1, latestSnapshot: 2,
+                                              expect: "OK", now: nil, coveredBy: nil)
+        XCTAssertEqual(press.code, .locked)
+        XCTAssertEqual(press.message, sentence)
+        XCTAssertEqual(press.extra["ref"] as? String, "e4")
+        let type = try XCTUnwrap(MCPToolError.typeRefusal(code: "locked", window: 1))
+        XCTAssertEqual(type.code, .locked)
+        XCTAssertEqual(type.message, sentence)
+    }
+
+    // [MCP-120] #410: a window whose display shows a secure screen is refused
+    // `secure` for a read, a press by ref and typing, each with the one sentence.
+    func testASecureRefusalNamesIt_MCP120() throws {
+        let sentence = "Window 3 shows a secure screen the app hides from capture, so nothing was read, pressed or typed there. Ask the person to do this step on the phone."
+        let tree = MCPToolError.uiTreeFailed(code: "secure", message: "The phone said so.", window: 3, phone: "Pixel")
+        XCTAssertEqual(tree.code, .secure)
+        XCTAssertEqual(tree.message, sentence)
+        XCTAssertEqual(tree.extra["window"] as? Int, 3)
+        let press = MCPToolError.pressRefusal(code: "secure", ref: "e7", window: 3, latestSnapshot: 2,
+                                              expect: nil, now: nil, coveredBy: nil)
+        XCTAssertEqual(press.code, .secure)
+        XCTAssertEqual(press.message, sentence)
+        XCTAssertEqual(press.extra["ref"] as? String, "e7")
+        let type = try XCTUnwrap(MCPToolError.typeRefusal(code: "secure", window: 3))
+        XCTAssertEqual(type.code, .secure)
+        XCTAssertEqual(type.message, sentence)
     }
 
     // [MCP-5] The text mirror is JSON: escapes, booleans apart from 1,

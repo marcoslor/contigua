@@ -14,9 +14,120 @@ import org.junit.Test
  */
 class UiTreeSessionTest : SessionFixture() {
 
+    /**
+     * The Phone Mirror of an unlocked phone: a locked phone's mirror is refused
+     * `locked` (MCP-119), so these cases read the mirror the way a person who
+     * unlocked their phone lets it be read.
+     */
     private fun openPhoneMirror(w: Int, h: Int) {
+        platform.deviceState = platform.deviceState.copy(locked = false)
         send(mapOf("t" to "window.open", "stream" to 1, "w" to w, "h" to h, "dpi" to 160, "mode" to "phone"))
         readUntil("window.opened")
+    }
+
+    /** A source that records every read, press and type it is asked for, and answers each. */
+    private class Recording : UiTreeSource, UiPressSource, UiTypeSource {
+        val calls = java.util.Collections.synchronizedList(ArrayList<String>())
+        override fun dump(displayId: Int, size: IntSize): UiTree.Answer {
+            calls += "dump $displayId"
+            return UiTree.Answer.Tree(listOf(UiTree.Layer("App", "app", true, listOf(
+                UiTree.Node(role = "android.widget.Button", text = "Pay",
+                    box = UiTree.Box(0, 0, 100, 100), clickable = true),
+            ))))
+        }
+        override fun press(displayId: Int, size: IntSize, k: Int, expect: String?): UiPress.Decision {
+            calls += "press $displayId"
+            return UiPress.Decision.Refuse(UiCodes.FAILED, UiTree.failure(UiCodes.FAILED, "not in this test"))
+        }
+        override fun type(displayId: Int, window: Int, text: String, clear: Boolean, submit: Boolean,
+                          keys: TextEntry.Keys): TextEntry.Outcome {
+            calls += "type $displayId"
+            return TextEntry.Outcome.Refused(UiCodes.FAILED, "not in this test")
+        }
+    }
+
+    /** `ui.tree`, `ui.press` and `ui.type` on [stream], each answered; their codes in order. */
+    private fun treePressType(stream: Int): List<Any?> {
+        send(mapOf("t" to "ui.tree", "stream" to stream, "seq" to 1))
+        val tree = readUntil("ui.tree")
+        send(mapOf("t" to "ui.press", "stream" to stream, "seq" to 2, "k" to 1))
+        val press = readUntil("ui.press")
+        send(mapOf("t" to "ui.type", "stream" to stream, "seq" to 3, "text" to "1234"))
+        val type = readUntil("ui.type")
+        for (reply in listOf(tree, press, type)) {
+            assertEquals(false, reply["ok"])
+            assertTrue("a refusal carries a sentence", (reply["message"] as? String).orEmpty().isNotBlank())
+        }
+        return listOf(tree["code"], press["code"], type["code"])
+    }
+
+    @Test
+    fun testALockedPhoneRefusesTheMirrorsTreePressAndType_MCP119() {
+        val source = Recording()
+        connect(uiTree = source, displaySecure = DisplaySecureProbe { false })
+        platform.deviceState = platform.deviceState.copy(locked = true)
+        send(mapOf("t" to "window.open", "stream" to 1, "w" to 640, "h" to 480, "dpi" to 160, "mode" to "phone"))
+        assertEquals(0, (readUntil("window.opened")["displayId"] as Number).toInt())
+        platform.touches.clear()
+        platform.keys.clear()
+        assertEquals(listOf("locked", "locked", "locked"), treePressType(1))
+        // Nothing was read, pressed or typed.
+        assertEquals(emptyList<String>(), source.calls.toList())
+        assertTrue(platform.touches.isEmpty())
+        assertTrue(platform.keys.isEmpty())
+        // Unlocked, the same mirror is read again.
+        platform.deviceState = platform.deviceState.copy(locked = false)
+        send(mapOf("t" to "ui.tree", "stream" to 1, "seq" to 4))
+        assertEquals(true, readUntil("ui.tree")["ok"])
+    }
+
+    @Test
+    fun testAnAppWindowIsReadWhileThePhoneIsLocked_MCP119() {
+        val source = Recording()
+        connect(uiTree = source, displaySecure = DisplaySecureProbe { false })
+        platform.deviceState = platform.deviceState.copy(locked = true)
+        send(mapOf("t" to "window.open", "stream" to 7, "w" to 1000, "h" to 700, "dpi" to 160,
+            "pkg" to "com.android.settings"))
+        val displayId = (readUntil("window.opened")["displayId"] as Number).toInt()
+        send(mapOf("t" to "ui.tree", "stream" to 7, "seq" to 1))
+        val reply = readUntil("ui.tree")
+        assertEquals(true, reply["ok"])
+        assertEquals(listOf("dump $displayId"), source.calls.toList())
+    }
+
+    @Test
+    fun testASecureDisplayRefusesTreePressAndType_MCP120() {
+        val source = Recording()
+        val asked = java.util.Collections.synchronizedList(ArrayList<Int>())
+        val secure = java.util.concurrent.atomic.AtomicBoolean(true)
+        connect(uiTree = source, displaySecure = DisplaySecureProbe { id -> asked += id; secure.get() })
+        send(mapOf("t" to "window.open", "stream" to 7, "w" to 1000, "h" to 700, "dpi" to 160,
+            "pkg" to "com.android.settings"))
+        val displayId = (readUntil("window.opened")["displayId"] as Number).toInt()
+        platform.touches.clear()
+        platform.keys.clear()
+        assertEquals(listOf("secure", "secure", "secure"), treePressType(7))
+        // The window's own display was checked, once per request; nothing was
+        // read, pressed or typed.
+        assertEquals(listOf(displayId, displayId, displayId), asked.toList())
+        assertEquals(emptyList<String>(), source.calls.toList())
+        assertTrue(platform.touches.isEmpty())
+        assertTrue(platform.keys.isEmpty())
+        // The app cleared its flag: the same window reads.
+        secure.set(false)
+        send(mapOf("t" to "ui.tree", "stream" to 7, "seq" to 4))
+        assertEquals(true, readUntil("ui.tree")["ok"])
+    }
+
+    @Test
+    fun testAnUnreadableWindowListAnswersFailed_MCP120() {
+        val source = Recording()
+        connect(uiTree = source, displaySecure = DisplaySecureProbe { null })
+        send(mapOf("t" to "window.open", "stream" to 7, "w" to 1000, "h" to 700, "dpi" to 160,
+            "pkg" to "com.android.settings"))
+        readUntil("window.opened")
+        assertEquals(listOf("failed", "failed", "failed"), treePressType(7))
+        assertEquals(emptyList<String>(), source.calls.toList())
     }
 
     @Test

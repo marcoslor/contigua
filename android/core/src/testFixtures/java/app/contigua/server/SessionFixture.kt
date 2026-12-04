@@ -45,6 +45,7 @@ abstract class SessionFixture {
         isBrowserPackage: (String) -> Boolean = { false },
         packageEvents: PackageEvents? = null,
         appsPushTiming: AppsPush.Timing = AppsPush.Timing(),
+        displaySecure: DisplaySecureProbe? = null,
     ) {
         platform = FakePlatform()
         serverSocket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
@@ -87,6 +88,7 @@ abstract class SessionFixture {
                 isBrowserPackage = isBrowserPackage,
                 packageEvents = packageEvents,
                 appsPushTiming = appsPushTiming,
+                displaySecure = displaySecure,
             )
             session = sess
             sess.run()

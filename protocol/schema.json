@@ -229,10 +229,10 @@
       "pair_commit", "pair_exporter", "pair_timeout", "version", "protocol", "forgotten",
       "connections_off", "pairing_off"
     ],
-    "uiTree": ["no_window", "not_available", "busy", "no_display", "no_a11y", "failed"],
+    "uiTree": ["no_window", "not_available", "busy", "no_display", "no_a11y", "locked", "secure", "failed"],
     "uiSettle": ["no_window", "no_display", "not_available", "busy", "failed"],
-    "uiPress": ["gone", "not_visible", "off_screen", "changed", "covered", "no_window", "busy", "failed"],
-    "uiType": ["no_field", "not_supported", "no_window", "busy", "failed"],
+    "uiPress": ["gone", "not_visible", "off_screen", "changed", "covered", "no_window", "busy", "locked", "secure", "failed"],
+    "uiType": ["no_field", "not_supported", "no_window", "busy", "locked", "secure", "failed"],
     "pageFront": ["no_window", "no_page", "busy", "disabled", "locked", "screen_off", "not_available"],
     "linkNavigate": ["bad_url", "no_window", "launch_failed", "failed"],
     "uiScroll": ["gone", "not_supported", "no_window", "busy", "failed"],

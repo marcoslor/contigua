@@ -411,8 +411,9 @@ class ProtocolVectorsTest {
         val gate = GateDecision.values().mapNotNull { it.code }.toSet()
         assertTrue(gate.isNotEmpty())
         assertTrue("$gate", errorCodes.getValue("sessionError").containsAll(gate))
-        val common = setOf(UiCodes.NO_WINDOW, UiCodes.BUSY, UiCodes.FAILED)
-        assertEquals(errorCodes["uiTree"], setOf(UiCodes.NO_WINDOW, UiCodes.NO_DISPLAY, UiCodes.NOT_AVAILABLE, UiCodes.NO_A11Y, UiCodes.BUSY, UiCodes.FAILED))
+        // MCP-119 / MCP-120: `locked` and `secure` refuse all three content-bearing requests.
+        val common = setOf(UiCodes.NO_WINDOW, UiCodes.BUSY, UiCodes.FAILED, UiCodes.LOCKED, UiCodes.SECURE)
+        assertEquals(errorCodes["uiTree"], setOf(UiCodes.NO_WINDOW, UiCodes.NO_DISPLAY, UiCodes.NOT_AVAILABLE, UiCodes.NO_A11Y, UiCodes.BUSY, UiCodes.FAILED, UiCodes.LOCKED, UiCodes.SECURE))
         assertEquals(errorCodes["uiSettle"], UiCodes.SETTLE)
         assertEquals(errorCodes["uiPress"], setOf(UiPress.GONE, UiPress.NOT_VISIBLE, UiPress.OFF_SCREEN, UiPress.COVERED, UiPress.CHANGED) + common)
         assertEquals(errorCodes["uiType"], setOf(TextEntry.NO_FIELD, TextEntry.NOT_SUPPORTED) + common)
