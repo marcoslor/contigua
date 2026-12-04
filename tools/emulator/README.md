@@ -134,6 +134,19 @@ unique integers in each reply and no row carries a `ref`. It prints the counts o
 a device. It installs the APK already built (`start.sh --no-build`): build it
 first. Output is counts, keys and durations only.
 
+### apps-push: the phone's own `apps` push (DECK-35)
+
+`bash tools/emulator/apps-push.sh` boots once, pairs the e2e Mac app through
+the real prompt and keeps it connected while it `adb install`s a probe app
+(a manifest-only APK it builds with the SDK's `aapt2`, `zipalign` and
+`apksigner`: one launcher activity, no code) and then `adb uninstall`s it. The
+Mac's own app cache, which it rewrites on every `apps` it receives, must gain and
+then lose the probe within 15 s each, the phone must log one `apps push: sent`
+for each, and the Mac must stay on its one welcome. The probe is the only
+package it adds or removes and it is gone at the end. `--check` rehearses
+without a device. Build the APK and the e2e Mac app first. The log is
+`/tmp/pd-apps-push-emu/apps-push.out`: counts, states and the probe's package only.
+
 ### Reliability rules (each one cost a boot once)
 
 - **Run every script as `bash <script>`.** Do not rely on the exec bit: a fresh
