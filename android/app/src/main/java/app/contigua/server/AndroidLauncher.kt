@@ -84,6 +84,8 @@ internal class AndroidLauncher(private val ctx: Context, private val log: (Strin
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = runCatching { pm.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
         val out = ArrayList<AppEntry>(resolved.size)
+        // #367: one package-manager query for the whole list, never a list of names.
+        val browsers = BrowserClassifier.browsers(pm)
         for (ri in resolved) {
             val ai = ri.activityInfo ?: continue
             // Our own launcher is reached from the phone-mode window, not the app list.
@@ -100,6 +102,7 @@ internal class AndroidLauncher(private val ctx: Context, private val log: (Strin
                     label = label,
                     activity = "${ai.packageName}/${ai.name}",
                     multi = MultiInstancePolicy.multi(ai.packageName, facts),
+                    browser = ai.packageName in browsers,
                 ),
             )
         }
@@ -107,6 +110,8 @@ internal class AndroidLauncher(private val ctx: Context, private val log: (Strin
         // The one line the emulator check reads for WIN-24: packages only, never
         // an app label.
         log("apps: ${sorted.size}, multi: ${sorted.filter { it.multi }.map { it.pkg }}")
+        // #367: a count only, never which apps are browsers.
+        log("apps: browsers=${sorted.count { it.browser }}")
         return sorted
     }
 

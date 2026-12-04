@@ -246,5 +246,6 @@ class OngoingNotificationServiceTest {
         override fun openStaged(name: String?): android.os.ParcelFileDescriptor? = null
         override fun clipImageDone(id: String?, ok: Boolean) = Unit
         override fun routeShell(nonce: String?): Int = 0
+        override fun shareFrontPage(): Int = 1
     }
 }

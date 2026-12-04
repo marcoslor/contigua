@@ -727,6 +727,7 @@ Mac → phone (after `welcome`):
 | `window.launch` | `stream`, `pkg` (+`activity`) | launch an app onto an existing window's display (phone mode) |
 | `task.continue` | `stream`, `w`, `h`, `dpi` | "Open <App> on Mac" (docs/design/handoff.md): open a virtual display for [stream] like `window.open` and move the app that is in the foreground on the phone's own screen onto it, keeping the task. On success `window.opened` (see below) with `"started":"moved"`; when the move is refused the package is relaunched on the display instead and `started` is `"fresh"`; when nothing continuable runs in the foreground the phone answers `error code nothing_to_continue` and opens nothing |
 | `task.front` | `seq` | a one-shot read of the app in front on the phone's own screen (display 0), for the panel's "Open <App> on Mac" row (docs/design/handoff.md). The phone answers `task.front` with the same `seq` and `pkg` (the package) or `pkg: null` when nothing continuable is in front (our app, the launcher/home or SystemUI); it opens nothing, sends no HOME key and keeps no watch. `error code not_available` when the phone cannot read its task list. The Mac asks only while the card is open, at most once every 2 s, and ignores a reply whose `seq` is not its newest request |
+| `page.front` | `seq`, `stream` | **wire addition** (#367): a one-shot read of the webpage the streamed window `stream` shows; the phone answers `page.front` with the same `seq` and either `ok: true`, `url`, `exact` or `ok: false`, `code`. See "Current webpage" |
 | `nav` | `stream`, `action`: `back`/`home`/`recents` | back = KEYCODE_BACK on that display; home/recents (HOME / APP_SWITCH on display 0) only in phone mode |
 | `text` | `stream`, `text` | type text into the focused field of that display |
 | `clip.set` | `text` | plain-text clipboard, either direction; see "Clipboard sync" |
@@ -768,7 +769,7 @@ Phone → Mac:
 | `direct.key.ok` | — | the key in `direct.key` is stored ("Direct link") |
 | `direct.state` | `on`, `reason`? | the phone's direct-link switch and permission state; `reason` is `no_permission`, `no_feature`, `location_off` or `aware_busy` |
 | `clip.set` | `text` | plain-text clipboard, either direction; see "Clipboard sync" |
-| `apps` | `apps`: `[{"pkg","label","activity","multi"}]` — launchable activities, sorted by label; `multi` says whether a second instance can run (WIN-24): the launcher activity declares `android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` (read per component with `PackageManager.getProperty`, API 35+, false on older phones) **and** its `launchMode` is not `singleTask`/`singleInstance` **and** its `documentLaunchMode` is not `never`; an allow-list covers apps found to work without the property (empty today) |
+| `apps` | `apps`: `[{"pkg","label","activity","multi","browser"?}]` — launchable activities, sorted by label; `browser: true` (**wire addition**, #367) marks a package that resolves `ACTION_VIEW` + `CATEGORY_BROWSABLE` for an unclaimed `https://` URL (the phone asks its package manager for `https://unclaimed-contigua-probe.invalid/`, never a list of names), and is absent (or `false`) for every other app — the Mac uses it only to offer "Open Page on Mac" on that app's windows (see "Current webpage"); `multi` says whether a second instance can run (WIN-24): the launcher activity declares `android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` (read per component with `PackageManager.getProperty`, API 35+, false on older phones) **and** its `launchMode` is not `singleTask`/`singleInstance` **and** its `documentLaunchMode` is not `never`; an allow-list covers apps found to work without the property (empty today) |
 | `icon` | `pkg`, `png` (base64, 96×96 px, or 2/3 of `px` when the request had one); for an adaptive icon also the whole 108 dp layers as base64 PNGs at the requested `px` (216×216 px by default): `fg`, `bg` and, when present (API 33+), `mono` — optional, so an old Mac ignores them. Mac ▸ docs/design/dock.md §Icons for how the icons are drawn |
 | `window.opened` | `stream`, `displayId`, `w`, `h`, `taskId` — the task the display shows (0 for the Phone Mirror, which has none, or when the phone could not read its task list); `started`: `"moved"` (default; the task the display shows was moved to it, state kept — the normal answer to `window.open` and the only answer to a successful `window.adopt`) or `"fresh"` (the phone couldn't move the task and relaunched the same package; the app's state may be lost; never sent for `window.adopt`) |
 | `window.task` | `stream`, `taskId`, `pkg`, `label` — the app started a task of its own while one of its apps was streamed (WIN-44): the new task's id, its package and its own label. Sent once per task, at most once a second per package, only for a fresh `onTaskCreated` that the phone itself did not launch or move; the only other stream message is `window.title`'s app/pkgs (WIN-48). `label` is phone content: never logged, never used as a file name. The Mac decides with the New-item rule and answers with `window.adopt` (WIN-45) |
@@ -778,6 +779,7 @@ Phone → Mac:
 | `window.still` | `stream` — the stream is live but its encoder has produced no output buffer for 1000 ms; sent again once a second while the silence lasts. A heartbeat for the Mac's picture rule (WIN-17), never a first frame; see "Video rules" |
 | `window.title` | `stream`, `label`, `pkg` — the display's task and its app: `pkg` is the task's own app (the root's package from `baseActivity`, then `baseIntent.component`), and only a task that reports no root falls back to its top activity, then `topActivityInfo`; another package's activity on top of the task never becomes the app (WIN-28). Every stream sends it at once when that app changes (`label` is the app's label, `pkg` its package). An app or link stream also carries `title`: the task's own description (`RecentTaskInfo.taskDescription.label`), or the app's label while the phone describes none. A change to `title` alone goes out at most once a second (the newest label always goes out); a message whose `label`/`pkg` changed carries the current `title` and counts as that send. The Mac titles a window with `title` while the app has several windows, and takes a link or handoff window's Dock identity from `pkg` |
 | `task.front` | `seq` (the request echoed), `pkg`: string or null — the app in front on the phone's own screen when the Mac asked (docs/design/handoff.md); `null` when nothing continuable is in front. A read: it opens nothing and changes nothing on the phone, and the phone never sends it unasked |
+| `page.front` | `seq` (the request echoed), `ok`; success: `url` (an `http`/`https` URL the phone checked, at most 8 KiB) and `exact` (bool: `true` when the browser itself reported the page's address); failure: `code` — `no_window`, `no_page`, `busy`, `disabled` or `not_available` ("Current webpage"). A read: the phone never sends it unasked |
 | `state` | `locked`: bool, `battery`: int, `charging`: bool, `dnd`: `"off"`/`"priority"`/`"alarms"`/`"none"`, `ringer`: `"normal"`/`"vibrate"`/`"silent"`, `volume`: int, `volumeMax`: int, `screen`: `"on"`/`"off"`, `secure`: bool, `panel`: `"on"`/`"off"`, `maxWindows`: int (the most app windows this phone allows at once; 4 today), `lockSource`: `"keyguard_listener"`/`"broadcast"`/`"app_relay"`/`"initial_read"` (**wire addition**: which source gave the current `locked`: the hidden window-manager keyguard listener, the screen broadcasts, the app process's relay, or the read at start that no event has replaced since; a change of source alone is a change) — sent on change; `dnd`/`ringer` are absent on a phone that does not support them (old builds), `volume`/`volumeMax` are both absent on one that cannot read its music stream, `secure` while no phone window is open; see "Phone screen", "Volume" and "Secure screens" |
 | `audio.state` | `on`: bool, `codec`: int — audio capture on/off (for the UI dot) |
 | `ring.state` | `ringing`: bool — a `phone.ring` started (`true`) or ended (`false`) |
@@ -1495,6 +1497,39 @@ The panel's "Open <App> on Mac" row names the app in front without opening a str
    stale and ignored. `not_available` (no task-manager access) and `pkg: null` both leave
    the row off; nothing else changes on the phone.
 
+## Current webpage
+
+**Wire addition** (#367, protocol v4 unchanged). The Mac's "Open Page on Mac" command
+reads the address of the page a streamed browser window shows, so the person can open
+it on the Mac. It is a **pull**, never a watch:
+
+1. Mac → `{"t":"page.front","seq":S,"stream":N}`. v1 addresses a streamed app window by
+   its `stream`. A request with no `stream`, or naming the Phone Mirror (the stream whose
+   `displayId` is 0), answers `disabled` until a later, opt-in switch for the phone's own
+   screen exists.
+2. The phone resolves the window's top task (the stream's `taskId`, else the display's
+   top task) and asks the system for that task's assist content at shell UID
+   (`IActivityTaskManager.requestAssistDataForTask`, no screenshot, a 1 s deadline). The
+   page's address is the browser's own `AssistContent.webUri`. No accessibility read, no
+   key press, no screenshot, and never the clipboard.
+3. Success: `{"t":"page.front","seq":S,"ok":true,"url":"https://…","exact":true}`. The
+   phone checks the URL before it sends it (docs/specs/share-clipboard.md SHARE-20):
+   `http` or `https` with a host, at most 8 KiB, no whitespace or control characters, and
+   not a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `0.0.0.0`, `::1`). A
+   private LAN address or a `.local` host is allowed: it is the person's own network.
+4. Failure: `{"t":"page.front","seq":S,"ok":false,"code":C}`, with `C`:
+   - `no_window` — no stream `N` on this session;
+   - `no_page` — the window shows no web page the phone may send: not a browser, a
+     browser's own start page (a non-`http(s)` address), a private/incognito or secure
+     tab, or an address the check refuses. Private browsing is never told apart: there is
+     no `private` code;
+   - `busy` — the last `page.front` read is still running (one at a time per session);
+   - `disabled` — the Phone Mirror or no `stream` (item 1);
+   - `not_available` — this phone cannot read assist content (no task-manager access).
+5. The Mac sends it only on the person's command, never on a timer. A reply whose `seq`
+   is not its newest request is stale and ignored. Both sides log the outcome code,
+   the length and the time only — never the URL, its host or the app.
+
 ## UI tree
 
 The MCP `ui_tree` tool reads a window's screen as accessibility nodes instead of pixels
@@ -1826,7 +1861,9 @@ The `ui.*` exchanges answer in their own reply with `ok: false` and a `code`, ne
 `failed`; `ui.settle` (**wire addition**) `no_window`, `no_display`, `not_available`,
 `busy`, `failed`; `ui.press` (**wire addition**) `gone`, `not_visible`, `off_screen`,
 `covered`, `changed`, `no_window`, `busy`, `failed`; `ui.type` (**wire addition**) `no_field`,
-`not_supported`, `no_window`, `busy`, `failed` ("UI tree" §3, §7, §8, §10).
+`not_supported`, `no_window`, `busy`, `failed` ("UI tree" §3, §7, §8, §10). `page.front`
+(**wire addition**) answers the same way: `no_window`, `no_page`, `busy`, `disabled`,
+`not_available` ("Current webpage").
 Oversized frames close the session without a reply. JSON nesting is capped at
 64 arrays/objects; deeper input is rejected like any malformed JSON (before
 `welcome` it simply gets no answer).

@@ -381,6 +381,19 @@ struct AppCommands: Commands {
             .help(phone.continueHelp ?? "")
             .accessibilityHint(phone.continueHelp ?? "")
             .disabled(!phone.continueEnabled)
+            // The page the key browser window shows, in the Mac's browser
+            // (MENU-19, WIN-81). Read on the pick, never when the menu opens;
+            // MenuMarks writes the flag and sentence when it does. ⌥⌘O never
+            // reaches the phone (WIN-15: every ⌥ chord stays on the Mac).
+            Button {
+                controller.windows.openKeyWindowPage()
+            } label: {
+                Label(MenuModel.openPageTitle, systemImage: "globe")
+            }
+            .keyboardShortcut("o", modifiers: [.command, .option])
+            .help(menu.openPage.help)
+            .accessibilityHint(menu.openPage.enabled ? "" : menu.openPage.help)
+            .disabled(!menu.openPage.enabled)
             Divider()
             // The phone holds its own panel's power off while the mirror keeps
             // rendering (docs/design/phone-mirror.md). The check follows the

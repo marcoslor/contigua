@@ -158,6 +158,11 @@ class Session(
      */
     private val uiTree: UiTreeSource? = null,
     /**
+     * `page.front`: the webpage a window's task shows, from its assist content
+     * (docs/PROTOCOL.md "Current webpage", SHARE-20); null answers `not_available`.
+     */
+    private val pageProbe: PageProbe? = null,
+    /**
      * The encoder's limits for `welcome.device.encoder` (ISS-39), probed once
      * per session; the platform's is `AndroidEncoderReport.probe`. Null keeps
      * the Mac on its own rule.
@@ -261,6 +266,9 @@ class Session(
 
     /** One `ui.*` request at a time per session (WIN-79 item 4, PROTOCOL "UI tree" item 6). */
     private val uiBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** One `page.front` read at a time per session, apart from `ui.*`'s (SHARE-20). */
+    private val pageBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Each stream's negotiated codec, for the drop line's NAL scan. */
     private val streamCodecs = java.util.concurrent.ConcurrentHashMap<Int, VideoCodec>()
@@ -1648,6 +1656,7 @@ class Session(
                 "window.launch" -> onWindowLaunch(obj, frame)
                 "task.continue" -> onTaskContinue(obj, frame)
                 "task.front" -> onTaskFront(obj)
+                "page.front" -> onPageFront(obj)
                 "ui.tree" -> onUiTree(obj)
                 "ui.settle" -> onUiSettle(obj)
                 "ui.press" -> onUiPress(obj)
@@ -1722,7 +1731,12 @@ class Session(
 
     private fun onAppsList() {
         val apps = catalog.list().map {
-            mapOf("pkg" to it.pkg, "label" to it.label, "activity" to it.activity, "multi" to it.multi)
+            val entry = linkedMapOf<String, Any?>(
+                "pkg" to it.pkg, "label" to it.label, "activity" to it.activity, "multi" to it.multi,
+            )
+            // #367: present only for a browser; every other app omits it.
+            if (it.browser) entry["browser"] = true
+            entry
         }
         sendJson(mapOf("t" to "apps", "apps" to apps))
     }
@@ -1985,6 +1999,96 @@ class Session(
                 }
             }
         }, "ui-tree-$stream").start()
+    }
+
+    /**
+     * `page.front` (docs/PROTOCOL.md "Current webpage", SHARE-20): the address
+     * of the page a streamed window shows. [PageFrontGuard] decides whether to
+     * read; the read runs off the reader thread, one at a time, and its answer
+     * is checked by [PageUrl] before it is sent. Never the clipboard, never a
+     * key or a screenshot. The log line carries codes, lengths and times only.
+     */
+    private fun onPageFront(obj: Map<String, Any?>) {
+        val seq = Json.int(obj["seq"])
+        val stream = Json.int(obj["stream"])
+        val state = stream?.let { synchronized(streams) { streams[it] } }
+        val probe = pageProbe
+        val decision = PageFrontGuard.decide(
+            stream = stream,
+            displayId = state?.displayId,
+            isMirrorDisplay = state?.content is WindowContent.Phone,
+            probeAvailable = probe != null,
+            busy = pageBusy.get(),
+        )
+        val target = when (decision) {
+            is PageDecision.Refuse -> {
+                logPageFront(seq, stream, decision.code, null, 0, 0)
+                sendPageFront(seq, null, false, decision.code)
+                return
+            }
+            is PageDecision.Proceed -> decision.displayId
+        }
+        if (probe == null || !pageBusy.compareAndSet(false, true)) {
+            val code = if (probe == null) PageCodes.NOT_AVAILABLE else PageCodes.BUSY
+            logPageFront(seq, stream, code, null, 0, 0)
+            sendPageFront(seq, null, false, code)
+            return
+        }
+        val taskId = state?.taskId?.takeIf { it > 0 }
+        val started = now()
+        Thread({
+            val result = try {
+                probe.readPage(target, taskId)
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError) throw t
+                PageProbeResult.Missing(PageCodes.NOT_AVAILABLE)
+            } finally {
+                pageBusy.set(false)
+            }
+            val took = now() - started
+            when (result) {
+                is PageProbeResult.Found -> {
+                    val url = PageUrl.accept(result.url, result.exact)
+                    val source = PageCodes.source(result.source)
+                    if (url == null) {
+                        logPageFront(seq, stream, PageCodes.NO_PAGE, source, took, 0)
+                        sendPageFront(seq, null, false, PageCodes.NO_PAGE)
+                    } else {
+                        logPageFront(seq, stream, null, source, took, url.length)
+                        sendPageFront(seq, url, result.exact, null)
+                    }
+                }
+                is PageProbeResult.Missing -> {
+                    val code = result.code.takeIf { it in PageCodes.PROBE } ?: PageCodes.NO_PAGE
+                    logPageFront(seq, stream, code, null, took, 0)
+                    sendPageFront(seq, null, false, code)
+                }
+            }
+        }, "page-front").start()
+    }
+
+    /** One `page.front` reply: `ok` with `url`/`exact`, or `ok:false` with `code`. */
+    private fun sendPageFront(seq: Int?, url: String?, exact: Boolean, code: String?) {
+        val reply = LinkedHashMap<String, Any?>()
+        reply["t"] = "page.front"
+        if (seq != null) reply["seq"] = seq
+        if (url != null) {
+            reply["ok"] = true
+            reply["url"] = url
+            reply["exact"] = exact
+        } else {
+            reply["ok"] = false
+            reply["code"] = code ?: PageCodes.NO_PAGE
+        }
+        sendJson(reply)
+    }
+
+    /** SHARE-20's only log line: ids, the code, a closed source token, the time and a length. */
+    private fun logPageFront(seq: Int?, stream: Int?, code: String?, source: String?, ms: Long, len: Int) {
+        log(
+            "page.front seq=${seq ?: -1} stream=${stream ?: -1} ok=${code == null} " +
+                "code=${code ?: "none"} source=${source ?: "none"} ms=$ms len=$len",
+        )
     }
 
     /** One `ui.tree` reply: the body, then what every reply carries. */

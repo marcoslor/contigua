@@ -25,11 +25,14 @@ struct StreamMenuValues: Equatable {
     var panelOff = false
     var densityPackage: String?
     var densityOverride: Double?
+    /// The window shows an app the phone reports as a browser (WIN-81): Phone ▸
+    /// Open Page on Mac can act on it (MENU-19).
+    var browser = false
 
     init(stream: UInt32, style: WindowStyle = .standard, liveText: Bool = false,
          frozen: Bool = false, phoneOffline: Bool = false, phoneWindow: Bool = false,
          panelOff: Bool = false, densityPackage: String? = nil,
-         densityOverride: Double? = nil) {
+         densityOverride: Double? = nil, browser: Bool = false) {
         self.stream = stream
         self.style = style
         self.liveText = liveText
@@ -39,6 +42,7 @@ struct StreamMenuValues: Equatable {
         self.panelOff = panelOff
         self.densityPackage = densityPackage
         self.densityOverride = densityOverride
+        self.browser = browser
     }
 }
 
@@ -172,6 +176,12 @@ final class StreamMenuState {
     var panelOff: Bool { machine.values?.panelOff ?? false }
     var densityPackage: String? { machine.values?.densityPackage }
     var densityOverride: Double? { machine.values?.densityOverride }
+    var browser: Bool { machine.values?.browser ?? false }
+    /// Phone ▸ Open Page on Mac for the key window (MENU-19).
+    var openPage: MenuModel.OpenPageItem {
+        MenuModel.openPage(hasStream: hasStream, browser: browser, frozen: frozen,
+                           offline: phoneOffline)
+    }
 
     // MARK: Driving the machine
 

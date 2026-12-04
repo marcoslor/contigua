@@ -44,4 +44,29 @@ enum MenuModel {
     static func iconSizeTitle(_ value: CGFloat) -> String {
         "\(Int((Double(value) * 100).rounded())) %"
     }
+
+    /// Phone ▸ Open Page on Mac ⌥⌘O (MENU-19): its title, always shown.
+    static let openPageTitle = "Open Page on Mac"
+
+    /// The item's state: enabled only for a key browser window (WIN-81) with a
+    /// live picture and the phone online; disabled, never hidden, with the
+    /// sentence that says what would make it work.
+    struct OpenPageItem: Equatable {
+        var enabled: Bool
+        var help: String
+    }
+
+    static let openPageHelp = "Opens the page this browser window shows in your Mac's browser (⌥⌘O)"
+    static let openPageNoBrowser = "Works in a browser window from your phone."
+    static let openPageOffline = "Connect your phone to use these."
+    static let openPageFrozen = "Works while the window shows a live picture."
+
+    /// The link first (nothing can be sent), then the window (it must be a
+    /// browser), then the picture (frozen by Live Text or a cover).
+    static func openPage(hasStream: Bool, browser: Bool, frozen: Bool, offline: Bool) -> OpenPageItem {
+        if hasStream, browser, offline { return OpenPageItem(enabled: false, help: openPageOffline) }
+        guard hasStream, browser else { return OpenPageItem(enabled: false, help: openPageNoBrowser) }
+        if frozen { return OpenPageItem(enabled: false, help: openPageFrozen) }
+        return OpenPageItem(enabled: true, help: openPageHelp)
+    }
 }

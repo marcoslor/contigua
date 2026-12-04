@@ -1229,6 +1229,11 @@ class EventLog(object):
         """`task.front` was read; only presence is recorded (no package)."""
         self._emit({"ev": "front", "seq": seq, "present": present, "ts": time.time()})
 
+    def page_front(self, seq, stream, ok, code=None):
+        """`page.front` was answered (WIN-81): the outcome only, never the URL."""
+        self._emit({"ev": "page.front", "seq": seq, "stream": stream, "ok": ok,
+                    "code": code, "ts": time.time()})
+
     def ui_tree(self, stream, nodes):
         """`ui.tree` was read: the stream and how many nodes the answer held,
         never a label (WIN-79)."""
@@ -3526,6 +3531,7 @@ class Session(object):
             "window.launch": self._on_window_launch,
             "task.continue": self._on_task_continue,
             "task.front": self._on_task_front,
+            "page.front": self._on_page_front,
             "ui.tree": self._on_ui_tree,
             "ui.settle": self._on_ui_settle,
             "ui.press": self._on_ui_press,
@@ -5022,6 +5028,12 @@ class Session(object):
         self.phone.apps_list_count += 1
         if self.phone.args.apps_revise and self.phone.apps_list_count > 1:
             apps = revised_apps(apps, set(self.phone.args.apps_drop), self.phone.args.apps_add)
+        browsers = set(getattr(self.phone.args, "browser_pkg", None) or [])
+        if browsers:
+            # `--browser-pkg`: those apps say `browser: true` (WIN-81); every
+            # other entry omits the key, as a phone that says nothing does.
+            apps = [dict(app, browser=True) if app.get("pkg") in browsers else app
+                    for app in apps]
         self._send({"t": "apps", "apps": apps})
 
     def _on_apps_icon(self, msg):
@@ -5323,6 +5335,28 @@ class Session(object):
         reply = {"t": "task.front", "pkg": pkg if present else None}
         if seq is not None:
             reply["seq"] = seq
+        self._send(reply)
+
+    # -- page.front (docs/PROTOCOL.md "Current webpage", WIN-81): the page a
+    # browser window shows. The fake phone has no browser: `--page-url` is the
+    # page every browser window "shows"; without it the tab has none
+    # (`--page-code`, default no_page). `--ignore-page-front` never answers.
+    def _on_page_front(self, msg):
+        if mode_on(self.phone.args, "ignore_page_front"):
+            return
+        seq = msg.get("seq")
+        stream = msg.get("stream")
+        url = getattr(self.phone.args, "page_url", None)
+        if stream not in self.windows:
+            reply = {"t": "page.front", "ok": False, "code": "no_window"}
+        elif url:
+            reply = {"t": "page.front", "ok": True, "url": url, "exact": True}
+        else:
+            reply = {"t": "page.front", "ok": False,
+                     "code": getattr(self.phone.args, "page_code", None) or "no_page"}
+        if seq is not None:
+            reply["seq"] = seq
+        self.phone.events.page_front(seq, stream, reply["ok"], reply.get("code"))
         self._send(reply)
 
     # -- ui.tree (docs/PROTOCOL.md "UI tree", WIN-79): the display's a11y tree.
@@ -6852,6 +6886,16 @@ def build_parser():
                    help="a nav back closes the stream with window.closed reason app_exited")
     p.add_argument("--ignore-task-front", action="store_true",
                    help="never answer task.front (the panel must keep its row hidden)")
+    p.add_argument("--browser-pkg", action="append", default=[], metavar="PKG",
+                   help="list this app with browser: true in apps (WIN-81); repeatable")
+    p.add_argument("--page-url", default=None, metavar="URL",
+                   help="answer page.front with this page (ok: true, exact: true); "
+                        "without it page.front answers --page-code")
+    p.add_argument("--page-code", default="no_page",
+                   choices=["no_window", "no_page", "busy", "disabled", "not_available"],
+                   help="page.front's failure code when no --page-url is set (default no_page)")
+    p.add_argument("--ignore-page-front", action="store_true",
+                   help="never answer page.front (the Mac's 3 s deadline must say so)")
     p.add_argument("--fs-root", default=os.environ.get("PD_FAKE_FS_ROOT"),
                    metavar="DIR",
                    help="serve read-only phone files from DIR (default: PD_FAKE_FS_ROOT, "

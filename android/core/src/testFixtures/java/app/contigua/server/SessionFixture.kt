@@ -35,6 +35,8 @@ abstract class SessionFixture {
         log: (String) -> Unit = {},
         exitPollIntervalMs: Long = 50,
         uiTree: UiTreeSource? = null,
+        /** SHARE-20: the platform's page reader; false leaves the session without one. */
+        pageProbe: Boolean = true,
     ) {
         platform = FakePlatform()
         serverSocket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
@@ -71,6 +73,7 @@ abstract class SessionFixture {
                 tlsView = TlsV2Fixture.view,
                 gateProvider = { GateSettings(true, true) },
                 uiTree = uiTree,
+                pageProbe = if (pageProbe) platform else null,
             )
             session = sess
             sess.run()

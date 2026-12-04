@@ -48,6 +48,8 @@ enum MenuMarks {
         /// The handoff item, addressed by its ⇧⌘C key because its title is one
         /// of the values that follows the phone (PANEL-28).
         case handoff(title: String, enabled: Bool, help: String?)
+        /// An item's help tag, which follows the key window like its flag.
+        case help([String], String?)
         /// Hide the app's ⌃⌘F alternate but keep its key equivalent.
         case hide
     }
@@ -314,6 +316,13 @@ extension MenuMarks {
                                  stream.phoneWindow && !stream.phoneOffline))
             edits.append(.mark(["Turn Off Phone Screen"], phone.panelOff))
         }
+        // Open Page on Mac follows the key window: a live browser window with
+        // the phone online (MENU-19, WIN-81).
+        if items.contains(where: { !$0.isSeparator && $0.title == MenuModel.openPageTitle }) {
+            let item = stream.openPage
+            edits.append(.enable([MenuModel.openPageTitle], item.enabled))
+            edits.append(.help([MenuModel.openPageTitle], item.help))
+        }
         // The item's title, enablement and reason follow the foreground reply,
         // which SwiftUI built once at launch (PANEL-28).
         edits.append(.handoff(title: phone.continueTitle, enabled: phone.continueEnabled,
@@ -349,6 +358,9 @@ extension MenuMarks {
         case .retitle(let path, let title):
             guard let item = resolve(path, in: menu) else { return missing(path) }
             item.title = title
+        case .help(let path, let help):
+            guard let item = resolve(path, in: menu) else { return missing(path) }
+            item.toolTip = help
         case .shortcut(let path, let key):
             guard let item = resolve(path, in: menu) else { return missing(path) }
             item.keyEquivalent = key

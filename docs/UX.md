@@ -43,7 +43,8 @@ Detail, states, copy and the connection state machine: [design/mac-redesign.md](
 The app's own menu items carry SF Symbols, as Apple's apps draw theirs, and the menus have no section titles. **View** holds
 Find Apps · Framed / Compact / Immersive (⌥⌘F cycles) · Hide Controls › (enabled only while the window is Immersive; disabled, never hidden, otherwise) · Show Touches · Live Text · Icon Size › (75 %, 100 %,
 125 %, 150 %, the current one checked; 125 % until the person picks another) · Density › (Default, the other percentages, Larger ⌘+, Smaller ⌘−, Actual Size ⌘0) · the
-system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · Turn Off Phone
+system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · **Open Page on Mac** ⌥⌘O
+(enabled only while a live browser window is key and the phone is online; disabled with its reason otherwise) · Turn Off Phone
 Screen · Do Not Disturb · Ring Phone / Stop Ringing · Install APK…. **Navigate** holds Back · Home · Recents, **Window** the
 standard items, the system's window group and Next Window ⌘`, and **Help** holds only **Export Diagnostics…** (there is no help book). **File** is
 Add Phone… ⇧⌘N · **New <App> Window** ⌘N · Close ⌘W · Close All ⌥⌘W. The Dock icon's own menu (a right-click on it)
@@ -100,8 +101,12 @@ work is disabled, never hidden.
    disabled outside Immersive. Our controls at the bar's right end are **Back** (one Android Back for that window, as ⌘[),
    **Live Text** and, on an app window, after it **New <App> Window** (`plus.rectangle.on.rectangle`, help "New <App> Window (⌘N)";
    dimmed with the New item's own sentence when the app opens one window, is at the phone's limit or still has a window opening):
-   Back · Live Text · +. A frozen picture or a phone that is away dims Back and +, and they hide with the bar in full screen and
-   under a cover. ⌘+ / ⌘− / ⌘0 and View ▸ Density
+   Back · Live Text · +. On a browser's window (the phone lists the app with `browser: true`, or a link or handoff window
+   adopted one) **Open Page on Mac** (`globe`, help "Open Page on Mac (⌥⌘O)") sits after Back: Back · Page · Live Text · +.
+   It asks the phone for the page the window shows and opens it in the Mac's default browser; a tab with no page answers with
+   a 3 s glass pill, **This tab has no page to open.**, and any other failure with **Couldn't read this page.** (Esc takes the
+   pill away). A frozen picture or a phone that is away dims Back, the page capsule and +, and they hide with the bar in full
+   screen and under a cover. ⌘+ / ⌘− / ⌘0 and View ▸ Density
    answer on the window with a glass pill, **Density 125 %**, for 1.5 s — also at 75 % and 150 %, where the key cannot go further — and
    never on the Phone Mirror. The stream's own edges resize the window. The trackpad works like a touch screen: a two-finger scroll is a finger dragging
    (Android's own scrolling, overscroll and fling), a pinch or rotate is two fingers around the pointer, the mouse wheel stays a wheel, the mouse's side
@@ -392,6 +397,7 @@ Every keyboard shortcut the app defines (CONV-MAC-06). The first cell of each ro
 | ⌘0 | Actual Size: the Deck's icon size (back to its default, 125 %), or the window's density | View, Deck |
 | ⌘P | Phone Mirror | Phone |
 | ⇧⌘C | Open <App> on Mac | Phone |
+| ⌥⌘O | Open Page on Mac | Phone |
 | ⌘[ | Back | Navigate |
 | ⇧⌘H | Home (phone mode) | Navigate |
 | ⌘↑ | Recents (phone mode) | Navigate |

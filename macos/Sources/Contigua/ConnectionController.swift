@@ -900,6 +900,11 @@ final class ConnectionController {
         // either side (share or phone); share responses route back to their
         // actions through it.
         notifyCenter.router.shareActions = shareActions
+        // Open Page on Mac (WIN-81) opens through the share opener (SHARE-4):
+        // the Mac's default browser, or the share log in the e2e.
+        windows.openPage = { [weak self] url in
+            MainActor.assumeIsolated { self?.shareActions.open(url) }
+        }
         notifyCenter.install()
         if let quitAfter = options.quitAfter {
             DispatchQueue.main.asyncAfter(deadline: .now() + quitAfter) { [weak self] in

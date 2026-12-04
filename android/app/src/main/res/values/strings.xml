@@ -2,6 +2,7 @@
     <string name="app_name">Contigua</string>
     <string name="share_label">Send to Mac</string>
     <string name="open_on_mac_label">Open on Mac</string>
+    <string name="send_page_label">Send Page to Mac</string>
 
     <!-- ongoing + pairing notifications -->
     <string name="channel_ongoing">Connection status</string>

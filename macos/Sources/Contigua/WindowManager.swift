@@ -64,6 +64,27 @@ final class WindowManager {
     /// the package that displays the link. pkg, stream.
     var onAppWindowOpened: ((String, UInt32) -> Void)?
 
+    /// Open Page on Mac's browser (WIN-81): the page a browser window showed,
+    /// already validated (`PageFrontURL`). The controller routes it through the
+    /// share opener (SHARE-4: the Mac's default browser, or the share log in
+    /// the e2e); a test replaces it so nothing launches.
+    var openPage: (URL) -> Void = { _ = NSWorkspace.shared.open($0) }
+
+    /// `page.front` seqs: one counter for every window, so a reply finds the
+    /// one window whose request it answers.
+    private var pageFrontSeq = 0
+
+    func nextPageFrontSeq() -> Int {
+        pageFrontSeq += 1
+        return pageFrontSeq
+    }
+
+    /// Phone ▸ Open Page on Mac ⌥⌘O: the key stream window's page (MENU-19).
+    /// The window's own rule decides; anything else key does nothing.
+    func openKeyWindowPage() {
+        (NSApp.keyWindow?.windowController as? StreamWindowController)?.openCurrentPageOnMac()
+    }
+
     /// Test hook (`--float-windows`): new stream windows float above other apps.
     var floatWindows = false
     /// Where the stream windows write their header state (e2e), if anywhere.
@@ -833,9 +854,11 @@ final class WindowManager {
 
     /// Each app window's "+" from its app's New item (WIN-25, WIN-27): the
     /// window set, the app list, the cap, the link and an opening window all
-    /// change it. A window whose actions did not change keeps its bar.
+    /// change it. The app list also says which app is a browser, so app, link
+    /// and handoff windows gain or lose the page capsule here (WIN-81). A
+    /// window whose actions did not change keeps its bar.
     func refreshNewWindowActions() {
-        for controller in allControllers() where controller is AppWindowController {
+        for controller in allControllers() where !(controller is PhoneWindowController) {
             controller.refreshHeaderActions()
         }
     }
@@ -1405,6 +1428,14 @@ final class WindowManager {
             }
         case .windowTask(let stream, let taskId):
             (controller(for: stream) as? AppWindowController)?.taskId = taskId
+        case .pageFront(let reply):
+            // The seq is unique per Mac: the window whose request it answers
+            // takes it, every other one ignores it as stale (WIN-81).
+            if let stream = reply.stream, let window = controller(for: stream) {
+                window.pageFrontReplied(reply)
+            } else {
+                for window in allControllers() { window.pageFrontReplied(reply) }
+            }
         case .appTaskArrived(let stream, let taskId, let pkg, let label):
             noteTaskArrival(stream: stream, taskId: taskId, pkg: pkg, label: label)
         case .maxWindows(let cap):

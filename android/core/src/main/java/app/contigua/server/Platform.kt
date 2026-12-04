@@ -15,8 +15,17 @@ data class IntSize(val w: Int, val h: Int)
 /**
  * @property multi whether a second instance can run in its own task (WIN-24,
  *   [MultiInstancePolicy]); the Mac's New Window items follow it.
+ * @property browser whether the package resolves `ACTION_VIEW` +
+ *   `CATEGORY_BROWSABLE` for an unclaimed `https://` URL (docs/PROTOCOL.md
+ *   `apps.browser`, #367); the Mac offers "Current Webpage" only for these.
  */
-data class AppEntry(val pkg: String, val label: String, val activity: String, val multi: Boolean)
+data class AppEntry(
+    val pkg: String,
+    val label: String,
+    val activity: String,
+    val multi: Boolean,
+    val browser: Boolean = false,
+)
 
 data class DeviceInfo(
     val id: String,
@@ -236,6 +245,29 @@ interface AudioCaptureLayer {
  *   [label] is the fallback.
  */
 data class TopTask(val pkg: String, val label: String, val taskId: Int = 0, val taskLabel: String? = null)
+
+/**
+ * What a `page.front` read found (docs/PROTOCOL.md "Current webpage",
+ * SHARE-20). [Found.url] is the browser's own report and is checked again by
+ * [PageUrl] before anything is sent; [Found.source] is a closed token for the
+ * log (`assist`), never a package or a host.
+ */
+sealed interface PageProbeResult {
+    data class Found(val url: String, val exact: Boolean, val source: String) : PageProbeResult
+
+    /** [code] is `no_page` or `not_available` ([PageCodes]). */
+    data class Missing(val code: String) : PageProbeResult
+}
+
+/**
+ * Reads the webpage a display's top task shows, at shell UID (the platform's
+ * is `AndroidPageProbe`: the task's assist content, no screenshot). [taskId]
+ * is the task when the caller knows it; null asks the probe to resolve the
+ * display's top task itself.
+ */
+fun interface PageProbe {
+    fun readPage(displayId: Int, taskId: Int?): PageProbeResult
+}
 
 fun interface WindowObserver {
     fun topTask(displayId: Int): TopTask?

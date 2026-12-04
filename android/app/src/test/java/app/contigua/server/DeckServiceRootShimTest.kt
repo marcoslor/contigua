@@ -251,6 +251,14 @@ class DeckServiceRootShimTest {
     }
 
     @Test
+    fun `PHONE-27 the root shim refuses shareFrontPage and a service with no server answers no session`() {
+        for (uid in listOf(0, 10123)) assertShimRefuses(service(uid), SHARE_FRONT_PAGE_CODE)
+        // [PHONE-27] the app reads the shim's refusal as "no shell" (SHARE-15);
+        // a serving service with no server reads nothing and says no session.
+        assertEquals(PageShareStatus.NO_SESSION, service(SHELL_UID).shareFrontPage())
+    }
+
+    @Test
     fun `PHONE-20 a serving service answers every call`() {
         val shell = service(SHELL_UID)
         assertTrue(transactCall(shell))
@@ -317,6 +325,7 @@ class DeckServiceRootShimTest {
         const val OPEN_NOTIFICATION_CODE = IBinder.FIRST_CALL_TRANSACTION + 15
         const val OPEN_STAGED_CODE = IBinder.FIRST_CALL_TRANSACTION + 17
         const val ROUTE_SHELL_CODE = IBinder.FIRST_CALL_TRANSACTION + 19
+        const val SHARE_FRONT_PAGE_CODE = IBinder.FIRST_CALL_TRANSACTION + 20
         const val DESTROY_CODE = IBinder.FIRST_CALL_TRANSACTION + 16_777_114
     }
 }

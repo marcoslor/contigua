@@ -117,6 +117,10 @@ class DeckService internal constructor(
     @Volatile private var server: Server? = null
     @Volatile private var power: AndroidPower? = null
 
+    /** SHARE-21's seams, built with the server: the task list and the assist read. */
+    @Volatile private var taskMove: AndroidTaskMove? = null
+    @Volatile private var pageProbe: AndroidPageProbe? = null
+
     /**
      * The phone's notification-listener grant, as the app last reported it
      * (via `listenerAccess`, pushed whenever it changes).
@@ -270,6 +274,11 @@ class DeckService internal constructor(
         val uids = AppUids(base, ::log)
         val audio = AudioCapture(shell, ::log, uids::uidOf)
         val taskMove = AndroidTaskMove(shell, ::log)
+        this.taskMove = taskMove
+        // SHARE-20/21: one assist reader per process; a phone without the call
+        // answers `not_available` rather than holding a probe that cannot read.
+        val pageProbe = AndroidPageProbe(titles, ::log).takeIf { it.available }
+        this.pageProbe = pageProbe
 
         // One quiet window per server process, shared by every session: a
         // reconnect must not reset it (review M-1).
@@ -338,6 +347,7 @@ class DeckService internal constructor(
                 // WIN-79: the window displays' accessibility trees, at shell UID.
                 // One source per process, shared across sessions (F3).
                 uiTree = uiTreeSource.get(),
+                pageProbe = pageProbe,
                 encoderReportProbe = AndroidEncoderReport::probe,
                 preReadHello = hello,
                 tlsView = Session.TlsView.from(socket, AndroidTlsExporter::tryExportKeyingMaterial).also { view ->
@@ -500,6 +510,24 @@ class DeckService internal constructor(
 
     override fun shareText(text: String?): Int =
         server?.shareText(text ?: "") ?: ShareStatus.NO_SESSION
+
+    /**
+     * SHARE-21: the tile's send. The root shim never reaches here (its
+     * [onTransact] refuses every serving call), so the app reads that refusal
+     * as "no shell". Logs only the status code and the time ([PageShare]).
+     */
+    override fun shareFrontPage(): Int {
+        val srv = server ?: return PageShareStatus.NO_SESSION
+        return PageShare(
+            locked = ::lockedOrDark,
+            ready = { srv.sessionReady },
+            tasks = { taskMove?.tasks() },
+            probe = pageProbe,
+            sendText = { srv.shareText(it) },
+            now = { SystemClock.uptimeMillis() },
+            log = ::log,
+        ).share()
+    }
 
     override fun shareFile(name: String?, mime: String?, data: ParcelFileDescriptor?): Int {
         val pfd = data ?: return ShareStatus.FAILED
@@ -698,6 +726,17 @@ class DeckService internal constructor(
     private fun isLocked(): Boolean = runCatching {
         (appContext?.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceLocked ?: false
     }.getOrDefault(false)
+
+    /**
+     * SHARE-21's gate, closed when unsure: a phone whose keyguard cannot be
+     * read counts as locked, and so does a dark screen. It only reads; the
+     * phone stays locked.
+     */
+    private fun lockedOrDark(): Boolean = runCatching {
+        val keyguard = appContext?.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            ?: return@runCatching true
+        keyguard.isDeviceLocked || ScreenState.read(appContext) == ScreenState.OFF
+    }.getOrDefault(true)
 
     private fun log(message: String) {
         Log.i(TAG, message)

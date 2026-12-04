@@ -177,6 +177,9 @@ class Server(
     fun shareText(text: String): Int =
         sessions.current()?.takeIf { it.isReady }?.shareText(text) ?: ShareStatus.NO_SESSION
 
+    /** A session is authenticated and open: a share could go out now (SHARE-21 reads nothing otherwise). */
+    val sessionReady: Boolean get() = sessions.current()?.isReady == true
+
     fun shareFile(name: String, mime: String, input: java.io.InputStream): Int =
         sessions.current()?.takeIf { it.isReady }?.shareFile(name, mime, input) ?: ShareStatus.NO_SESSION
 

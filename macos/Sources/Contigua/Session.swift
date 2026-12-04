@@ -131,6 +131,10 @@ enum SessionEvent {
     /// (docs/PROTOCOL.md "Foreground app"). `seq` echoes the request; `pkg` is
     /// nil when nothing continuable was in front.
     case frontApp(seq: Int, pkg: String?)
+    /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-81): the page a
+    /// browser window shows, or why the phone could not read it. `seq` echoes
+    /// the request; the URL is never logged.
+    case pageFront(PageFrontReply)
     /// `ui.tree` (docs/PROTOCOL.md "UI tree", WIN-79): the accessibility tree of
     /// the display a stream's window lives on. `seq` echoes the request.
     case uiTree(UITree)
@@ -1766,6 +1770,8 @@ final class Session {
                              stats: PhoneStreamStats(json: message.raw)))
         case "task.front":
             emit(.frontApp(seq: message.int("seq") ?? 0, pkg: message.string("pkg")))
+        case "page.front":
+            if let reply = PageFrontReply(message: message) { emit(.pageFront(reply)) }
         case "ui.tree":
             if let tree = UITree(message: message) { emit(.uiTree(tree)) }
         case "ui.settle":
@@ -2302,6 +2308,11 @@ final class Session {
     /// (docs/PROTOCOL.md "Foreground app"); the reply echoes `seq`.
     func requestFront(seq: Int) {
         sendJSON(["t": "task.front", "seq": seq])
+    }
+    /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-81): one read of the
+    /// page the stream's browser window shows; the reply echoes `seq`.
+    func requestFrontPage(stream: UInt32, seq: Int) {
+        sendJSON(["t": "page.front", "seq": seq, "stream": Int(stream)])
     }
     /// `ui.tree` (docs/PROTOCOL.md "UI tree", WIN-79): one read of the display a
     /// stream's window lives on. The reply echoes `seq` and is not a watch.

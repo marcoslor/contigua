@@ -23,6 +23,7 @@ import app.contigua.app.KeepRunningAction
 import app.contigua.app.NsdMachine
 import app.contigua.app.PairingCountdown
 import app.contigua.app.Prefs
+import app.contigua.app.ShareShortcuts
 import app.contigua.app.ShellFailure
 import app.contigua.app.ShizukuClient
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -378,6 +379,8 @@ class DeckViewModel(
             pendingForgets.remove(mac.clientId)
             Prefs.forget(ctx, mac.clientId)
             DeckState.paired = Prefs.paired(ctx)
+            // SHARE-21: with no Mac left the Direct Share target goes too.
+            ShareShortcuts.sync(ctx)
             pushPaired()
             refresh()
             DeckState.notifyChanged()
@@ -419,6 +422,7 @@ class DeckViewModel(
         DeckState.notifyChanged()
         background.execute {
             Prefs.forgetAll(ctx)
+            ShareShortcuts.sync(ctx)
             pushNow(ctx)
             handler.post {
                 forgettingAll = false

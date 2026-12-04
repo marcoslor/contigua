@@ -21,8 +21,14 @@ final class HandoffWindowController: StreamWindowController {
         window?.minSize = minimumWindowSize()
     }
 
-    /// One-click Back beside Live Text (WIN-22).
-    override func headerActions() -> [HeaderAction] { [backAction()] }
+    /// One-click Back beside Live Text (WIN-22), and Open Page on Mac once
+    /// the adopted app is a browser (WIN-81).
+    override func headerActions() -> [HeaderAction] {
+        isBrowserWindow ? [backAction(), pageAction()] : [backAction()]
+    }
+
+    /// The adopted package, once the phone named it.
+    override var pagePackage: String? { pkg }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -70,6 +76,7 @@ final class HandoffWindowController: StreamWindowController {
         reapplyStoredStyle()
         reapplyStoredDensity()
         refreshBarTitle()
+        refreshHeaderActions()
     }
 
     override func retitle() {
@@ -126,8 +133,9 @@ final class HandoffWindowController: StreamWindowController {
     }
 
     /// Esc over the note: it goes before it can become the phone's Back.
+    /// With no note up, the window's own Open Page on Mac notice (WIN-81).
     override func handleOverlayEscape() -> Bool {
-        guard isFreshNoticeVisible else { return false }
+        guard isFreshNoticeVisible else { return super.handleOverlayEscape() }
         dismissFreshNotice()
         return true
     }

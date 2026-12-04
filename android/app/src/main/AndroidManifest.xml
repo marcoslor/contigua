@@ -46,6 +46,10 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- SHARE-21: the "Send to Mac" Direct Share target's share-target. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Share → "Send to Mac" (docs/design/sharein.md): no UI, finishes at once. -->
@@ -125,6 +129,20 @@
                 <data android:scheme="https" />
             </intent-filter>
         </activity-alias>
+
+        <!-- "Send Page to Mac" (SHARE-21, PHONE-27): a Quick Settings tile that
+             sends the webpage in front to the Mac. Only the system may bind it;
+             a locked phone refuses and stays locked. -->
+        <service
+            android:name=".app.SendPageTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_send_page"
+            android:label="@string/send_page_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".app.DeckForegroundService"

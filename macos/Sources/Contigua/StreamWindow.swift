@@ -65,9 +65,13 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     /// Esc over one of this window's standing overlays, after the paste pill
     /// (SHARE-16). Returns true when the window took the key, so Esc does not
-    /// become the phone's Back. The handoff's "Opened fresh" notice overrides
-    /// it (SHARE-10); every other window draws no overlay of its own.
-    func handleOverlayEscape() -> Bool { false }
+    /// become the phone's Back. The Open Page on Mac notice is every window's
+    /// (WIN-81); the handoff's "Opened fresh" notice comes first (SHARE-10).
+    func handleOverlayEscape() -> Bool {
+        guard isPageNoticeVisible else { return false }
+        dismissPageNotice()
+        return true
+    }
 
     /// Where this window's density override lives (WindowDensityStore).
     var densityKey: String? { densityPackage.flatMap { WindowDensityStore.key(forPackage: $0) } }
@@ -452,6 +456,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         openingTimer?.invalidate()
         settleTimer?.invalidate()
         stateTimer?.cancel()
+        pageTimerTask?.cancel()
+        pageNoticeTask?.cancel()
         if let barKeyMonitor { NSEvent.removeMonitor(barKeyMonitor) }
     }
 
@@ -472,11 +478,18 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// The bar's actions follow what they depend on (an app window's "+"
-    /// follows its app's New item, WIN-27); the bar rebuilds only on a change.
+    /// follows its app's New item, WIN-27; a browser window's page capsule
+    /// follows the app list and its request, WIN-81); the bar rebuilds only on
+    /// a change, and the window's minimum follows a bar that grew or shrank.
     func refreshHeaderActions() {
         let actions = headerActions()
         guard HeaderBar.ordered(actions).map(\.signature) != chrome.actionSignatures else { return }
+        let countChanged = actions.count != chrome.actionSignatures.count
         chrome.setActions(actions)
+        if countChanged, !(self is PhoneWindowController) {
+            window?.minSize = minimumWindowSize()
+        }
+        refreshMenuState()
         writeChromeState()
     }
 
@@ -1223,6 +1236,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         hasClosed = true
         runHold(.windowClosed)
+        stepPage(.windowClosed)
+        closePageNotice()
         liveText.exit(.close)
         stopZoomAnimation()
         openingTimer?.invalidate()
@@ -1615,7 +1630,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                          frozen: frozen, phoneOffline: phoneControlsOffline,
                          phoneWindow: self is PhoneWindowController,
                          panelOff: (self as? PhoneWindowController)?.panelOffShown ?? false,
-                         densityPackage: densityPackage, densityOverride: densityOverride)
+                         densityPackage: densityPackage, densityOverride: densityOverride,
+                         browser: isBrowserWindow)
     }
 
     /// Publishes this window's values after one of them moved. The machine
@@ -2099,6 +2115,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         phoneControlsOffline = down
         chrome.setOffline(down)
         if down {
+            // A request out to a phone that is away is answered by nobody: it
+            // ends without a notice (WIN-81).
+            stepPage(.disconnected)
             liveText.exit(.disconnect)
             applyPicture(.linkDown, at: time)
         } else {
@@ -2440,6 +2459,149 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func reapplyStoredDensity() {
         guard densityOverride != nil else { return }
         applyStoredDensity()
+    }
+
+    // MARK: Open Page on Mac (WIN-81, MENU-19)
+
+    /// The package whose app-list entry says whether this window shows a
+    /// browser: an app window's own, an adopted link or handoff window's once
+    /// the phone named it; the Phone Mirror has none.
+    var pagePackage: String? { nil }
+
+    /// The app list reports this window's app as a browser (`browser: true`).
+    var isBrowserWindow: Bool {
+        guard let pagePackage else { return false }
+        return manager.appsByPkg[pagePackage]?.browser == true
+    }
+
+    /// This window's request, as the pure machine.
+    private(set) var pageFront = PageFrontMachine()
+    /// The reply's deadline and the notice's hold run on this clock; a test
+    /// drives it (the fresh note's pattern).
+    final var pageFrontSleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    /// The notice is three seconds of news; a test may shorten it.
+    final var pageNoticeHold: Duration = .seconds(3)
+    private(set) var pageNoticePill: GlassPillView?
+    private var pageNoticeTask: Task<Void, Never>?
+    private var pageTimerTask: Task<Void, Never>?
+    private var pageFrontStartedAt: ContinuousClock.Instant?
+
+    /// Whether the notice is up, so Esc can tell (and a test can read it).
+    var isPageNoticeVisible: Bool { pageNoticePill?.fadeTarget == 1 }
+
+    /// The page capsule, before Live Text: dimmed while its request is out.
+    func pageAction() -> HeaderAction {
+        .openPage(busy: pageFront.isRequesting) { [weak self] in self?.openCurrentPageOnMac() }
+    }
+
+    /// Whether a pick can send: a browser window with a live picture and the
+    /// phone online. A request already out is not a second one (the machine
+    /// ignores it).
+    var canOpenPageOnMac: Bool {
+        isBrowserWindow && HeaderActionPolicy.isEnabled(.openPage, frozen: frozen,
+                                                        offline: phoneControlsOffline)
+    }
+
+    /// The capsule's click and Phone ▸ Open Page on Mac ⌥⌘O: one `page.front`
+    /// for this window's stream, nothing while the control is disabled.
+    func openCurrentPageOnMac() {
+        guard canOpenPageOnMac, !pageFront.isRequesting else { return }
+        stepPage(.trigger(seq: manager.nextPageFrontSeq()))
+    }
+
+    /// A `page.front` reply. One for another request (or another window) is
+    /// stale and the machine ignores it.
+    func pageFrontReplied(_ reply: PageFrontReply) {
+        let ms = pageFrontStartedAt.map { Int(($0.duration(to: .now) / .milliseconds(1)).rounded()) } ?? -1
+        let requestId = reply.seq
+        let code = reply.closedCode
+        let isCurrent = pageFront.state == .requesting(seq: reply.seq)
+        if isCurrent {
+            Log.app.notice("page.front stream=\(self.stream, privacy: .public) seq=\(requestId, privacy: .public) ok=\(reply.ok, privacy: .public) code=\(code, privacy: .public) ms=\(ms, privacy: .public)")
+        }
+        stepPage(.reply(seq: reply.seq, url: reply.ok ? reply.url : nil,
+                        code: reply.ok ? nil : (reply.code ?? "failed")))
+    }
+
+    func stepPage(_ event: PageFrontMachine.Event) {
+        let wasRequesting = pageFront.isRequesting
+        let actions = pageFront.handle(event)
+        for action in actions {
+            switch action {
+            case .send(let seq):
+                pageFrontStartedAt = .now
+                session.requestFrontPage(stream: stream, seq: seq)
+            case .startTimer(let seq):
+                pageTimerTask?.cancel()
+                let sleep = pageFrontSleep
+                pageTimerTask = Task { @MainActor [weak self] in
+                    await sleep(PageFrontMachine.timeout)
+                    guard !Task.isCancelled, let self else { return }
+                    if self.pageFront.state == .requesting(seq: seq) {
+                        let requestId = seq
+                        Log.app.notice("page.front stream=\(self.stream, privacy: .public) seq=\(requestId, privacy: .public) ok=false code=timeout")
+                    }
+                    self.stepPage(.timeout(seq: seq))
+                }
+            case .openURL(let url):
+                // The page goes to the Mac's browser; only the fact is logged.
+                manager.openPage(url)
+            case .showNotice(let notice):
+                showPageNotice(notice.text)
+            case .clearBusy:
+                pageTimerTask?.cancel()
+                pageTimerTask = nil
+                pageFrontStartedAt = nil
+            }
+        }
+        if wasRequesting != pageFront.isRequesting, !hasClosed { refreshHeaderActions() }
+    }
+
+    /// The notice over the picture for `pageNoticeHold`, or until Esc.
+    func showPageNotice(_ text: String) {
+        let pill = pageNoticePill ?? GlassPillView(text: text, showsProgress: false)
+        if pageNoticePill == nil {
+            pageNoticePill = pill
+            videoView.addSubview(pill)
+            pill.alphaValue = 0
+        } else {
+            pill.setText(text, showsProgress: false)
+        }
+        let size = pill.fittingSize
+        pill.frame = NSRect(x: (videoView.bounds.width - size.width) / 2, y: 24,
+                            width: size.width, height: size.height)
+        pill.autoresizingMask = [.minXMargin, .maxXMargin]
+        pill.fade(to: 1, reduceMotion: dropReduceMotion)
+        pageNoticeTask?.cancel()
+        let hold = pageNoticeHold
+        let sleep = pageFrontSleep
+        pageNoticeTask = Task { @MainActor [weak self] in
+            await sleep(hold)
+            guard !Task.isCancelled else { return }
+            self?.dismissPageNotice()
+        }
+    }
+
+    /// Esc or the notice's own hold: it fades away.
+    func dismissPageNotice() {
+        pageNoticeTask?.cancel()
+        pageNoticeTask = nil
+        guard let pill = pageNoticePill else { return }
+        pageNoticePill = nil
+        pill.fade(to: 0, reduceMotion: dropReduceMotion) { [weak self, weak pill] in
+            guard let pill, self?.pageNoticePill !== pill else { return }
+            pill.removeFromSuperview()
+        }
+    }
+
+    /// The window is going: the notice and the timers go with it, no fade.
+    private func closePageNotice() {
+        pageNoticeTask?.cancel()
+        pageNoticeTask = nil
+        pageTimerTask?.cancel()
+        pageTimerTask = nil
+        pageNoticePill?.removeFromSuperview()
+        pageNoticePill = nil
     }
 
     // MARK: Navigation

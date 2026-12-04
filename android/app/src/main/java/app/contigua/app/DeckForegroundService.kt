@@ -170,6 +170,8 @@ class DeckForegroundService : Service() {
         createChannels()
         DeckState.enabled = Prefs.isEnabled(this)
         DeckState.paired = Prefs.paired(this)
+        // SHARE-21: the "Send to Mac" Direct Share target follows the paired Macs.
+        ShareShortcuts.sync(this)
         updateShizukuState()
         DeviceStateRelay.start(this)
         ShizukuClient.addListener(clientListener)
@@ -358,6 +360,7 @@ class DeckForegroundService : Service() {
     fun forget(clientId: String) {
         Prefs.forget(this, clientId)
         DeckState.paired = Prefs.paired(this)
+        ShareShortcuts.sync(this)
         runCatching { Prefs.pushState(this) { checkNotNull(ShizukuClient.current()).setPairedClients(it) } }
         DeckState.notifyChanged()
     }
@@ -393,6 +396,7 @@ class DeckForegroundService : Service() {
     private fun handlePaired(clientId: String, name: String, macFp: String) {
         val now = System.currentTimeMillis()
         Prefs.addPaired(this, Prefs.PairedMac(clientId, name, macFp, now))
+        ShareShortcuts.sync(this)
         // PAIR-38: the home says "Paired with <Mac>." once.
         DeckState.lastPaired = DeckState.PairedEvent(clientId, name, now)
         DeckState.paired = Prefs.paired(this)
