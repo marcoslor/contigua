@@ -284,5 +284,9 @@ bash "$REPO_ROOT/tools/emulator/unlock.sh" > "$OUT/unlock.log" 2>&1 || true
 "$PYTHON" "$CLIENT" --host 127.0.0.1 --port "$PORT" --state "$STATE" --wt "$REPO_ROOT" \
   --adb "$ADB" --serial "$SERIAL" --lock "$REPO_ROOT/tools/emulator/lock.sh" | tee "$OUT/proof.log"
 rc=${PIPESTATUS[0]}
+# The AVD keeps userdata: leave it as start.sh expects, unlocked with no rig PIN.
+bash "$REPO_ROOT/tools/emulator/unlock.sh" >> "$OUT/unlock.log" 2>&1 || true
+emu shell "locksettings clear --old ${CONTIGUA_PIN:-1234}" >/dev/null 2>&1 \
+  && echo "[secure-tree] rig PIN cleared" || echo "[secure-tree] warn: rig PIN not cleared (start.sh clears it next boot)"
 echo "[secure-tree] total $(( $(date +%s) - T0 ))s"
 exit "$rc"
