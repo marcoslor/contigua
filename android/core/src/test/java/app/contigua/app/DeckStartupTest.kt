@@ -160,6 +160,19 @@ class DeckStartupTest {
         assertFalse(startsDeckWhenReady(keepRunning = false, deckRunning = true))
     }
 
+    /**
+     * [PHONE-32] issue #288: Shizuku's server pushes its binder to the app's
+     * process when it starts, and starts that process if it is gone. With the
+     * switch on and no deck in it, that push is the deck's start; off, nothing.
+     */
+    @Test
+    fun `PHONE-32 a binder that reaches a process with no deck starts it only with the switch on`() {
+        assertTrue(startsDeckOnBinder(keepRunning = true, deckRunning = false))
+        assertFalse(startsDeckOnBinder(keepRunning = true, deckRunning = true))
+        assertFalse(startsDeckOnBinder(keepRunning = false, deckRunning = false))
+        assertFalse(startsDeckOnBinder(keepRunning = false, deckRunning = true))
+    }
+
     @Test
     fun `the transition log uses closed tokens only`() {
         assertEquals("Idle", StartupState.Idle.describe())

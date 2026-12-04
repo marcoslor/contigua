@@ -628,4 +628,112 @@ class ShellBindingTest {
         )
         assertEquals("Routing(2)", ShellState.Routing(2).describe())
     }
+
+    // ---- issue #288: no tap after Shizuku restarts ---------------------
+
+    /** From Failed: the ladder's tick finds the binder and a whole round fails with [failure]. */
+    private fun ShellBinding.failRoundFromFailed(failure: ShellEvent): List<ShellAction> {
+        drive(ShellEvent.RetryTick, ShellEvent.BinderReceived, ShellEvent.PermissionGranted)
+        return drive(
+            failure,
+            ShellEvent.RetryTick,
+            failure,
+            ShellEvent.RetryTick,
+        ) + transition(failure)
+    }
+
+    /** [PHONE-23] issue #288. */
+    @Test
+    fun `PHONE-23 a round that fails on the 60 s step restarts our process once with no tap`() {
+        // The binder answers but every bind times out (a server that came back
+        // stale): the first round failed on step 1, the ladder starts the next
+        // rounds by itself.
+        val m = parked("Failed")
+        assertEquals(
+            "cancel,fail(bind_timeout),wait(30000)",
+            m.failRoundFromFailed(ShellEvent.BindTimedOut).takeLast(3).sig(),
+        )
+        assertEquals("Failed(bind_timeout)", m.state.describe())
+        // The round that reaches the 60 s step restarts Contigua's own process,
+        // bounded by the same once-per-episode flag as the lost binder.
+        assertEquals(
+            "cancel,fail(bind_timeout),restart(bind_timeout,auto),wait(60000)",
+            m.failRoundFromFailed(ShellEvent.BindTimedOut).takeLast(4).sig(),
+        )
+        assertEquals("Failed(bind_timeout)", m.state.describe())
+        // A declined restart (or a new process that fails too) keeps the
+        // minute ladder and never asks again by itself: no loop.
+        assertEquals(
+            "cancel,fail(bind_timeout),wait(60000)",
+            m.failRoundFromFailed(ShellEvent.BindTimedOut).takeLast(3).sig(),
+        )
+        assertEquals(
+            "cancel,fail(service_died),wait(60000)",
+            m.failRoundFromFailed(ShellEvent.ServiceDied).takeLast(3).sig(),
+        )
+    }
+
+    /** [PHONE-23] issue #288. */
+    @Test
+    fun `PHONE-23 a service that dies on every bind restarts our process on the 60 s step`() {
+        val m = parked("Failed")
+        m.failRoundFromFailed(ShellEvent.ServiceDied)
+        assertEquals(
+            "cancel,fail(service_died),restart(service_died,auto),wait(60000)",
+            m.failRoundFromFailed(ShellEvent.ServiceDied).takeLast(4).sig(),
+        )
+    }
+
+    /** From Failed: the binder answers, every bind connects, and every route of the round fails. */
+    private fun ShellBinding.failRoutesFromFailed(failure: ShellEvent): List<ShellAction> {
+        drive(ShellEvent.RetryTick, ShellEvent.BinderReceived, ShellEvent.PermissionGranted, ShellEvent.BindSucceeded)
+        return drive(
+            failure,
+            ShellEvent.RetryTick,
+            ShellEvent.BindSucceeded,
+            failure,
+            ShellEvent.RetryTick,
+            ShellEvent.BindSucceeded,
+        ) + transition(failure)
+    }
+
+    /** [PHONE-23] issue #288. */
+    @Test
+    fun `PHONE-23 a root shizuku round on the 60 s step never restarts our process`() {
+        // A new pid cannot make root Shizuku reach the shell user (issue #287).
+        // BindTimedOut while Routing is the route's own timeout.
+        for ((failure, token) in listOf(
+            notAdopted to ShellFailure.SHELL_NOT_ADOPTED,
+            ShellEvent.BindTimedOut to ShellFailure.SHELL_ROUTE_TIMEOUT,
+        )) {
+            val m = parked("Failed")
+            assertEquals(token, "cancel,fail($token),wait(30000)", m.failRoutesFromFailed(failure).takeLast(3).sig())
+            assertEquals(token, "cancel,fail($token),wait(60000)", m.failRoutesFromFailed(failure).takeLast(3).sig())
+            assertEquals(token, "Failed($token)", m.state.describe())
+        }
+        // A permanent refusal on that step resumes the ladder, no restart.
+        val m = parked("Failed")
+        m.failRoundFromFailed(ShellEvent.BindTimedOut)
+        m.drive(ShellEvent.RetryTick, ShellEvent.BinderReceived, ShellEvent.PermissionGranted, ShellEvent.BindSucceeded)
+        assertEquals(
+            "cancel,fail(shell_no_su),wait(60000)",
+            m.transition(ShellEvent.RouteFailed(ShellFailure(ShellFailure.SHELL_NO_SU))).sig(),
+        )
+    }
+
+    /** [PHONE-23] issue #288. */
+    @Test
+    fun `PHONE-23 the first round that fails never restarts our process`() {
+        // A Shizuku that is still starting gets the whole ladder before a restart.
+        val m = parked("Binding")
+        val actions = m.drive(
+            ShellEvent.BindTimedOut,
+            ShellEvent.RetryTick,
+            ShellEvent.BindTimedOut,
+            ShellEvent.RetryTick,
+            ShellEvent.BindTimedOut,
+        )
+        assertTrue(actions.none { it is ShellAction.RestartSelf })
+        assertEquals("Failed(bind_timeout)", m.state.describe())
+    }
 }
