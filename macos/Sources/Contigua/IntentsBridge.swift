@@ -128,6 +128,19 @@ enum IntentsBridge {
         return "Ringing \(phone.name)."
     }
 
+    /// Paste from Phone (SHARE-21): the menu's own pull, and its Deck line as
+    /// the answer. A phone that is not the connected one gets the offline line
+    /// without a pull: the read needs the live session, nothing is queued.
+    static func pasteFromPhone(_ phone: IntentPhone, in given: ConnectionController? = nil) async -> String {
+        let controller = given ?? self.controller
+        guard controller.link.isOnline, controller.link.phone?.id == phone.id else {
+            return ClipPullNotice.offline.line(phoneName: phone.name)
+        }
+        return await withCheckedContinuation { continuation in
+            controller.pasteFromPhone { line in continuation.resume(returning: line) }
+        }
+    }
+
     /// Manual DND (docs/design/focus.md): live only, and only when the phone's
     /// `state` carries `dnd`. The phone's own report updates the menu checkmark.
     static func setPhoneDnd(on: Bool, mode: PhoneDndMode, on phone: IntentPhone) throws -> String {

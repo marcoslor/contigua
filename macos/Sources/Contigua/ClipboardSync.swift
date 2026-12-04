@@ -232,6 +232,15 @@ final class ClipboardSync {
         lastCount = pasteboard.changeCount
     }
 
+    /// Writes an image the person pulled from the phone (Paste from Phone,
+    /// SHARE-21), whether or not sync is on; recorded like `receiveImage` so a
+    /// sync that is on never sends it back.
+    func adoptImage(_ data: Data, mime: String) {
+        if let hash = digest(data) { syncedImageHash = hash }
+        pasteboard.writeImage(data: data, mime: mime)
+        lastCount = pasteboard.changeCount
+    }
+
     /// nil for empty content and for anything over the protocol's limits.
     private static func digest(_ text: String) -> SHA256.Digest? {
         let bytes = Data(text.utf8)

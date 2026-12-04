@@ -381,6 +381,17 @@ struct AppCommands: Commands {
             .help(phone.continueHelp ?? "")
             .accessibilityHint(phone.continueHelp ?? "")
             .disabled(!phone.continueEnabled)
+            // One read of the phone's clipboard onto this Mac's (SHARE-21);
+            // the background sync switch stays as it is.
+            Button {
+                actions.pasteFromPhone()
+            } label: {
+                Label(PasteFromPhoneCopy.title, systemImage: "doc.on.clipboard")
+            }
+            .keyboardShortcut("v", modifiers: [.command, .option])
+            .help(PasteFromPhoneCopy.help)
+            .accessibilityHint(PasteFromPhoneCopy.help)
+            .disabled(!phone.pasteEnabled)
             Divider()
             // The phone holds its own panel's power off while the mirror keeps
             // rendering (docs/design/phone-mirror.md). The check follows the

@@ -26,6 +26,7 @@ import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 import app.contigua.e2ee.KeyPin
@@ -329,6 +330,8 @@ class Session(
         done = { id, ok -> sendJson(mapOf("t" to "clip.image.done", "id" to id, "ok" to ok)) },
     )
     private var clipImagePoll: Thread? = null
+    /** One Paste from Phone read at a time (SHARE-21); a second answers `unavailable`. */
+    private val clipPullBusy = AtomicBoolean(false)
 
     private var clientId = ""
     private var clientName = "Mac"
@@ -1680,6 +1683,7 @@ class Session(
                 "clip.image.start" -> onClipImageStart(obj)
                 "clip.image.end" -> onClipImageEnd(obj)
                 "clip.image.abort" -> onClipImageAbort(obj)
+                "clip.pull" -> onClipPull(obj)
                 "audio.start" -> onAudioStart(obj)
                 "audio.stop" -> onAudioStop()
                 "notify.enable" -> onNotifyEnable(obj)
@@ -3543,6 +3547,59 @@ class Session(
 
     private fun onClipImageAbort(obj: Map<String, Any?>) {
         ((obj["id"] as? Number)?.toInt())?.let(clipImageReceiver::abort)
+    }
+
+    /**
+     * Paste from Phone (SHARE-21, docs/PROTOCOL.md "Paste from Phone"): one read
+     * on the person's own command, answered once with `clip.pull.result`. It
+     * never asks or changes the gate, so a person who keeps the background sync
+     * off still pulls one item; the read runs off the reader thread (an image
+     * is up to 8 MiB through a content URI), one at a time. The log names the
+     * seq, the kind and a size: never the text, never the bytes (SHARE-12).
+     */
+    private fun onClipPull(obj: Map<String, Any?>) {
+        val request = ClipPullRequest.parse(obj) ?: run {
+            sendError("bad_request", "clip.pull needs a positive seq")
+            return
+        }
+        if (!clipPullBusy.compareAndSet(false, true)) {
+            log("clip pull ${request.seq}: unavailable (a pull is running)")
+            sendJson(mapOf("t" to "clip.pull.result", "seq" to request.seq, "kind" to ClipPullKinds.UNAVAILABLE))
+            return
+        }
+        Thread({
+            try {
+                answerClipPull(request)
+            } finally {
+                clipPullBusy.set(false)
+            }
+        }, "contigua-clippull").apply { isDaemon = true }.start()
+    }
+
+    private fun answerClipPull(request: ClipPullRequest) {
+        val answer = runCatching { clipPullRead(request, clipboard, clipImages) }
+            .getOrElse {
+                log("clip pull ${request.seq}: read failed: ${failureClasses(it)}")
+                ClipPullAnswer.Refused(ClipPullKinds.UNAVAILABLE)
+            }
+        when (answer) {
+            is ClipPullAnswer.Text -> {
+                log("clip pull ${request.seq}: text (${answer.text.toByteArray(Charsets.UTF_8).size} bytes)")
+                sendJson(mapOf("t" to "clip.pull.result", "seq" to request.seq, "kind" to ClipPullKinds.TEXT,
+                    "text" to answer.text))
+            }
+            is ClipPullAnswer.Image -> {
+                log("clip pull ${request.seq}: image (${answer.image.bytes.size} bytes)")
+                if (!clipImageSender.sendPulled(request.seq, answer.image)) {
+                    log("clip pull ${request.seq}: the image did not go out")
+                }
+            }
+            is ClipPullAnswer.Refused -> {
+                if (answer.kind == ClipPullKinds.SENSITIVE) sensitiveClipsSkipped++
+                log("clip pull ${request.seq}: ${answer.kind}")
+                sendJson(mapOf("t" to "clip.pull.result", "seq" to request.seq, "kind" to answer.kind))
+            }
+        }
     }
 
     /**

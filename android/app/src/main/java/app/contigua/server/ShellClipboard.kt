@@ -145,6 +145,20 @@ internal class ShellClipboard(
 
     private fun reader(): ClipReader = clipReader(callerUid, helper?.available == true)
 
+    /** A Paste from Phone reads only where the sync may (SHARE-19, SHARE-21). */
+    override val readable: Boolean
+        get() = service != null && reader() !is ClipReader.Off
+
+    /**
+     * The sensitive mark from the description alone: `getPrimaryClipDescription`
+     * has no owner check, so this never clears the clip at any UID (SHARE-14).
+     */
+    override fun primaryIsSensitive(): Boolean {
+        val svc = service ?: return false
+        val description = runCatching { svc.getPrimaryClipDescription(SHELL_PACKAGE, callerUid) }.getOrNull()
+        return isSensitive(description)
+    }
+
     private fun logOffOnce(reason: String) {
         if (offLogged) return
         offLogged = true

@@ -316,6 +316,10 @@ extension MenuMarks {
         for item in items where !item.isSeparator && item.title == "Phone Mirror" {
             edits.append(.enable([item.title], PhonePanelItem.phoneScreen.isEnabled(in: phone)))
         }
+        // Paste from Phone needs the live session too (SHARE-21, MENU-5).
+        for item in items where !item.isSeparator && item.title == PasteFromPhoneCopy.title {
+            edits.append(.enable([item.title], phone.pasteFromPhoneEnabled))
+        }
         if items.contains(where: { !$0.isSeparator && $0.title == "Turn Off Phone Screen" }) {
             edits.append(.enable(["Turn Off Phone Screen"],
                                  stream.phoneWindow && !stream.phoneOffline))

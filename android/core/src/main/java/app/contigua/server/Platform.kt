@@ -567,6 +567,21 @@ interface ClipboardPort {
     fun listen(onChange: () -> Unit): ClipRegistration
 
     /**
+     * Whether this process may read the clip now without the owner check
+     * clearing it (SHARE-19): false for a process with root privileges whose
+     * helper is not ready. A Paste from Phone answers `unavailable` then
+     * (SHARE-21) instead of a read.
+     */
+    val readable: Boolean get() = true
+
+    /**
+     * The system's "never leave this device" mark (SHARE-14) on the primary
+     * clip's description, read without the clip itself: the description has
+     * no owner check, so a sensitive clip is refused before its content is read.
+     */
+    fun primaryIsSensitive(): Boolean = false
+
+    /**
      * Stops delivery for [registration], but only while it is the live one. A
      * stale handle (replaced, already stopped or null) is a no-op, so an old
      * session's teardown can never silence the next session's sync (ISS-13).
