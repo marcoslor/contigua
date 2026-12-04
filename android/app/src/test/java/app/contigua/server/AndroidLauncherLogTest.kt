@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 
 /**
  * R-PRIV-1: the launcher's log lines carry counts, never installed package
- * names or labels. `apps: N, multi=M` is the one line `list()` writes; the
+ * names or labels. `list()` writes `apps: N, multi=M` and `apps: browsers=B`; the
  * multi-instance apps are counted, not named.
  *
  * SDK 35 so the real `PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` path runs
@@ -53,7 +53,7 @@ class AndroidLauncherLogTest {
         for (text in listOf(multiPkg, singlePkg, otherPkg, "Multi Label", "Single Label", "Other Label")) {
             assertFalse("log carried $text", written.contains(text))
         }
-        assertEquals(listOf("apps: 3, multi=1"), logs)
+        assertEquals(listOf("apps: 3, multi=1", "apps: browsers=0"), logs)
     }
 
     private fun installLauncher(pkg: String, label: String, launchMode: Int) {

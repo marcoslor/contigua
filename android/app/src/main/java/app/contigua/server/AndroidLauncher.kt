@@ -117,9 +117,9 @@ internal class AndroidLauncher(
             )
         }
         val sorted = out.sortedBy { it.label.lowercase() }
-        // The one line the emulator check reads for WIN-24: packages only, never
-        // an app label.
-        log("apps: ${sorted.size}, multi: ${sorted.filter { it.multi }.map { it.pkg }}")
+        // The one line for WIN-24: counts only, never a package or an app label
+        // (R-PRIV-1).
+        log("apps: ${sorted.size}, multi=${sorted.count { it.multi }}")
         // #367: a count only, never which apps are browsers.
         log("apps: browsers=${sorted.count { it.browser }}")
         return sorted
