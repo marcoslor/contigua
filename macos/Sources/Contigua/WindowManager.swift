@@ -316,6 +316,14 @@ final class WindowManager {
         keyStreamController?.toggleKeepOnTop()
     }
 
+    /// Phone ▸ Continue on Phone (⇧⌘↩) for the key app, link or handoff
+    /// window; nothing with the Deck, Settings or a sheet key, and the window's
+    /// own rule refuses the Phone Mirror, a frozen or offline window, or a
+    /// second request in flight (WIN-83, MENU-20).
+    func continueKeyWindowOnPhone() {
+        keyStreamController?.requestContinueOnPhone()
+    }
+
     /// Fired when a density override is added, changed or cleared (Settings →
     /// General lists them).
     var onDensityOverridesChanged: (() -> Void)?
@@ -1422,6 +1430,14 @@ final class WindowManager {
         case .maxWindows(let cap):
             setMaxWindows(cap)
         case .phoneError(let code, _, let stream):
+            if code == "cannot_return" {
+                // WIN-83: the phone kept the app. The window stays open and
+                // says so; nothing else changes (and no open watch hears it:
+                // the window is long open).
+                Log.app.info("release refused for stream \(stream, privacy: .public)")
+                controller(for: stream)?.continueOnPhoneRefused()
+                return
+            }
             // MCP-41/43: an MCP open hears the phone's refusal of its window.
             if stream != 0, code != "no_stream" { feedOpenWatches(stream) { _ in .openFailed(code) } }
             if code == "cannot_adopt" {

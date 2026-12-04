@@ -100,7 +100,7 @@ WRITE_TYPES = frozenset([
     "fs.setAttrs", "media.command", "media.choose", "notify.action",
     "notify.dismiss", "notify.enable", "notify.open", "phone.dnd",
     "phone.ringer", "phone.volume", "phone.ring", "phone.ring.stop", "window.launch",
-    "task.continue", "clip.enable",
+    "task.continue", "task.release", "clip.enable",
 ])
 
 # A control's action (Back/Home/Recents, typing) is input, not a write: the
@@ -1230,6 +1230,12 @@ class EventLog(object):
     def task_continue(self, stream, mode, started):
         self._emit({"ev": "task.continue", "stream": stream, "mode": mode,
                     "started": started, "ts": time.time()})
+
+    def task_release(self, stream, outcome):
+        """`task.release` was answered (WIN-83): `moved_to_phone`,
+        `cannot_return` or `no_stream`; ids and the closed token only."""
+        self._emit({"ev": "window", "kind": "release", "stream": stream,
+                    "outcome": outcome, "ts": time.time()})
 
     def clip_pull(self, seq, kind, size, **extra):
         """`clip.pull` was answered (SHARE-21): the kind and a size, never the text."""
@@ -3538,6 +3544,7 @@ class Session(object):
             "window.launch": self._on_window_launch,
             "task.continue": self._on_task_continue,
             "task.front": self._on_task_front,
+            "task.release": self._on_task_release,
             "ui.tree": self._on_ui_tree,
             "ui.settle": self._on_ui_settle,
             "ui.press": self._on_ui_press,
@@ -5363,6 +5370,34 @@ class Session(object):
         # the Mac titles the window ("Settings (FakePhone)") from it.
         self._send(window.title_message())
 
+    # -- task.release (docs/PROTOCOL.md "Continue on Phone", WIN-83): the Mac
+    # sends an app, link or handoff window's task back to the phone's own
+    # screen. The fake phone has no lock to keep: it moves nothing on a screen
+    # and only answers the way the real one does. `--refuse-release` stages the
+    # refusal so the Mac's "Couldn't move" line is testable.
+    def _on_task_release(self, msg):
+        stream_id = msg.get("stream")
+        window = self.windows.get(stream_id)
+        if window is None:
+            self.phone.events.task_release(stream_id, "no_stream")
+            self._send_error("no_stream", "unknown stream %r" % (stream_id,), stream_id or 0)
+            return
+        if window.mode != "app" or self.phone.args.refuse_release:
+            sys.stderr.write("fakephone: task.release stream %r refused (cannot_return)\n"
+                             % (stream_id,))
+            self.phone.events.task_release(stream_id, "cannot_return")
+            self._send_error("cannot_return", "the task could not be moved to the phone's screen",
+                             stream_id)
+            return
+        self.windows.pop(stream_id, None)
+        if window._resize_timer is not None:
+            window._resize_timer.cancel()
+            window._resize_timer = None
+        window.stop()
+        self.sender.forget_stream(stream_id)
+        self._send({"t": "window.closed", "stream": stream_id, "reason": "moved_to_phone"})
+        self.phone.events.task_release(stream_id, "moved_to_phone")
+
     # -- task.front (docs/PROTOCOL.md "Foreground app"): one read, no display.
     def _on_task_front(self, msg):
         """Answer the app in front, or null. `--foreground-pkg none` and
@@ -7001,6 +7036,8 @@ def build_parser():
                         "fresh task of that app as window.task (WIN-44)")
     p.add_argument("--refuse-adopt", action="store_true", dest="refuse_adopt",
                    help="answer every window.adopt with error cannot_adopt (WIN-46)")
+    p.add_argument("--refuse-release", action="store_true", dest="refuse_release",
+                   help="answer every task.release with error cannot_return (WIN-83)")
     p.add_argument("--moved-to-phone-after", type=float, default=0.0, metavar="SECONDS",
                    dest="moved_to_phone_after",
                    help="after an adopt of the reported task, close its source stream with "

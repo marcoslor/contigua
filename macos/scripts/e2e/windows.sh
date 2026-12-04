@@ -875,6 +875,82 @@ PY
     stop_app
     stop_fakephone
     wait_until 5 no_fakephone
+
+    # ---- Launch 6: Phone ▸ Continue on Phone (WIN-83, MENU-20) ---------------
+    # The key app window's task goes back to the phone's screen with one
+    # `task.release`. D: the phone closes the stream `moved_to_phone` and the
+    # window ends on that path, with no window.close back. E: the phone
+    # answers `cannot_return` and the window stays open.
+    pw_releases() { count_events '"t":"task.release"' | head -1; }
+    pick_continue_on_phone() {
+        local attempt
+        for attempt in 1 2 3 4 5 6 7 8; do
+            control menupick "Phone/Continue on Phone" && return 0
+            # The item waits for the window's first frame.
+            sleep 1
+        done
+        bad "[MENU-20] Phone/Continue on Phone: $CONTROL_REPLY (key window '$(front_title)')"
+        return 1
+    }
+    local releases_before
+    : > "$WORK/events.jsonl"
+    rm -f "$banner"
+    FAKE_ARGS="--tls-identity $WORK/phone.identity" start_fake || return 1
+    launch --connect "127.0.0.1:$PORT" --debug-control "$ctl" --debug-banner "$banner" --quit-after 120
+    ctl_open --open com.android.chrome || { stop_app; stop_fakephone; return 1; }
+    wait_until 20 window_rx window.open com.android.chrome \
+        || { bad "MULTIWIN release: no window.open"; stop_app; stop_fakephone; return 1; }
+    sleep 1
+    focus_app com.android.chrome "Chrome (FakePhone)" || true
+    releases_before="$(pw_releases)"
+    closes_before="$(pw_closes)"
+    pick_continue_on_phone
+    wait_until 10 eval '[ "$(pw_releases)" -gt '"$releases_before"' ]' \
+        && ok "[WIN-83] Continue on Phone sent task.release" \
+        || bad "[WIN-83] the pick sent no task.release"
+    [ "$(( $(pw_releases) - releases_before ))" = "1" ] \
+        && ok "[WIN-83] exactly one task.release for one pick" \
+        || bad "[WIN-83] the Mac sent $(( $(pw_releases) - releases_before )) releases"
+    wait_until 10 events_have '"outcome":"moved_to_phone"' \
+        && ok "[WIN-83] the fake phone moved the task and closed the stream moved_to_phone" \
+        || bad "[WIN-83] no moved_to_phone answer"
+    wait_until 15 eval '[ "$(chrome_windows)" = "0" ]' \
+        && ok "[WIN-83] the window closed on moved_to_phone" \
+        || bad "[WIN-83] the released window stayed open (windows $(chrome_windows))"
+    [ "$(pw_closes)" = "$closes_before" ] \
+        && ok "[WIN-83] the window closed without a window.close back" \
+        || bad "[WIN-83] the Mac answered moved_to_phone with a window.close"
+    [ ! -s "$banner" ] \
+        && ok "[WIN-83] a release showed no launcher notice" \
+        || bad "[WIN-83] the banner reads '$(tail -1 "$banner" 2>/dev/null)'"
+    stop_app
+    stop_fakephone
+    wait_until 5 no_fakephone
+
+    : > "$WORK/events.jsonl"
+    rm -f "$banner"
+    FAKE_ARGS="--refuse-release --tls-identity $WORK/phone.identity" start_fake || return 1
+    launch --connect "127.0.0.1:$PORT" --debug-control "$ctl" --debug-banner "$banner" --quit-after 120
+    ctl_open --open com.android.chrome || { stop_app; stop_fakephone; return 1; }
+    wait_until 20 window_rx window.open com.android.chrome \
+        || { bad "MULTIWIN refused release: no window.open"; stop_app; stop_fakephone; return 1; }
+    sleep 1
+    focus_app com.android.chrome "Chrome (FakePhone)" || true
+    closes_before="$(pw_closes)"
+    pick_continue_on_phone
+    wait_until 10 events_have '"outcome":"cannot_return"' \
+        && ok "[WIN-83] the fake phone refused the release (cannot_return)" \
+        || bad "[WIN-83] the fake never refused the release"
+    sleep 2
+    [ "$(chrome_windows)" = "1" ] \
+        && ok "[WIN-83] cannot_return kept the window open" \
+        || bad "[WIN-83] the refused window closed (windows $(chrome_windows))"
+    [ "$(pw_closes)" = "$closes_before" ] \
+        && ok "[WIN-83] a refused release sent no window.close" \
+        || bad "[WIN-83] a refused release closed the stream"
+    stop_app
+    stop_fakephone
+    wait_until 5 no_fakephone
     remove_dock_apps
 }
 

@@ -25,7 +25,7 @@
 menu_dump_ok() {
     python3 - "$1" <<'PY'
 import json, re, sys
-APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Paste from Phone", "Show Touches",
+APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Paste from Phone", "Show Touches",
              "Live Text", "Framed", "Compact", "Immersive", "Hide Controls", "Density",
              "Turn Off Phone Screen", "Do Not Disturb", "Ring Phone", "Install APK…",
              "Back", "Home", "Recents", "Keep on Top", "Export Diagnostics…"]
@@ -48,7 +48,7 @@ if titles != ["Contigua", "File", "Edit", "View", "Phone", "Navigate", "Window",
 WANT = {
     "View": ["Find Apps", "—", "Framed", "Compact", "Immersive", "—", "Hide Controls", "—",
              "Show Touches", "Live Text", "—", "Icon Size", "—", "Density"],
-    "Phone": ["Phone Mirror", "Open … on Mac", "Paste from Phone", "—", "Turn Off Phone Screen",
+    "Phone": ["Phone Mirror", "Open … on Mac", "Continue on Phone", "Paste from Phone", "—", "Turn Off Phone Screen",
               "Do Not Disturb", "Ring Phone", "—", "Install APK…"],
     "Navigate": ["Back", "Home", "Recents"],
     # File's New item names the key window's app ("New Chrome Window") and
@@ -845,6 +845,10 @@ if not handoff["enabled"]:
 paste = by_title.get("Paste from Phone")
 if paste is None or paste["keyEquivalent"] != "v" or sorted(paste["modifiers"]) != ["command", "option"]:
     print("Paste from Phone shortcut:", paste and (repr(paste["keyEquivalent"]), paste["modifiers"])); sys.exit(1)
+# Continue on Phone ⇧⌘↩ (MENU-20): the key is Return with ⇧⌘.
+release = by_title.get("Continue on Phone")
+if release is None or release["keyEquivalent"] != "\r" or sorted(release["modifiers"]) != ["command", "shift"]:
+    print("Continue on Phone shortcut:", release and (repr(release["keyEquivalent"]), release["modifiers"])); sys.exit(1)
 PY
 
     # The temporary Bar Prototype picker is gone: the bar has one geometry
@@ -926,7 +930,7 @@ def walk(items):
 root = json.load(open(sys.argv[1]))
 items = list(walk(root["items"]))
 missing = []
-for title in ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Paste from Phone",
+for title in ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Paste from Phone",
               "Show Touches", "Live Text", "Icon Size", "Density", "Larger", "Smaller", "Actual Size", "Back",
               "Home", "Recents"]:
     found = next((i for i in items if i["title"] == title), None)
@@ -1280,6 +1284,9 @@ by_title = {item["title"]: item for item in phone["submenu"] if not item["isSepa
 problems = []
 if by_title["Turn Off Phone Screen"]["enabled"]:
     problems.append("Turn Off Phone Screen is enabled with the Deck key")
+# MENU-20: the Deck carries no task to move.
+if by_title["Continue on Phone"]["enabled"]:
+    problems.append("Continue on Phone is enabled with the Deck key")
 for title in ("Phone Mirror", "Paste from Phone", "Do Not Disturb", "Ring Phone", "Install APK…"):
     if not by_title[title]["enabled"]:
         problems.append(title + " is disabled while the phone is online")

@@ -169,6 +169,19 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// The link is down: the bar's phone-side controls are dimmed, with the
     /// reason, so a click cannot vanish into a dead session (M3, item 8).
     private(set) var phoneControlsOffline = false
+
+    /// Phone ▸ Continue on Phone's request for this window (WIN-83): one
+    /// `task.release` in flight at most, its deadline, and its refusal line.
+    /// The driving code is StreamWindow+ContinueOnPhone.swift.
+    @ObservationIgnored var continueOnPhone = ContinueOnPhoneMachine()
+    @ObservationIgnored var continueOnPhoneTimeout: Task<Void, Never>?
+    @ObservationIgnored var continueOnPhoneNotice: GlassPillView?
+    @ObservationIgnored var continueOnPhoneNoticeTask: Task<Void, Never>?
+    /// The refusal line is five seconds old news; a test shortens it.
+    @ObservationIgnored var continueOnPhoneNoticeHold: Duration = .seconds(5)
+    /// The deadline and the line's hold share one injected clock (PasteFlow's
+    /// pattern): tests do not wait.
+    @ObservationIgnored final var continueOnPhoneSleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     /// Read by the manager's per-window reconcile, so one window that missed
     /// the broadcast is fixed without touching the others.
     var isLinkDown: Bool { picture.isLinkDown }
@@ -380,6 +393,11 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                 self.pasteFlow?.dismiss()
                 return true
             }
+            // Continue on Phone's refusal line (WIN-83) goes before Back too.
+            if self.isContinueOnPhoneNoticeVisible {
+                self.dismissContinueOnPhoneNotice()
+                return true
+            }
             // The window's own standing notice (the handoff's "Opened fresh",
             // SHARE-10) takes Esc next; only a window that draws one answers.
             return self.handleOverlayEscape()
@@ -570,6 +588,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func noteFirstFrame() {
         guard !firstFrameNoted else { return }
         firstFrameNoted = true
+        // A live picture is what lets Phone ▸ Continue on Phone act (WIN-83);
+        // a window without a cover never passes through `updateFrozen` here.
+        if window?.isKeyWindow ?? false { refreshMenuState() }
         let at = now()
         guard showsOpeningCover, let actions = opening.handle(.firstFrame, at: at) else { return }
         openingTimer?.invalidate()
@@ -1276,6 +1297,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         hasClosed = true
         runHold(.windowClosed)
+        // A release in flight ends with the window, whatever closed it: a late
+        // answer finds the machine closed (WIN-83).
+        continueOnPhoneWindowClosed()
         liveText.exit(.close)
         stopZoomAnimation()
         openingTimer?.invalidate()
@@ -1669,7 +1693,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                          phoneWindow: self is PhoneWindowController,
                          panelOff: (self as? PhoneWindowController)?.panelOffShown ?? false,
                          densityPackage: densityPackage, densityOverride: densityOverride,
-                         keepOnTop: keepOnTop)
+                         keepOnTop: keepOnTop, continueOnPhone: canContinueOnPhone)
     }
 
     /// Publishes this window's values after one of them moved. The machine
@@ -2160,6 +2184,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         phoneControlsOffline = down
         chrome.setOffline(down)
         if down {
+            // A release's answer may never come; the offline cover says why,
+            // so no refusal line (WIN-83).
+            runContinueOnPhone(.linkDown)
             liveText.exit(.disconnect)
             applyPicture(.linkDown, at: time)
         } else {
