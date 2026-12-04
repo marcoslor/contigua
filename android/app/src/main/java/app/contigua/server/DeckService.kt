@@ -361,6 +361,8 @@ class DeckService internal constructor(
                 onPageEnableFromMac = { on -> sendToApp { it.onPageReadingChanged(on) } },
                 isBrowserPackage = { pkg -> BrowserClassifier.isBrowser(shell.packageManager, pkg) },
                 encoderReportProbe = AndroidEncoderReport::probe,
+                // DECK-35: the phone's own package changes push a fresh `apps`.
+                packageEvents = AndroidPackageEvents(shell, ::log),
                 preReadHello = hello,
                 tlsView = Session.TlsView.from(socket, AndroidTlsExporter::tryExportKeyingMaterial).also { view ->
                     // K4/e2e evidence, debug builds only: the platform stack

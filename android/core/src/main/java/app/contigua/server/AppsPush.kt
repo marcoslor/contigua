@@ -67,7 +67,56 @@ class AppsPush(private val timing: Timing = Timing()) {
         data class Push(val changes: Int) : Action
     }
 
-    fun step(state: State, event: Event): Pair<State, List<Action>> = state to emptyList()
+    fun step(state: State, event: Event): Pair<State, List<Action>> = when (state) {
+        State.Off -> when (event) {
+            Event.Start -> State.Starting to listOf(Action.Register)
+            Event.Stop -> State.Ended to emptyList()
+            is Event.Registered, is Event.Changed, is Event.Tick -> state to emptyList()
+        }
+        State.Starting -> when (event) {
+            is Event.Registered ->
+                (if (event.ok) State.Watching else State.Unavailable) to emptyList()
+            // A change may beat the platform's answer: it is kept, not lost.
+            is Event.Changed -> firstChange(event.nowMs)
+            Event.Stop -> State.Ended to listOf(Action.Unregister)
+            Event.Start, is Event.Tick -> state to emptyList()
+        }
+        State.Watching -> when (event) {
+            is Event.Changed -> firstChange(event.nowMs)
+            Event.Stop -> State.Ended to listOf(Action.Unregister)
+            // A tick here is one a push already answered.
+            Event.Start, is Event.Registered, is Event.Tick -> state to emptyList()
+        }
+        is State.Pending -> when (event) {
+            is Event.Changed -> {
+                val next = State.Pending(state.firstAtMs, event.nowMs, state.changes + 1)
+                next to listOf(Action.WakeAt(due(next)))
+            }
+            is Event.Tick ->
+                if (event.nowMs >= due(state)) {
+                    State.Watching to listOf(Action.Push(state.changes))
+                } else {
+                    // A later wake is already scheduled for the due time.
+                    state to emptyList()
+                }
+            Event.Stop -> State.Ended to listOf(Action.Unregister)
+            Event.Start, is Event.Registered -> state to emptyList()
+        }
+        State.Unavailable -> when (event) {
+            Event.Stop -> State.Ended to emptyList()
+            Event.Start, is Event.Registered, is Event.Changed, is Event.Tick -> state to emptyList()
+        }
+        State.Ended -> state to emptyList()
+    }
+
+    private fun firstChange(nowMs: Long): Pair<State, List<Action>> {
+        val pending = State.Pending(nowMs, nowMs, 1)
+        return pending to listOf(Action.WakeAt(due(pending)))
+    }
+
+    /** The burst's push time: quiet after the latest change, capped after the first. */
+    private fun due(pending: State.Pending): Long =
+        minOf(pending.lastAtMs + timing.quietMs, pending.firstAtMs + timing.maxWaitMs)
 
     companion object {
         /** The quiet window after the last change of a burst. */
