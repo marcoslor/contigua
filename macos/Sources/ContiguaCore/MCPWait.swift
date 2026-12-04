@@ -1,10 +1,26 @@
-// `wait` (docs/design/mcp.md, MCP-96, MCP-97, MCP-111; plan T11): a clock, a
-// text condition polled at most twice a second, or the phone's settle. The
-// decisions (when to read next, whether a tree meets the condition, the call's
-// bound) are pure; the runner drives them against an environment whose clock,
-// tree reads and settle are injected, so the tests run on a virtual clock.
+// `wait` (docs/design/mcp.md, MCP-96, MCP-97, MCP-111, MCP-112; plan T11): a
+// clock, a text or view-id condition polled at most twice a second, any of
+// several conditions, or the phone's settle. The decisions (when to read next,
+// whether a tree meets a condition, the call's bound) are pure; the runner
+// drives them against an environment whose clock, tree reads and settle are
+// injected, so the tests run on a virtual clock.
 
 import Foundation
+
+/// One condition `wait` polls for (MCP-97, MCP-112): exactly one of `text`
+/// (a node's text or description) or `id` (a node's view id), and whether the
+/// wait is for it to go. The argument checks keep `text` and `id` exclusive.
+public struct MCPWaitCondition: Equatable {
+    public var text: String?
+    public var id: String?
+    public var gone: Bool
+
+    public init(text: String? = nil, id: String? = nil, gone: Bool = false) {
+        self.text = text
+        self.id = id
+        self.gone = gone
+    }
+}
 
 /// What `wait` waits for. The argument checks keep these exclusive.
 public enum MCPWaitMode: Equatable {
@@ -13,6 +29,12 @@ public enum MCPWaitMode: Equatable {
     /// MCP-97: until a node's text or description contains it (with `gone`:
     /// until none does).
     case text(String, gone: Bool)
+    /// MCP-112: until a node's view id contains it (with `gone`: until none
+    /// does), case and accents ignored as `find` does (MCP-75).
+    case id(String, gone: Bool)
+    /// MCP-112: until any of 1–16 conditions is met; the lowest matching
+    /// index wins.
+    case any([MCPWaitCondition])
     /// MCP-111: the settle of MCP-81 and MCP-107, for up to `timeoutMs`.
     case settle
 }
@@ -27,6 +49,9 @@ public enum MCPWaitRead {
 public struct MCPWaitAnswer {
     public var waitedMs: Int
     public var until: String?
+    /// MCP-112: the 0-based index into `any` that matched, only for an `any`
+    /// wait that was met.
+    public var matchedIndex: Int? = nil
     public var match: [String: Any]?
     public var reason: String?
     public var tree: [String: Any]?
@@ -45,6 +70,7 @@ public struct MCPWaitAnswer {
     public func object(window: Int) -> [String: Any] {
         var object: [String: Any] = ["window": window, "waitedMs": waitedMs]
         if let until { object["until"] = until }
+        if let matchedIndex { object["matchedIndex"] = matchedIndex }
         if let match { object["match"] = match }
         if let reason { object["reason"] = reason }
         if let tree { object["tree"] = tree }
@@ -95,20 +121,28 @@ public enum MCPWaitPlan {
         remainingMs < settleFloorMs ? nil : min(remainingMs, settleCapMs)
     }
 
-    /// The first node whose text or description contains `text`, ignoring
-    /// case and accents as `find` does (MCP-75), as `match`: its ref and its
-    /// own text.
-    public static func match(_ text: String, in tree: [String: Any]) -> [String: Any]? {
+    /// The first node a condition meets, ignoring case and accents as `find`
+    /// does (MCP-75), as `match`: its ref, its own text and its view id.
+    /// Returns nil when no node meets it.
+    public static func match(_ condition: MCPWaitCondition, in tree: [String: Any]) -> [String: Any]? {
         let nodes = tree["nodes"] as? [[String: Any]] ?? []
-        func has(_ value: String?) -> Bool {
-            value?.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-        }
         for node in nodes {
-            let label = node["text"] as? String
-            guard has(label) || has(node["desc"] as? String) else { continue }
+            let hit: Bool
+            if let text = condition.text {
+                func has(_ value: String?) -> Bool {
+                    value?.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                }
+                hit = has(node["text"] as? String) || has(node["desc"] as? String)
+            } else if let id = condition.id {
+                hit = (node["id"] as? String)?.range(of: id, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+            } else {
+                hit = false
+            }
+            guard hit else { continue }
             var found: [String: Any] = [:]
             if let ref = node["ref"] { found["ref"] = ref }
-            if let label { found["text"] = label }
+            if let label = node["text"] as? String { found["text"] = label }
+            if let viewID = node["id"] as? String { found["id"] = viewID }
             return found
         }
         return nil
@@ -121,7 +155,7 @@ public enum MCPWaitRunner {
     public nonisolated static func boundMs(_ mode: MCPWaitMode, timeoutMs: Int) -> Int {
         switch mode {
         case .clock(let ms): return ms + MCPWaitPlan.graceMs
-        case .text, .settle: return timeoutMs + MCPWaitPlan.graceMs
+        case .text, .id, .any, .settle: return timeoutMs + MCPWaitPlan.graceMs
         }
     }
 
@@ -137,35 +171,16 @@ public enum MCPWaitRunner {
             return .answer(answer)
 
         case .text(let text, let gone):
-            let end = start + timeoutMs
-            var lastReadAt: Int?
-            var lastTree: [String: Any]?
-            while true {
-                let next = MCPWaitPlan.nextRead(lastReadAt: lastReadAt, now: env.nowMs())
-                if lastReadAt != nil && next > end {
-                    // A timeout means the screen was read and did not match.
-                    await env.pause(untilMs: end)
-                    var answer = MCPWaitAnswer(waitedMs: env.nowMs() - start, until: "timeout")
-                    if let lastTree { answer.observed(lastTree, observe) }
-                    return .answer(answer)
-                }
-                await env.pause(untilMs: next)
-                lastReadAt = env.nowMs()
-                switch await env.readTree(untilMs: until) {
-                case .failed(let code):
-                    // MCP-97: any failed read ends the call with its error.
-                    return .fail(code)
-                case .tree(let tree):
-                    lastTree = tree
-                    let found = MCPWaitPlan.match(text, in: tree)
-                    if gone ? found == nil : found != nil {
-                        var answer = MCPWaitAnswer(waitedMs: env.nowMs() - start, until: "met",
-                                                   match: gone ? nil : found)
-                        answer.observed(tree, observe)
-                        return .answer(answer)
-                    }
-                }
-            }
+            return await poll([MCPWaitCondition(text: text, gone: gone)], timeoutMs: timeoutMs,
+                              observe: observe, env: env, start: start, until: until)
+
+        case .id(let id, let gone):
+            return await poll([MCPWaitCondition(id: id, gone: gone)], timeoutMs: timeoutMs,
+                              observe: observe, env: env, start: start, until: until)
+
+        case .any(let conditions):
+            return await poll(conditions, timeoutMs: timeoutMs, observe: observe, env: env,
+                              start: start, until: until, isAny: true)
 
         case .settle:
             // PROTOCOL.md "UI tree" §7 caps one settle at 10 s: chain them,
@@ -192,6 +207,45 @@ public enum MCPWaitRunner {
                                        reason: settled ? nil : reason)
             await observeRead(&answer, observe: observe, env: env, until: until)
             return .answer(answer)
+        }
+    }
+
+    /// MCP-97, MCP-112: read at most every 500 ms until a condition is met (or
+    /// goes) or the timeout passes. The first read is at once; a timeout always
+    /// means the screen was read and did not match. Any failed read ends the
+    /// call with its code.
+    private static func poll(_ conditions: [MCPWaitCondition], timeoutMs: Int, observe: MCPObserve,
+                             env: MCPWaitEnvironment, start: Int, until: Int,
+                             isAny: Bool = false) async -> MCPWaitOutcome {
+        let end = start + timeoutMs
+        var lastReadAt: Int?
+        var lastTree: [String: Any]?
+        while true {
+            let next = MCPWaitPlan.nextRead(lastReadAt: lastReadAt, now: env.nowMs())
+            if lastReadAt != nil && next > end {
+                await env.pause(untilMs: end)
+                var answer = MCPWaitAnswer(waitedMs: env.nowMs() - start, until: "timeout")
+                if let lastTree { answer.observed(lastTree, observe) }
+                return .answer(answer)
+            }
+            await env.pause(untilMs: next)
+            lastReadAt = env.nowMs()
+            switch await env.readTree(untilMs: until) {
+            case .failed(let code):
+                return .fail(code)
+            case .tree(let tree):
+                lastTree = tree
+                // MCP-112: the lowest matching index wins.
+                for (index, condition) in conditions.enumerated() {
+                    let found = MCPWaitPlan.match(condition, in: tree)
+                    guard condition.gone ? found == nil : found != nil else { continue }
+                    var answer = MCPWaitAnswer(waitedMs: env.nowMs() - start, until: "met",
+                                               match: condition.gone ? nil : found)
+                    if isAny { answer.matchedIndex = index }
+                    answer.observed(tree, observe)
+                    return .answer(answer)
+                }
+            }
         }
     }
 

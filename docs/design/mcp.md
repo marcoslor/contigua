@@ -209,7 +209,7 @@ window) or `"window"` (MCP-100, "A window an agent opens" below).
 | `close_window` | `window`, `force`? | Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened needs force: true. |
 | `screenshot` | `window`, `ref`?, `wait`? | A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px. A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. |
 | `ui_tree` | `window`, `wait`? (default `"none"`), `format`? (`"tree"`/`"text"`), `find`? | What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. format: "text" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window. |
-| `wait` | `window`, one of `ms` (1–30000), `text` (+ `gone`?) or `settle: true`; `timeoutMs`? (≤ 30000, default 10000), `observe`? | Wait on a window: for ms milliseconds, until text appears on it (with gone: true, until it disappears), or with settle: true until it stops changing and nothing on it is loading, at most timeoutMs; if timeoutMs ends first, reason says whether it was still loading. Use this instead of sleeping or re-reading the tree as a clock. |
+| `wait` | `window`, one of `ms` (1–30000), `text` (+ `gone`?), `id` (+ `gone`?), `any` (1–16 of `{text?}` or `{id?}`, each (+ `gone`?)), or `settle: true`; `timeoutMs`? (≤ 30000, default 10000), `observe`? | Wait on a window: for ms milliseconds, until text or a view id appears on it (with gone: true, until it disappears), until any of several conditions (any) is met, or with settle: true until it stops changing and nothing on it is loading, at most timeoutMs; if timeoutMs ends first, reason says whether it was still loading. Use this instead of sleeping or re-reading the tree as a clock. |
 | `tap` | `window`, `ref` or `x`+`y`, `holdMs`? (1–3000), `wait`?, `observe`? | Tap an element by its ref from ui_tree (preferred), or a point x, y (0..1 of the window); holdMs makes it a long press. A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. A ref whose element is off screen or covered is refused too, and nothing is pressed. The answer names what was pressed (its role and label). By default the call waits for the screen to settle and returns the new tree. |
 | `swipe` | `window`, `direction` (+ `ref`?) or `x1`,`y1`,`x2`,`y2`; `ms`? (1–2000, default 300), `wait`?, `observe`? | Swipe in a window. direction is the way the finger moves (swipe up to see what is further down), through the centre of ref's element or of the window; or give the points x1,y1 to x2,y2. By default the call waits for the screen to settle and returns the new tree. |
 | `type_text` | `window`, `text` (1–2000 code points), `clear`?, `submit`?, `wait`?, `observe`? | Type text into the window's focused field at the cursor: what is there stays, and entry in the answer says inserted. clear: true replaces the field's text instead (entry: replaced); submit: true presses Enter after. The phone's clipboard is never used. Tap the field first if nothing is focused. |
@@ -366,7 +366,7 @@ before its `ref` is judged, asking for no keyframe (MCP-61). No keyframe
 within 2 s fails `no_frame` with the window's `state`; a window closed at
 that bound fails `no_window`.
 
-### `wait` (MCP-96, MCP-97, MCP-111)
+### `wait` (MCP-96, MCP-97, MCP-111, MCP-112)
 
 ```json
 {"window": 3, "waitedMs": 5004, "until": "met", "match": {"ref": "e14", "text": "00:05.02"},
@@ -374,17 +374,21 @@ that bound fails `no_window`.
 ```
 
 `until` is `met` or `timeout`, absent for a plain `ms` wait; `match` only when
-met on `text` (none with `gone: true`), the first node whose text or
-description contains it ignoring case and accents, with its own text; `reason` (`loading` or `changes`) only
-for a `settle: true` wait that timed out. `tree` (or `text`) is the `observe` read: after
-the clock or the settle, or the poll's last read for `text`; `treeError` when
-that read failed. The tree is read at most every 500 ms, each read in the
-phone's read queue (MCP-9) and bounded by the call (MCP-8): `ms` + 3 s, or
-`timeoutMs` + 3 s for `text` and `settle`. A read that fails ends the wait
-with that read's error (one of the closed codes: the phone's own `busy` maps to
-`failed`, MCP-70, and never reaches a client, MCP-9). A settle longer than the wire's
-10 s is a chain of settles, each its own turn in the queue. With none of `ms`,
-`text` or `settle` the call is `-32602` "wait needs ms, text or settle".
+met on `text` or `id` (none with `gone: true`): the first node whose text or
+description contains `text` — or whose view id contains `id` — ignoring case
+and accents, with its own `text` and view `id` when the node carries them.
+`matchedIndex` is the 0-based index into `any` of the condition that matched,
+only for an `any` wait that was met. `reason` (`loading` or `changes`) only
+for a `settle: true` wait that timed out. `tree` (or `text`) is the `observe`
+read: after the clock or the settle, or the poll's last read for `text`, `id`
+or `any`; `treeError` when that read failed. The tree is read at most every
+500 ms, each read in the phone's read queue (MCP-9) and bounded by the call
+(MCP-8): `ms` + 3 s, or `timeoutMs` + 3 s for `text`, `id`, `any` and `settle`.
+A read that fails ends the wait with that read's error (one of the closed
+codes: the phone's own `busy` maps to `failed`, MCP-70, and never reaches a
+client, MCP-9). A settle longer than the wire's 10 s is a chain of settles,
+each its own turn in the queue. With none of `ms`, `text`, `id`, `any` or
+`settle` the call is `-32602` "wait needs ms, text, id, any or settle".
 
 ### `list_windows` (MCP-50…52)
 
