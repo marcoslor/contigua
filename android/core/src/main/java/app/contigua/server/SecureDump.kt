@@ -52,6 +52,45 @@ object SecureDump {
         return null
     }
 
+    /**
+     * A visible window on [displayId] has FLAG_SECURE (docs/PROTOCOL.md "UI
+     * tree" item 12, MCP-120), from a `dumpsys window windows` excerpt that
+     * keeps each window's header, its `mDisplayId=` line, its flag lines and
+     * its `isVisible=` word. A window with no visibility word counts as shown.
+     * Null when no window names its display: a format this cannot place is
+     * unreadable, never "not secure".
+     */
+    fun displaySecure(dump: String, displayId: Int): Boolean? {
+        var placed = false
+        var display = -1
+        var secure = false
+        var visible = true
+        var found = false
+
+        fun close() {
+            if (display == displayId && secure && visible) found = true
+            display = -1
+            secure = false
+            visible = true
+        }
+
+        for (line in dump.lineSequence()) {
+            if (WINDOW_HEADER.containsMatchIn(line)) {
+                close()
+                continue
+            }
+            WINDOW_DISPLAY.find(line)?.let {
+                display = it.groupValues[1].toIntOrNull() ?: -1
+                placed = true
+            }
+            ATTRS_FLAGS.find(line)?.let { if (hasSecure(it.groupValues[1])) secure = true }
+            FLAGS.find(line)?.let { if (hasSecure(it.groupValues[1])) secure = true }
+            VISIBLE.find(line)?.let { visible = it.groupValues[1] == "true" }
+        }
+        close()
+        return if (placed) found else null
+    }
+
     /** SystemUI's keyguard view manager says the bouncer is up. */
     fun bouncerShowing(dump: String): Boolean = BOUNCER.containsMatchIn(dump)
 
@@ -70,4 +109,6 @@ object SecureDump {
     private val FLAGS = Regex("^\\s*fl=(.*)$")
     private val ATTRS_FLAGS = Regex("\\bfl=(0x[0-9a-fA-F]+)")
     private val BOUNCER = Regex("isBouncerShowing\\(\\):\\s*true")
+    private val WINDOW_DISPLAY = Regex("^\\s*mDisplayId=(\\d+)")
+    private val VISIBLE = Regex("\\bisVisible=(true|false)")
 }

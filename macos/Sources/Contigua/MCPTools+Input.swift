@@ -667,6 +667,10 @@ extension MCPToolError {
                 ? "The focused field on window \(id) can't take non-keyboard characters: type only plain letters, digits and symbols a keyboard has (no accents or emoji)."
                 : "The focused field on window \(id) can't take this text: type only letters, digits and symbols a keyboard has, or pass clear: true to replace what is there."
             return MCPToolError(.notSupported, message, ["window": id])
+        case "locked":
+            return .locked(window: id)
+        case "secure":
+            return .secure(window: id)
         default:
             return nil
         }

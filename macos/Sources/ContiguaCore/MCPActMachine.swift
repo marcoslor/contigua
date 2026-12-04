@@ -410,7 +410,8 @@ public struct MCPActMachine: Equatable {
         case (.pressing, .pressFailed(let why)):
             switch why {
             case "gone", "not_visible", "changed": return finish(.fail("stale_ref"))
-            case "off_screen", "covered", "no_window", "timeout", "phone_offline":
+            // MCP-119/MCP-120: a locked mirror or a secure screen keeps its own code.
+            case "off_screen", "covered", "no_window", "timeout", "phone_offline", "locked", "secure":
                 return finish(.fail(why))
             default: return finish(.fail("failed"))  // busy, failed
             }
@@ -423,7 +424,7 @@ public struct MCPActMachine: Equatable {
         case (.typing, .typeFailed(let why)):
             // The phone's own codes that are no closed MCP code (busy) are failed (MCP-6).
             switch why {
-            case "no_field", "not_supported", "no_window", "timeout", "phone_offline":
+            case "no_field", "not_supported", "no_window", "timeout", "phone_offline", "locked", "secure":
                 return finish(.fail(why))
             default:
                 return finish(.fail("failed"))

@@ -14,6 +14,10 @@ public enum MCPErrorCode: String, CaseIterable {
     case offScreen = "off_screen"
     case covered
     case noField = "no_field"
+    /// MCP-119: the Phone Mirror of a locked phone (#411).
+    case locked
+    /// MCP-120: a window whose display shows a secure screen (#410).
+    case secure
     case notFound = "not_found"
     case ambiguous
     case tooManyWindows = "too_many_windows"
@@ -127,6 +131,26 @@ extension MCPToolError {
                      "\(phone ?? "The phone") did not answer in time. Try again; if it keeps failing, check phone_status.")
     }
 
+    /// MCP-119 (#411): the phone refused the Phone Mirror's read, press or
+    /// typing while it is locked. `ref` is the tap's, when there is one.
+    public static func locked(window id: Int, ref: String? = nil) -> MCPToolError {
+        var fields: [String: Any] = ["window": id]
+        if let ref { fields["ref"] = ref }
+        return MCPToolError(.locked,
+                            "The phone is locked: the Phone Mirror (window \(id)) shows only its lock screen, so nothing was read, pressed or typed there. Use an app window (open_app works while the phone is locked), or ask the person to unlock the phone.",
+                            fields)
+    }
+
+    /// MCP-120 (#410): the phone refused a read, press or typing on a window
+    /// whose display shows a secure screen, which reaches the Mac black.
+    public static func secure(window id: Int, ref: String? = nil) -> MCPToolError {
+        var fields: [String: Any] = ["window": id]
+        if let ref { fields["ref"] = ref }
+        return MCPToolError(.secure,
+                            "Window \(id) shows a secure screen the app hides from capture, so nothing was read, pressed or typed there. Ask the person to do this step on the phone.",
+                            fields)
+    }
+
     public static func failed(_ sentence: String, window: Int? = nil) -> MCPToolError {
         MCPToolError(.failed, sentence, window.map { ["window": $0] } ?? [:])
     }
@@ -181,6 +205,10 @@ extension MCPToolError {
             return MCPToolError(.notSupported,
                                 "\(phone ?? "The phone") can't read this window's accessibility tree.",
                                 ["window": id])
+        case "locked":
+            return locked(window: id)
+        case "secure":
+            return secure(window: id)
         default:
             return failed(message ?? "The phone could not read that display's accessibility tree.", window: id)
         }
@@ -217,6 +245,10 @@ extension MCPToolError {
                                 fields)
         case "no_window":
             return .noWindow(id)
+        case "locked":
+            return locked(window: id, ref: ref)
+        case "secure":
+            return secure(window: id, ref: ref)
         default:
             return MCPToolError(.failed, "The phone could not press \(ref) in window \(id).", fields)
         }

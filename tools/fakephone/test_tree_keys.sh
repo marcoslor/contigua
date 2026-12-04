@@ -13,6 +13,8 @@
 #    covered k 6 is `covered` by 7; --relabel's k 2 is `changed`, no touch.
 # 4. ui.type (item 10, MCP-109/110): "café" is set text, "milk 42" keys, and
 #    with clear set text that replaces; the `type` event counts and never the text; --type-refuse refuses.
+# 5. Item 11 (MCP-119/113): --ui-refuse locked and secure refuse the mirror's
+#    ui.tree and ui.type with that code, and nothing is typed.
 # Exits 0 only if every check passed.
 set -u
 
@@ -248,5 +250,27 @@ assert [e.get("code") for e in events if e.get("ev") == "type"] == ["not_support
 assert not [e for e in events if e.get("last_input") == "type"], "a refused type typed"
 print("  refused %s, no clear: true in the sentence" % reply["code"])
 PY
+
+for code in locked secure; do
+    note "ui-tree and ui-type --ui-refuse $code: the mirror is refused $code, nothing typed (MCP-119/113)"
+    start "refuse-$code" --ui-refuse "$code"
+    reads "refuse-$code"
+    types "refuse-$code-type" --ui-refuse "$code" -- --text "1234"
+    "$PY" - "$code" "$WORK/refuse-$code.jsonl" "$WORK/refuse-$code-type.jsonl" \
+        "$WORK/refuse-$code-type-events.jsonl" <<'PY' || die "ui refuse $code assertions failed"
+import json, sys
+code = sys.argv[1]
+trees = [json.loads(l) for l in open(sys.argv[2]) if l.strip()]
+(typed,) = [json.loads(l) for l in open(sys.argv[3]) if l.strip()]
+events = list(map(json.loads, open(sys.argv[4])))
+assert len(trees) == 2, trees
+for reply in trees + [typed]:
+    assert reply["ok"] is False and reply["code"] == code and reply["message"], reply
+    assert "nodes" not in reply, reply
+assert [e.get("code") for e in events if e.get("ev") == "type"] == [code], events
+assert not [e for e in events if e.get("last_input") == "type"], "a refused type typed"
+print("  tree %s x%d, type %s" % (code, len(trees), typed["code"]))
+PY
+done
 
 echo "TREE-KEYS OK"

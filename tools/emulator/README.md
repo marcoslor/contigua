@@ -109,6 +109,19 @@ refused), opens two windows on one device, and opens one on a locked,
 screen-off rig: its display draws while display 0 stays off. The lines are
 `ok [WIN-74]`, `ok [WIN-75]` and `ok [CTRL-14]`, in `.work/emu/vd-group.log`.
 
+### secure-tree: a locked mirror and secure screens (MCP-119, MCP-120)
+
+`bash tools/emulator/secure-tree.sh` boots once and pairs. It puts the debug
+build's `PasteDebugActivity` with `FLAG_SECURE` (`--ez secure true`) on a
+Settings window's virtual display and proves that `ui.tree`, `ui.press` and
+`ui.type` answer `secure` there and type nothing, then that the same window
+reads once the activity restarts without the flag. It then opens the Phone
+Mirror, reads it unlocked, locks the rig (`lock.sh`) and proves the mirror's
+three requests answer `locked` while the app window still reads. Lines are
+`PASS [MCP-120]`/`PASS [MCP-119]`, codes and counts only, in
+`tools/emulator/.cache/secure-tree/proof.log`; `--check` rehearses without a
+boot.
+
 ### settle: `ui.settle` and the loading signal (MCP-81, MCP-103, MCP-107)
 
 `bash tools/emulator/settle.sh` boots once, pairs and runs its checks on

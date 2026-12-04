@@ -290,7 +290,10 @@ class DeckService internal constructor(
         // One quiet window per server process, shared by every session: a
         // reconnect must not reset it (review M-1).
         val pairCooldown = PairCooldown()
+        // One probe per session serves both seams: `state.secure` and the
+        // ui.* refusal of a secure display (MCP-120) read the same window manager.
         val factory = SessionFactory { socket, plain, hello ->
+            val secureProbe = AndroidSecureProbe(base, ::log)
             Session(
                 socket = socket,
                 plainSocket = plain,
@@ -350,7 +353,7 @@ class DeckService internal constructor(
                 zen = zenControl,
                 ringerMode = ringerControl,
                 volume = volumeControl,
-                secureProbe = AndroidSecureProbe(base, ::log),
+                secureProbe = secureProbe,
                 // WIN-79: the window displays' accessibility trees, at shell UID.
                 // One source per process, shared across sessions (F3).
                 uiTree = uiTreeSource.get(),
@@ -360,6 +363,7 @@ class DeckService internal constructor(
                 pageReading = pageReading,
                 onPageEnableFromMac = { on -> sendToApp { it.onPageReadingChanged(on) } },
                 isBrowserPackage = { pkg -> BrowserClassifier.isBrowser(shell.packageManager, pkg) },
+                displaySecure = secureProbe,
                 encoderReportProbe = AndroidEncoderReport::probe,
                 // DECK-35: the phone's own package changes push a fresh `apps`.
                 packageEvents = AndroidPackageEvents(shell, ::log),

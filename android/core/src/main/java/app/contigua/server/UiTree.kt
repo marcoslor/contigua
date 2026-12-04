@@ -664,6 +664,12 @@ object UiCodes {
     const val BUSY = "busy"
     const val FAILED = "failed"
 
+    /** `ui.tree`/`ui.press`/`ui.type` on a locked phone's Phone Mirror (item 12, MCP-119). */
+    const val LOCKED = "locked"
+
+    /** `ui.tree`/`ui.press`/`ui.type` on a display showing a secure window (item 12, MCP-120). */
+    const val SECURE = "secure"
+
     /** Every code `ui.settle` may answer (item 7); `no_a11y` is `ui.tree`'s only. */
     val SETTLE = setOf(NO_WINDOW, NO_DISPLAY, NOT_AVAILABLE, BUSY, FAILED)
 }
