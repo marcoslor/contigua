@@ -402,6 +402,20 @@ struct AppCommands: Commands {
             .help(phone.continueHelp ?? "")
             .accessibilityHint(phone.continueHelp ?? "")
             .disabled(!phone.continueEnabled)
+            // The inverse, right beside it (WIN-83, MENU-20): the key app,
+            // link or handoff window's task goes back to the phone's screen,
+            // behind its lock screen when it is locked. Enabled only for a
+            // live one on an online phone; MenuMarks writes the flag when the
+            // menu opens. The help tag says what happens to a locked phone.
+            Button {
+                controller.windows.continueKeyWindowOnPhone()
+            } label: {
+                Label(ContinueOnPhoneCopy.title, systemImage: "iphone.and.arrow.forward")
+            }
+            .keyboardShortcut(.return, modifiers: [.command, .shift])
+            .help(ContinueOnPhoneCopy.help)
+            .accessibilityHint(ContinueOnPhoneCopy.help)
+            .disabled(!menu.continueOnPhoneEnabled)
             // The page the key browser window shows, in the Mac's browser
             // (MENU-21, WIN-84). Read on the pick, never when the menu opens;
             // MenuMarks writes the flag and sentence when it does. ⌥⌘O never

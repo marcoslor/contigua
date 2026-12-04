@@ -1678,6 +1678,7 @@ class Session(
                 "task.front" -> onTaskFront(obj)
                 "page.front" -> onPageFront(obj)
                 "page.enable" -> onPageEnable(obj)
+                "task.release" -> onTaskRelease(obj, frame)
                 "ui.tree" -> onUiTree(obj)
                 "ui.settle" -> onUiSettle(obj)
                 "ui.press" -> onUiPress(obj)
@@ -1933,6 +1934,60 @@ class Session(
         updatePower()
         runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
         startStreamWatch()
+    }
+
+    /**
+     * `task.release` — "Continue on Phone" (WIN-83, docs/PROTOCOL.md "Continue
+     * on Phone"): the inverse of `task.continue`. The stream's task moves back
+     * to the phone's own display 0 (`TaskMove.move`, verified against the task
+     * list); a verified move closes the stream as `moved_to_phone` (WIN-49),
+     * through the same close the arrival machine uses, so the Mac's window
+     * ends on its existing path. A refusal answers `cannot_return` (or
+     * `no_stream` for a stream the phone does not know) and changes nothing.
+     *
+     * The phone stays locked: no HOME key, no wake, no keyguard call and no
+     * panel change — a locked phone keeps the task behind its lock screen.
+     * The log names the stream, the task id and a closed token only.
+     */
+    private fun onTaskRelease(obj: Map<String, Any?>, frame: Frame) {
+        val stream = streamOf(obj, frame)
+        val state = synchronized(streams) { streams[stream] }
+        val mover = taskMove
+        val plan = TaskRelease.plan(
+            TaskRelease.Facts(
+                streamKnown = state != null,
+                content = state?.content,
+                taskId = state?.taskId ?: 0,
+                canMove = mover != null,
+            ),
+        )
+        val taskId = when (plan) {
+            is TaskRelease.Plan.Move -> plan.taskId
+            is TaskRelease.Plan.Refused -> {
+                refuseRelease(stream, state?.taskId ?: 0, plan.refusal)
+                return
+            }
+        }
+        val moved = mover != null &&
+            runCatching { mover.move(taskId, TaskRelease.PHONE_DISPLAY) }.getOrDefault(false)
+        when (val outcome = TaskRelease.afterMove(moved)) {
+            is TaskRelease.Outcome.Close -> {
+                log("release: stream=$stream task=$taskId outcome=${outcome.reason}")
+                // The arrival machine may have closed it already from the
+                // task's display change; the close runs once either way.
+                closePhoneClosed(stream, outcome.reason)
+            }
+            is TaskRelease.Outcome.Refused -> refuseRelease(stream, taskId, outcome.refusal)
+        }
+    }
+
+    private fun refuseRelease(stream: Int, taskId: Int, refusal: TaskRelease.Refuse) {
+        log("release: stream=$stream task=$taskId refused=${refusal.why.token} code=${refusal.code}")
+        val message = when (refusal.code) {
+            TaskRelease.NO_STREAM -> "unknown stream $stream"
+            else -> "the task could not be moved to the phone's screen"
+        }
+        sendError(refusal.code, message, stream)
     }
 
     /**

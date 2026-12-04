@@ -1,6 +1,6 @@
 # Share phone → Mac ("Send to Mac")
 
-> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/share-clipboard.md](../specs/share-clipboard.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/share-clipboard.md](../specs/share-clipboard.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)). Since SHARE-22 the share target takes any file type (`*/*`), the Mac saves a non-image file without touching the clipboard ("File from <phone>"), and a Direct Share shortcut is published; the image-only rules below are history.
 
 In any Android app, Share → **Send to Mac** sends the item to the connected Mac: a link
 opens in the Mac's default browser, other text lands on the Mac clipboard, an image is

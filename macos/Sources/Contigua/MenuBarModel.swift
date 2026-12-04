@@ -32,6 +32,9 @@ struct MenuSnapshot: Equatable {
         var continueHelp: String?
         /// Paste from Phone ⌥⌘V (SHARE-21): enabled while the phone is online.
         var pasteEnabled = false
+        /// The session is live: Continue on Phone needs it as well as a key
+        /// app window (WIN-83, MENU-20).
+        var online = false
         var dndEnabled = false
         var dndOn = false
         var ringEnabled = false
@@ -50,6 +53,7 @@ struct MenuSnapshot: Equatable {
             continueTitle = state.continueTitle
             continueHelp = state.continueReason
             pasteEnabled = state.pasteFromPhoneEnabled
+            online = state.connection.isOnline
             dndEnabled = PhonePanelItem.dnd.isEnabled(in: state)
             dndOn = state.dnd?.isOn ?? false
             ringEnabled = PhonePanelItem.ring.isEnabled(in: state)
@@ -82,6 +86,9 @@ struct MenuSnapshot: Equatable {
     var nextWindowEnabled = false
     /// Window ▸ Keep on Top: the key stream window's choice (WIN-81, MENU-19).
     var keepOnTop = false
+    /// Phone ▸ Continue on Phone: the key window is a live app, link or
+    /// handoff window on an online phone (WIN-83, MENU-20).
+    var continueOnPhoneEnabled = false
     var phone = Phone()
 
     init() {}
@@ -104,6 +111,7 @@ struct MenuSnapshot: Equatable {
         densityOverride = stream.densityOverride
         settingsDensity = stream.settingsDensity
         keepOnTop = stream.keepOnTop
+        continueOnPhoneEnabled = stream.continueOnPhone && phone.online
         self.phone = phone
     }
 }

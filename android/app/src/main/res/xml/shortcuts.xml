@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SHARE-24 / PHONE-30: the "Send to Mac" Direct Share target. The dynamic
-     shortcut (ShareShortcuts, category app.contigua.share.TEXT_TARGET) is
-     published only while a Mac is paired; a pick lands in ShareActivity as an
-     ordinary ACTION_SEND and goes out as share.text. -->
+<!-- Direct Share (docs/specs/share-clipboard.md SHARE-22): a dynamic shortcut
+     carrying the category below (ShareShortcuts) shows "Send to <Mac>" at the
+     top of the system share sheet for any type, and the share reaches
+     ShareActivity like any other Send to Mac. No static shortcuts. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <share-target android:targetClass="app.contigua.app.ShareActivity">
-        <data android:mimeType="text/plain" />
-        <category android:name="app.contigua.share.TEXT_TARGET" />
+        <data android:mimeType="*/*" />
+        <category android:name="app.contigua.share.SEND_TO_MAC" />
     </share-target>
 </shortcuts>

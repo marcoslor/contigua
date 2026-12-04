@@ -79,8 +79,9 @@ final class InputMapper {
     static let localCommandKeys: Set<String> = ["w", "m", "q", ",", "h", "n", "`", "p", "k",
                                                  "+", "=", "-", "0", "["]
     /// ⇧⌘ chords the table owns on keys that are the phone's unshifted
-    /// (⇧⌘T Live Text, ⇧⌘C Open on Mac, ⇧⌘V Share Instead).
-    static let localShiftCommandKeys: Set<String> = ["t", "c", "v"]
+    /// (⇧⌘T Live Text, ⇧⌘C Open on Mac, ⇧⌘V Share Instead, ⇧⌘↩ Continue on
+    /// Phone: Return types "\r").
+    static let localShiftCommandKeys: Set<String> = ["t", "c", "v", "\r"]
     /// ⌃ keys that stay the Mac's: ⌃Tab moves the keyboard to the bar (MIRROR-13).
     static let localControlKeys: Set<UInt16> = [48]
 

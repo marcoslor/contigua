@@ -23,8 +23,9 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Share → "Send to Mac" (docs/design/sharein.md). No UI: it reads the intent,
- * opens the shared images while it still holds their URI grant, finishes, and
- * sends from a background thread through the shell service's session.
+ * opens the shared files (any type, SHARE-22) while it still holds their URI
+ * grant, finishes, and sends from a background thread through the shell
+ * service's session.
  */
 class ShareActivity : Activity() {
 
@@ -48,10 +49,10 @@ class ShareActivity : Activity() {
                 streams(intent),
             )
         }
-        val images = (item as? ShareItem.Images<Uri>)?.let { open(it) }.orEmpty()
+        val files = (item as? ShareItem.Files<Uri>)?.let { open(it) }.orEmpty()
         val app = applicationContext
-        // SHARE-15: a large image takes a while; say so before the activity goes.
-        ShareIntent.sendingToast(item, images.map { it.size })?.let { toast(app, it) }
+        // SHARE-15: a large file takes a while; say so before the activity goes.
+        ShareIntent.sendingToast(item, files.map { it.size })?.let { toast(app, it) }
         finish()
         val service = AtomicReference<IDeckService?>()
         val bound = CountDownLatch(1)
@@ -61,7 +62,7 @@ class ShareActivity : Activity() {
         }
         Thread({
             bound.await(BIND_TIMEOUT_S, TimeUnit.SECONDS)
-            val status = runCatching { ShareDispatch.send(item, images, service.get()?.let(::ServiceTarget)) }
+            val status = runCatching { ShareDispatch.send(item, files, service.get()?.let(::ServiceTarget)) }
                 .onFailure { Log.i(TAG, "share failed: ${failureClasses(it)}") }  // log-ok: exception classes only
                 .getOrDefault(ShareStatus.NO_SESSION)
             Log.i(TAG, "share ${item::class.simpleName}: status $status")
@@ -80,7 +81,7 @@ class ShareActivity : Activity() {
         else -> emptyList()
     }
 
-    private fun open(item: ShareItem.Images<Uri>): List<OpenedImage> = item.streams.mapIndexedNotNull { i, uri ->
+    private fun open(item: ShareItem.Files<Uri>): List<OpenedFile> = item.streams.mapIndexedNotNull { i, uri ->
         // Any app can start this activity: a file: URI or one of our own providers would
         // make us read (and send) our private files on its behalf.
         if (!isForeignContent(uri)) {
@@ -97,9 +98,10 @@ class ShareActivity : Activity() {
                         size = c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let(c::getLong)
                     }
                 }
-            val mime = contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: item.mime
+            // SHARE-22: each item keeps its own type; a wildcard is never sent.
+            val mime = ShareIntent.fileMime(contentResolver.getType(uri), item.mime)
             val input = contentResolver.openInputStream(uri) ?: return@runCatching null
-            OpenedImage(name ?: uri.lastPathSegment ?: "image-${i + 1}", mime, size, input)
+            OpenedFile(name ?: uri.lastPathSegment ?: ShareIntent.fallbackName(mime, i), mime, size, input)
         }.onFailure { Log.i(TAG, "cannot open ${uri.scheme ?: "no scheme"}: ${failureClasses(it)}") }.getOrNull()  // log-ok: a scheme and exception classes only
     }
 
@@ -117,7 +119,7 @@ class ShareActivity : Activity() {
         providers.flatMap { it.authority?.split(';').orEmpty() }.toSet()
     }
 
-    /** Images go through a pipe: the shell process reads it, needing no URI grant. */
+    /** Files go through a pipe: the shell process reads it, needing no URI grant. */
     private class ServiceTarget(private val service: IDeckService) : ShareTarget {
         override fun text(text: String): Int = service.shareText(text)
 

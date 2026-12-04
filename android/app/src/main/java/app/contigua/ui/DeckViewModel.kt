@@ -419,11 +419,10 @@ class DeckViewModel(
             pendingForgets.remove(mac.clientId)
             Prefs.forget(ctx, mac.clientId)
             DeckState.paired = Prefs.paired(ctx)
-            // SHARE-24: with no Mac left the Direct Share target goes too.
-            ShareShortcuts.sync(ctx)
             pushPaired()
             refresh()
             DeckState.notifyChanged()
+            ShareShortcuts.update(ctx)
         }
         pendingForgets[mac.clientId] = delete
         handler.postDelayed(delete, FORGET_UNDO_MS)
@@ -462,7 +461,7 @@ class DeckViewModel(
         DeckState.notifyChanged()
         background.execute {
             Prefs.forgetAll(ctx)
-            ShareShortcuts.sync(ctx)
+            ShareShortcuts.update(ctx)
             pushNow(ctx)
             handler.post {
                 forgettingAll = false

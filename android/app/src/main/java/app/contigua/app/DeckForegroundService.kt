@@ -163,7 +163,11 @@ class DeckForegroundService : Service() {
 
     /** The last content posted, so a change that does not alter the text posts nothing. */
     private var lastOngoing: OngoingUi? = null
-    private val deckListener: () -> Unit = { updateOngoing() }
+    private val deckListener: () -> Unit = {
+        updateOngoing()
+        // SHARE-22: pairings, the gate and the live Mac's name move Direct Share.
+        ShareShortcuts.update(this)
+    }
     private val clientListener: (IDeckService?) -> Unit = { svc ->
         if (svc != null) onServiceReady(svc) else onServiceLost()
     }
@@ -175,8 +179,6 @@ class DeckForegroundService : Service() {
         createChannels()
         DeckState.enabled = Prefs.isEnabled(this)
         DeckState.paired = Prefs.paired(this)
-        // SHARE-24: the "Send to Mac" Direct Share target follows the paired Macs.
-        ShareShortcuts.sync(this)
         // PHONE-29: a pause that ended while nothing ran ends now, and a live
         // one gets its alarm back, before the gates are first pushed.
         ConnectionsControl.checkDue(this)
@@ -373,7 +375,6 @@ class DeckForegroundService : Service() {
     fun forget(clientId: String) {
         Prefs.forget(this, clientId)
         DeckState.paired = Prefs.paired(this)
-        ShareShortcuts.sync(this)
         runCatching { Prefs.pushState(this) { checkNotNull(ShizukuClient.current()).setPairedClients(it) } }
         DeckState.notifyChanged()
     }
@@ -409,7 +410,6 @@ class DeckForegroundService : Service() {
     private fun handlePaired(clientId: String, name: String, macFp: String) {
         val now = System.currentTimeMillis()
         Prefs.addPaired(this, Prefs.PairedMac(clientId, name, macFp, now))
-        ShareShortcuts.sync(this)
         // PAIR-38: the home says "Paired with <Mac>." once.
         DeckState.lastPaired = DeckState.PairedEvent(clientId, name, now)
         DeckState.paired = Prefs.paired(this)

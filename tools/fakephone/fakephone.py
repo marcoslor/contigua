@@ -27,6 +27,7 @@ import errno
 import hashlib
 import hmac
 import json
+import mimetypes
 import os
 import queue
 import random
@@ -100,7 +101,7 @@ WRITE_TYPES = frozenset([
     "fs.setAttrs", "media.command", "media.choose", "notify.action",
     "notify.dismiss", "notify.enable", "notify.open", "phone.dnd",
     "phone.ringer", "phone.volume", "phone.ring", "phone.ring.stop", "window.launch",
-    "task.continue", "clip.enable", "page.enable",
+    "task.continue", "task.release", "clip.enable", "page.enable",
 ])
 
 # A control's action (Back/Home/Recents, typing) is input, not a write: the
@@ -1230,6 +1231,12 @@ class EventLog(object):
     def task_continue(self, stream, mode, started):
         self._emit({"ev": "task.continue", "stream": stream, "mode": mode,
                     "started": started, "ts": time.time()})
+
+    def task_release(self, stream, outcome):
+        """`task.release` was answered (WIN-83): `moved_to_phone`,
+        `cannot_return` or `no_stream`; ids and the closed token only."""
+        self._emit({"ev": "window", "kind": "release", "stream": stream,
+                    "outcome": outcome, "ts": time.time()})
 
     def clip_pull(self, seq, kind, size, **extra):
         """`clip.pull` was answered (SHARE-21): the kind and a size, never the text."""
@@ -3520,17 +3527,21 @@ class Session(object):
             if kind == "text":
                 sender.send_json({"t": "share.text", "text": value})
                 self.phone.events.share("text", value)
-            elif kind == "image":
+            elif kind in ("image", "file"):
                 with open(value, "rb") as handle:
                     data = handle.read()
                 name = os.path.basename(value)
-                mime = "image/png" if name.lower().endswith(".png") else "image/jpeg"
+                if kind == "image":
+                    mime = "image/png" if name.lower().endswith(".png") else "image/jpeg"
+                else:
+                    # SHARE-22: any type, as the phone resolves it; never a wildcard.
+                    mime = mimetypes.guess_type(name, strict=False)[0] or "application/octet-stream"
                 sender.send_in_order(proto.pack_json({"t": "share.file", "id": share_id, "name": name, "mime": mime}))
                 for offset in range(0, len(data), 256 * 1024):
                     sender.send_in_order(proto.pack_frame(proto.TYPE_SHARE_DATA, share_id, data[offset:offset + 256 * 1024]))
                 digest = hashlib.sha256(data).hexdigest()
                 sender.send_in_order(proto.pack_json({"t": "share.end", "id": share_id, "size": len(data), "sha256": digest}))
-                self.phone.events.share("image", value, size=len(data), sha256=digest)
+                self.phone.events.share(kind, value, size=len(data), sha256=digest, mime=mime)
             time.sleep(0.5)
 
     def _handle_json(self, msg):
@@ -3554,6 +3565,7 @@ class Session(object):
             "task.front": self._on_task_front,
             "page.front": self._on_page_front,
             "page.enable": self._on_page_enable,
+            "task.release": self._on_task_release,
             "ui.tree": self._on_ui_tree,
             "ui.settle": self._on_ui_settle,
             "ui.press": self._on_ui_press,
@@ -5385,6 +5397,34 @@ class Session(object):
         # the Mac titles the window ("Settings (FakePhone)") from it.
         self._send(window.title_message())
 
+    # -- task.release (docs/PROTOCOL.md "Continue on Phone", WIN-83): the Mac
+    # sends an app, link or handoff window's task back to the phone's own
+    # screen. The fake phone has no lock to keep: it moves nothing on a screen
+    # and only answers the way the real one does. `--refuse-release` stages the
+    # refusal so the Mac's "Couldn't move" line is testable.
+    def _on_task_release(self, msg):
+        stream_id = msg.get("stream")
+        window = self.windows.get(stream_id)
+        if window is None:
+            self.phone.events.task_release(stream_id, "no_stream")
+            self._send_error("no_stream", "unknown stream %r" % (stream_id,), stream_id or 0)
+            return
+        if window.mode != "app" or self.phone.args.refuse_release:
+            sys.stderr.write("fakephone: task.release stream %r refused (cannot_return)\n"
+                             % (stream_id,))
+            self.phone.events.task_release(stream_id, "cannot_return")
+            self._send_error("cannot_return", "the task could not be moved to the phone's screen",
+                             stream_id)
+            return
+        self.windows.pop(stream_id, None)
+        if window._resize_timer is not None:
+            window._resize_timer.cancel()
+            window._resize_timer = None
+        window.stop()
+        self.sender.forget_stream(stream_id)
+        self._send({"t": "window.closed", "stream": stream_id, "reason": "moved_to_phone"})
+        self.phone.events.task_release(stream_id, "moved_to_phone")
+
     # -- task.front (docs/PROTOCOL.md "Foreground app"): one read, no display.
     def _on_task_front(self, msg):
         """Answer the app in front, or null. `--foreground-pkg none` and
@@ -6954,7 +6994,8 @@ def build_parser():
                    help="wait this long before answering clip.pull")
     p.add_argument("--share", metavar="KIND:VALUE", action="append", default=[],
                    help="after welcome, share with the Mac like Share -> Send to Mac: "
-                        "text:<text or URL> or image:<path to .png/.jpg>; repeatable, sent in order")
+                        "text:<text or URL>, image:<path to .png/.jpg> or file:<path to any file, "
+                        "MIME guessed from its extension>; repeatable, sent in order")
     p.add_argument("--share-delay", type=float, default=2.0, metavar="SECONDS",
                    help="wait this long after welcome before the first --share")
     p.add_argument("--handoff-mode", choices=["moved", "fresh", "nothing"], default="moved",
@@ -7102,6 +7143,8 @@ def build_parser():
                         "fresh task of that app as window.task (WIN-44)")
     p.add_argument("--refuse-adopt", action="store_true", dest="refuse_adopt",
                    help="answer every window.adopt with error cannot_adopt (WIN-46)")
+    p.add_argument("--refuse-release", action="store_true", dest="refuse_release",
+                   help="answer every task.release with error cannot_return (WIN-83)")
     p.add_argument("--moved-to-phone-after", type=float, default=0.0, metavar="SECONDS",
                    dest="moved_to_phone_after",
                    help="after an adopt of the reported task, close its source stream with "

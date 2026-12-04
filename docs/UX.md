@@ -43,13 +43,13 @@ Detail, states, copy and the connection state machine: [design/mac-redesign.md](
 The app's own menu items carry SF Symbols, as Apple's apps draw theirs, and the menus have no section titles. **View** holds
 Find Apps · Framed / Compact / Immersive (⌥⌘F cycles) · Hide Controls › (enabled only while the window is Immersive; disabled, never hidden, otherwise) · Show Touches · Live Text · Icon Size › (75 %, 100 %,
 125 %, 150 %, the current one checked; 125 % until the person picks another) · Density › (Default, the other percentages, Larger ⌘+, Smaller ⌘−, Actual Size ⌘0) · the
-system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · **Open Page on Mac** ⌥⌘O
+system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · Continue on Phone ⇧⌘↩ (the key app window back to the phone's screen; see below) · **Open Page on Mac** ⌥⌘O
 (enabled only while a live browser window is key and the phone is online; disabled with its reason otherwise) · Paste from Phone ⌥⌘V (one read of the phone's clipboard onto this Mac's, disabled while the phone is away; clipboard sharing stays as it is) · Turn Off Phone
 Screen · Do Not Disturb · Ring Phone / Stop Ringing · Install APK…. **Navigate** holds Back · Home · Recents, **Window** the
 standard items, the system's window group, Next Window ⌘` and Keep on Top ⌥⌘T, and **Help** holds only **Export Diagnostics…** (there is no help book). **File** is
 Add Phone… ⇧⌘N · **New <App> Window** ⌘N · Close ⌘W · Close All ⌥⌘W. The Dock icon's own menu (a right-click on it)
 offers **Find Apps** and **Phone Mirror**, with Phone Mirror disabled while the phone is away. The items that act on a stream
-window — Framed/Compact/Immersive, Hide Controls, Show Touches, Live Text, Density, Keep on Top and Navigate's three — are off and disabled whenever
+window — Framed/Compact/Immersive, Hide Controls, Show Touches, Live Text, Density, Keep on Top, Continue on Phone and Navigate's three — are off and disabled whenever
 a window that is not a stream window (the Deck, Settings, a sheet) has the keyboard, and unchecked where they carry a mark.
 A control that cannot
 work is disabled, never hidden.
@@ -312,6 +312,18 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    card adds "Notifications are off, so this request shows only while Contigua
    is open."
    It disappears by itself when the Mac cancels or the request expires.
+4. **Send to Mac** (the share target, docs/specs/share-clipboard.md SHARE-4/5/15/22): no
+   screen of its own. It takes a link, text, or one to ten files of any type. Toasts:
+   "Opening on your Mac" (a link), "Copied to your Mac" (text), "Sent to your Mac" (one
+   file), "Sent *N* images to your Mac" / "Sent *N* files to your Mac", and "Sending to
+   your Mac…" at once for files of 1 MB or more. While a Mac is paired and Allow
+   connections is on, **Direct Share** keeps one shortcut at the top of the system share
+   sheet: "Send to *Mac name*" while that Mac is connected, "Send to Mac" otherwise; it
+   goes away when no Mac is paired or connections are off. On the Mac a link opens, text
+   is copied ("Copied from *phone*"), an image is saved to Downloads/Contigua and copied
+   ("Image from *phone*"), and any other file is only saved there ("File from *phone*",
+   the file's name, **Show in Finder**): the Mac never opens or runs a shared file and
+   leaves the clipboard alone for it.
 
 ## Mac windows
 
@@ -383,6 +395,23 @@ the item is disabled.
 - The help tag says what it does not do: **Keeps this window above your other
   windows. A full-screen Space still covers it. While it stays visible it keeps
   streaming; hidden or minimised, it pauses.**
+
+### Continue on Phone
+
+**Phone ▸ Continue on Phone** (⇧⌘↩) is the way back from **Open <App> on Mac**:
+the key app, link or handoff window's app moves to the phone's own screen, where
+it left off, and the Mac window closes on its own once the phone has it.
+
+- It works only on a live app window while the phone is online. With the Deck,
+  Settings, a sheet or the Phone Mirror key, a window still opening, Live Text
+  on, a stalled picture or the phone away, the item is disabled, never hidden.
+- The phone stays locked. The help tag says so: **The app moves to your phone's
+  screen. It stays behind the lock screen until you unlock.** Contigua never
+  wakes or unlocks the phone for it.
+- When the phone cannot take the app back (or does not answer within five
+  seconds) the window stays open and says **Couldn't move <App> to your phone.
+  It's still open here.** for five seconds; Esc dismisses it and is not the
+  phone's Back.
 
 ### Typing with an input method
 
@@ -482,6 +511,7 @@ Every keyboard shortcut the app defines (CONV-MAC-06). The first cell of each ro
 | ⌘0 | Actual Size: the Deck's icon size (back to its default, 125 %), or the window's density | View, Deck |
 | ⌘P | Phone Mirror | Phone |
 | ⇧⌘C | Open <App> on Mac | Phone |
+| ⇧⌘↩ | Continue on Phone: the key app window's app goes back to the phone's screen (it stays behind the lock screen) | Phone |
 | ⌥⌘O | Open Page on Mac | Phone |
 | ⌥⌘V | Paste from Phone: the phone's clipboard, once, onto this Mac's (clipboard sharing stays as it is) | Phone |
 | ⌘[ | Back | Navigate |

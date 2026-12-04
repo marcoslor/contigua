@@ -2318,6 +2318,17 @@ final class Session {
         sendPing()
         sendJSON(["t": "task.continue", "stream": Int(stream), "w": width, "h": height, "dpi": Int(dpi.rounded())])
     }
+    /// `task.release` (docs/PROTOCOL.md "Continue on Phone", WIN-83): move this
+    /// stream's task back to the phone's own screen. The phone answers with
+    /// `window.closed reason: "moved_to_phone"` or `error cannot_return`.
+    func releaseTask(stream: UInt32) {
+        sendPing()
+        sendJSON(Self.releaseRequest(stream: stream))
+    }
+
+    nonisolated static func releaseRequest(stream: UInt32) -> [String: Any] {
+        ["t": "task.release", "stream": Int(stream)]
+    }
     /// `task.front`: one read of the app in front on the phone's own screen
     /// (docs/PROTOCOL.md "Foreground app"); the reply echoes `seq`.
     func requestFront(seq: Int) {

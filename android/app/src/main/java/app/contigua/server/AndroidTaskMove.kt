@@ -18,6 +18,11 @@ import android.os.Bundle
  * A move is verified by re-reading the list (the service returns void and
  * quietly ignores an unknown task id); a refusal logs and returns false, and
  * the session relaunches the same package on the display instead ("fresh").
+ *
+ * The same move takes a streamed task back to display 0 for `task.release`
+ * ("Continue on Phone", WIN-83): no key, no wake and no keyguard call goes
+ * with it, so a locked phone keeps the task behind its lock screen, and a
+ * false answer is the session's `cannot_return`.
  */
 internal class AndroidTaskMove(private val ctx: android.content.Context, private val log: (String) -> Unit) : TaskMove {
 
@@ -85,8 +90,10 @@ internal class AndroidTaskMove(private val ctx: android.content.Context, private
         }
         // The service returns void and logs-and-returns on an unknown id, so
         // the reply alone is no proof: check where the task actually ended up.
+        // The quiet read: the verify needs ids and displays, and its log line
+        // would otherwise list every task's package (R-PRIV-1).
         if (!ok) return false
-        val landed = runCatching { tasks() }.getOrNull()
+        val landed = runCatching { quietTasks() }.getOrNull()
         val verified = landed != null && landed.any { it.taskId == taskId && it.displayId == displayId }
         if (!verified) log("move: task $taskId did not report display $displayId after the call")
         return verified
