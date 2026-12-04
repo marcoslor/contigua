@@ -16,7 +16,7 @@ class ClipPullTest {
 
     /** A clipboard that counts every read and refuses every write. */
     private class Port(
-        var text: ClipText? = null,
+        @JvmField var text: ClipText? = null,
         var image: ClipImage? = null,
         var sensitiveMark: Boolean = false,
         override val readable: Boolean = true,
