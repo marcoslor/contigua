@@ -177,12 +177,23 @@ class Server(
     fun shareText(text: String): Int =
         sessions.current()?.takeIf { it.isReady }?.shareText(text) ?: ShareStatus.NO_SESSION
 
+    /** A session is authenticated and open: a share could go out now (SHARE-24 reads nothing otherwise). */
+    val sessionReady: Boolean get() = sessions.current()?.isReady == true
+
     fun shareFile(name: String, mime: String, input: java.io.InputStream): Int =
         sessions.current()?.takeIf { it.isReady }?.shareFile(name, mime, input) ?: ShareStatus.NO_SESSION
 
     /** The phone's notification-listener grant changed: sessions re-answer the gate. */
     fun listenerAccess(granted: Boolean) {
         sessions.current()?.takeIf { it.isReady }?.listenerAccessChanged(granted)
+    }
+
+    /**
+     * SHARE-25: the phone's webpage switch changed in the app; the live Mac
+     * hears `page.state`. With no ready session the next `welcome` carries it.
+     */
+    fun pageReadingChanged(on: Boolean) {
+        sessions.current()?.takeIf { it.isReady }?.pageReadingChanged(on)
     }
 
     /** One listener event push (app process → shell service → session). */

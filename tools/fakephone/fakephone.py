@@ -101,7 +101,7 @@ WRITE_TYPES = frozenset([
     "fs.setAttrs", "media.command", "media.choose", "notify.action",
     "notify.dismiss", "notify.enable", "notify.open", "phone.dnd",
     "phone.ringer", "phone.volume", "phone.ring", "phone.ring.stop", "window.launch",
-    "task.continue", "task.release", "clip.enable",
+    "task.continue", "task.release", "clip.enable", "page.enable",
 ])
 
 # A control's action (Back/Home/Recents, typing) is input, not a write: the
@@ -1247,6 +1247,17 @@ class EventLog(object):
     def task_front(self, seq, present):
         """`task.front` was read; only presence is recorded (no package)."""
         self._emit({"ev": "front", "seq": seq, "present": present, "ts": time.time()})
+
+    def page_front(self, seq, stream, ok, code=None):
+        """`page.front` was answered (WIN-84, PANEL-30 with no stream): the
+        outcome only, never the URL or the title."""
+        self._emit({"ev": "page.front", "seq": seq, "stream": stream, "ok": ok,
+                    "code": code, "ts": time.time()})
+
+    def page_state(self, on, source):
+        """The page-read switch was reported (SET-DEV-27): `source` is
+        `welcome` or `enable`."""
+        self._emit({"ev": "page.state", "on": on, "source": source, "ts": time.time()})
 
     def ui_tree(self, stream, nodes):
         """`ui.tree` was read: the stream and how many nodes the answer held,
@@ -3446,6 +3457,9 @@ class Session(object):
         self.phone.events.welcome(self.session_id)
         self._send({"t": "welcome", "session": self.session_id,
                     "device": self.device_message()})
+        # SET-DEV-27: the phone's page-read switch follows every welcome.
+        self._send({"t": "page.state", "on": self.phone.page_reading})
+        self.phone.events.page_state(self.phone.page_reading, "welcome")
 
     def _label_later(self):
         """--label-after-window: once that many windows of the app are open the
@@ -3484,7 +3498,7 @@ class Session(object):
 
     def send_state(self):
         """The `state` message, with `dnd` only when the phone supports it."""
-        state = {"t": "state", "locked": True, "battery": BATTERY, "charging": False,
+        state = {"t": "state", "locked": self.phone.locked, "battery": BATTERY, "charging": False,
                  "screen": self.phone.screen_state, "panel": self.phone.panel_state,
                  "lockSource": self.phone.lock_source}
         # The most app windows this phone allows at once (WIN-32). The Phone
@@ -3549,6 +3563,8 @@ class Session(object):
             "window.launch": self._on_window_launch,
             "task.continue": self._on_task_continue,
             "task.front": self._on_task_front,
+            "page.front": self._on_page_front,
+            "page.enable": self._on_page_enable,
             "task.release": self._on_task_release,
             "ui.tree": self._on_ui_tree,
             "ui.settle": self._on_ui_settle,
@@ -5089,6 +5105,12 @@ class Session(object):
         self.phone.apps_list_count += 1
         if self.phone.args.apps_revise and self.phone.apps_list_count > 1:
             apps = revised_apps(apps, set(self.phone.args.apps_drop), self.phone.args.apps_add)
+        browsers = set(getattr(self.phone.args, "browser_pkg", None) or [])
+        if browsers:
+            # `--browser-pkg`: those apps say `browser: true` (WIN-84); every
+            # other entry omits the key, as a phone that says nothing does.
+            apps = [dict(app, browser=True) if app.get("pkg") in browsers else app
+                    for app in apps]
         self._send({"t": "apps", "apps": apps})
 
     def _on_apps_icon(self, msg):
@@ -5419,6 +5441,57 @@ class Session(object):
         if seq is not None:
             reply["seq"] = seq
         self._send(reply)
+
+    # -- page.front (docs/PROTOCOL.md "Current webpage", WIN-84): the page a
+    # browser window shows. The fake phone has no browser: `--page-url` is the
+    # page every browser window "shows"; without it the tab has none
+    # (`--page-code`, default no_page). `--ignore-page-front` never answers.
+    #
+    # With no `stream` (PANEL-30) it reads Display 0, the phone's own screen,
+    # and is gated like a real phone: the page-read switch off answers
+    # `disabled`, a locked phone (the default; `--unlocked` lifts it)
+    # `locked`, a dark screen (`--screen-off`) `screen_off`; then `--page-url`
+    # (with `--page-title`) or `--page-code`.
+    def _on_page_front(self, msg):
+        if mode_on(self.phone.args, "ignore_page_front"):
+            return
+        seq = msg.get("seq")
+        stream = msg.get("stream")
+        url = getattr(self.phone.args, "page_url", None)
+        page_code = getattr(self.phone.args, "page_code", None) or "no_page"
+        if stream is None:
+            if not self.phone.page_reading:
+                reply = {"t": "page.front", "ok": False, "code": "disabled"}
+            elif self.phone.locked:
+                reply = {"t": "page.front", "ok": False, "code": "locked"}
+            elif self.phone.screen_state == "off":
+                reply = {"t": "page.front", "ok": False, "code": "screen_off"}
+            elif url:
+                reply = {"t": "page.front", "ok": True, "url": url, "exact": True}
+                title = getattr(self.phone.args, "page_title", None)
+                if title:
+                    reply["title"] = title[:120]
+            else:
+                reply = {"t": "page.front", "ok": False, "code": page_code}
+        elif stream not in self.windows:
+            reply = {"t": "page.front", "ok": False, "code": "no_window"}
+        elif url:
+            reply = {"t": "page.front", "ok": True, "url": url, "exact": True}
+        else:
+            reply = {"t": "page.front", "ok": False, "code": page_code}
+        if seq is not None:
+            reply["seq"] = seq
+        self.phone.events.page_front(seq, stream, reply["ok"], reply.get("code"))
+        self._send(reply)
+
+    # -- page.enable (SET-DEV-27): the Mac flipped the phone's page-read
+    # switch. The phone stores it (for every later session, like the real
+    # phone's preference) and answers with `page.state`.
+    def _on_page_enable(self, msg):
+        on = msg.get("on") is True
+        self.phone.page_reading = on
+        self.phone.events.page_state(on, "enable")
+        self._send({"t": "page.state", "on": on})
 
     # -- ui.tree (docs/PROTOCOL.md "UI tree", WIN-79): the display's a11y tree.
     def _on_ui_tree(self, msg):
@@ -6057,8 +6130,14 @@ class FakePhone(object):
         self.report_task_done = False
         # The screen as it is turned now (the phone mirror follows it).
         self.screen = (SCREEN_W, SCREEN_H)
-        # Display 0's power state (`state.screen`).
-        self.screen_state = "on"
+        # Display 0's power state (`state.screen`); --screen-off starts dark.
+        self.screen_state = "off" if getattr(args, "screen_off", False) else "on"
+        # `state.locked`: the fake is locked unless --unlocked (PANEL-30 reads
+        # the browser's page only while the phone is unlocked).
+        self.locked = not getattr(args, "unlocked", False)
+        # SET-DEV-27: the phone's own "read the browser's page" switch, off
+        # unless --page-reading; page.enable changes it.
+        self.page_reading = bool(getattr(args, "page_reading", False))
         # `state.panel`: "off" while the Mac holds the mirrored panel off.
         self.panel_state = "on"
         # None until --secure-after puts a secure surface over display 0.
@@ -6958,6 +7037,28 @@ def build_parser():
                    help="a nav back closes the stream with window.closed reason app_exited")
     p.add_argument("--ignore-task-front", action="store_true",
                    help="never answer task.front (the panel must keep its row hidden)")
+    p.add_argument("--browser-pkg", action="append", default=[], metavar="PKG",
+                   help="list this app with browser: true in apps (WIN-84); repeatable")
+    p.add_argument("--page-url", default=None, metavar="URL",
+                   help="answer page.front with this page (ok: true, exact: true); "
+                        "without it page.front answers --page-code")
+    p.add_argument("--page-code", default="no_page",
+                   choices=["no_window", "no_page", "busy", "disabled", "not_available",
+                            "locked", "screen_off"],
+                   help="page.front's failure code when no --page-url is set (default no_page)")
+    p.add_argument("--page-title", default=None, metavar="TITLE",
+                   help="with --page-url, the title a Display-0 page.front carries (PANEL-31)")
+    p.add_argument("--page-reading", action="store_true",
+                   help="start with the phone's page-read switch on (SET-DEV-27; "
+                        "page.state reports it after welcome, page.enable changes it)")
+    p.add_argument("--unlocked", action="store_true",
+                   help="report state.locked false (the fake is locked by default); "
+                        "a Display-0 page.front answers `locked` without it")
+    p.add_argument("--screen-off", action="store_true",
+                   help="start with Display 0 dark (state.screen off); a Display-0 "
+                        "page.front answers `screen_off`")
+    p.add_argument("--ignore-page-front", action="store_true",
+                   help="never answer page.front (the Mac's 3 s deadline must say so)")
     p.add_argument("--fs-root", default=os.environ.get("PD_FAKE_FS_ROOT"),
                    metavar="DIR",
                    help="serve read-only phone files from DIR (default: PD_FAKE_FS_ROOT, "

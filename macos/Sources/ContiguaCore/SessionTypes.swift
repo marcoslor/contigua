@@ -30,6 +30,9 @@ public struct AppInfo: Equatable {
     /// launcher declares it and the platform allows another task. A phone that
     /// says nothing counts as "one window at a time".
     public var multi = false
+    /// Whether the phone counts the app as a web browser (WIN-84): its windows
+    /// carry Open Page on Mac. A phone that says nothing counts as "not one".
+    public var browser = false
 
     public init?(json: [String: Any]) {
         guard let pkg = json["pkg"] as? String else { return nil }
@@ -37,6 +40,7 @@ public struct AppInfo: Equatable {
         label = json["label"] as? String ?? pkg
         activity = json["activity"] as? String
         multi = json["multi"] as? Bool ?? false
+        browser = json["browser"] as? Bool ?? false
     }
 
     /// The identity a list entry is drawn and chosen by. A package can be

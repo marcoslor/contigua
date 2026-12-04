@@ -25,7 +25,7 @@
 menu_dump_ok() {
     python3 - "$1" <<'PY'
 import json, re, sys
-APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Paste from Phone", "Show Touches",
+APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Open Page on Mac", "Paste from Phone", "Show Touches",
              "Live Text", "Framed", "Compact", "Immersive", "Hide Controls", "Density",
              "Turn Off Phone Screen", "Do Not Disturb", "Ring Phone", "Install APK…",
              "Back", "Home", "Recents", "Keep on Top", "Export Diagnostics…"]
@@ -48,7 +48,7 @@ if titles != ["Contigua", "File", "Edit", "View", "Phone", "Navigate", "Window",
 WANT = {
     "View": ["Find Apps", "—", "Framed", "Compact", "Immersive", "—", "Hide Controls", "—",
              "Show Touches", "Live Text", "—", "Icon Size", "—", "Density"],
-    "Phone": ["Phone Mirror", "Open … on Mac", "Continue on Phone", "Paste from Phone", "—", "Turn Off Phone Screen",
+    "Phone": ["Phone Mirror", "Open … on Mac", "Continue on Phone", "Open Page on Mac", "Paste from Phone", "—", "Turn Off Phone Screen",
               "Do Not Disturb", "Ring Phone", "—", "Install APK…"],
     "Navigate": ["Back", "Home", "Recents"],
     # File's New item names the key window's app ("New Chrome Window") and
@@ -70,8 +70,10 @@ for title, want in WANT.items():
                for row in seq]
     if title == "Phone":
         # The handoff item names the app a fresh foreground reply reports; the
-        # dump may carry any "Open <app> on Mac" (PANEL-28).
-        seq = ["Open … on Mac" if row.startswith("Open ") and row.endswith(" on Mac") else row
+        # dump may carry any "Open <app> on Mac" (PANEL-28). Open Page on Mac
+        # keeps its own name (MENU-21).
+        seq = ["Open … on Mac" if row.startswith("Open ") and row.endswith(" on Mac")
+               and row != "Open Page on Mac" else row
                for row in seq]
     if title == "View" and seq and seq[-1] in ("Enter Full Screen", "Exit Full Screen"):
         # AppKit appends its own item (fn-F) to the app's View NSMenu; the
@@ -820,7 +822,7 @@ PY
     # makes SwiftUI re-evaluate the commands: with the fake phone online, the
     # controls that can work are enabled, and the one that cannot — Turn Off
     # Phone Screen, with no phone window — stays disabled.
-    python3 - "$WORK/menus-1.json" <<'PY' && ok "[MENU-5] the Phone menu: ⌘P/⇧⌘C, its controls enabled for the online phone, Turn Off Phone Screen disabled" \
+    python3 - "$WORK/menus-1.json" <<'PY' && ok "[MENU-5] [MENU-21] the Phone menu: ⌘P/⇧⌘C/⌥⌘O, its controls enabled for the online phone, Turn Off Phone Screen and Open Page on Mac disabled" \
         || bad "[MENU-5] a Phone control that cannot work is enabled"
 import json, sys
 root = json.load(open(sys.argv[1]))
@@ -842,6 +844,15 @@ for title in ("Phone Mirror", "Paste from Phone", "Do Not Disturb", "Ring Phone"
         print(title, "is disabled while the phone is online"); sys.exit(1)
 if not handoff["enabled"]:
     print("the handoff item is disabled while the phone is online"); sys.exit(1)
+# MENU-21: Open Page on Mac carries ⌥⌘O and, with no browser window key (the
+# fake phone lists no browser by default), is disabled, never hidden.
+page = by_title.get("Open Page on Mac")
+if page is None or page.get("hidden"):
+    print("no Open Page on Mac item"); sys.exit(1)
+if page["keyEquivalent"] != "o" or sorted(page["modifiers"]) != ["command", "option"]:
+    print("Open Page on Mac shortcut:", repr(page["keyEquivalent"]), page["modifiers"]); sys.exit(1)
+if page["enabled"]:
+    print("Open Page on Mac is enabled with no browser window key"); sys.exit(1)
 paste = by_title.get("Paste from Phone")
 if paste is None or paste["keyEquivalent"] != "v" or sorted(paste["modifiers"]) != ["command", "option"]:
     print("Paste from Phone shortcut:", paste and (repr(paste["keyEquivalent"]), paste["modifiers"])); sys.exit(1)
@@ -930,7 +941,7 @@ def walk(items):
 root = json.load(open(sys.argv[1]))
 items = list(walk(root["items"]))
 missing = []
-for title in ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Paste from Phone",
+for title in ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Open Page on Mac", "Paste from Phone",
               "Show Touches", "Live Text", "Icon Size", "Density", "Larger", "Smaller", "Actual Size", "Back",
               "Home", "Recents"]:
     found = next((i for i in items if i["title"] == title), None)

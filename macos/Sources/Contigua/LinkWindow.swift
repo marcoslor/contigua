@@ -38,8 +38,14 @@ final class LinkWindowController: StreamWindowController {
         window?.minSize = minimumWindowSize()
     }
 
-    /// One-click Back beside Live Text (WIN-22).
-    override func headerActions() -> [HeaderAction] { [backAction()] }
+    /// One-click Back beside Live Text (WIN-22), and Open Page on Mac once
+    /// the adopted app is a browser (WIN-84).
+    override func headerActions() -> [HeaderAction] {
+        isBrowserWindow ? [backAction(), pageAction()] : [backAction()]
+    }
+
+    /// The adopted package, once the phone named it.
+    override var pagePackage: String? { pkg }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -72,6 +78,7 @@ final class LinkWindowController: StreamWindowController {
         reapplyStoredDensity()
         reapplyStoredKeepOnTop()
         refreshBarTitle()
+        refreshHeaderActions()
     }
 
     override func retitle() {

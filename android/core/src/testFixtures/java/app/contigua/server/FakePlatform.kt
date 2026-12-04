@@ -40,7 +40,7 @@ object TlsV2Fixture {
  * A fully recording fake of every platform seam. Shared by the session tests
  * and the C4 loopback harness.
  */
-class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, DeviceSource, PairingStore, DeckCallback, ClipboardPort {
+class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, DeviceSource, PairingStore, DeckCallback, ClipboardPort, PageProbe {
 
     data class OpenCall(val stream: Int, val w: Int, val h: Int, val dpi: Int, val displayId: Int)
     data class ResizeCall(val stream: Int, val w: Int, val h: Int, val dpi: Int)
@@ -409,6 +409,25 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
         clipText = text
         clipSensitive = sensitive
         clipRegistration?.onChange?.invoke()
+    }
+
+    // ---- PageProbe (SHARE-23) -----------------------------------------
+
+    data class PageRead(val displayId: Int, val taskId: Int?)
+
+    /** Every `readPage` call, in order. */
+    val pageReads = CopyOnWriteArrayList<PageRead>()
+
+    /** What the next read answers; the default is a page that is not one. */
+    @Volatile var pageResult: PageProbeResult = PageProbeResult.Missing(PageCodes.NO_PAGE)
+
+    /** Runs inside `readPage` before it answers: a slow read (busy cases). */
+    @Volatile var onReadPage: (() -> Unit)? = null
+
+    override fun readPage(displayId: Int, taskId: Int?): PageProbeResult {
+        pageReads.add(PageRead(displayId, taskId))
+        onReadPage?.invoke()
+        return pageResult
     }
 
     // ---- PairingStore -------------------------------------------------

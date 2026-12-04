@@ -132,6 +132,20 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- "Send Page to Mac" (SHARE-24, PHONE-30): a Quick Settings tile that
+             sends the webpage in front to the Mac. Only the system may bind it;
+             a locked phone refuses and stays locked. -->
+        <service
+            android:name=".app.SendPageTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_send_page"
+            android:label="@string/send_page_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".app.DeckForegroundService"
             android:exported="false"

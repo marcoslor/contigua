@@ -25,6 +25,9 @@ struct StreamMenuValues: Equatable {
     var panelOff = false
     var densityPackage: String?
     var densityOverride: Double?
+    /// The window shows an app the phone reports as a browser (WIN-84): Phone ▸
+    /// Open Page on Mac can act on it (MENU-21).
+    var browser = false
     /// Window ▸ Keep on Top: the window's own choice (WIN-81, MENU-19).
     var keepOnTop = false
     /// Phone ▸ Continue on Phone may act on this window: a live app, link or
@@ -34,7 +37,7 @@ struct StreamMenuValues: Equatable {
     init(stream: UInt32, style: WindowStyle = .standard, liveText: Bool = false,
          frozen: Bool = false, phoneOffline: Bool = false, phoneWindow: Bool = false,
          panelOff: Bool = false, densityPackage: String? = nil,
-         densityOverride: Double? = nil, keepOnTop: Bool = false,
+         densityOverride: Double? = nil, browser: Bool = false, keepOnTop: Bool = false,
          continueOnPhone: Bool = false) {
         self.stream = stream
         self.style = style
@@ -45,6 +48,7 @@ struct StreamMenuValues: Equatable {
         self.panelOff = panelOff
         self.densityPackage = densityPackage
         self.densityOverride = densityOverride
+        self.browser = browser
         self.keepOnTop = keepOnTop
         self.continueOnPhone = continueOnPhone
     }
@@ -180,6 +184,12 @@ final class StreamMenuState {
     var panelOff: Bool { machine.values?.panelOff ?? false }
     var densityPackage: String? { machine.values?.densityPackage }
     var densityOverride: Double? { machine.values?.densityOverride }
+    var browser: Bool { machine.values?.browser ?? false }
+    /// Phone ▸ Open Page on Mac for the key window (MENU-21).
+    var openPage: MenuModel.OpenPageItem {
+        MenuModel.openPage(hasStream: hasStream, browser: browser, frozen: frozen,
+                           offline: phoneOffline)
+    }
     var keepOnTop: Bool { machine.values?.keepOnTop ?? false }
     /// Off with no stream window key: the Deck, Settings and sheets carry no
     /// task to move (MENU-20).

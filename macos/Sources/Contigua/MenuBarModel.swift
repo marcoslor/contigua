@@ -72,6 +72,8 @@ struct MenuSnapshot: Equatable {
     var phoneWindow = false
     var phoneOffline = false
     var panelOff = false
+    /// Phone ▸ Open Page on Mac ⌥⌘O for the key window (MENU-21).
+    var openPage = MenuModel.openPage(hasStream: false, browser: false, frozen: false, offline: false)
     var revealDelay: RevealDelay = .short
     var densityPackage: String?
     var densityOverride: Double?
@@ -103,6 +105,7 @@ struct MenuSnapshot: Equatable {
         phoneWindow = stream.phoneWindow
         phoneOffline = stream.phoneOffline
         panelOff = stream.panelOff
+        openPage = stream.openPage
         revealDelay = stream.revealDelay
         densityPackage = stream.densityPackage
         densityOverride = stream.densityOverride

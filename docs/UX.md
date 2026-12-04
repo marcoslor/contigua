@@ -43,7 +43,8 @@ Detail, states, copy and the connection state machine: [design/mac-redesign.md](
 The app's own menu items carry SF Symbols, as Apple's apps draw theirs, and the menus have no section titles. **View** holds
 Find Apps · Framed / Compact / Immersive (⌥⌘F cycles) · Hide Controls › (enabled only while the window is Immersive; disabled, never hidden, otherwise) · Show Touches · Live Text · Icon Size › (75 %, 100 %,
 125 %, 150 %, the current one checked; 125 % until the person picks another) · Density › (Default, the other percentages, Larger ⌘+, Smaller ⌘−, Actual Size ⌘0) · the
-system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · Continue on Phone ⇧⌘↩ (the key app window back to the phone's screen; see below) · Paste from Phone ⌥⌘V (one read of the phone's clipboard onto this Mac's, disabled while the phone is away; clipboard sharing stays as it is) · Turn Off Phone
+system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · Continue on Phone ⇧⌘↩ (the key app window back to the phone's screen; see below) · **Open Page on Mac** ⌥⌘O
+(enabled only while a live browser window is key and the phone is online; disabled with its reason otherwise) · Paste from Phone ⌥⌘V (one read of the phone's clipboard onto this Mac's, disabled while the phone is away; clipboard sharing stays as it is) · Turn Off Phone
 Screen · Do Not Disturb · Ring Phone / Stop Ringing · Install APK…. **Navigate** holds Back · Home · Recents, **Window** the
 standard items, the system's window group, Next Window ⌘` and Keep on Top ⌥⌘T, and **Help** holds only **Export Diagnostics…** (there is no help book). **File** is
 Add Phone… ⇧⌘N · **New <App> Window** ⌘N · Close ⌘W · Close All ⌥⌘W. The Dock icon's own menu (a right-click on it)
@@ -100,8 +101,12 @@ work is disabled, never hidden.
    disabled outside Immersive. Our controls at the bar's right end are **Back** (one Android Back for that window, as ⌘[),
    **Live Text** and, on an app window, after it **New <App> Window** (`plus.rectangle.on.rectangle`, help "New <App> Window (⌘N)";
    dimmed with the New item's own sentence when the app opens one window, is at the phone's limit or still has a window opening):
-   Back · Live Text · +. A frozen picture or a phone that is away dims Back and +, and they hide with the bar in full screen and
-   under a cover. ⌘+ / ⌘− / ⌘0 and View ▸ Density
+   Back · Live Text · +. On a browser's window (the phone lists the app with `browser: true`, or a link or handoff window
+   adopted one) **Open Page on Mac** (`globe`, help "Open Page on Mac (⌥⌘O)") sits after Back: Back · Page · Live Text · +.
+   It asks the phone for the page the window shows and opens it in the Mac's default browser; a tab with no page answers with
+   a 3 s glass pill, **This tab has no page to open.**, and any other failure with **Couldn't read this page.** (Esc takes the
+   pill away). A frozen picture or a phone that is away dims Back, the page capsule and +, and they hide with the bar in full
+   screen and under a cover. ⌘+ / ⌘− / ⌘0 and View ▸ Density
    answer on the window with a glass pill, **Density 125 %**, for 1.5 s — also at 75 % and 150 %, where the key cannot go further — and
    never on the Phone Mirror. The stream's own edges resize the window. The trackpad works like a touch screen: a two-finger scroll is a finger dragging
    (Android's own scrolling, overscroll and fling), a pinch or rotate is two fingers around the pointer, the mouse wheel stays a wheel, the mouse's side
@@ -130,7 +135,11 @@ work is disabled, never hidden.
    Screen off), **Now playing** with the chosen app when several apps play, one **Live** row per notification (app · state · age, a
    thin drawn progress bar, an ended row muted for a minute) each
    with its own **Dismiss** (it hides that row on the Mac only), **Open <App> on Mac** ⇧⌘C only while the phone
-   reports an app in front ("Open Current App on Mac" with a generic icon when the app list does not know it), and one
+   reports an app in front ("Open Current App on Mac" with a generic icon when the app list does not know it) — when that
+   app is a browser, the phone is unlocked and the person switched on the page read (Settings ▸ the phone ▸ **Browser**),
+   the same row grows 8 pt and offers the page first: a globe, **Open <host> on Mac** with the page's title under it
+   (never its path), then, after a hairline, the browser's own icon button for **Open <App> on Mac**; a private tab, a
+   new tab, a locked phone or the switch off leaves the plain row — and one
    **WINDOWS** row (**Phone Mirror** ⌘P · **Apps** ⌘K). **Install APK…** is not on the card: it stays in the Phone
    menu, the Deck's drop and Finder's Open With. A **gear** at the card's top-right opens the icon's own menu.
    When the phone no longer trusts this Mac (or its connections switch is off) one banner row sits under the header
@@ -166,7 +175,11 @@ work is disabled, never hidden.
    a header with its icon, name, state and **In Use** or **Use This Phone** (**Pair Again…** when it no longer
    trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**), **Notifications** (**Share notifications
    and Now Playing**, **When I click a notification** with **Open on this Mac** / **Open on the phone** / **Do
-   nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column), **Applications**
+   nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column), **Browser**
+   (**Read the page open in the phone's browser**, off by default: the phone's own switch, mirrored — the phone's Home
+   shows the same one — so it changes only while that phone is connected and otherwise says "Connect this phone to
+   change this setting."; its footer says the Mac reads the page's address only while the menu-bar card is open and the
+   phone is unlocked, never a private tab, and saves nothing), **Applications**
    (**Save all apps as shortcuts**, with the sentence that it gives every app of that phone a real Mac app in
    Applications — Launchpad, Spotlight and other launchers — and that off removes only the ones this switch made),
    **Screen** (**Keep the phone screen off until I turn it on from the Mac**) and **Forget** (**Forget This
@@ -253,6 +266,10 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      shows **Notification access is off** with **Allow**, which opens the
      system's Notification access screen. A later grant starts forwarding on
      its own.
+   - Switch: the browser page read (its words in docs/specs/phone-app.md) — the
+     same switch as the Mac's Settings ▸ the phone ▸ **Browser**, mirrored both
+     ways (`page.enable` / `page.state`). Default off; private tabs are never
+     read, and the phone answers only while it is unlocked with the screen on.
    - The card, every switch row and the "Paired Macs" title share one left
      edge; no extra indent on the list rows.
    - "Paired Macs" list (name, last connected, Forget via swipe or overflow).
@@ -495,6 +512,7 @@ Every keyboard shortcut the app defines (CONV-MAC-06). The first cell of each ro
 | ⌘P | Phone Mirror | Phone |
 | ⇧⌘C | Open <App> on Mac | Phone |
 | ⇧⌘↩ | Continue on Phone: the key app window's app goes back to the phone's screen (it stays behind the lock screen) | Phone |
+| ⌥⌘O | Open Page on Mac | Phone |
 | ⌥⌘V | Paste from Phone: the phone's clipboard, once, onto this Mac's (clipboard sharing stays as it is) | Phone |
 | ⌘[ | Back | Navigate |
 | ⇧⌘H | Home (phone mode) | Navigate |

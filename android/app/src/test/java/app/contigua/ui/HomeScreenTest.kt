@@ -5,7 +5,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -33,7 +38,11 @@ class HomeScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun shoot(state: DeckUiState, onExportDiagnostics: () -> Unit = {}) {
+    private fun shoot(
+        state: DeckUiState,
+        onExportDiagnostics: () -> Unit = {},
+        onToggleAllowPageRead: (Boolean) -> Unit = {},
+    ) {
         compose.setContent {
             ContiguaTheme(darkTheme = false, dynamicColor = false) {
                 Surface(modifier = Modifier, color = MaterialTheme.colorScheme.background) {
@@ -47,7 +56,8 @@ class HomeScreenTest {
                         onForget = { "" },
                         onUndoForget = {},
                         onForgetAll = {},
-                            onExportDiagnostics = onExportDiagnostics,
+                        onExportDiagnostics = onExportDiagnostics,
+                        onToggleAllowPageRead = onToggleAllowPageRead,
                         relativeTime = { "5 minutes ago" },
                     )
                 }
@@ -65,11 +75,13 @@ class HomeScreenTest {
         shizukuRunning: Boolean = true,
         batteryExempt: Boolean = true,
         shellRootFailed: Boolean = false,
+        allowPageRead: Boolean = false,
     ) = DeckUiState(
         onboardingDone = true,
         enabled = enabled,
         keepRunning = keepRunningState(enabled, batteryExempt),
         allowConnections = allowConnections,
+        allowPageRead = allowPageRead,
         shizukuInstalled = shizukuInstalled,
         shizukuRunning = shizukuRunning,
         shizukuGranted = shizukuRunning,
@@ -164,9 +176,9 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `the overflow offers export diagnostics and keeps three switches`() {
+    fun `the overflow offers export diagnostics and keeps four switches`() {
         // [PHONE-25] One item behind the top bar's overflow; the home's
-        // switches stay the three of PHONE-5.
+        // switches stay the four of PHONE-5 (PHONE-31 added the fourth).
         var exports = 0
         shoot(state(enabled = true), onExportDiagnostics = { exports++ })
         compose.onNodeWithText("Export diagnostics").assertDoesNotExist()
@@ -178,7 +190,49 @@ class HomeScreenTest {
         compose.onNodeWithText("Export diagnostics").assertDoesNotExist()
         val switches = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState))
             .fetchSemanticsNodes().size
-        assertEquals(3, switches)
+        assertEquals(4, switches)
+    }
+
+    /** [PHONE-31] the webpage switch: its name, its supporting line, off by default, a tap reports the new value. */
+    @Test
+    fun `share open webpage is off by default and a tap turns it on`() {
+        val toggles = mutableListOf<Boolean>()
+        assertEquals(false, DeckUiState().allowPageRead)
+        shoot(state(enabled = true), onToggleAllowPageRead = { toggles += it })
+        compose.onNodeWithText("Lets your Mac offer the page open on this phone while it is unlocked.").fetchSemanticsNode()
+        val row = compose.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and hasText("Share open webpage"),
+        )
+        row.assertIsOff()
+        row.assertIsEnabled()
+        row.performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(listOf(true), toggles)
+    }
+
+    /** [PHONE-31] an on switch shows on and a tap reports off. */
+    @Test
+    fun `share open webpage on shows on and a tap turns it off`() {
+        val toggles = mutableListOf<Boolean>()
+        shoot(state(enabled = true, allowPageRead = true), onToggleAllowPageRead = { toggles += it })
+        val row = compose.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and hasText("Share open webpage"),
+        )
+        row.assertIsOn()
+        row.performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(listOf(false), toggles)
+    }
+
+    /** [PHONE-31] with Allow connections off the switch is greyed out and keeps its value. */
+    @Test
+    fun `share open webpage is disabled while connections are off and keeps its value`() {
+        shoot(state(enabled = true, allowConnections = false, allowPageRead = true))
+        val row = compose.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and hasText("Share open webpage"),
+        )
+        row.assertIsNotEnabled()
+        row.assertIsOn()
     }
 
     @Test

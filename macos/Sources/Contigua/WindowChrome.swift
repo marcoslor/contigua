@@ -3,7 +3,8 @@
 // Liquid Glass capsules at the bar's right end, like a macOS toolbar item
 // group. One capsule per group; buttons keep their 32x28 pt hit area. The
 // leading actions sit before Live Text and the trailing ones (an app window's
-// "+") after it: Back · Live Text · + (WIN-22, WIN-27).
+// "+") after it: Back · Live Text · + (WIN-22, WIN-27), and on a browser
+// window Back · Page · Live Text · + (WIN-84).
 //
 // Everything the tests pin is pure: which actions share a capsule, the symbol
 // each kind draws, and whether a kind is enabled in Live Text mode. The views
@@ -25,6 +26,9 @@ enum HeaderActionKind: String, CaseIterable {
     /// An app window's "+": one more window of its app (WIN-25, WIN-27). It
     /// carries its own reason when the app cannot open another.
     case newWindow
+    /// A browser window's Open Page on Mac (WIN-84): the page its window shows,
+    /// in the Mac's browser. Frozen and offline like every phone-side control.
+    case openPage
     /// A window kind's own action with its own symbol; frozen by Live Text too.
     case custom
 }
@@ -49,6 +53,8 @@ struct HeaderAction {
     let kind: HeaderActionKind
     let symbol: String
     let help: String
+    /// What VoiceOver names the button: the help without its shortcut.
+    let label: String
     /// Why this action cannot act right now, whatever the picture's state
     /// (the New item's own sentence, WIN-27); nil while it may. The bar dims
     /// the button and its tooltip and help tag say this sentence.
@@ -59,8 +65,10 @@ struct HeaderAction {
     init(kind: HeaderActionKind, customSymbol: String? = nil, help: String? = nil,
          unavailableReason: String? = nil, perform: @escaping () -> Void) {
         self.kind = kind
+        let resolvedHelp = help ?? HeaderBar.help(for: kind)
         self.symbol = customSymbol ?? HeaderBar.symbol(for: kind) ?? "circle"
-        self.help = help ?? HeaderBar.help(for: kind)
+        self.help = resolvedHelp
+        self.label = HeaderBar.label(for: kind) ?? resolvedHelp
         self.unavailableReason = unavailableReason
         self.perform = perform
     }
@@ -95,11 +103,20 @@ struct HeaderAction {
                      perform: perform)
     }
 
+    /// A browser window's Open Page on Mac (WIN-84), "Open Page on Mac
+    /// (⌥⌘O)": dimmed with "Reading this page…" while a request is out, so a
+    /// second click sends nothing.
+    static func openPage(busy: Bool, perform: @escaping () -> Void) -> HeaderAction {
+        HeaderAction(kind: .openPage, unavailableReason: busy ? HeaderBar.pageBusyReason : nil,
+                     perform: perform)
+    }
+
     var group: HeaderActionGroup {
         switch kind {
         case .back, .home, .recents: return .navigation
         case .cameraSwitch: return .camera
         case .newWindow: return .custom("newwindow")
+        case .openPage: return .custom("openpage")
         case .liveText: return .custom("livetext")
         case .custom: return .custom(help)
         }
@@ -109,7 +126,7 @@ struct HeaderAction {
     /// words: a disabled control says what would fix it (CONV-PD-09).
     var offlineReason: String {
         switch kind {
-        case .back, .home, .recents: return "Connect your phone to use these."
+        case .back, .home, .recents, .openPage: return "Connect your phone to use these."
         case .custom: return "Connect your phone to turn off its screen."
         case .liveText: return ""
         case .cameraSwitch: return "Connect your phone to switch cameras."
@@ -175,6 +192,7 @@ enum HeaderBar {
         case .liveText: return "text.viewfinder"
         case .cameraSwitch: return "arrow.triangle.2.circlepath.camera"
         case .newWindow: return "plus.rectangle.on.rectangle"
+        case .openPage: return "globe"
         case .custom: return nil
         }
     }
@@ -187,9 +205,19 @@ enum HeaderBar {
         case .liveText: return "Live Text"
         case .cameraSwitch: return "Switch Camera"
         case .newWindow: return "New Window (⌘N)"
+        case .openPage: return "Open Page on Mac (⌥⌘O)"
         case .custom: return ""
         }
     }
+
+    /// The VoiceOver label where it differs from the help (the shortcut is
+    /// the help tag's, not the name's).
+    static func label(for kind: HeaderActionKind) -> String? {
+        kind == .openPage ? "Open Page on Mac" : nil
+    }
+
+    /// The page capsule's sentence while its request is out (WIN-84).
+    static let pageBusyReason = "Reading this page…"
 
     /// An action that rides after Live Text: an app window's "+" (WIN-27).
     /// Every other action sits before it.
@@ -405,7 +433,7 @@ final class HeaderActionButton: NSView {
                             width: HeaderBar.symbolPointSize, height: HeaderBar.symbolPointSize)
         icon.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
         addSubview(icon)
-        setAccessibilityLabel(action.help)
+        setAccessibilityLabel(action.label)
         setAccessibilityRole(.button)
         setAccessibilityEnabled(true)
         // CONV-PD-09/MIRROR-13: the label names the action, the help says how

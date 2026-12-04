@@ -45,6 +45,9 @@ interface LiveSession {
 
     fun applyGates()
 
+    /** SHARE-25: the phone's webpage switch changed; a ready session sends `page.state`. */
+    fun pageReadingChanged(on: Boolean) {}
+
     fun respondPairing(requestId: String, allow: Boolean)
 }
 

@@ -150,16 +150,37 @@ struct MenuBarContent: View {
     }
 
     private var actions: PhoneControlsActions {
-        var actions = PhoneControlsActions(controller: controller) { DeckWindow.open() }
-        let close = onOpenWindow
+        Self.wrap(PhoneControlsActions(controller: controller) { DeckWindow.open() },
+                  onOpenWindow: onOpenWindow)
+    }
+
+    static func wrap(_ base: PhoneControlsActions, onOpenWindow close: (() -> Void)?) -> PhoneControlsActions {
+        var actions = base
         let openPhoneMirror = actions.openPhoneScreen
         let findApps = actions.findApps
         let continueOnMac = actions.continueOnMac
+        let openFrontPage = actions.openFrontPage
         let installApk = actions.installApk
-        actions.openPhoneScreen = { openPhoneMirror(); close?() }
-        actions.findApps = { findApps(); close?() }
-        actions.continueOnMac = { continueOnMac(); close?() }
-        actions.installApk = { installApk(); close?() }
+        actions.openPhoneScreen = {
+            openPhoneMirror()
+            close?()
+        }
+        actions.findApps = {
+            findApps()
+            close?()
+        }
+        actions.continueOnMac = {
+            continueOnMac()
+            close?()
+        }
+        actions.openFrontPage = {
+            openFrontPage()
+            close?()
+        }
+        actions.installApk = {
+            installApk()
+            close?()
+        }
         return actions
     }
 }
@@ -395,6 +416,19 @@ struct AppCommands: Commands {
             .help(ContinueOnPhoneCopy.help)
             .accessibilityHint(ContinueOnPhoneCopy.help)
             .disabled(!menu.continueOnPhoneEnabled)
+            // The page the key browser window shows, in the Mac's browser
+            // (MENU-21, WIN-84). Read on the pick, never when the menu opens;
+            // MenuMarks writes the flag and sentence when it does. ⌥⌘O never
+            // reaches the phone (WIN-15: every ⌥ chord stays on the Mac).
+            Button {
+                controller.windows.openKeyWindowPage()
+            } label: {
+                Label(MenuModel.openPageTitle, systemImage: "globe")
+            }
+            .keyboardShortcut("o", modifiers: [.command, .option])
+            .help(menu.openPage.help)
+            .accessibilityHint(menu.openPage.enabled ? "" : menu.openPage.help)
+            .disabled(!menu.openPage.enabled)
             // One read of the phone's clipboard onto this Mac's (SHARE-21);
             // the background sync switch stays as it is.
             Button {

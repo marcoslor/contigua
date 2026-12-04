@@ -137,6 +137,11 @@ class DeckForegroundService : Service() {
         override fun onNoFrameEpisode(episode: Int, json: String?) {
             NoFrameStore.record(this@DeckForegroundService, episode, json ?: return)
         }
+
+        /** SHARE-25, PHONE-31: the Mac's Browser switch moved; the home switch follows. */
+        override fun onPageReadingChanged(on: Boolean) {
+            PageReadingSync.fromMac(this@DeckForegroundService, on)
+        }
     }
 
     /** The app's answer to the shell's `onClipImage` (SHARE-2/16). */
@@ -282,6 +287,9 @@ class DeckForegroundService : Service() {
                 updateOngoing()
                 return
             }
+            // SHARE-25: the stored "Share open webpage" value, before any
+            // session can reach `welcome` and announce it.
+            PageReadingSync.push(this, svc)
             val port = svc.startServer()
             DeckState.port = port
             serviceReady = true
