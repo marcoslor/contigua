@@ -27,6 +27,7 @@ import errno
 import hashlib
 import hmac
 import json
+import mimetypes
 import os
 import queue
 import random
@@ -3512,17 +3513,21 @@ class Session(object):
             if kind == "text":
                 sender.send_json({"t": "share.text", "text": value})
                 self.phone.events.share("text", value)
-            elif kind == "image":
+            elif kind in ("image", "file"):
                 with open(value, "rb") as handle:
                     data = handle.read()
                 name = os.path.basename(value)
-                mime = "image/png" if name.lower().endswith(".png") else "image/jpeg"
+                if kind == "image":
+                    mime = "image/png" if name.lower().endswith(".png") else "image/jpeg"
+                else:
+                    # SHARE-22: any type, as the phone resolves it; never a wildcard.
+                    mime = mimetypes.guess_type(name, strict=False)[0] or "application/octet-stream"
                 sender.send_in_order(proto.pack_json({"t": "share.file", "id": share_id, "name": name, "mime": mime}))
                 for offset in range(0, len(data), 256 * 1024):
                     sender.send_in_order(proto.pack_frame(proto.TYPE_SHARE_DATA, share_id, data[offset:offset + 256 * 1024]))
                 digest = hashlib.sha256(data).hexdigest()
                 sender.send_in_order(proto.pack_json({"t": "share.end", "id": share_id, "size": len(data), "sha256": digest}))
-                self.phone.events.share("image", value, size=len(data), sha256=digest)
+                self.phone.events.share(kind, value, size=len(data), sha256=digest, mime=mime)
             time.sleep(0.5)
 
     def _handle_json(self, msg):
@@ -6910,7 +6915,8 @@ def build_parser():
                    help="wait this long before answering clip.pull")
     p.add_argument("--share", metavar="KIND:VALUE", action="append", default=[],
                    help="after welcome, share with the Mac like Share -> Send to Mac: "
-                        "text:<text or URL> or image:<path to .png/.jpg>; repeatable, sent in order")
+                        "text:<text or URL>, image:<path to .png/.jpg> or file:<path to any file, "
+                        "MIME guessed from its extension>; repeatable, sent in order")
     p.add_argument("--share-delay", type=float, default=2.0, metavar="SECONDS",
                    help="wait this long after welcome before the first --share")
     p.add_argument("--handoff-mode", choices=["moved", "fresh", "nothing"], default="moved",

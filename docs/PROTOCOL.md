@@ -951,9 +951,14 @@ Only the phone sends these; the Mac never answers them.
   unfinished one, and so does the end of the session.
 - The phone sends a file's JSON messages and its data in order on the lowest send priority
   (after video), so they never overtake each other and never delay other replies.
-- The Mac accepts only `mime` `image/*`, at most 50 MiB (52 428 800 bytes); larger, a size or
-  SHA-256 mismatch, or `share.abort` → nothing is kept. `name` is untrusted: the Mac keeps
-  only `[A-Za-z0-9 ._-]`, never a path, and numbers it on collision.
+- The Mac accepts any non-empty `type/subtype` `mime` (an image, a PDF, audio, video, an
+  archive, a contact, an event…), at most 50 MiB (52 428 800 bytes); an empty or malformed
+  `mime`, larger, a size or SHA-256 mismatch, or `share.abort` → nothing is kept. The phone
+  sends each file's own type, never a wildcard (`application/octet-stream` when it has
+  none). `name` is untrusted: the Mac keeps only `[A-Za-z0-9 ._-]`, never a path or a
+  leading dot, never an extension that runs code on a Mac, and numbers it on collision.
+  An `image/*` file is also put on the Mac clipboard; any other file is only saved and
+  never opened (docs/specs/share-clipboard.md SHARE-5, SHARE-22).
 
 ## Drop Mac → phone
 

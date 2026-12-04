@@ -46,9 +46,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Direct Share (SHARE-22): the share target the one dynamic
+                 "Send to <Mac>" shortcut (ShareShortcuts) points at. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Share → "Send to Mac" (docs/design/sharein.md): no UI, finishes at once. -->
+        <!-- Share → "Send to Mac" (docs/design/sharein.md): no UI, finishes at once.
+             Any type, one file or up to ten (SHARE-22); the Mac decides what each
+             one becomes and never opens a file by itself. -->
         <activity
             android:name=".app.ShareActivity"
             android:excludeFromRecents="true"
@@ -61,13 +68,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-                <data android:mimeType="image/*" />
+                <data android:mimeType="*/*" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
 

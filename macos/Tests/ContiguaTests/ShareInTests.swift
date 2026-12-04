@@ -60,6 +60,73 @@ final class ShareInTests: XCTestCase {
         XCTAssertTrue(long.hasSuffix(".png"))
     }
 
+    /// [SHARE-22] a document, audio, video, archive, contact or event keeps its own extension.
+    func testNonImageFilesAreSavedWithTheirExtension() {
+        XCTAssertEqual(ShareFileName.sanitize("Report Q3.pdf", mime: "application/pdf"), "Report Q3.pdf")
+        XCTAssertEqual(ShareFileName.sanitize("Voice 001.m4a", mime: "audio/mp4"), "Voice 001.m4a")
+        XCTAssertEqual(ShareFileName.sanitize("clip.mov", mime: "video/quicktime"), "clip.mov")
+        XCTAssertEqual(ShareFileName.sanitize("photos.zip", mime: "application/zip"), "photos.zip")
+        XCTAssertEqual(ShareFileName.sanitize("Ana.vcf", mime: "text/x-vcard"), "Ana.vcf")
+        XCTAssertEqual(ShareFileName.sanitize("Dinner.ics", mime: "text/calendar"), "Dinner.ics")
+        XCTAssertEqual(ShareFileName.sanitize("notes.markdown", mime: "text/markdown"), "notes.markdown",
+                       "an extension of up to 10 characters is kept as one")
+        XCTAssertEqual(ShareFileName.sanitize("../../Library/LaunchAgents/x.plist", mime: "application/xml"), "x.plist")
+        XCTAssertEqual(ShareFileName.sanitize(".bash_profile", mime: "text/plain"), "bash_profile.txt")
+    }
+
+    /// [SHARE-22] the MIME table adds only non-executable extensions; parameters are ignored.
+    func testMimeFallbackExtensions() {
+        let table: [(String, String)] = [
+            ("image/jpeg", "jpg"), ("image/png", "png"), ("image/gif", "gif"), ("image/webp", "webp"),
+            ("image/heic", "heic"), ("image/heif", "heif"), ("application/pdf", "pdf"), ("text/plain", "txt"),
+            ("text/csv", "csv"), ("application/json", "json"), ("audio/mpeg", "mp3"), ("audio/mp4", "m4a"),
+            ("audio/wav", "wav"), ("audio/ogg", "ogg"), ("video/mp4", "mp4"), ("video/quicktime", "mov"),
+            ("video/webm", "webm"), ("application/zip", "zip"), ("text/x-vcard", "vcf"), ("text/vcard", "vcf"),
+            ("text/calendar", "ics"),
+        ]
+        for (mime, ext) in table {
+            XCTAssertEqual(ShareFileName.fallbackExtension(mime: mime), ext, mime)
+            XCTAssertFalse(ShareFileName.isBlocked(ext), ext)
+        }
+        XCTAssertEqual(ShareFileName.fallbackExtension(mime: "Text/Plain; charset=utf-8"), "txt")
+        XCTAssertNil(ShareFileName.fallbackExtension(mime: "application/octet-stream"))
+        XCTAssertNil(ShareFileName.fallbackExtension(mime: "application/x-sh"))
+        XCTAssertEqual(ShareFileName.sanitize("scan", mime: "application/pdf"), "scan.pdf")
+        XCTAssertEqual(ShareFileName.sanitize("contact", mime: "text/vcard"), "contact.vcf")
+        XCTAssertEqual(ShareFileName.sanitize("blob", mime: "application/octet-stream"), "blob")
+    }
+
+    /// [SHARE-22] a phone-supplied extension that runs code on a Mac is never kept, anywhere in the name.
+    func testExecutableExtensionsAreNeverKept() {
+        XCTAssertEqual(ShareFileName.sanitize("run.command", mime: "application/octet-stream"), "run")
+        XCTAssertEqual(ShareFileName.sanitize("install.sh", mime: "application/x-sh"), "install")
+        XCTAssertEqual(ShareFileName.sanitize("Setup.pkg", mime: "application/octet-stream"), "Setup")
+        XCTAssertEqual(ShareFileName.sanitize("Disk.DMG", mime: "application/x-apple-diskimage"), "Disk")
+        XCTAssertEqual(ShareFileName.sanitize("evil.app", mime: "image/png"), "evil.png")
+        XCTAssertEqual(ShareFileName.sanitize("report.pdf.app", mime: "application/pdf"), "report.pdf.pdf")
+        XCTAssertEqual(ShareFileName.sanitize("a.sh.command", mime: "text/plain"), "a_sh.txt")
+        XCTAssertEqual(ShareFileName.sanitize("x.applescript", mime: "application/octet-stream"), "x_applescript",
+                       "a blocked extension too long to split is defused inside the name")
+        XCTAssertEqual(ShareFileName.sanitize("go.webloc", mime: "application/octet-stream"), "go")
+        XCTAssertEqual(ShareFileName.sanitize("flow.workflow", mime: "application/zip"), "flow.zip")
+        XCTAssertEqual(ShareFileName.sanitize(".command", mime: "application/octet-stream"), "File")
+        for name in ["run.command", "x.scpt", "y.tool", "z.terminal", "a.jar", "b.fileloc", "c.inetloc"] {
+            let saved = ShareFileName.sanitize(name, mime: "application/octet-stream")
+            XCTAssertFalse(ShareFileName.isBlocked((saved as NSString).pathExtension), "\(name) → \(saved)")
+        }
+    }
+
+    /// [SHARE-22] nothing of the name left: "Image" for an image, "File" for anything else.
+    func testDefaultStemsAreImageAndFile() {
+        XCTAssertEqual(ShareFileName.sanitize("", mime: "image/png"), "Image.png")
+        XCTAssertEqual(ShareFileName.sanitize("", mime: "application/pdf"), "File.pdf")
+        XCTAssertEqual(ShareFileName.sanitize("文件.pdf", mime: "application/pdf"), "File.pdf")
+        XCTAssertEqual(ShareFileName.sanitize("...", mime: "application/octet-stream"), "File")
+        let long = ShareFileName.sanitize(String(repeating: "b", count: 300) + ".docx", mime: "application/msword")
+        XCTAssertEqual(long.count, ShareFileName.maxLength)
+        XCTAssertTrue(long.hasSuffix(".docx"))
+    }
+
     func testCollisionsGetANumber() {
         var taken: Set<String> = ["a.png", "a 2.png", "noext"]
         let dir = URL(fileURLWithPath: "/tmp/x")
@@ -120,16 +187,58 @@ final class ShareInTests: XCTestCase {
         XCTAssertEqual(ShareInPolicy.maxFileBytes, 50 * 1_048_576)
     }
 
-    func testChecksumMismatchAndNonImagesAreRefused() {
+    /// [SHARE-5] [SHARE-22] a mismatch, an empty type or a malformed one is refused; nothing is left.
+    func testChecksumMismatchAndEmptyTypesAreRefused() {
         let receiver = ShareFileReceiver(directory: directory)
         receiver.begin(id: 4, name: "x.png", mime: "image/png")
         receiver.data(id: 4, bytes: [1, 2, 3])
         XCTAssertEqual(receiver.end(id: 4, size: 3, sha256: hex([1, 2, 4])), .failed("checksum mismatch"))
-        receiver.begin(id: 5, name: "x.sh", mime: "application/x-sh")
-        receiver.data(id: 5, bytes: [1])
-        XCTAssertEqual(receiver.end(id: 5, size: 1, sha256: hex([1])), .failed("not an image (application/x-sh)"))
+        for (id, mime) in [(5, ""), (6, "pdf"), (7, "/plain"), (8, "text/"), (9, "text plain/x")] as [(UInt32, String)] {
+            receiver.begin(id: id, name: "x.pdf", mime: mime)
+            receiver.data(id: id, bytes: [1])
+            XCTAssertEqual(receiver.end(id: id, size: 1, sha256: hex([1])), .failed("no file type"), mime)
+        }
         XCTAssertNil(receiver.end(id: 99, size: 0, sha256: ""))
         XCTAssertEqual(leftovers(), [])
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [], [])
+    }
+
+    /// [SHARE-22] any non-empty type is received, verified and saved under its sanitized name.
+    func testAnyTypeIsReceivedAndSaved() throws {
+        let receiver = ShareFileReceiver(directory: directory)
+        let bytes: [UInt8] = Array(repeating: 42, count: 64)
+        for (id, name, mime, expected) in [
+            (UInt32(1), "Report.pdf", "application/pdf", "Report.pdf"),
+            (2, "song", "audio/mpeg", "song.mp3"),
+            (3, "x.sh", "application/x-sh", "x"),
+            (4, "", "application/octet-stream", "File"),
+        ] {
+            receiver.begin(id: id, name: name, mime: mime)
+            receiver.data(id: id, bytes: bytes)
+            guard case .saved(let url) = receiver.end(id: id, size: bytes.count, sha256: hex(bytes)) else {
+                return XCTFail("not saved: \(mime)")
+            }
+            XCTAssertEqual(url.lastPathComponent, expected)
+            XCTAssertEqual(try Data(contentsOf: url), Data(bytes))
+        }
+        XCTAssertEqual(leftovers(), [])
+    }
+
+    /// [SHARE-22] a non-image over the cap is refused and nothing partial is kept.
+    func testANonImageOverTheCapIsRefusedAndCleanedUp() {
+        let receiver = ShareFileReceiver(directory: directory, maxBytes: 10)
+        receiver.begin(id: 2, name: "movie.mp4", mime: "video/mp4")
+        receiver.data(id: 2, bytes: [UInt8](repeating: 1, count: 11))
+        XCTAssertEqual(leftovers(), [])
+        XCTAssertEqual(receiver.end(id: 2, size: 11, sha256: hex([UInt8](repeating: 1, count: 11))),
+                       .failed("larger than 0 MB"))
+        receiver.begin(id: 3, name: "doc.pdf", mime: "application/pdf")
+        receiver.data(id: 3, bytes: [1])
+        receiver.abort(id: 3)
+        receiver.begin(id: 4, name: "doc.pdf", mime: "application/pdf")
+        receiver.data(id: 4, bytes: [1])
+        receiver.discard()
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [], [])
     }
 
     func testAbortAndNewBeginDropThePartialFile() {
@@ -158,6 +267,55 @@ final class ShareInTests: XCTestCase {
         XCTAssertEqual(actions.texts, ["file:///etc/passwd"])
         XCTAssertEqual(actions.images.map(\.lastPathComponent), ["a.png"])
         XCTAssertEqual(actions.notes, ["Copied from Pixel", "Image from Pixel"])
+        XCTAssertEqual(actions.noteFiles.map { $0?.lastPathComponent }, [nil, "a.png"])
+    }
+
+    /// [SHARE-22] a non-image file is saved, never put on the pasteboard, and its
+    /// notification names the file and carries it for Show in Finder.
+    @MainActor
+    func testANonImageFileNeverTouchesThePasteboard() {
+        let actions = RecordingActions()
+        let inbox = ShareInbox(directory: directory, actions: actions)
+        inbox.phoneName = "Pixel"
+        for (id, name, mime) in [(UInt32(1), "Report.pdf", "application/pdf"), (2, "Ana.vcf", "text/x-vcard"),
+                                 (3, "Dinner.ics", "text/calendar"), (4, "clip.mp4", "video/mp4")] {
+            inbox.fileBegin(id: id, name: name, mime: mime)
+            inbox.fileData(id: id, bytes: [1, 2, 3])
+            inbox.fileEnd(id: id, size: 3, sha256: hex([1, 2, 3]))
+        }
+        XCTAssertEqual(actions.images, [], "no image copy for a non-image")
+        XCTAssertEqual(actions.texts, [], "the text clipboard is untouched")
+        XCTAssertEqual(actions.opened, [], "nothing is opened")
+        XCTAssertEqual(actions.notes, Array(repeating: "File from Pixel", count: 4))
+        XCTAssertEqual(actions.bodies, ["Report.pdf", "Ana.vcf", "Dinner.ics", "clip.mp4"])
+        XCTAssertEqual(actions.noteFiles.map { $0?.lastPathComponent }, ["Report.pdf", "Ana.vcf", "Dinner.ics", "clip.mp4"])
+        // An image after them keeps SHARE-5's behaviour.
+        inbox.fileBegin(id: 5, name: "a.png", mime: "image/png")
+        inbox.fileData(id: 5, bytes: [9])
+        inbox.fileEnd(id: 5, size: 1, sha256: hex([9]))
+        XCTAssertEqual(actions.images.map(\.lastPathComponent), ["a.png"])
+        XCTAssertEqual(actions.notes.last, "Image from Pixel")
+    }
+
+    /// [SHARE-22] a refused non-image says "file", and a lost connection forgets the kind.
+    @MainActor
+    func testANonImageRefusalNamesAFile() {
+        let actions = RecordingActions()
+        let inbox = ShareInbox(directory: directory, actions: actions)
+        inbox.phoneName = "Pixel"
+        inbox.fileBegin(id: 1, name: "Report.pdf", mime: "application/pdf")
+        inbox.fileData(id: 1, bytes: [1])
+        inbox.fileEnd(id: 1, size: 1, sha256: hex([2]))
+        inbox.fileBegin(id: 2, name: "a.png", mime: "image/png")
+        inbox.fileData(id: 2, bytes: [1])
+        inbox.fileEnd(id: 2, size: 1, sha256: hex([2]))
+        inbox.fileBegin(id: 3, name: "a.png", mime: "image/png")
+        inbox.connectionLost()
+        inbox.fileEnd(id: 3, size: 0, sha256: hex([]))
+        XCTAssertEqual(actions.notes, ["Couldn't save the file from Pixel", "Couldn't save the image from Pixel"])
+        XCTAssertEqual(actions.noteFiles, [nil, nil])
+        XCTAssertEqual(actions.images, [])
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [], [])
     }
 
     // MARK: link rate limit (sec H-2)
@@ -221,11 +379,17 @@ private final class RecordingActions: ShareInActions {
     var texts: [String] = []
     var images: [URL] = []
     var notes: [String] = []
+    var bodies: [String] = []
+    var noteFiles: [URL?] = []
     var links: [(title: String, body: String, url: URL)] = []
     func open(_ url: URL) { opened.append(url) }
     func copy(text: String) { texts.append(text) }
     func copy(imageFile: URL) { images.append(imageFile) }
-    func notify(title: String, body: String, file: URL?) { notes.append(title) }
+    func notify(title: String, body: String, file: URL?) {
+        notes.append(title)
+        bodies.append(body)
+        noteFiles.append(file)
+    }
     func notifyLink(title: String, body: String, url: URL) { links.append((title, body, url)) }
 }
 

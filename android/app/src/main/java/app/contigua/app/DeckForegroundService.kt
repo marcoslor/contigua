@@ -158,7 +158,11 @@ class DeckForegroundService : Service() {
 
     /** The last content posted, so a change that does not alter the text posts nothing. */
     private var lastOngoing: OngoingUi? = null
-    private val deckListener: () -> Unit = { updateOngoing() }
+    private val deckListener: () -> Unit = {
+        updateOngoing()
+        // SHARE-22: pairings, the gate and the live Mac's name move Direct Share.
+        ShareShortcuts.update(this)
+    }
     private val clientListener: (IDeckService?) -> Unit = { svc ->
         if (svc != null) onServiceReady(svc) else onServiceLost()
     }

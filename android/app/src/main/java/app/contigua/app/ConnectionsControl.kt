@@ -77,6 +77,8 @@ object ConnectionsControl {
         DeckForegroundService.gatesChanged(ctx)
         DeckState.notifyChanged()
         ConnectionsTileService.requestUpdate(ctx)
+        // SHARE-22: also when no service runs to hear the change.
+        ShareShortcuts.update(ctx)
     }
 
     private fun resumeIntent(ctx: Context): PendingIntent = PendingIntent.getBroadcast(

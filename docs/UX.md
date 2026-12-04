@@ -295,6 +295,18 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    card adds "Notifications are off, so this request shows only while Contigua
    is open."
    It disappears by itself when the Mac cancels or the request expires.
+4. **Send to Mac** (the share target, docs/specs/share-clipboard.md SHARE-4/5/15/22): no
+   screen of its own. It takes a link, text, or one to ten files of any type. Toasts:
+   "Opening on your Mac" (a link), "Copied to your Mac" (text), "Sent to your Mac" (one
+   file), "Sent *N* images to your Mac" / "Sent *N* files to your Mac", and "Sending to
+   your Mac…" at once for files of 1 MB or more. While a Mac is paired and Allow
+   connections is on, **Direct Share** keeps one shortcut at the top of the system share
+   sheet: "Send to *Mac name*" while that Mac is connected, "Send to Mac" otherwise; it
+   goes away when no Mac is paired or connections are off. On the Mac a link opens, text
+   is copied ("Copied from *phone*"), an image is saved to Downloads/Contigua and copied
+   ("Image from *phone*"), and any other file is only saved there ("File from *phone*",
+   the file's name, **Show in Finder**): the Mac never opens or runs a shared file and
+   leaves the clipboard alone for it.
 
 ## Mac windows
 
