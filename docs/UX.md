@@ -367,6 +367,27 @@ the item is disabled.
   windows. A full-screen Space still covers it. While it stays visible it keeps
   streaming; hidden or minimised, it pauses.**
 
+### Typing with an input method
+
+A stream window takes the Mac's input methods (WIN-82): a dead key (⌥E then E
+is **é**), holding a letter for the accent menu, Japanese, Chinese or Korean
+candidates, the emoji picker (⌃⌘Space or 🌐E) and dictation. The phone only
+ever receives the finished text, as if it were typed; its own keyboard stays
+hidden.
+
+- While a word is being composed it shows on a small glass strip at the bottom
+  of the picture, never over the bar, and the system's candidate list opens
+  beside it. Nothing reaches the phone until the input method commits.
+- **Esc** while composing throws the word away and is not Back; with nothing
+  being composed, Esc is Back as always.
+- Leaving the window, resizing it, a frozen picture (Live Text, Not responding,
+  a cover), the phone going offline, or a click on the picture also throw the
+  word away, unsent.
+- Shortcuts, the arrows, Return, Delete, Tab and the function keys reach the
+  phone exactly as before, so games and editors behave the same. Holding a
+  letter now opens the accent menu instead of repeating it, as in any Mac text
+  field.
+
 ### Installing an app
 
 - Phone ▸ **Install APK…** (or Open With / the "Install on Phone" Service) shows
