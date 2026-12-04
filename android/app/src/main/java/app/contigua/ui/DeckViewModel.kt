@@ -27,6 +27,7 @@ import app.contigua.app.NsdMachine
 import app.contigua.app.PairingCountdown
 import app.contigua.app.PauseLength
 import app.contigua.app.Prefs
+import app.contigua.app.ShareShortcuts
 import app.contigua.app.ShellFailure
 import app.contigua.app.ShizukuClient
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -404,6 +405,7 @@ class DeckViewModel(
             pushPaired()
             refresh()
             DeckState.notifyChanged()
+            ShareShortcuts.update(ctx)
         }
         pendingForgets[mac.clientId] = delete
         handler.postDelayed(delete, FORGET_UNDO_MS)
@@ -442,6 +444,7 @@ class DeckViewModel(
         DeckState.notifyChanged()
         background.execute {
             Prefs.forgetAll(ctx)
+            ShareShortcuts.update(ctx)
             pushNow(ctx)
             handler.post {
                 forgettingAll = false
