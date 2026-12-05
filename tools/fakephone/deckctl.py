@@ -1071,6 +1071,76 @@ STATS_REQUIRED = ("windowMs", "frames", "kf", "kfReq", "bytes", "drop",
                    "dropEp", "skip", "targetBps")
 
 
+def cmd_navigate(client, args):
+    """MCP-114 on the real server: open an app window, start a link inside it
+    with `link.navigate`, and prove the reply is `ok` with no second display
+    (one `window.opened` in all), then that an unknown stream answers
+    `no_window` and a refused scheme `bad_url`. The VIDEO_CONFIG count is
+    printed, not judged: the window's first CONFIG follows its reply."""
+    stream = 1
+    client.send_json({"t": "window.open", "stream": stream,
+                      "w": args.w, "h": args.h, "dpi": args.dpi, "pkg": args.pkg})
+    replies = {}
+    opened = 0
+    configs = 0
+    sent = False
+    deadline = time.time() + args.timeout
+    try:
+        while time.time() < deadline and len(replies) < 3:
+            frame = client.recv(min(0.25, max(0.02, deadline - time.time())))
+            if frame is TIMEOUT:
+                continue
+            if frame is None:
+                raise DeckError("phone closed before link.navigate was answered")
+            if frame.type == proto.TYPE_VIDEO_CONFIG:
+                configs += 1
+                continue
+            if frame.type != proto.TYPE_JSON:
+                continue
+            msg = proto.unpack_json(frame)
+            kind = msg.get("t")
+            if kind == "error":
+                raise DeckError("phone error %s: %s" % (msg.get("code"), msg.get("message", "")))
+            if kind == "window.opened":
+                opened += 1
+                if not sent:
+                    sent = True
+                    client.send_json({"t": "link.navigate", "stream": stream, "seq": 1, "url": args.url})
+                    client.send_json({"t": "link.navigate", "stream": stream + 100, "seq": 2,
+                                      "url": args.url})
+                    client.send_json({"t": "link.navigate", "stream": stream, "seq": 3,
+                                      "url": "javascript:alert(1)"})
+            elif kind == "link.navigate":
+                replies[msg.get("seq")] = msg
+        # A display the navigation made would announce itself within a moment.
+        settle = time.time() + 1.0
+        while time.time() < settle:
+            frame = client.recv(max(0.02, settle - time.time()))
+            if frame is TIMEOUT or frame is None:
+                break
+            if frame.type == proto.TYPE_VIDEO_CONFIG:
+                configs += 1
+            elif frame.type == proto.TYPE_JSON and proto.unpack_json(frame).get("t") == "window.opened":
+                opened += 1
+    finally:
+        client.send_json({"t": "window.close", "stream": stream})
+    if not sent:
+        raise DeckError("no window.opened")
+    if len(replies) < 3:
+        raise DeckError("only %d link.navigate replies, expected 3" % len(replies))
+    ok, unknown, bad = replies.get(1, {}), replies.get(2, {}), replies.get(3, {})
+    if ok.get("ok") is not True or ok.get("stream") != stream:
+        raise DeckError("link.navigate was not ok: %r" % (ok,))
+    if unknown.get("ok") is not False or unknown.get("code") != "no_window":
+        raise DeckError("an unknown stream answered %r, expected no_window" % (unknown,))
+    if bad.get("ok") is not False or bad.get("code") != "bad_url":
+        raise DeckError("a refused scheme answered %r, expected bad_url" % (bad,))
+    if opened != 1:
+        raise DeckError("link.navigate made a display: %d window.opened" % opened)
+    print("navigate stream=%d ok no_window bad_url opened=%d configs=%d" % (stream, opened, configs))
+    return 0
+
+
 def cmd_stats(client, args):
     """ISS-40 on the real server: open a window, ask for `stream.stats`, read
     the messages, and prove `pong.now` is a live monotonic-microsecond clock."""
@@ -3252,6 +3322,16 @@ def build_parser():
     sp.add_argument("--serial", default="emulator-5554")
     sp.add_argument("--skip-launcher", action="store_true", dest="skip_launcher")
 
+    sp = sub.add_parser("navigate",
+                        help="open an app window and start a link inside it (link.navigate, "
+                             "MCP-114): ok, no new display, no_window and bad_url", **spp)
+    sp.add_argument("--pkg", default="com.android.settings")
+    sp.add_argument("--url", default="https://example.com/item?id=42")
+    sp.add_argument("--w", type=int, default=1080)
+    sp.add_argument("--h", type=int, default=2340)
+    sp.add_argument("--dpi", type=int, default=450)
+    sp.add_argument("--timeout", type=float, default=15.0)
+
     sp = sub.add_parser("stats",
                         help="open a window, read stream.stats and prove pong.now", **spp)
     sp.add_argument("--pkg", default="com.android.settings")
@@ -3943,6 +4023,7 @@ COMMANDS = {
     "pong-mode": cmd_pong_mode,
     "icon": cmd_icon,
     "open": cmd_open,
+    "navigate": cmd_navigate,
     "stats": cmd_stats,
     "resize-test": cmd_resize_test,
     "input-test": cmd_input_test,

@@ -149,6 +149,9 @@ enum SessionEvent {
     case uiPress(UIPressReply)
     /// `ui.type` (PROTOCOL.md "UI tree" item 10, MCP-109).
     case uiType(UITypeReply)
+    /// `link.navigate` (PROTOCOL.md "Links", MCP-114): the link started on
+    /// an open window's display, or the code the phone refused it with.
+    case linkNavigate(LinkNavigateReply)
     /// `ring.state`: a `phone.ring` started or ended.
     case ringState(ringing: Bool)
     /// `power.locked`: the phone's own power press with app streams up (its VD
@@ -1788,6 +1791,8 @@ final class Session {
             if let reply = UIPressReply(message: message) { emit(.uiPress(reply)) }
         case "ui.type":
             if let reply = UITypeReply(message: message) { emit(.uiType(reply)) }
+        case "link.navigate":
+            if let reply = LinkNavigateReply(message: message) { emit(.linkNavigate(reply)) }
         case "state":
             phoneScreenOn = (message.string("screen") ?? "on") == "on"
             if let cap = message.int("maxWindows") {
@@ -2310,6 +2315,12 @@ final class Session {
         sendPing()
         sendJSON(["t": "link.open", "stream": Int(stream), "w": width, "h": height, "dpi": Int(dpi.rounded()), "url": url])
     }
+    /// `link.navigate` (PROTOCOL.md "Links", MCP-114): start an already
+    /// validated link on the stream's existing display: no new display, no
+    /// new encoder. Never logged: the URL is the agent's input (R-PRIV-1).
+    func navigateLink(stream: UInt32, seq: Int, url: String) {
+        sendJSON(["t": "link.navigate", "stream": Int(stream), "seq": seq, "url": url])
+    }
     func openPhone(stream: UInt32, width: Int, height: Int, dpi: Double) {
         sendPing()
         sendJSON(["t": "window.open", "stream": Int(stream), "w": width, "h": height, "dpi": Int(dpi.rounded()), "mode": "phone"])
@@ -2651,6 +2662,28 @@ final class SessionLockedBox<T> {
     init(value: T) { underlying = value }
     func set(_ newValue: T) { lock.lock(); underlying = newValue; lock.unlock() }
     func get() -> T { lock.lock(); defer { lock.unlock() }; return underlying }
+}
+
+/// The phone's `link.navigate` reply (PROTOCOL.md "Links", MCP-114): `ok`,
+/// or `code` `bad_url`, `no_window`, `launch_failed` or `failed`. Never the URL.
+struct LinkNavigateReply: Equatable {
+    let seq: Int
+    let stream: UInt32
+    let ok: Bool
+    let code: String?
+
+    init(seq: Int, stream: UInt32, ok: Bool, code: String? = nil) {
+        self.seq = seq
+        self.stream = stream
+        self.ok = ok
+        self.code = code
+    }
+
+    init?(message: JSONMessage) {
+        guard let ok = message.bool("ok"), let stream = message.int("stream") else { return nil }
+        self.init(seq: message.int("seq") ?? 0, stream: UInt32(max(0, stream)), ok: ok,
+                  code: message.string("code"))
+    }
 }
 
 /// The phone's `ui.type` reply (PROTOCOL.md "UI tree" item 10, MCP-109): how

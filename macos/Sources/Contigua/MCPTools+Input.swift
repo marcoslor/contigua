@@ -233,6 +233,8 @@ final class MCPHostActEnvironment: MCPActEnvironment {
     private let ref: String?
     private let holdMs: Int?
     private let typing: MCPTyping?
+    /// MCP-114: the checked URL `link.navigate` opens in the window.
+    private let navigate: String?
     private let did: () -> MCPActDid
     private let input: (StreamWindowController) async -> Void
     /// What the call pressed, fixed when the input went out.
@@ -255,13 +257,14 @@ final class MCPHostActEnvironment: MCPActEnvironment {
     private let client: MCPClientID?
 
     init(host: MCPToolHost, id: Int, ref: String?, holdMs: Int? = nil, typing: MCPTyping? = nil,
-         client: MCPClientID? = nil,
+         navigate: String? = nil, client: MCPClientID? = nil,
          did: @escaping () -> MCPActDid, input: @escaping (StreamWindowController) async -> Void) {
         self.host = host
         self.id = id
         self.ref = ref
         self.holdMs = holdMs
         self.typing = typing
+        self.navigate = navigate
         self.client = client
         self.did = did
         self.input = input
@@ -384,6 +387,35 @@ final class MCPHostActEnvironment: MCPActEnvironment {
                                 snapshot: ref == nil ? nil : pressSnapshot)
         // A phone always names both; "unknown"/"keys" only stand in for a torn reply.
         return .typeOK(entry: reply.entry ?? "unknown", via: reply.via ?? "keys")
+    }
+
+    /// MCP-114: `link.navigate` on the window's display. The phone's refusal
+    /// keeps its sentence; with no answer the link may have opened.
+    func sendNavigate() async -> MCPActMachine.Event {
+        guard let navigate else { return .navigateFailed("failed") }
+        let stream = UInt32(id)
+        guard let window = host.controller.windows.controller(for: stream) else {
+            return .navigateFailed("no_window")
+        }
+        let frame = host.frameObject(for: window)
+        frameAtSend = frame
+        frameAtInput = frame["seq"] as? Int
+        let reply: LinkNavigateReply
+        do {
+            reply = try await host.controller.linkNavigate(stream: stream, url: navigate)
+        } catch UITreeError.timedOut {
+            return .navigateFailed("timeout")
+        } catch UITreeError.notConnected {
+            return .navigateFailed("phone_offline")
+        } catch {
+            return .navigateFailed("failed")
+        }
+        guard reply.ok else {
+            let code = reply.code ?? "failed"
+            refusalError = MCPOpenAnswer.navigateRefusal(code: code, window: id)
+            return .navigateFailed(code)
+        }
+        return .navigateOK
     }
 
     func settle(quietMs: Int, timeoutMs: Int, until: ContinuousClock.Instant) async -> MCPSettleResult {

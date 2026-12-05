@@ -643,6 +643,13 @@ final class MCPCoreTests: XCTestCase {
                                           opened: .new, openedBy: "you", size: [590, 1280],
                                           result: MCPActMachine.Answer(settle: settle, state: state, tree: treeJSON))
             .merging(["frame": frame]) { a, _ in a }
+        // [MCP-114] send_link's sample is the navigated shape: `opened` names it.
+        let navigated = MCPOpenAnswer.answer(window: 5, kind: .link, package: "org.example.browser",
+                                             label: "Browser", opened: .navigated, openedBy: "you",
+                                             size: [590, 1280],
+                                             result: MCPActMachine.Answer(settle: settle, state: state,
+                                                                          tree: treeJSON))
+            .merging(["frame": frame]) { a, _ in a }
         let status = MCPToolHost.statusAnswer(
             MCPStatusInput(connected: true, name: "My phone", battery: 81, charging: false, windows: 2,
                            maxWindows: 4,
@@ -653,7 +660,7 @@ final class MCPCoreTests: XCTestCase {
             .phoneStatus: status,
             .listApps: ["apps": [["label": "Calculator", "package": "com.google.android.calculator"]],
                         "total": 1],
-            .openApp: opened, .sendLink: opened,
+            .openApp: opened, .sendLink: navigated,
             .listWindows: [
                 "windows": [["id": 3, "kind": "app", "package": "com.google.android.calculator",
                              "label": "Calculator", "title": NSNull(),
@@ -967,6 +974,45 @@ final class MCPCoreTests: XCTestCase {
         for (name, description) in doc {
             XCTAssertEqual(listed[name], description, name)
         }
+    }
+
+    /// [MCP-114] `send_link` takes an optional `window`, a window id like any
+    /// other, and never with `shape` (`-32602`): the window keeps its own
+    /// shape. The call names its window for the log line and the hold
+    /// (MCP-14, MCP-22), and the schema declares `window` and `navigated`.
+    func testSendLinkTakesAWindowButNotWithShape_MCP114() async throws {
+        XCTAssertEqual(try MCPArguments.call("send_link", ["url": "https://example.com", "window": 4]),
+                       .sendLink("https://example.com", window: 4))
+        XCTAssertEqual(try MCPArguments.call("send_link", ["url": "https://example.com", "window": 4,
+                                                           "wait": "none", "observe": "text"]),
+                       .sendLink("https://example.com", window: 4, wait: .none, observe: .text))
+        XCTAssertEqual(MCPCall.sendLink("https://example.com", window: 4).window, 4)
+        XCTAssertNil(MCPCall.sendLink("https://example.com").window)
+        for shape in ["phone", "window"] {
+            XCTAssertThrowsError(try MCPArguments.call("send_link", ["url": "https://example.com", "window": 4,
+                                                                     "shape": shape])) {
+                XCTAssertTrue($0 is MCPArgumentError)
+            }
+            let data = await MCPDispatcher.handle(
+                line: callRequest("send_link", ["url": "https://example.com", "window": 4, "shape": shape]),
+                client: MCPClientID(1), perform: { _, _ in
+                    XCTFail("a refused call ran")
+                    return .answer([:])
+                })
+            XCTAssertEqual(try errorCode(data), -32602)
+        }
+        for bad: Any in [0, -1, 1.5, "4", true, 1_000_001] {
+            XCTAssertThrowsError(try MCPArguments.call("send_link", ["url": "https://example.com", "window": bad]),
+                                 "\(bad)")
+        }
+        let properties = try XCTUnwrap(MCPTools.tool("send_link")?.schema["properties"] as? [String: Any])
+        let window = try XCTUnwrap(properties["window"] as? [String: Any])
+        XCTAssertEqual(window["type"] as? String, "integer")
+        XCTAssertEqual(window["minimum"] as? Int, 1)
+        let output = MCPOutputSchemas.schema(for: .sendLink)["properties"] as? [String: Any]
+        let opened = output?["opened"] as? [String: Any]
+        XCTAssertEqual(opened?["enum"] as? [String], ["new", "raised", "navigated"])
+        XCTAssertNotNil(opened?["description"])
     }
 
     // [MCP-88] holdMs on tap is the long press; long_press is gone.

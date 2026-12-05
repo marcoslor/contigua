@@ -248,6 +248,10 @@ final class MCPToolHostTests: XCTestCase {
         let link = await host.perform(.sendLink("https://example.com"), client: client)
         XCTAssertEqual(code(link), .phoneOffline)
         XCTAssertNil(controller.pendingLink, "send_link queued a link")
+        // [MCP-114] with a window, too: nothing is sent or queued.
+        let navigate = await host.perform(.sendLink("https://example.com", window: 3), client: client)
+        XCTAssertEqual(code(navigate), .phoneOffline)
+        XCTAssertNil(controller.pendingLink, "send_link with window queued a link")
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-open-\(UUID().uuidString).bin")
         try Data(repeating: 1, count: 64).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
@@ -521,6 +525,107 @@ final class MCPToolHostTests: XCTestCase {
             XCTAssertEqual(fixture.sent("ui.press").count, 1, phone)
             XCTAssertEqual(fixture.sent("ui.type").count, 0, "\(phone) typed something")
         }
+    }
+
+    // MARK: send_link into an open window (MCP-114)
+
+    /// [MCP-114] `send_link {url, window}` sends one `link.navigate` for that
+    /// window's stream with the checked URL, opens no window (no `link.open`,
+    /// no `window.open`, the same open streams), then settles and reads, and
+    /// answers the opened-window shape with `opened: "navigated"`. The log
+    /// line names the window, never the URL (MCP-14).
+    @MainActor
+    func testSendLinkWithAWindowNavigatesIt_MCP114() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let window = try await fixture.liveWindow()
+        let id = Int(window.stream)
+        let streams = fixture.controller.windows.openStreams
+        let url = "https://secret.example.com/item?id=42"
+        let (answer, logLines) = await fixture.call("send_link", ["url": " \(url) ", "window": id])
+
+        XCTAssertEqual(answer["isError"] as? Bool, false, "send_link failed: \(answer)")
+        let navigations = fixture.sent("link.navigate")
+        XCTAssertEqual(navigations.count, 1, "one link.navigate: \(fixture.sentTypes())")
+        let sent = try XCTUnwrap(navigations.first)
+        XCTAssertEqual(sent.int("stream"), id)
+        XCTAssertNotNil(sent.int("seq"))
+        XCTAssertEqual(sent.string("url"), url, "the trimmed, checked URL")
+        XCTAssertTrue(fixture.sent("link.open").isEmpty, "send_link with window opened a new window")
+        XCTAssertTrue(fixture.sent("window.open").isEmpty, "send_link with window opened a new window")
+        XCTAssertEqual(fixture.controller.windows.openStreams, streams, "no window was added")
+        XCTAssertEqual(fixture.sentTypes().filter { $0.hasPrefix("ui.") }, ["ui.settle", "ui.tree"],
+                       "the navigation settles, then reads")
+
+        let body = try XCTUnwrap(answer["structuredContent"] as? [String: Any])
+        XCTAssertEqual(body["window"] as? Int, id)
+        XCTAssertEqual(body["opened"] as? String, "navigated")
+        XCTAssertEqual(body["kind"] as? String, "link")
+        XCTAssertEqual(body["package"] as? String, "com.android.settings")
+        XCTAssertEqual((body["settle"] as? [String: Any])?["state"] as? String, "settled")
+        XCTAssertNotNil(body["tree"])
+        XCTAssertEqual(body["state"] as? String, "live")
+        // Every key the answer carries is one send_link's outputSchema names (MCP-5).
+        let declared = MCPOutputSchemas.schema(for: .sendLink)["properties"] as? [String: Any] ?? [:]
+        XCTAssertEqual(Set(body.keys).subtracting(declared.keys), [])
+
+        XCTAssertEqual(logLines.count, 1)
+        for line in logLines {
+            XCTAssertFalse(line.contains("secret"), "the log line carried the URL: \(line)")
+            XCTAssertTrue(line.contains("\(id)"), "the log line names the window: \(line)")
+        }
+    }
+
+    /// [MCP-114] The refusals: a URL LinkPolicy refuses fails `bad_url` and
+    /// sends nothing; an unknown window fails `no_window`; the phone's
+    /// `launch_failed` fails `failed` naming the window; its `bad_url`
+    /// keeps `bad_url`. None of them opens a window.
+    @MainActor
+    func testSendLinkWithAWindowRefusals_MCP114() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        let streams = fixture.controller.windows.openStreams
+
+        var (answer, _) = await fixture.call("send_link", ["url": "javascript:alert(1)", "window": id])
+        XCTAssertEqual(error(answer)?["code"] as? String, "bad_url", "\(answer)")
+        XCTAssertTrue(fixture.sent("link.navigate").isEmpty, "a refused URL reached the phone")
+
+        (answer, _) = await fixture.call("send_link", ["url": "https://example.com", "window": id + 50])
+        XCTAssertEqual(error(answer)?["code"] as? String, "no_window", "\(answer)")
+        XCTAssertTrue(fixture.sent("link.navigate").isEmpty, "an unknown window reached the phone")
+
+        fixture.navigateFailure = "launch_failed"
+        (answer, _) = await fixture.call("send_link", ["url": "geo:0,0?q=Lisbon", "window": id])
+        let failed = try XCTUnwrap(error(answer), "\(answer)")
+        XCTAssertEqual(failed["code"] as? String, "failed")
+        XCTAssertEqual(failed["window"] as? Int, id)
+        XCTAssertTrue((failed["message"] as? String ?? "").contains("window \(id)"), "\(failed)")
+        XCTAssertEqual(fixture.sent("link.navigate").count, 1)
+        XCTAssertTrue(fixture.sent("ui.settle").isEmpty, "a refused navigation settled")
+
+        fixture.navigateFailure = "bad_url"
+        (answer, _) = await fixture.call("send_link", ["url": "https://example.com", "window": id])
+        XCTAssertEqual(error(answer)?["code"] as? String, "bad_url", "\(answer)")
+
+        XCTAssertEqual(fixture.controller.windows.openStreams, streams, "a refusal opened a window")
+        XCTAssertTrue(fixture.sent("link.open").isEmpty)
+    }
+
+    /// [MCP-114] [MCP-85] A window still opening takes no navigation:
+    /// `not_ready` with its state, and nothing is sent.
+    @MainActor
+    func testSendLinkIntoAWindowStillOpeningIsNotReady_MCP114() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        _ = try await fixture.liveWindow()
+        let opening = fixture.controller.windows.openOrRaise(pkg: "com.example.reader")
+        XCTAssertEqual(opening.mcpLifecycle, .opening)
+        let (answer, _) = await fixture.call("send_link", ["url": "https://example.com",
+                                                           "window": Int(opening.stream)])
+        XCTAssertEqual(error(answer)?["code"] as? String, "not_ready", "\(answer)")
+        XCTAssertEqual(error(answer)?["state"] as? String, "opening", "\(answer)")
+        XCTAssertTrue(fixture.sent("link.navigate").isEmpty)
     }
 
     // MARK: press_key and close_window (plan T2)
@@ -1355,10 +1460,18 @@ final class TypeTextFixture {
             self.record(message, from: connection)
             if !self.held(message, on: connection) {
                 Self.answer(message, on: connection, treeFailure: self.treeFailure, nodes: self.treeNodes,
-                            apps: self.phoneApps, pressFailure: self.pressFailure)
+                            apps: self.phoneApps, pressFailure: self.pressFailure,
+                            navigateFailure: self.navigateFailure)
             }
         }
     }
+
+    /// When set, the fake answers every `link.navigate` with this failure code (MCP-114).
+    nonisolated var navigateFailure: String? {
+        get { lock.withLock { navFailure } }
+        set { lock.withLock { navFailure = newValue } }
+    }
+    nonisolated(unsafe) private var navFailure: String?
 
     /// When set, the fake answers every `ui.tree` with this failure code.
     var treeFailure: String? {
@@ -1435,7 +1548,8 @@ final class TypeTextFixture {
         lock.unlock()
         for (message, connection) in due {
             Self.answer(message, on: connection, treeFailure: treeFailure, nodes: treeNodes,
-                        apps: phoneApps, pressFailure: pressFailure)
+                        apps: phoneApps, pressFailure: pressFailure,
+                        navigateFailure: navigateFailure)
         }
     }
 
@@ -1464,7 +1578,8 @@ final class TypeTextFixture {
 
     nonisolated private static func answer(_ message: JSONMessage, on connection: FakeServer.Connection,
                                            treeFailure: String?, nodes: [[String: Any]],
-                                           apps: [[String: Any]], pressFailure: String?) {
+                                           apps: [[String: Any]], pressFailure: String?,
+                                           navigateFailure: String? = nil) {
         if message.t == "apps.list" {
             connection.sendJSON(["t": "apps", "apps": apps])
             return
@@ -1485,6 +1600,11 @@ final class TypeTextFixture {
             connection.sendJSON(["t": "ui.type", "stream": stream, "seq": seq, "ok": true,
                                  "entry": clear ? "replaced" : "inserted", "via": "set_text",
                                  "characters": message.string("text")?.unicodeScalars.count ?? 0])
+        case "link.navigate" where navigateFailure != nil:
+            connection.sendJSON(["t": "link.navigate", "stream": stream, "seq": seq, "ok": false,
+                                 "code": navigateFailure ?? "failed", "message": "No app opens this link."])
+        case "link.navigate":
+            connection.sendJSON(["t": "link.navigate", "stream": stream, "seq": seq, "ok": true])
         case "ui.settle":
             connection.sendJSON(["t": "ui.settle", "stream": stream, "seq": seq, "ok": true,
                                  "settled": true, "waitedMs": 300, "events": 0])
@@ -1521,6 +1641,10 @@ final class TypeTextFixture {
         let online = await wait { self.controller.link.isOnline }
         XCTAssertTrue(online, "not online: \(controller.link)")
         let window = controller.windows.openOrRaise(pkg: "com.android.settings")
+        // The open reaches the phone on its own time: wait for it, so a test's
+        // `call` that clears what was sent never sees this open land late.
+        let opened = await wait { !self.sent("window.open").isEmpty }
+        XCTAssertTrue(opened, "the window's own open never reached the phone")
         window.noteFirstFrame()
         XCTAssertEqual(window.mcpLifecycle, .live)
         return window

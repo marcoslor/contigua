@@ -142,7 +142,7 @@ that names the next step. Extra fields depend on the code:
 | `not_found` | no app matches | No app on the phone matches "<query>". Call list_apps with a query to find it. | — |
 | `ambiguous` | several apps match | Several apps match "<query>". Pass one of these packages as app. — or, where no list is at hand: Several apps match "<query>". Call list_apps with a query to see them. | `matches: [{label, package}]` (empty in the second form) |
 | `too_many_windows` | the phone's window cap is reached (`open_app` with `newWindow`: whether the Mac or the phone finds it) | The phone allows <n> app windows at once. Close one with close_window, then try again. | `maxWindows` |
-| `bad_url` | LinkPolicy refused the URL | That link can't be opened: only http, https, geo, tel and mailto links up to 8 KiB are allowed. | — |
+| `bad_url` | LinkPolicy refused the URL (the Mac's check, or the phone's own for `send_link` with `window`) | That link can't be opened: only http, https, geo, tel and mailto links up to 8 KiB are allowed. | — |
 | `bad_file` | the path is missing, unreadable, not a regular file or over the cap | That file can't be sent: it must be an absolute path to a readable regular file of at most <cap>. | — |
 | `no_frame` | no keyframe arrived within 2 s, and the phone did not say the window is still with a frame to show | Window <id> is <state word>: no new picture arrived in 2 s. Use ui_tree, or try again. — or, for an `opening` window: Window <id> is opening: no picture yet. Try again in a few seconds. | `window`, `state` |
 | `not_supported` | this phone, or the focused field, cannot do it (no tree, no foreground read, a field that takes no set text) | <phone> can't <read this window's accessibility tree \| …>. — or, for `type_text`: The focused field on window <id> can't take this text: type only letters, digits and symbols a keyboard has, or pass clear: true to replace what is there. — and when the call already passed `clear: true`, never suggesting it again: The focused field on window <id> can't take non-keyboard characters: type only plain letters, digits and symbols a keyboard has (no accents or emoji). | `window` for a field |
@@ -197,14 +197,17 @@ Two arguments recur on every tool that acts or opens:
   text view (MCP-74), a string in `text`, in place of `tree`.
 
 `open_app` and `send_link` also take `shape`: `"phone"` (the default for a new
-window) or `"window"` (MCP-100, "A window an agent opens" below).
+window) or `"window"` (MCP-100, "A window an agent opens" below). `send_link`
+takes `window` instead when the link should open inside a window that is
+already open (MCP-114, "A link inside an open window" below); `window` with
+`shape` is `-32602`.
 
 | tool | arguments | description |
 |---|---|---|
 | `phone_status` | — | The phone in use: connected or not, its name, battery, screen and lock state, the app in front on the phone's own screen, and how many windows are open. App windows take input whether or not the phone is locked. |
 | `list_apps` | `query`?, `limit`? (1–500, default 20 with `query`) | Apps on the phone that can be opened, as label and package. query keeps only the apps whose label or package contains it, ignoring case and accents, those whose label starts with it first; total says how many matched, and at most limit (default 20) are listed. |
 | `open_app` | `app`, `newWindow`?, `shape`? (`"phone"`/`"window"`), `wait`?, `observe`? | Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is "window"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. |
-| `send_link` | `url`, `shape`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is "window". |
+| `send_link` | `url`, `window`? or `shape`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is "window". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window. |
 | `send_file` | `path` | Copy one file from this Mac to the phone's Download/Contigua folder and wait until the phone has it. Nothing on the phone is replaced or removed. |
 | `list_windows` | — | Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs. |
 | `close_window` | `window`, `force`? | Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened needs force: true. |
@@ -262,7 +265,7 @@ A `press_key back` that ends the app:
  "closed": {"reason": "app_exited", "closedBy": "phone"}}
 ```
 
-### `open_app` and `send_link` (MCP-41, MCP-43)
+### `open_app` and `send_link` (MCP-41, MCP-43, MCP-114)
 
 ```json
 {"window": 5, "kind": "app", "package": "com.google.android.calculator",
@@ -275,14 +278,40 @@ A `press_key back` that ends the app:
 `kind` is `app` for `open_app` and `link` for `send_link`; a link window's
 `package` and `label` are null until the phone names the app it opened in
 (`window.title`), and the answer waits for that within the open bound.
-`opened` is `new` or `raised`; a raised window keeps its first `openedBy` and
-its shape. `size` is the window's display pixels, the space of `ui_tree`'s
+`opened` is `new` or `raised`, or `navigated` for `send_link` with `window`
+(below); a raised or navigated window keeps its first `openedBy` and its shape. `size` is the window's display pixels, the space of `ui_tree`'s
 `box`. For a new window it is the display the phone made (`window.opened`'s
 `w`×`h`), known as soon as the phone answers, before the first frame; a raised
 window answers the size its stream already has (MCP-50, MCP-100, MCP-101). An
 open with no first frame at the 10 s bound answers `state: "opening"`,
 `settle: {"state": "not_ready"}` and that `size` — the window exists; call
 `wait` or `ui_tree` on it.
+
+#### A link inside an open window (MCP-114)
+
+`send_link {url, window}` opens the link inside that window: no new window, no
+new display or encoder on the phone, so a single-instance app is not moved or
+restarted for each link. The URL is checked first (`bad_url`, nothing sent),
+then the phone (`no_phone`, `phone_offline`) and the window (`no_window` with
+`closed`). The call then takes the window's turn like an input tool (MCP-84;
+`not_ready` while the window is `opening` or `stalled`), sends PROTOCOL.md's
+`link.navigate`, and once the phone answers `ok` settles and observes as after
+a tap. The answer is the shape above with `opened: "navigated"`, `kind:
+"link"`, and the window's `package`, `label`, `openedBy` and `size` as they are
+now:
+
+```json
+{"window": 5, "kind": "link", "package": "org.example.shop", "label": "Shop",
+ "opened": "navigated", "openedBy": "you", "size": [590, 1280],
+ "settle": {"state": "settled", "waitedMs": 512},
+ "state": "live", "frame": {"seq": 220, "ageMs": 31},
+ "tree": {"…": "…"}}
+```
+
+The phone's `launch_failed` (no app opens the link) and `failed` fail `failed`
+naming the window; its `bad_url` is `bad_url` and its `no_window` `no_window`.
+The phone answers within 5 s or the call fails `timeout`, and the call's bound
+is that 5 s plus the settle's 2 s + 3 s and the read's 5 s: 15 s (MCP-8).
 
 ### `ui_tree` (MCP-70…75)
 

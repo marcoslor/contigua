@@ -1679,6 +1679,7 @@ class Session(
                 "window.open" -> onWindowOpen(obj, frame)
                 "window.adopt" -> onWindowAdopt(obj, frame)
                 "link.open" -> onLinkOpen(obj, frame)
+                "link.navigate" -> onLinkNavigate(obj)
                 "window.resize" -> onWindowResize(obj, frame)
                 "window.close" -> onWindowClose(obj, frame)
                 "window.pause" -> onWindowPause(obj, frame)
@@ -1882,6 +1883,47 @@ class Session(
             return
         }
         openStream(obj, stream, WindowContent.Link(url), newInstance = false)
+    }
+
+    /**
+     * `link.navigate` (docs/PROTOCOL.md "Links", MCP-114): start a link on the
+     * display an open stream already has, so an agent's deep link lands in
+     * that window. No display is created and the encoder is not touched: the
+     * window's existing picture shows whatever the link opens. Answered in its
+     * own reply, `ok` or `code` `bad_url`, `no_window`, `launch_failed` or
+     * `failed`. The log names the stream and the outcome, never the URL
+     * (R-PRIV-1).
+     */
+    private fun onLinkNavigate(obj: Map<String, Any?>) {
+        val seq = Json.int(obj["seq"])
+        val stream = Json.int(obj["stream"]) ?: 0
+        val url = LinkPolicy.validate(Json.str(obj["url"])) ?: run {
+            sendLinkNavigate(stream, seq, LinkNavigate.BAD_URL, "link.navigate needs an http, https, geo, tel or mailto URL.")
+            return
+        }
+        val displayId = synchronized(streams) { streams[stream]?.displayId }
+        if (displayId == null || displayId < 0) {
+            sendLinkNavigate(stream, seq, LinkNavigate.NO_WINDOW, "There is no window $stream.")
+            return
+        }
+        val launched = runCatching { launcher.view(displayId, url) }
+        when {
+            launched.isFailure -> sendLinkNavigate(stream, seq, LinkNavigate.FAILED, "The phone could not start the link.")
+            launched.getOrDefault(false) -> sendLinkNavigate(stream, seq, null, null)
+            else -> sendLinkNavigate(stream, seq, LinkNavigate.LAUNCH_FAILED, "No app on the phone opens this link.")
+        }
+    }
+
+    private fun sendLinkNavigate(stream: Int, seq: Int?, code: String?, message: String?) {
+        log("link.navigate stream=$stream " + (code?.let { "failed=$it" } ?: "ok"))
+        val reply = linkedMapOf<String, Any?>("t" to "link.navigate", "stream" to stream)
+        if (seq != null) reply["seq"] = seq
+        reply["ok"] = code == null
+        if (code != null) {
+            reply["code"] = code
+            reply["message"] = message
+        }
+        sendJson(reply)
     }
 
     /**

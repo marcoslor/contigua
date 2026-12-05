@@ -1,9 +1,11 @@
-// open_app, send_link and send_file (docs/design/mcp.md, MCP-40…44).
+// open_app, send_link and send_file (docs/design/mcp.md, MCP-40…44, MCP-114).
 //
 // An open answers like an action (MCP-41): the window's `MCPActMachine`
 // enters at Opening, waits for the phone's `window.opened` and the first
 // frame (the open bound, 10 s), then settles and reads the tree. Nothing an
 // MCP call asks for is queued for a phone that is not online (MCP-42).
+// `send_link` with `window` opens no window: it takes the window's turn like
+// an input tool and sends `link.navigate` (MCP-114).
 
 import ContiguaCore
 import Foundation
@@ -13,6 +15,12 @@ extension MCPToolHost {
     /// and the read's 5 s.
     nonisolated static let openDeadline: Duration =
         .milliseconds(MCPActMachine.openBoundMs + MCPActMachine.timeoutMs + 3000 + 5000)
+
+    /// MCP-8, MCP-114: `send_link` with `window` waits the phone's
+    /// `link.navigate` answer (a read's 5 s), then the settle's 2 s + 3 s and
+    /// the read's 5 s: 15 s.
+    nonisolated static let navigateDeadline: Duration =
+        .milliseconds(Int(LinkNavigateBroker.bound * 1000) + MCPActMachine.timeoutMs + 3000 + 5000)
 
     /// MCP-42: the phone in use, online; `no_phone` or `phone_offline` otherwise.
     func onlinePhone() throws -> IntentPhone {
@@ -88,6 +96,30 @@ extension MCPToolHost {
             try IntentsBridge.openLinkWindow(url, controller: controller)
         }
         return try await opened(stream, kind: .link, opened: .new, wait: wait, observe: observe)
+    }
+
+    /// MCP-114: the link opens inside window `id`, on the display it already
+    /// has: no new display, no new encoder. The URL is checked before the
+    /// phone is asked; the call then takes the window's turn (MCP-84), sends
+    /// `link.navigate`, settles and observes, and answers the opened-window
+    /// shape with `opened: "navigated"`.
+    func navigateLink(_ raw: String, window id: Int, wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
+        _ = try onlinePhone()
+        let url = try IntentLink.validate(raw)
+        _ = try requireWindow(id)
+        let stream = UInt32(id)
+        let env = MCPHostActEnvironment(host: self, id: id, ref: nil, navigate: url, client: client,
+                                        did: { MCPActDid(object: [:], snapshot: nil) }, input: { _ in })
+        let outcome = await MCPActRunner.run(MCPActMachine(path: .navigate, wait: wait, observe: observe),
+                                             window: stream, queue: controller.windowActs,
+                                             deadline: Self.navigateDeadline, env: env, client: client)
+        switch outcome {
+        case .fail(let code):
+            throw env.error(for: code)
+        case .answer(let result):
+            return openAnswer(stream, kind: .link, opened: .navigated, result: result, lastFrame: env.lastFrame,
+                              observe: observe)
+        }
     }
 
     /// MCP-44: the file goes on the drop path; the answer waits for the
@@ -182,7 +214,8 @@ extension MCPToolHost {
 /// The opened-window answer (design/mcp.md "open_app and send_link", MCP-41).
 enum MCPOpenAnswer {
     enum Kind: String { case app, link }
-    enum Opened: String { case new, raised }
+    /// `navigated`: `send_link` opened the link inside the window it named (MCP-114).
+    enum Opened: String { case new, raised, navigated }
 
     static func answer(window: Int, kind: Kind, package: String?, label: String?, opened: Opened,
                        openedBy: String, size: [Int], result: MCPActMachine.Answer,
@@ -198,6 +231,26 @@ enum MCPOpenAnswer {
         MCPObserved.add(result.tree, observe: observe, to: &answer)
         if let treeError = result.treeError { answer["treeError"] = treeError }
         return answer
+    }
+
+    /// MCP-114: the phone's refusal of a `link.navigate`, with a sentence
+    /// that names the next step; nil for a code the caller maps itself
+    /// (`no_window`, and the ones no reply carries).
+    static func navigateRefusal(code: String, window: Int) -> MCPToolError? {
+        switch code {
+        case "bad_url":
+            return MCPToolError.badURL
+        case "launch_failed":
+            return MCPToolError.failed(
+                "No app on the phone opens that link in window \(window). Try another link, or call send_link without window.",
+                window: window)
+        case "no_window":
+            return nil
+        default:
+            return MCPToolError.failed(
+                "The phone could not open the link in window \(window). Call list_windows, then try again.",
+                window: window)
+        }
     }
 
     /// The phone's window cap: the Mac's own refusal of `newWindow: true` and

@@ -95,7 +95,7 @@ FAKE_PULL_PNG = bytes.fromhex(
 # window open/close, files list/stat/read, pause/resume, media state) are in
 # neither set.
 WRITE_TYPES = frozenset([
-    "clip.set", "link.open", "apk.install", "apk.cancel",
+    "clip.set", "link.open", "link.navigate", "apk.install", "apk.cancel",
     "drop.start", "drop.cancel", "clip.image.start", "clip.image.end",
     "clip.image.abort", "fs.write", "fs.move", "fs.delete", "fs.mkdir",
     "fs.setAttrs", "media.command", "media.choose", "notify.action",
@@ -1200,6 +1200,16 @@ class EventLog(object):
 
     def link(self, stream, url):
         self._emit({"ev": "link", "stream": stream, "url": url, "ts": time.time()})
+
+    def navigate(self, stream, url=None, code=None):
+        """`link.navigate` answered (MCP-114): the link the fake started in an
+        open window, or the code it refused with."""
+        event = {"ev": "navigate", "stream": stream, "ts": time.time()}
+        if code is None:
+            event["url"] = url
+        else:
+            event["code"] = code
+        self._emit(event)
 
     def share(self, kind, value, **extra):
         event = {"ev": "share", "kind": kind, "value": value, "ts": time.time()}
@@ -3556,6 +3566,7 @@ class Session(object):
             "window.open": self._on_window_open,
             "window.adopt": self._on_window_adopt,
             "link.open": self._on_link_open,
+            "link.navigate": self._on_link_navigate,
             "window.resize": self._on_window_resize,
             "window.close": self._on_window_close,
             "window.pause": self._on_window_pause,
@@ -5174,6 +5185,50 @@ class Session(object):
         # target is a stub with no app name, so it names none (the Mac's link
         # window keeps the link's host until an app is reported).
         self._on_window_open(dict(msg, pkg="link"), announce=False)
+
+    LINK_NAVIGATE_SENTENCES = {
+        "bad_url": "link.navigate needs an http, https, geo, tel or mailto URL.",
+        "no_window": "There is no window %s.",
+        "launch_failed": "No app on the phone opens this link.",
+        "failed": "The phone could not start the link.",
+    }
+
+    def _on_link_navigate(self, msg):
+        """Start a link inside an open window (docs/PROTOCOL.md "Links",
+        MCP-114): no new window, no new stream, no new VIDEO_CONFIG. The fake's
+        link target is a stub, so the window keeps what it names.
+        `--navigate-refuse CODE` (or the mode file's navigate-refuse=CODE word)
+        answers that code for a valid URL in an open window. The stderr line
+        names the stream and the outcome, never the URL."""
+        seq = msg.get("seq")
+        stream = msg.get("stream")
+
+        def answer(code=None, url=None):
+            reply = {"t": "link.navigate", "stream": 0 if stream is None else stream}
+            if seq is not None:
+                reply["seq"] = seq
+            reply["ok"] = code is None
+            if code is not None:
+                sentence = self.LINK_NAVIGATE_SENTENCES[code]
+                reply["code"] = code
+                reply["message"] = sentence % (stream,) if "%s" in sentence else sentence
+            sys.stderr.write("fakephone: link.navigate stream=%s %s\n"
+                             % (reply["stream"], "ok" if code is None else "failed=%s" % code))
+            self.phone.events.navigate(stream, url=url, code=code)
+            self._send(reply)
+
+        url = valid_link(msg.get("url"))
+        if url is None:
+            answer("bad_url")
+            return
+        if stream is None or self.windows.get(stream) is None:
+            answer("no_window")
+            return
+        refusal = mode_value(self.phone.args, "navigate_refuse", ("launch_failed", "failed"))
+        if refusal:
+            answer(refusal)
+            return
+        answer(url=url)
 
     def _on_window_open(self, msg, announce=True):
         stream_id = msg.get("stream")
@@ -7023,6 +7078,10 @@ def build_parser():
                    choices=["no_field", "not_supported", "no_window", "busy", "failed"],
                    help="ui.type answers this code and types nothing (MCP-109); also the "
                         "mode file's type-refuse=CODE word")
+    p.add_argument("--navigate-refuse", default=None, metavar="CODE", dest="navigate_refuse",
+                   choices=["launch_failed", "failed"],
+                   help="link.navigate answers this code for a valid URL in an open window and "
+                        "starts nothing (MCP-114); also the mode file's navigate-refuse=CODE word")
     p.add_argument("--ignore-ui-settle", action="store_true",
                    help="never answer ui.settle (a phone that cannot watch a display)")
     p.add_argument("--settle-ms", type=int, default=120, metavar="MS",

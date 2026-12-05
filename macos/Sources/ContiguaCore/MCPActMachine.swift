@@ -32,11 +32,12 @@ public struct MCPActMachine: Equatable {
     public static let openBoundMs = 10_000
 
     /// How the input reaches the phone: as input frames (a point, a key, a
-    /// swipe, and S1's ref tap), as `ui.press` (T10), as `ui.type` (T13), or
-    /// as both: `type_text` with a `ref` presses the element first, then types
-    /// into it (MCP-113).
+    /// swipe, and S1's ref tap), as `ui.press` (T10), as `ui.type` (T13), as
+    /// both — `type_text` with a `ref` presses the element first, then types
+    /// into it (MCP-113) — or as `link.navigate` (`send_link` with `window`,
+    /// MCP-114).
     public enum Path: Equatable {
-        case input, press, type, pressThenType
+        case input, press, type, pressThenType, navigate
     }
 
     public enum State: Equatable {
@@ -49,6 +50,9 @@ public struct MCPActMachine: Equatable {
         case draining
         case pressing
         case typing
+        /// `link.navigate` is out: the phone is starting the link on the
+        /// window's display (MCP-114).
+        case navigating
         case sent
         case settling(Int)
         case observing(Int)
@@ -121,6 +125,12 @@ public struct MCPActMachine: Equatable {
         case pressFailed(String)
         case typeOK(entry: String, via: String)
         case typeFailed(String)
+        /// The phone started the link on the window's display (MCP-114).
+        case navigateOK
+        /// The phone refused the link (`bad_url`, `no_window`,
+        /// `launch_failed`, `failed`) or never answered (`timeout`,
+        /// `phone_offline`).
+        case navigateFailed(String)
         /// The phone's `window.opened` for the call's window (MCP-41).
         case windowOpened
         /// The window's first frame was shown (MCP-41).
@@ -149,6 +159,7 @@ public struct MCPActMachine: Equatable {
         case sendInput
         case sendPress
         case sendType
+        case sendNavigate
         case sendSettle(req: Int, quietMs: Int, timeoutMs: Int)
         case sendTree(req: Int)
         /// Feed `closeWaitOver` after `ms` (MCP-83).
@@ -204,9 +215,11 @@ public struct MCPActMachine: Equatable {
         if state == .done { return [] }
         if state == .draining {
             // The phone is done with the call's input: its input went out, or
-            // its `ui.press`/`ui.type` was answered or ran out its own bound.
+            // its `ui.press`/`ui.type`/`link.navigate` was answered or ran out
+            // its own bound.
             switch event {
-            case .inputSent, .pressOK, .pressFailed, .typeOK, .typeFailed: state = .done
+            case .inputSent, .pressOK, .pressFailed, .typeOK, .typeFailed, .navigateOK, .navigateFailed:
+                state = .done
             default: break
             }
             return []
@@ -216,12 +229,12 @@ public struct MCPActMachine: Equatable {
             if !alsoActed.contains(source) { alsoActed.append(source) }
             return []
         case .clientGone:
-            return finish(nil, draining: state == .pressing || state == .typing)
+            return finish(nil, draining: state == .pressing || state == .typing || state == .navigating)
         case .deadline(let waitedMs):
             return onDeadline(waitedMs)
         case .linkLost:
             switch state {
-            case .queued, .opening, .pressing, .typing:
+            case .queued, .opening, .pressing, .typing, .navigating:
                 return finish(.fail("phone_offline"))
             case .sending, .sent, .settling, .observing:
                 return finish(answer(settle: Settle(state: "interrupted"), state: "offline"))
@@ -232,7 +245,7 @@ public struct MCPActMachine: Equatable {
             }
         case .windowClosed(let reason, let by):
             switch state {
-            case .queued, .opening, .pressing, .typing:
+            case .queued, .opening, .pressing, .typing, .navigating:
                 return finish(.fail("no_window"))
             case .sending, .sent, .settling, .observing, .closing:
                 return finish(answer(settle: Settle(state: "window_closed"), state: "closed",
@@ -258,6 +271,9 @@ public struct MCPActMachine: Equatable {
                 case .input:
                     state = .sending
                     return [.sendInput]
+                case .navigate:
+                    state = .navigating
+                    return [.sendNavigate]
                 }
             case .notReady: return finish(.fail("not_ready"))
             case .gone: return finish(.fail("no_window"))
@@ -294,6 +310,17 @@ public struct MCPActMachine: Equatable {
                 return finish(.fail(why))
             default:
                 return finish(.fail("failed"))
+            }
+
+        case (.navigating, .navigateOK):
+            state = .sent
+            return []
+        case (.navigating, .navigateFailed(let why)):
+            // MCP-114: the phone's `launch_failed` (no app opens the link) and
+            // its `failed` are `failed`; nothing else is a closed MCP code.
+            switch why {
+            case "bad_url", "no_window", "timeout", "phone_offline": return finish(.fail(why))
+            default: return finish(.fail("failed"))
             }
 
         case (.sending, .inputSent):
@@ -362,8 +389,9 @@ public struct MCPActMachine: Equatable {
         switch state {
         case .queued:
             return finish(.fail("timeout"))
-        case .pressing, .typing:
-            // The phone may still be pressing or typing: the turn drains (MCP-84).
+        case .pressing, .typing, .navigating:
+            // The phone may still be pressing, typing or starting the link:
+            // the turn drains (MCP-84).
             return finish(.fail("timeout"), draining: true)
         case .opening:
             return finish(answer(settle: Settle(state: "not_ready"), state: "opening"))
@@ -411,7 +439,7 @@ public struct MCPActMachine: Equatable {
 
     /// End the call. While the input is still going out the call drains:
     /// answered, but holding the window's turn until `inputSent` (MCP-84).
-    /// `draining`: a `ui.press` or `ui.type` is still out, so the turn is
+    /// `draining`: a `ui.press`, `ui.type` or `link.navigate` is still out, so the turn is
     /// held until the phone answers it or it runs out its own bound.
     private mutating func finish(_ action: Action?, draining: Bool = false) -> [Action] {
         state = state == .sending || draining ? .draining : .done
