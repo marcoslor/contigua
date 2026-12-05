@@ -278,11 +278,23 @@ class Session(
 
     private val streams = LinkedHashMap<Int, StreamState>()
 
-    /** One `ui.*` request at a time per session (WIN-79 item 4, PROTOCOL "UI tree" item 6). */
+    /**
+     * One instantaneous `ui.*` request (`ui.tree`, `ui.press`, `ui.type`) at a
+     * time per session (WIN-79 item 4, PROTOCOL "UI tree" item 6). A
+     * `ui.settle` never takes it: its wait is idle (MCP-115).
+     */
     private val uiBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** One `page.front` read at a time per session, apart from `ui.*`'s (SHARE-23). */
     private val pageBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * The displays a `ui.settle` of this session watches now: one watch per
+     * display, so a second on the same display answers `busy` while one on
+     * another display runs beside it (PROTOCOL "UI tree" item 6, MCP-115).
+     * Guarded by itself.
+     */
+    private val settling = HashSet<Int>()
 
     /** Each stream's negotiated codec, for the drop line's NAL scan. */
     private val streamCodecs = java.util.concurrent.ConcurrentHashMap<Int, VideoCodec>()
@@ -2309,7 +2321,9 @@ class Session(
      * `ui.settle` (docs/PROTOCOL.md "UI tree" §7, MCP-81/MCP-107): watch the
      * display the named stream's window lives on until its content stops
      * changing for `quietMs` with nothing loading, or `timeoutMs` passes. One
-     * `ui.*` request at a time (item 6); the watch runs off the reader thread.
+     * settle per display at a time (item 6, MCP-115), beside settles on other
+     * displays and the instantaneous requests; the watch runs off the reader
+     * thread.
      */
     private fun onUiSettle(obj: Map<String, Any?>) {
         // MCP-81: `waitedMs` and the deadline count from here, the request's
@@ -2332,8 +2346,8 @@ class Session(
             ))
             return
         }
-        if (!uiBusy.compareAndSet(false, true)) {
-            sendUiSettle(stream, seq, UiTree.failure(UiCodes.BUSY, "The last accessibility request is still running."))
+        if (!synchronized(settling) { settling.add(displayId) }) {
+            sendUiSettle(stream, seq, UiTree.failure(UiCodes.BUSY, "A settle on this display is still running."))
             return
         }
         // Item 7: quietMs 100–2000, timeoutMs 200–10000; a value outside is clamped.
@@ -2348,7 +2362,7 @@ class Session(
             } catch (t: Throwable) {
                 SettleAnswer.Failure(UiCodes.FAILED, "The display could not be watched.")
             } finally {
-                uiBusy.set(false)
+                synchronized(settling) { settling.remove(displayId) }
             }
             when (answer) {
                 is SettleAnswer.Settled -> {

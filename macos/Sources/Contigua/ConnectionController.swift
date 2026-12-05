@@ -238,8 +238,12 @@ final class ConnectionController {
     @ObservationIgnored private var uiPressBroker = UIPressBroker()
     /// `ui.type` (MCP-109): each type waits for the reply carrying its seq.
     @ObservationIgnored private var uiTypeBroker = UITypeBroker()
-    /// MCP-9: every `ui.*` request to the phone, one at a time, in arrival order.
+    /// MCP-9: every instantaneous `ui.*` request to the phone (`ui.tree`,
+    /// `ui.press`, `ui.type`), one at a time, in arrival order.
     @ObservationIgnored private var phoneReads = PhoneReadQueue()
+    /// MCP-9, MCP-115: `ui.settle`, one at a time per window, beside other
+    /// windows' settles and the reads above.
+    @ObservationIgnored private var phoneSettles = PhoneSettleQueues()
     /// MCP-84: input calls on one window, one at a time across clients.
     @ObservationIgnored private(set) var windowActs = WindowActQueue()
     /// APK installs (docs/design/apk.md); the Deck shows its phase.
@@ -1546,14 +1550,16 @@ final class ConnectionController {
         }
     }
 
-    /// `ui.settle` for a window's display (MCP-81), in the phone's read queue
-    /// (MCP-9). The caller is answered by `until`; the request itself waits
-    /// `timeoutMs` plus the phone's 2.5 s and 3 s, holding the queue; a closed
-    /// session fails at once.
+    /// `ui.settle` for a window's display (MCP-81), in the window's own
+    /// settle queue (MCP-9, MCP-115): it never holds the phone's read queue,
+    /// so other windows read, act and settle while it waits. The caller is
+    /// answered by `until`; the request itself waits `timeoutMs` plus the
+    /// phone's 2.5 s and 3 s, holding the window's queue; a closed session
+    /// fails at once.
     func uiSettle(stream: UInt32, quietMs: Int, timeoutMs: Int,
                   until: ContinuousClock.Instant) async throws -> UISettleReply {
         guard link.isOnline, let session else { throw UITreeError.notConnected }
-        return try await phoneReads.run(until: until) { [uiSettleBroker] in
+        return try await phoneSettles.run(stream: stream, until: until) { [uiSettleBroker] in
             try await uiSettleBroker.settle(stream: stream, quietMs: quietMs, timeoutMs: timeoutMs) { seq in
                 session.requestUISettle(stream: stream, seq: seq, quietMs: quietMs, timeoutMs: timeoutMs)
             }
@@ -1633,6 +1639,7 @@ final class ConnectionController {
     /// A closed session, or a phone switch, has no tree to answer with.
     private func failUITrees(_ error: UITreeError) {
         phoneReads.fail(error)
+        phoneSettles.fail(error)
         uiSettleBroker.fail(error)
         uiPressBroker.fail(error)
         uiTypeBroker.fail(error)

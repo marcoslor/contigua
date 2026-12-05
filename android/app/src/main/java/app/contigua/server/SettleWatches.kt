@@ -52,7 +52,8 @@ internal class WindowDisplays {
 
 /**
  * The running `ui.settle` watches (docs/PROTOCOL.md "UI tree" item 7,
- * MCP-81/MCP-107), confined to one looper: the `contigua-ui-tree` thread in
+ * MCP-81/MCP-107/MCP-115), one per display per session, sharing the one
+ * connection's event listener, confined to one looper: the `contigua-ui-tree` thread in
  * the server. Every watch's state, its window map and the listening set are
  * touched there only. [deliver] may be called from any thread (the listener's
  * thread is the platform's choice): it copies the two fields it needs and
@@ -83,7 +84,10 @@ internal class SettleWatches(
      */
     private val ended: MutableSet<Any> = Collections.newSetFromMap(WeakHashMap())
 
-    /** The watches whose machine asked to listen; looper only. */
+    /**
+     * The watches whose machine asked to listen; looper only. The mask is on
+     * while any watch on any display listens, off once the last stops (MCP-107).
+     */
     private val listening = HashSet<Watch>()
 
     @Volatile private var threadLogged = false
@@ -174,6 +178,15 @@ internal class SettleWatches(
             if (answer != null) return
             // Its session ended before the watch started: no listening, no answer.
             if (owner in ended) return finish(SettleAnswer.Cancelled)
+            // One watch per display per session (MCP-115): the running one's
+            // machine answers this start `busy` and keeps watching. Watches
+            // on other displays run beside it.
+            val running = watches.firstOrNull { it.owner === owner && it.displayId == displayId }
+            if (running != null) {
+                val step = SettleWatch.reduce(running.state, SettleWatch.Event.Start(quietMs, timeoutMs, arrivedAt))
+                val busy = step.actions.filterIsInstance<SettleWatch.Action.Reply>().firstOrNull()
+                if (busy != null) return finish(answerFor(busy))
+            }
             // A display with no window yet, or not listed yet, is still opening
             // (MCP-107): the watch starts loading, and the first window counts.
             val windowed = readWindows()

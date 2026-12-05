@@ -1,8 +1,8 @@
 // tap, swipe, type_text and press_key (docs/design/mcp.md "The act
 // envelope", MCP-80…94). Each call is one `MCPActMachine` run by
 // `MCPActRunner`: its turn on the window (WindowActQueue), the input, the
-// phone's settle and the tree read after it (PhoneReadQueue), and one answer
-// with no `ok`.
+// phone's settle (the window's settle queue, PhoneSettleQueues) and the tree
+// read after it (PhoneReadQueue), and one answer with no `ok`.
 
 import ContiguaCore
 import Foundation

@@ -145,6 +145,33 @@ note "ui-settle clamps quietMs to timeoutMs (quietMs 2000, timeoutMs 300)"
 grep -q "ui.settle stream=1 quiet_ms=300 timeout_ms=300" "$WORK/fh.err" \
     || die "fakephone did not clamp quietMs to timeoutMs"
 
+note "ui-settle on two displays at once (MCP-115)"
+"${DECK[@]}" ui-settle --concurrent > "$WORK/settle2.txt" 2>"$WORK/settle2.err" \
+    || die "ui-settle --concurrent failed: $(cat "$WORK/settle2.err")"
+cat "$WORK/settle2.txt"
+"$PY" - "$WORK/settle2.txt" <<'PY' || die "ui-settle --concurrent assertions failed"
+import re
+import sys
+
+lines = [l for l in open(sys.argv[1]).read().splitlines() if l.strip()]
+replies = {}
+order = []
+for line in lines:
+    m = re.match(r"(ui\.\w+) stream=(\d+) seq=(\d+) ok=(\w+) settled=(\w+) code=(\w+) elapsed_ms=(\d+)", line)
+    assert m, "unexpected line: %r" % line
+    replies[int(m.group(3))] = m.groups()
+    order.append(int(m.group(3)))
+# [MCP-115] a second settle on the same display is busy ...
+assert replies[2][3] == "False" and replies[2][5] == "busy", replies[2]
+# ... a settle on another display runs beside the first ...
+assert replies[1][3] == "True" and replies[1][4] == "True", replies[1]
+assert replies[3][3] == "True" and replies[3][4] == "True", replies[3]
+# ... and a ui.tree of that display answers while both settle.
+assert replies[4][0] == "ui.tree" and replies[4][3] == "True", replies[4]
+assert order.index(4) < order.index(1) and order.index(4) < order.index(3), order
+print("  two displays settled at once; the same display answered busy; the read did not wait")
+PY
+
 # --- ui.tree keys, heading, covered (MCP-71/72/73): its own fake phones -----
 note "ui-tree keys (test_tree_keys.sh)"
 bash "$HERE/test_tree_keys.sh" > "$WORK/treekeys.txt" 2>&1 \

@@ -315,4 +315,35 @@ class SettleWatchTest {
         val step = SettleWatch.reduce(checked, Event.Loading(false, 1, 420, listed = false))
         assertEquals(listOf(Action.StopListening, Action.Reply.NoDisplay), step.actions)
     }
+
+    /**
+     * One machine per display (MCP-115): display A's and display B's watches
+     * run side by side, each counting only its own display's changes; a start
+     * on A while A watches is busy and leaves B untouched.
+     */
+    @Test
+    fun testTwoDisplaysWatchSideBySide() { // [MCP-115]
+        var a = SettleWatch.reduce(State.Idle, Event.Start(300, 2_000, 0)).state
+        var b = SettleWatch.reduce(State.Idle, Event.Start(300, 2_000, 50)).state
+        // A change on A: A counts it; B, fed the same event classified off its display, does not.
+        a = SettleWatch.reduce(a, content(100)).state
+        b = SettleWatch.reduce(b, Event.A11y(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, false, 100)).state
+        assertEquals(1, (a as State.Watching).events)
+        assertEquals(0, (b as State.Watching).events)
+        // A second start on A is busy and changes neither watch.
+        val again = SettleWatch.reduce(a, Event.Start(300, 2_000, 120))
+        assertEquals(a, again.state)
+        assertEquals(listOf(Action.Reply.Busy), again.actions)
+        // B goes quiet first and checks; A, changed later, still waits.
+        val bChecks = SettleWatch.reduce(b, Event.Tick(350))
+        assertTrue(bChecks.state is State.Checking)
+        val aWaits = SettleWatch.reduce(a, Event.Tick(350))
+        assertEquals(listOf(Action.ScheduleTick(400)), aWaits.actions)
+        val bDone = SettleWatch.reduce(bChecks.state, Event.Loading(false, 1, 360))
+        assertEquals(listOf(Action.StopListening, Action.Reply.Settled(310, 0)), bDone.actions)
+        // A settles on its own clock.
+        val aChecks = SettleWatch.reduce(aWaits.state, Event.Tick(400)).state
+        val aDone = SettleWatch.reduce(aChecks, Event.Loading(false, 1, 410))
+        assertEquals(listOf(Action.StopListening, Action.Reply.Settled(410, 1)), aDone.actions)
+    }
 }

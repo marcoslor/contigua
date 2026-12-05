@@ -5,8 +5,9 @@ import Foundation
 
 extension MCPToolHost {
     /// Wait on a window by the pure runner (MCPWait.swift). Every tree read
-    /// and settle goes through the phone's read queue (MCP-9) with the call's
-    /// bound (MCP-8) as its deadline.
+    /// goes through the phone's read queue and every settle through the
+    /// window's settle queue (MCP-9, MCP-115), with the call's bound (MCP-8)
+    /// as its deadline.
     func wait(window id: Int, mode: MCPWaitMode, timeoutMs: Int,
               observe: MCPObserve) async throws -> [String: Any] {
         _ = try requireWindow(id)

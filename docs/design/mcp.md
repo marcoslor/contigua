@@ -429,7 +429,8 @@ or `any`; `treeError` when that read failed. The tree is read at most every
 A read that fails ends the wait with that read's error (one of the closed
 codes: the phone's own `busy` maps to `failed`, MCP-70, and never reaches a
 client, MCP-9). A settle longer than the wire's 10 s is a chain of settles,
-each its own turn in the queue. With none of `ms`, `text`, `id`, `any` or
+each its own turn in the window's settle queue. With none of `ms`, `text`, `id`,
+`any` or
 `settle` the call is `-32602` "wait needs ms, text, id, any or settle".
 
 ### `list_windows` (MCP-50…52)
@@ -588,8 +589,11 @@ The Mac's side is one pure machine per call, `MCPActMachine` (spec "One act
 call"): queue on the window → press or send → settle → read → answer, with the
 window closing, the link dropping, the deadline and the client leaving as
 events from every state. Input calls on one window run one at a time across
-clients (MCP-84), and `ui.*` requests to the phone one at a time per phone
-(MCP-9), so two agents never see the phone's `busy`.
+clients (MCP-84). `ui.tree`, `ui.press` and `ui.type` go to the phone one at
+a time per phone, and `ui.settle` one at a time per window (MCP-9): a settle
+only waits, so it never holds the phone's queue, and windows settle side by
+side while another reads or acts (MCP-115). Two agents never see the phone's
+`busy`.
 
 `observe: "tree"` folds the read every round-1 run made after every action into
 the same call. With stable refs (below) the tree it returns is the one the next

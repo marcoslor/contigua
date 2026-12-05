@@ -88,6 +88,58 @@ final class FakeActEnvironment: MCPActEnvironment {
     }
 }
 
+/// A window whose settle and tree read go through the real phone queues:
+/// the window's settle queue and the phone-wide read queue (MCP-9, MCP-115).
+@MainActor
+final class QueuedActEnvironment: MCPActEnvironment {
+    let stream: UInt32
+    let reads: PhoneReadQueue
+    let settles: PhoneSettleQueues
+    var holdSettle = false
+    var settleGate: CheckedContinuation<Void, Never>?
+    var log: [String] = []
+
+    init(stream: UInt32, reads: PhoneReadQueue, settles: PhoneSettleQueues) {
+        self.stream = stream
+        self.reads = reads
+        self.settles = settles
+    }
+
+    func windowCondition() -> MCPActMachine.Condition { .live }
+    func refusal() -> String? { nil }
+    func sendInput() async { log.append("input") }
+    func sendPress() async -> MCPActMachine.Event { .pressOK }
+    func sendType() async -> MCPActMachine.Event { .typeOK(entry: "inserted", via: "keys") }
+
+    func settle(quietMs: Int, timeoutMs: Int, until: ContinuousClock.Instant) async -> MCPSettleResult {
+        do {
+            return try await settles.run(stream: stream, until: until) { [self] in
+                log.append("settle")
+                if holdSettle { await withCheckedContinuation { settleGate = $0 } }
+                return MCPSettleResult.reply(settled: true, waitedMs: 300, reason: nil)
+            }
+        } catch {
+            return .failed((error as? UITreeError) == .timedOut ? "timeout" : "not_connected")
+        }
+    }
+
+    func readTree(until: ContinuousClock.Instant) async -> MCPTreeResult {
+        do {
+            return try await reads.run(until: until) { [self] in
+                log.append("tree")
+                return MCPTreeResult.ok("{}")
+            }
+        } catch {
+            return .failed("timeout")
+        }
+    }
+
+    func release() {
+        settleGate?.resume()
+        settleGate = nil
+    }
+}
+
 /// Records every environment's steps in one order.
 @MainActor
 final class SharedLog {
@@ -143,6 +195,33 @@ final class WindowActQueueTests: XCTestCase {
             settle: MCPActMachine.Settle(state: "settled", waitedMs: 300))))
         a.release()
         _ = await first.value
+    }
+
+    /// [MCP-115] Window A's settle waits on the phone; window B's call,
+    /// through the same phone's real queues, acts, settles and reads its tree
+    /// in the meantime, and A's call then finishes with its own answer.
+    func testWindowBSettlesAndReadsWhileWindowASettles_MCP115() async {
+        let queue = WindowActQueue()
+        let reads = PhoneReadQueue()
+        let settles = PhoneSettleQueues()
+        let a = QueuedActEnvironment(stream: 3, reads: reads, settles: settles)
+        let b = QueuedActEnvironment(stream: 4, reads: reads, settles: settles)
+        a.holdSettle = true
+        let first = Task {
+            await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .tree),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: a)
+        }
+        await untilTrue { a.settleGate != nil }
+        let outcome = await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .tree),
+                                             window: 4, queue: queue, deadline: .seconds(5), env: b)
+        guard case .answer(let answer) = outcome else { return XCTFail("B failed: \(outcome)") }
+        XCTAssertEqual(answer.settle, MCPActMachine.Settle(state: "settled", waitedMs: 300))
+        XCTAssertEqual(b.log, ["input", "settle", "tree"])
+        XCTAssertEqual(a.log, ["input", "settle"], "A is still settling")
+        a.release()
+        guard case .answer(let aAnswer) = await first.value else { return XCTFail("A failed") }
+        XCTAssertEqual(aAnswer.settle, MCPActMachine.Settle(state: "settled", waitedMs: 300))
+        XCTAssertEqual(a.log, ["input", "settle", "tree"])
     }
 
     func testThePersonsInputDuringASettleIsReported_MCP84() async {

@@ -1236,6 +1236,84 @@ final class MCPToolHostTests: XCTestCase {
         XCTAssertTrue(landed, "touches: \(fixture.touches)")
         XCTAssertGreaterThanOrEqual(tappedAt - sentAt, .milliseconds(7900))
     }
+
+    private func settleState(_ answer: [String: Any]) -> String? {
+        ((answer["structuredContent"] as? [String: Any])?["settle"] as? [String: Any])?["state"] as? String
+    }
+
+    /// A second live app window beside the fixture's first.
+    @MainActor
+    private func secondWindow(_ fixture: TypeTextFixture) -> Int {
+        let window = fixture.controller.windows.openOrRaise(pkg: "com.android.chrome")
+        window.noteFirstFrame()
+        XCTAssertEqual(window.mcpLifecycle, .live)
+        return Int(window.stream)
+    }
+
+    /// [MCP-115] [MCP-9] Through the real controller: while the phone holds
+    /// window A's `ui.settle`, window B's `ui_tree` and a tap on B (its own
+    /// `ui.settle` included) answer at once, and A's call then answers its
+    /// own settle. No `busy` reaches either client.
+    @MainActor
+    func testWindowBReadsAndSettlesWhileWindowASettles_MCP115() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let a = Int(try await fixture.liveWindow().stream)
+        let b = secondWindow(fixture)
+        XCTAssertNotEqual(a, b)
+        fixture.hold("ui.settle", stream: a)
+        var aDone = false
+        let tappedA = Task {
+            let result = await fixture.call("tap", ["window": a, "x": 0.5, "y": 0.5, "observe": "none"])
+            aDone = true
+            return result
+        }
+        let asked = await fixture.wait { fixture.sent("ui.settle").contains { $0.int("stream") == a } }
+        XCTAssertTrue(asked, "A sent no ui.settle: \(fixture.sentTypes())")
+        let startedB = ContinuousClock.now
+        let (tree, _) = await fixture.call("ui_tree", ["window": b], client: MCPClientID(2), clearSent: false)
+        XCTAssertEqual(tree["isError"] as? Bool, false, "\(tree)")
+        let (tapB, _) = await fixture.call("tap", ["window": b, "x": 0.5, "y": 0.5, "observe": "none"],
+                                           client: MCPClientID(3), clearSent: false)
+        XCTAssertEqual(tapB["isError"] as? Bool, false, "\(tapB)")
+        XCTAssertEqual(settleState(tapB), "settled", "\(tapB)")
+        XCTAssertLessThan(ContinuousClock.now - startedB, .seconds(2), "B waited on A's settle")
+        XCTAssertFalse(aDone, "A's settle answered while the phone held it")
+        XCTAssertTrue(fixture.sent("ui.settle").contains { $0.int("stream") == b })
+        fixture.release("ui.settle")
+        let (tapA, _) = await tappedA.value
+        XCTAssertEqual(tapA["isError"] as? Bool, false, "\(tapA)")
+        XCTAssertEqual(settleState(tapA), "settled", "\(tapA)")
+    }
+
+    /// [MCP-115] The session's end (the phone disconnected, which fails the
+    /// pending requests as a link loss does) ends every window's pending
+    /// settle at once: both calls answer `interrupted`, long before the
+    /// settle's own bound.
+    @MainActor
+    func testALinkLossEndsEveryWindowsSettle_MCP115() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let a = Int(try await fixture.liveWindow().stream)
+        let b = secondWindow(fixture)
+        fixture.hold("ui.settle")
+        let tappedA = Task {
+            await fixture.call("tap", ["window": a, "x": 0.5, "y": 0.5, "observe": "none"])
+        }
+        let tappedB = Task {
+            await fixture.call("tap", ["window": b, "x": 0.5, "y": 0.5, "observe": "none"],
+                               client: MCPClientID(2), clearSent: false)
+        }
+        let both = await fixture.wait { Set(fixture.sent("ui.settle").compactMap { $0.int("stream") }) == [a, b] }
+        XCTAssertTrue(both, "both windows' settles must be out at once: \(fixture.sentTypes())")
+        let droppedAt = ContinuousClock.now
+        fixture.controller.disconnect(deviceId: "phone-1")
+        let (answerA, _) = await tappedA.value
+        let (answerB, _) = await tappedB.value
+        XCTAssertLessThan(ContinuousClock.now - droppedAt, .seconds(2), "a settle outlived the link")
+        XCTAssertEqual(settleState(answerA), "interrupted", "\(answerA)")
+        XCTAssertEqual(settleState(answerB), "interrupted", "\(answerB)")
+    }
 }
 
 /// A real controller online with the fake phone server, which answers
@@ -1326,9 +1404,13 @@ final class TypeTextFixture {
     nonisolated(unsafe) private var holding: Set<String> = []
     nonisolated(unsafe) private var heldMessages: [(JSONMessage, FakeServer.Connection)] = []
 
+    /// Message types held only on one stream (`hold(_:stream:)`).
+    nonisolated(unsafe) private var holdingStream: [String: Int] = [:]
+
     nonisolated private func held(_ message: JSONMessage, on connection: FakeServer.Connection) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard holding.contains(message.t) else { return false }
+        let onStream = holdingStream[message.t].map { $0 == message.int("stream") } ?? false
+        guard holding.contains(message.t) || onStream else { return false }
         heldMessages.append((message, connection))
         return true
     }
@@ -1338,10 +1420,16 @@ final class TypeTextFixture {
         lock.lock(); holding.insert(type); lock.unlock()
     }
 
+    /// Hold the fake phone's answers to `type` on `stream` only, until `release(type)`.
+    func hold(_ type: String, stream: Int) {
+        lock.withLock { holdingStream[type] = stream }
+    }
+
     /// Answer every held `type` request, and stop holding it.
     func release(_ type: String) {
         lock.lock()
         holding.remove(type)
+        holdingStream[type] = nil
         let due = heldMessages.filter { $0.0.t == type }
         heldMessages.removeAll { $0.0.t == type }
         lock.unlock()
