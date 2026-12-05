@@ -145,7 +145,7 @@ that names the next step. Extra fields depend on the code:
 | `bad_url` | LinkPolicy refused the URL (the Mac's check, or the phone's own for `send_link` with `window`) | That link can't be opened: only http, https, geo, tel and mailto links up to 8 KiB are allowed. | — |
 | `bad_file` | the path is missing, unreadable, not a regular file or over the cap | That file can't be sent: it must be an absolute path to a readable regular file of at most <cap>. | — |
 | `no_frame` | no keyframe arrived within 2 s, and the phone did not say the window is still with a frame to show | Window <id> is <state word>: no new picture arrived in 2 s. Use ui_tree, or try again. — or, for an `opening` window: Window <id> is opening: no picture yet. Try again in a few seconds. | `window`, `state` |
-| `not_supported` | this phone, or the focused field, cannot do it (no tree, no foreground read, a field that takes no set text) | <phone> can't <read this window's accessibility tree \| …>. — or, for `type_text`: The focused field on window <id> can't take this text: type only letters, digits and symbols a keyboard has, or pass clear: true to replace what is there. — and when the call already passed `clear: true`, never suggesting it again: The focused field on window <id> can't take non-keyboard characters: type only plain letters, digits and symbols a keyboard has (no accents or emoji). | `window` for a field |
+| `not_supported` | this phone, the focused field or the element cannot do it (no tree, no foreground read, a field that takes no set text, a `swipe` page on what is no list, a `toRef` the app cannot bring on screen) | <phone> can't <read this window's accessibility tree \| …>. — or, for a `swipe` page: <ref> on window <id> is no list that scrolls. Use mode: "page" with the ref of a row marked scroll in ui_tree, or swipe without mode. — or, for `toRef`: <ref> on window <id> can't be brought on screen by toRef. Swipe its list with direction instead. — or, for `type_text`: The focused field on window <id> can't take this text: type only letters, digits and symbols a keyboard has, or pass clear: true to replace what is there. — and when the call already passed `clear: true`, never suggesting it again: The focused field on window <id> can't take non-keyboard characters: type only plain letters, digits and symbols a keyboard has (no accents or emoji). | `window` for a field |
 | `timeout` | the phone did not answer within the call's bound | <phone> did not answer in time. Try again; if it keeps failing, check phone_status. | — |
 | `failed` | anything else, and `close_window` on the person's window without `force` | The phone's or the app's own sentence. — or: Window <id> was opened by the person. Pass force: true to close it anyway. | `window` when one is named |
 
@@ -215,7 +215,7 @@ already open (MCP-114, "A link inside an open window" below); `window` with
 | `ui_tree` | `window`, `wait`? (default `"none"`), `format`? (`"tree"`/`"text"`), `find`?, `root`? | What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A node only partly on screen says clipped: true. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. root keeps only that element's subtree: it and every node under it, in reading order. format: "text" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window. |
 | `wait` | `window`, one of `ms` (1–30000), `text` (+ `gone`?), `id` (+ `gone`?), `any` (1–16 of `{text?}` or `{id?}`, each (+ `gone`?)), or `settle: true`; `timeoutMs`? (≤ 30000, default 10000), `observe`? | Wait on a window: for ms milliseconds, until text or a view id appears on it (with gone: true, until it disappears), until any of several conditions (any) is met, or with settle: true until it stops changing and nothing on it is loading, at most timeoutMs; if timeoutMs ends first, reason says whether it was still loading. Use this instead of sleeping or re-reading the tree as a clock. |
 | `tap` | `window`, `ref` or `x`+`y`, `holdMs`? (1–3000), `wait`?, `observe`? | Tap an element by its ref from ui_tree (preferred), or a point x, y (0..1 of the window); holdMs makes it a long press. A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. A ref whose element is off screen or covered is refused too, and nothing is pressed. The answer names what was pressed (its role and label). By default the call waits for the screen to settle and returns the new tree. |
-| `swipe` | `window`, `direction` (+ `ref`?) or `x1`,`y1`,`x2`,`y2`; `ms`? (1–2000, default 300), `wait`?, `observe`? | Swipe in a window. direction is the way the finger moves (swipe up to see what is further down), through the centre of ref's element or of the window; or give the points x1,y1 to x2,y2. By default the call waits for the screen to settle and returns the new tree. |
+| `swipe` | `window`, `direction` (+ `ref`?) or `x1`,`y1`,`x2`,`y2`; `ms`? (1–2000, default 300); or `direction` + `ref` + `mode: "page"`; or `toRef` alone; `until`? (`{text}` or `{id}`) + `maxSteps`? (1–20, default 10), not with `toRef`; `wait`?, `observe`? | Swipe in a window. direction is the way the finger moves (swipe up to see what is further down), through the centre of ref's element or of the window; or give the points x1,y1 to x2,y2. mode: "page" with direction and a list's ref scrolls that list one page by its accessibility action instead (up or left: forward, further down the list; down or right: backward), with no fling and nothing tapped; did.moved: false means the list was already at its end. toRef: a ref from ui_tree's find, even one off screen, brings that element on screen in one step. until: {text} or {id} repeats the swipe, at most maxSteps times (default 10), until an element on screen matches; the answer's until is met (with match), end (a page that no longer moved) or limit, and steps counts the swipes. By default the call waits for the screen to settle and returns the new tree. |
 | `type_text` | `window`, `text` (1–2000 code points), `ref`?, `clear`?, `submit`?, `wait`?, `observe`? | Type text into the window's focused field at the cursor: what is there stays, and entry in the answer says inserted. clear: true replaces the field's text instead (entry: replaced); submit: true presses Enter after. Pass ref to press that element first, in the same call: a ref whose element is gone, off screen or covered is refused and nothing is typed. The phone's clipboard is never used. Tap the field first if nothing is focused. |
 | `press_key` | `window`, `key`, `wait`?, `observe`? | Press one key in a window. back, home and recents are the phone's navigation; home and recents act only in the Phone Mirror. back on an app's last screen closes the window, and the answer says so. The rest (enter, delete, tab, escape, up, down, left, right) are keys. |
 | `input_probe` | `window`, `x`, `y`, `w`?, `h`? (0.05–1) | Measurement: tap a point and return the milliseconds until the window's picture changed (input-to-photon), or null after 2 s. Not for driving an app. (Listed only when Contigua runs with --mcp-dev-tools.) |
@@ -245,7 +245,8 @@ closed token is listed in the spec row cited.
 - `did` by action:
   - `tap` by ref: `{action: "tap", ref, at, box, node: {role, text?, desc?}, holdMs?}` — `at` and `box` are where the phone pressed, now (MCP-86), and `node` is the node as the phone read it at the press, so a button that relabelled itself is named by its new label (MCP-108).
   - `tap` by point: `{action: "tap", at, holdMs?, hit?: {ref, role, text?, desc?}}` — `hit` is the node under the point in the tree `on.snapshot` names (MCP-87).
-  - `swipe`: `{action: "swipe", from: [x, y], to: [x, y], ms, direction?, ref?}`.
+  - `swipe`: `{action: "swipe", from: [x, y], to: [x, y], ms, direction?, ref?}`; a page `{action: "swipe", mode: "page", direction, ref, moved}` and `toRef` `{action: "swipe", toRef, moved}` (MCP-118), `moved: false` when the app reported that nothing scrolled.
+- `swipe` with `until` adds `steps` (the swipes made), `until` — `met` (with `match: {ref?, text?, id?}`, the first on-screen row that meets it), `end` (a page answered `moved: false`) or `limit` (`maxSteps`, or the call's bound) — and is absent when the window closed or the link dropped (MCP-118). `did`, `settle` and the observed read are the last step's.
   - `type_text`: `{action: "type", ref?, characters: 2, clear: false, submit: false, entry: "inserted", via: "keys"}` — never the text; `ref` is the element the call pressed first (MCP-113). `entry`: `inserted` (at the cursor; what was there stays), `replaced` (`clear`), `unknown` (keys sent with no focused field seen); `via`: `keys` or `set_text` (MCP-109).
   - `press_key`: `{action: "key", key: "back"}`; `ignored: true` for `home`/`recents` in an app window, where they send nothing (MCP-94).
 - `on.snapshot` is the tree the ref (or `hit`) came from, null when none was read; `on.frame` the frame `seq` when the input was sent.
@@ -618,8 +619,8 @@ The Mac's side is one pure machine per call, `MCPActMachine` (spec "One act
 call"): queue on the window → press or send → settle → read → answer, with the
 window closing, the link dropping, the deadline and the client leaving as
 events from every state. Input calls on one window run one at a time across
-clients (MCP-84). `ui.tree`, `ui.press` and `ui.type` go to the phone one at
-a time per phone, and `ui.settle` one at a time per window (MCP-9): a settle
+clients (MCP-84). `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` go to the
+phone one at a time per phone, and `ui.settle` one at a time per window (MCP-9): a settle
 only waits, so it never holds the phone's queue, and windows settle side by
 side while another reads or acts (MCP-115). Two agents never see the phone's
 `busy`.
@@ -808,7 +809,24 @@ sends them; for a ref, the phone injects them at the node's current centre
 (`ui.press`). `holdMs` holds the press (the former `long_press`). `swipe` is
 down, interpolated TOUCH moves at roughly 60 Hz for `ms`, then up; `direction`
 swipes through the centre of the ref's box (else the window's) over 60 % of
-its extent along that axis, the finger moving the named way. All of it goes
+its extent along that axis, the finger moving the named way.
+
+**Paging and `until` (MCP-118).** A gesture flings by however far the app's
+physics carry it, may land on a row and tap it, and never says it hit the end.
+`swipe {direction, ref, mode: "page"}` instead sends `ui.scroll` (PROTOCOL.md
+"UI tree" §11): the phone performs the list's own `ACTION_SCROLL_FORWARD` (up
+or left: the finger moving up brings what is further down) or
+`ACTION_SCROLL_BACKWARD` (down or right) — one page, no fling, nothing tapped —
+and answers `moved`, false when the list was already at that end. `toRef` sends
+`ui.scroll` `show` (`ACTION_SHOW_ON_SCREEN`) for a ref from `find`, even one
+off screen (the Mac does not refuse it `off_screen`; the phone resolves it), so
+the agent reaches a match in one call. `until: {text}` or `{id}` repeats a
+gesture or a page inside the call's one turn on the window: each step is the
+input, the settle and a tree read, and the loop stops at the first read with an
+on-screen match (`until: "met"`), at a page that did not move (`"end"`), or at
+`maxSteps` (`"limit"`); a gesture has no end of its own, so it stops only at
+`met` or `limit`. The call's bound is `maxSteps` × (`ms` + 5 s), at most 60 s
+(MCP-8), and a call past it answers what it did with `until: "limit"`. All of it goes
 through the same `Session` methods the pointer and keyboard use
 (`Session.touch`, `Session.key`, `Session.text`); no NSEvents are synthesized
 and the test-only `DebugInput` path is not used. `back`, `home` and `recents`

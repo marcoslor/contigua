@@ -1,5 +1,5 @@
 // One instantaneous `ui.*` request at a time per phone (MCP-9, PROTOCOL.md
-// "UI tree" item 6): `ui.tree`, `ui.press` and `ui.type` wait their turn here
+// "UI tree" item 6): `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` wait their turn here
 // in arrival order across every client, so the phone never answers `busy` to
 // the Mac. It takes over #162's per-session serialisation of `ui.tree` (F6).
 // `ui.settle` is not in it: its wait is idle on the phone, so it is
@@ -344,6 +344,67 @@ public final class UIPressBroker {
     }
 
     private func finish(id: Int, _ result: Result<UIPressReply, Error>) {
+        guard let waiter = waiters.removeValue(forKey: id) else { return }
+        waiter.resume(with: result)
+    }
+
+    public init() {}
+}
+
+/// The phone's `ui.scroll` reply (PROTOCOL.md "UI tree" item 11, MCP-118).
+public struct UIScrollReply: Equatable {
+    public let seq: Int
+    public let stream: UInt32
+    public let ok: Bool
+    /// Whether the app scrolled (or brought the node on screen); false at a list's end.
+    public let moved: Bool
+    public let code: String?
+
+    public init(seq: Int, stream: UInt32, ok: Bool, moved: Bool = false, code: String? = nil) {
+        self.seq = seq
+        self.stream = stream
+        self.ok = ok
+        self.moved = moved
+        self.code = code
+    }
+
+    public init?(message: JSONMessage) {
+        guard let ok = message.bool("ok"), let stream = message.int("stream") else { return nil }
+        self.init(seq: message.int("seq") ?? 0, stream: UInt32(max(0, stream)), ok: ok,
+                  moved: message.bool("moved") ?? false, code: message.string("code"))
+    }
+}
+
+/// Pairs each `ui.scroll` with its reply by `seq`; a silent phone fails
+/// `timedOut` after the read deadline, a late reply is ignored.
+@MainActor
+public final class UIScrollBroker {
+    private var seq = 0
+    private var waiters: [Int: CheckedContinuation<UIScrollReply, Error>] = [:]
+
+    public func scroll(send: (Int) -> Void) async throws -> UIScrollReply {
+        seq += 1
+        let id = seq
+        let wait = UITreeBroker.deadline
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<UIScrollReply, Error>) in
+            waiters[id] = cont
+            send(id)
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                self?.finish(id: id, .failure(UITreeError.timedOut))
+            }
+        }
+    }
+
+    public func reply(_ reply: UIScrollReply) { finish(id: reply.seq, .success(reply)) }
+
+    public func fail(_ error: UITreeError) {
+        let waiting = Array(waiters.values)
+        waiters.removeAll()
+        for waiter in waiting { waiter.resume(throwing: error) }
+    }
+
+    private func finish(id: Int, _ result: Result<UIScrollReply, Error>) {
         guard let waiter = waiters.removeValue(forKey: id) else { return }
         waiter.resume(with: result)
     }

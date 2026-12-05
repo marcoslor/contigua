@@ -44,11 +44,12 @@ extension MCPToolHost {
     }
 
     /// Down, ~60 Hz interpolated moves for `ms`, up. The endpoints are exact;
-    /// intermediate steps never overshoot either end.
+    /// intermediate steps never overshoot either end. With `until` the swipe
+    /// repeats, each step settled and read, inside one turn (MCP-118).
     func swipe(window id: Int, x1: Double, y1: Double, x2: Double, y2: Double, ms: Int,
-               wait: MCPWait, observe: MCPObserve,
+               until: MCPSwipeUntil? = nil, wait: MCPWait, observe: MCPObserve,
                named: (MCPSwipeDirection, String?)? = nil) async throws -> [String: Any] {
-        try await act(id, wait: wait, observe: observe, gestureMs: ms,
+        try await act(id, wait: wait, observe: observe, gestureMs: ms, until: until,
                       did: { MCPActDid.swipe(from: [x1, y1], to: [x2, y2], ms: ms,
                                              direction: named?.0, ref: named?.1) },
                       input: { window in
@@ -70,7 +71,7 @@ extension MCPToolHost {
     /// MCP-90: a direction through the centre of the ref's box (the window's
     /// latest tree; refused as a tap by ref would be) or of the window.
     func swipe(window id: Int, direction: MCPSwipeDirection, ref: String?, ms: Int,
-               wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
+               until: MCPSwipeUntil? = nil, wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
         let window = try requireWindow(id)
         var box: [Int]?
         if let ref {
@@ -79,7 +80,27 @@ extension MCPToolHost {
         let size = pixelSize(of: window)
         let line = SwipePath.line(direction: direction, box: box, size: [size.0, size.1])
         return try await swipe(window: id, x1: line.from[0], y1: line.from[1], x2: line.to[0], y2: line.to[1],
-                               ms: ms, wait: wait, observe: observe, named: (direction, ref))
+                               ms: ms, until: until, wait: wait, observe: observe, named: (direction, ref))
+    }
+
+    /// MCP-118: `mode: "page"`: one page of the ref's list by its
+    /// accessibility scroll action (`ui.scroll`), up/left forward and
+    /// down/right backward; the phone resolves the ref, as for a tap by ref.
+    func swipePage(window id: Int, direction: MCPSwipeDirection, ref: String, until: MCPSwipeUntil?,
+                   wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
+        try await act(id, wait: wait, observe: observe, ref: ref, path: .scroll,
+                      scroll: direction.scrollAction, until: until,
+                      did: { MCPActDid(object: ["action": "swipe", "mode": MCPSwipeMode.page.rawValue,
+                                                "direction": direction.rawValue, "ref": ref], snapshot: nil) },
+                      input: { _ in })
+    }
+
+    /// MCP-118: `toRef`: bring the ref's element on screen in one step
+    /// (`ui.scroll` `show`), an off-screen `find` match included.
+    func swipeShow(window id: Int, toRef: String, wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
+        try await act(id, wait: wait, observe: observe, ref: toRef, path: .scroll, scroll: "show",
+                      did: { MCPActDid(object: ["action": "swipe", "toRef": toRef], snapshot: nil) },
+                      input: { _ in })
     }
 
     /// The ref's box in the display's pixels, refused as a tap by ref or a
@@ -148,16 +169,19 @@ extension MCPToolHost {
     /// then), `input` sends it.
     private func act(_ id: Int, wait: MCPWait, observe: MCPObserve, ref: String? = nil,
                      path: MCPActMachine.Path = .input, typing: MCPTyping? = nil, holdMs: Int? = nil,
-                     gestureMs: Int = 0,
+                     scroll: String? = nil, gestureMs: Int = 0, until: MCPSwipeUntil? = nil,
                      did: @escaping @MainActor () -> MCPActDid,
                      input: @escaping @MainActor (StreamWindowController) async -> Void) async throws -> [String: Any] {
         let client = self.client
         let acts = controller.windowActs
-        let env = MCPHostActEnvironment(host: self, id: id, ref: ref, holdMs: holdMs, typing: typing, client: client,
-                                        did: did, input: input)
-        let outcome = await MCPActRunner.run(MCPActMachine(path: path, wait: wait, observe: observe),
+        let env = MCPHostActEnvironment(host: self, id: id, ref: ref, holdMs: holdMs, typing: typing,
+                                        scroll: scroll, client: client, did: did, input: input)
+        // MCP-8: one step's bound, or `until`'s steps × that, at most 60 s (MCP-118).
+        let deadline = until.map { Duration.milliseconds($0.boundMs(gestureMs: gestureMs)) }
+            ?? Self.actDeadline(gestureMs: gestureMs)
+        let outcome = await MCPActRunner.run(MCPActMachine(path: path, wait: wait, observe: observe, until: until),
                                              window: UInt32(id), queue: acts,
-                                             deadline: Self.actDeadline(gestureMs: gestureMs), env: env,
+                                             deadline: deadline, env: env,
                                              ref: ref != nil, client: client)
         switch outcome {
         case .answer(let answer):
@@ -235,6 +259,8 @@ final class MCPHostActEnvironment: MCPActEnvironment {
     private let typing: MCPTyping?
     /// MCP-114: the checked URL `link.navigate` opens in the window.
     private let navigate: String?
+    /// `ui.scroll`'s action (MCP-118): `forward`, `backward` or `show`.
+    private let scroll: String?
     private let did: () -> MCPActDid
     private let input: (StreamWindowController) async -> Void
     /// What the call pressed, fixed when the input went out.
@@ -257,7 +283,7 @@ final class MCPHostActEnvironment: MCPActEnvironment {
     private let client: MCPClientID?
 
     init(host: MCPToolHost, id: Int, ref: String?, holdMs: Int? = nil, typing: MCPTyping? = nil,
-         navigate: String? = nil, client: MCPClientID? = nil,
+         navigate: String? = nil, scroll: String? = nil, client: MCPClientID? = nil,
          did: @escaping () -> MCPActDid, input: @escaping (StreamWindowController) async -> Void) {
         self.host = host
         self.id = id
@@ -265,6 +291,7 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         self.holdMs = holdMs
         self.typing = typing
         self.navigate = navigate
+        self.scroll = scroll
         self.client = client
         self.did = did
         self.input = input
@@ -299,13 +326,45 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         return k
     }
 
+    /// `on.frame` is the frame at the first input: a loop's later steps keep it (MCP-118).
     func sendInput() async {
         guard let window = host.controller.windows.controller(for: UInt32(id)) else { return }
         didNow = did()
         let frame = host.frameObject(for: window)
         frameAtSend = frame
-        frameAtInput = frame["seq"] as? Int
+        if frameAtInput == nil { frameAtInput = frame["seq"] as? Int }
         await input(window)
+    }
+
+    /// MCP-118: `ui.scroll` through the phone's read queue. The phone performs
+    /// one accessibility action or refuses and performs nothing.
+    func sendScroll() async -> MCPActMachine.Event {
+        guard let ref, let k = Self.key(ref), let scroll else { return .scrollFailed("gone") }
+        let stream = UInt32(id)
+        guard let window = host.controller.windows.controller(for: stream) else { return .scrollFailed("no_window") }
+        let frame = host.frameObject(for: window)
+        frameAtSend = frame
+        if frameAtInput == nil { frameAtInput = frame["seq"] as? Int }
+        didNow = did()
+        let snapshot = host.controller.uiTreeLatestSnapshot(stream: stream)
+        let reply: UIScrollReply
+        do {
+            reply = try await host.controller.uiScroll(stream: stream, k: k, action: scroll,
+                                                       until: .now + MCPToolHost.actDeadline())
+        } catch UITreeError.timedOut {
+            return .scrollFailed("timeout")
+        } catch UITreeError.notConnected {
+            return .scrollFailed("phone_offline")
+        } catch {
+            return .scrollFailed("failed")  // the client left, or the queue failed
+        }
+        guard reply.ok else {
+            let code = reply.code ?? "failed"
+            refusalError = MCPToolError.scrollRefusal(code: code, ref: ref, window: id, latestSnapshot: snapshot,
+                                                      action: scroll)
+            return .scrollFailed(code)
+        }
+        return .scrollOK(moved: reply.moved)
     }
 
     func sendPress() async -> MCPActMachine.Event {
@@ -537,6 +596,7 @@ enum MCPActEnvelope {
         var didObject = did.object
         if let entry = result.entry { didObject["entry"] = entry }
         if let via = result.via { didObject["via"] = via }
+        if let moved = result.moved { didObject["moved"] = moved }
         var answer: [String: Any] = [
             "window": window,
             "did": didObject,
@@ -551,6 +611,10 @@ enum MCPActEnvelope {
         }
         MCPObserved.add(result.tree, observe: observe, to: &answer)
         if let treeError = result.treeError { answer["treeError"] = treeError }
+        // `until`'s loop (MCP-118).
+        if let steps = result.steps { answer["steps"] = steps }
+        if let until = result.until { answer["until"] = until }
+        if let match = result.match { answer["match"] = match.object }
         return answer
     }
 

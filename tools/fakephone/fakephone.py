@@ -1274,6 +1274,16 @@ class EventLog(object):
         never a label (WIN-79)."""
         self._emit({"ev": "ui.tree", "stream": stream, "nodes": nodes, "ts": time.time()})
 
+    def ui_scroll(self, stream, k, action, moved=None, code=None):
+        """`ui.scroll` answered (MCP-118): the key, the action word and
+        `moved`, or the code it refused with; never a label."""
+        event = {"ev": "scroll", "stream": stream, "k": k, "action": action, "ts": time.time()}
+        if code is None:
+            event["moved"] = moved
+        else:
+            event["code"] = code
+        self._emit(event)
+
     def ui_type(self, stream, characters, via=None, entry=None, code=None):
         """`ui.type` answered (MCP-109): its character count and how it typed,
         or the code it refused with; never the text (MCP-110)."""
@@ -2867,6 +2877,8 @@ class Session(object):
         self._tree_reads = 0
         # The latest ui.tree reply's rows by `k`, for ui.press (item 8).
         self._tree_latest = {}
+        # How many of the fake list's rows are scrolled above its top (MCP-118).
+        self._list_top = 0
         self.sender = None
         self.client_id = None
         self.client_name = None
@@ -3583,6 +3595,7 @@ class Session(object):
             "ui.tree": self._on_ui_tree,
             "ui.settle": self._on_ui_settle,
             "ui.press": self._on_ui_press,
+            "ui.scroll": self._on_ui_scroll,
             "ui.type": self._on_ui_type,
             "nav": self._on_nav,
             "text": self._on_noop,
@@ -5575,13 +5588,16 @@ class Session(object):
         box_list = [0, int(h * 0.25), w, int(h * 0.55)]
 
         def list_row(n):
-            # Rows 1…3 are on the list's 30% of the display; 4…8 are below it.
-            if n <= 3:
-                box = [0, int(h * (0.15 + 0.1 * n)), w, int(h * (0.25 + 0.1 * n))]
+            # Three rows fit the list's 30% of the display: rows 1…3 at first,
+            # 4…8 below it; a ui.scroll moves the window over them (MCP-118).
+            pos = n - self._list_top
+            if 1 <= pos <= 3:
+                box = [0, int(h * (0.15 + 0.1 * pos)), w, int(h * (0.25 + 0.1 * pos))]
                 return {"k": 11 + n, "pk": 11, "l": 0, "role": "TextView", "text": "Row %d" % n,
-                        "box": box, "at": at(box), "click": True}
+                        "id": "row%d" % n, "box": box, "at": at(box), "click": True}
             return {"k": 11 + n, "pk": 11, "l": 0, "role": "TextView", "text": "Row %d" % n,
-                    "click": True, "off": True, "where": "below"}
+                    "id": "row%d" % n, "click": True, "off": True,
+                    "where": "above" if pos < 1 else "below"}
 
         # `k` is each node's key (PROTOCOL.md "UI tree" item 9, MCP-71): the same
         # node keeps it in every read. `pk` names the parent's key; `p` (its
@@ -5777,6 +5793,69 @@ class Session(object):
         if node.get("desc") is not None:
             body["desc"] = node["desc"]
         answer(body)
+
+    # -- ui.scroll (docs/PROTOCOL.md "UI tree" item 11): an accessibility scroll.
+    LIST_ROWS = 8
+    LIST_PAGE = 3
+
+    def _on_ui_scroll(self, msg):
+        """Scroll the fake list (k 11) one page of three rows `forward` or
+        `backward`, `moved: false` at its end; `show` brings a list row (k 12…19)
+        on screen, `moved: false` for a row or node already there. A key the
+        latest tree lacks is `gone`; forward/backward on a node that is no list,
+        or an unknown action, is `not_supported`. Injects no touch."""
+        seq = msg.get("seq")
+        stream = msg.get("stream")
+        k = msg.get("k")
+        action = msg.get("action")
+        word = action if action in ("forward", "backward", "show") else "other"
+
+        def answer(body):
+            reply = {"t": "ui.scroll", "stream": 0 if stream is None else stream}
+            if seq is not None:
+                reply["seq"] = seq
+            reply.update(body)
+            print("fakephone: ui.scroll stream=%s action=%s %s" % (
+                reply["stream"], word,
+                "moved=%s" % body["moved"] if body.get("ok") else "failed=%s" % body.get("code")),
+                file=sys.stderr)
+            self.phone.events.ui_scroll(reply["stream"], k, word, moved=body.get("moved"),
+                                        code=body.get("code"))
+            self._send(reply)
+
+        def refuse(code, message):
+            answer({"ok": False, "code": code, "message": message})
+
+        if stream is None or self.windows.get(stream) is None:
+            refuse("no_window", "There is no window %r." % (stream,))
+            return
+        node = self._tree_latest.get(k)
+        if node is None:
+            refuse("gone", "That element is no longer on the screen.")
+            return
+        last_top = self.LIST_ROWS - self.LIST_PAGE
+        top = self._list_top
+        if action in ("forward", "backward"):
+            if not node.get("scroll"):
+                refuse("not_supported", "That element does not scroll.")
+                return
+            if action == "forward":
+                top = min(last_top, top + self.LIST_PAGE)
+            else:
+                top = max(0, top - self.LIST_PAGE)
+        elif action == "show":
+            row = k - 11 if isinstance(k, int) and 12 <= k <= 11 + self.LIST_ROWS else None
+            if row is not None:
+                if row - top < 1:
+                    top = row - 1
+                elif row - top > self.LIST_PAGE:
+                    top = row - self.LIST_PAGE
+        else:
+            refuse("not_supported", "ui.scroll takes forward, backward or show.")
+            return
+        moved = top != self._list_top
+        self._list_top = top
+        answer({"ok": True, "moved": moved})
 
     # -- ui.type (docs/PROTOCOL.md "UI tree" item 10): type into the focused field.
     UI_TYPE_SENTENCES = {

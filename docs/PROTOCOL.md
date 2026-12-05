@@ -761,6 +761,7 @@ Mac → phone (after `welcome`):
 | `ui.settle` | `stream`, `seq`, `quietMs`, `timeoutMs` | **wire addition:** answer when the display's content stops changing for `quietMs` with nothing loading, or at `timeoutMs`; see "UI tree" §7 |
 | `ui.press` | `stream`, `seq`, `k`, `holdMs`?, `expect`? | **wire addition:** press the node whose key `k` the latest read named, at its bounds now; see "UI tree" §8 |
 | `ui.type` | `stream`, `seq`, `text`, `clear`?, `submit`? | **wire addition:** type into the focused field of that display as keys or by setting its text, never through the clipboard; see "UI tree" §10 |
+| `ui.scroll` | `stream`, `seq`, `k`, `action` | **wire addition:** scroll the node keyed `k` one page `forward` or `backward`, or bring it on screen (`show`), by its accessibility action; see "UI tree" §11 |
 
 Phone → Mac:
 
@@ -809,6 +810,7 @@ Phone → Mac:
 | `ui.press` | `stream`, `seq`, `ok`; success: `box`, `at`, `role`, `text`?, `desc`?; failure: `code`, `message`, `coveredBy`?, `now`? — **wire addition**, see "UI tree" §8 |
 | `ui.type` | `stream`, `seq`, `ok`; success: `entry`, `via`, `characters`; failure: `code`, `message` — **wire addition**, see "UI tree" §10 |
 | `link.navigate` | `stream`, `seq`, `ok`; failure: `code` (`bad_url`, `no_window`, `launch_failed`, `failed`), `message` — **wire addition**, see "Links" |
+| `ui.scroll` | `stream`, `seq`, `ok`; success: `moved`; failure: `code`, `message` — **wire addition**, see "UI tree" §11 |
 
 Unknown `t` values and unknown binary frame types are ignored (log once). Unknown
 fields are ignored. `activity` is a component string `pkg/fully.qualified.Class`.
@@ -1683,8 +1685,8 @@ window and names each row from the phone's key. The reply carries `size: [w, h]`
 the pixel space of `box`, and `at` in TOUCH's 0..1 input space; `windows`/`w`
 become `layers`/`l`; a node off the display, not visible to the user or under 8×8
 visible pixels is left out and counted, its `box` clipped to the display. The
-items below give the read, the settle, the press and the type exchange, their
-reply fields and their failure codes. The protocol version stays 4: an older
+items below give the read, the settle, the press, the type and the scroll
+exchange, their reply fields and their failure codes. The protocol version stays 4: an older
 phone ignores an unknown `t` or request field, and the Mac's deadline answers
 for it.
 
@@ -1763,11 +1765,11 @@ for it.
    into a log line. The phone logs the stream, display, layer and node counts and the
    duration; the Mac logs the tool name, its duration, its outcome code and the window id.
 6. **One instantaneous `ui.*` request at a time; one `ui.settle` per display.** `ui.tree`,
-   `ui.press` and `ui.type` share item 4's rule: one per session. The phone answers a second
-   one while the first runs with `ok: false`, `busy`. A `ui.settle` is not one of them: its
-   wait is idle, so it never makes a `ui.tree`, `ui.press` or `ui.type` busy, and settles on
-   different displays run at the same time, each answering its own `seq`. Only a second
-   `ui.settle` on a display one of the session's settles already watches answers `busy`.
+   `ui.press`, `ui.type` and `ui.scroll` share item 4's rule: one per session. The phone answers
+   a second one while the first runs with `ok: false`, `busy`. A `ui.settle` is not one of them:
+   its wait is idle, so it never makes a `ui.tree`, `ui.press`, `ui.type` or `ui.scroll` busy,
+   and settles on different displays run at the same time, each answering its own `seq`. Only a
+   second `ui.settle` on a display one of the session's settles already watches answers `busy`.
    The Mac queues its own requests so it never sends one the phone would refuse: the
    instantaneous ones one at a time per phone, `ui.settle` one at a time per window
    (docs/specs/mcp.md MCP-9, MCP-115). The Mac waits at most its read deadline past the
@@ -1859,7 +1861,7 @@ for it.
      4096 identities are remembered per display; past it the oldest that are not in the latest
      read are forgotten (a forgotten node that returns gets a new key). `k` is unique within a
      reply. The Mac names the row's ref `e<k>`; the key crosses back to the phone only in
-     `ui.press` (item 8).
+     `ui.press` (item 8) and `ui.scroll` (item 11).
    - **`heading`.** `true` when `AccessibilityNodeInfo.isHeading`.
    - **`covered`.** The `k` of the topmost row whose visible `box` contains this row's
      `at` point and that is drawn after it — a later `getDrawingOrder` where their branches
@@ -1932,6 +1934,32 @@ for it.
     code points), because text sent as keys can take longer than the read deadline; the
     display's window closing or the link dropping ends the wait sooner, and an answer after it
     is ignored.
+11. **`ui.scroll`.** Mac → `{"t":"ui.scroll","stream":N,"seq":S,"k":K,"action":A}`, `k` a
+    row's key (item 9) and `A` one of `"forward"`, `"backward"` or `"show"` (docs/specs/mcp.md
+    MCP-118). The phone finds `k` in its latest read of the stream's display, as `ui.press`
+    does (a row left out as `off` still has its node there), calls `refresh()` on that node,
+    and runs one accessibility action on it — no touch is injected, so nothing flings and
+    nothing is tapped. The rule, first match answers:
+    - `k` not in the latest read, or `refresh()` failed: `gone`;
+    - `A` none of the three: `not_supported`;
+    - `forward` or `backward` on a node whose action list holds `ACTION_SCROLL_FORWARD` or
+      `ACTION_SCROLL_BACKWARD` (the one asked): `performAction` of it, and `moved` is what it
+      returned;
+    - `forward` or `backward` on a node that `isScrollable` but does not list that action now
+      (a list at its end lists no `ACTION_SCROLL_FORWARD`): nothing is performed, `moved:
+      false`;
+    - `forward` or `backward` on a node that does neither: `not_supported`;
+    - `show` on a node whose action list holds `ACTION_SHOW_ON_SCREEN`: `performAction` of it,
+      and `moved` is what it returned; on one that does not: `not_supported`.
+
+    It answers `{"t":"ui.scroll","stream":N,"seq":S,"ok":true,"moved":B}` after the action,
+    `moved: false` meaning the app reported that nothing scrolled (the list was already at
+    that end, or the node already on screen), or, performing nothing,
+    `{"t":"ui.scroll","stream":N,"seq":S,"ok":false,"code":C,"message":"…"}` with `gone`,
+    `not_supported`, `no_window` (no such stream, or no `stream`), `busy` (item 6) or `failed`
+    (the platform threw, or this phone cannot scroll by element). A key the phone never issued
+    is `gone`. The phone logs the stream, the action word, `moved` or the code, and the
+    duration, never a node's text. The Mac waits its read deadline (5 s) from the send.
 
 ## Secure screens
 
@@ -2023,7 +2051,8 @@ The `ui.*` exchanges answer in their own reply with `ok: false` and a `code`, ne
 `failed`; `ui.settle` (**wire addition**) `no_window`, `no_display`, `not_available`,
 `busy`, `failed`; `ui.press` (**wire addition**) `gone`, `not_visible`, `off_screen`,
 `covered`, `changed`, `no_window`, `busy`, `failed`; `ui.type` (**wire addition**) `no_field`,
-`not_supported`, `no_window`, `busy`, `failed` ("UI tree" §3, §7, §8, §10). `page.front`
+`not_supported`, `no_window`, `busy`, `failed`; `ui.scroll` (**wire addition**) `gone`,
+`not_supported`, `no_window`, `busy`, `failed` ("UI tree" §3, §7, §8, §10, §11). `page.front`
 (**wire addition**) answers the same way: `no_window`, `no_page`, `busy`, `disabled`,
 `locked`, `screen_off`, `not_available` ("Current webpage"). `link.navigate`
 (**wire addition**) answers the same way, in its own reply: `bad_url`, `no_window`,

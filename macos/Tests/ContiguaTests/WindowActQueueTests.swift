@@ -78,7 +78,20 @@ final class FakeActEnvironment: MCPActEnvironment {
         return .reply(settled: true, waitedMs: 300, reason: nil)
     }
 
-    func readTree(until: ContinuousClock.Instant) async -> MCPTreeResult { .ok("{}") }
+    /// The reads a loop sees, in order (MCP-118); `{}` once they run out.
+    var trees: [String] = []
+    var logReads = false
+    func readTree(until: ContinuousClock.Instant) async -> MCPTreeResult {
+        if logReads { log.append("\(name).read") }
+        return .ok(trees.isEmpty ? "{}" : trees.removeFirst())
+    }
+
+    /// The phone's `ui.scroll` answers, in order (MCP-118); `moved: true` once they run out.
+    var scrollEvents: [MCPActMachine.Event] = []
+    func sendScroll() async -> MCPActMachine.Event {
+        log.append("\(name).scroll")
+        return scrollEvents.isEmpty ? .scrollOK(moved: true) : scrollEvents.removeFirst()
+    }
 
     /// Opening (T6): the open's events, fed when the runner starts watching
     /// or later through `openFeed`.

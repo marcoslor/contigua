@@ -34,7 +34,7 @@ import kotlin.concurrent.withLock
  * `UiAutomationConnection` is the platform's own. Nothing here reads a node's
  * text into a log; only counts and codes leave.
  */
-internal class UiAutomationTree(private val log: (String) -> Unit) : UiTreeSource, UiPressSource, UiTypeSource, FocusedFieldSource {
+internal class UiAutomationTree(private val log: (String) -> Unit) : UiTreeSource, UiPressSource, UiScrollSource, UiTypeSource, FocusedFieldSource {
 
     private val lock = Any()
 
@@ -136,6 +136,36 @@ internal class UiAutomationTree(private val log: (String) -> Unit) : UiTreeSourc
             }
             UiPress.decide(target, size, expect) { coverNow(automation, displayId, size, keys, k) }
         }
+
+    // MARK: the scroll (docs/PROTOCOL.md "UI tree" item 11, MCP-118)
+
+    /**
+     * Resolves [k] in [displayId]'s latest read, refreshes that node and runs
+     * [UiScroll.scroll]: `ACTION_SCROLL_FORWARD`, `ACTION_SCROLL_BACKWARD` or
+     * `ACTION_SHOW_ON_SCREEN` on the session's worker thread, never the
+     * connection's looper. No touch is injected. Never reads a node's text.
+     */
+    override fun scroll(displayId: Int, k: Int, action: String?): UiScroll.Outcome = readLock.withLock {
+        val failed = UiScroll.Outcome.Refused(UiCodes.FAILED, "This phone cannot read an accessibility tree right now.")
+        if (disconnected) return@withLock failed
+        ensureAutomation() ?: return@withLock failed
+        val found = tables.table(displayId) { true }.identity(k)?.let { latestNode(displayId, it) }
+        val target = found?.let { node ->
+            object : UiScroll.Target {
+                override fun refresh(): Boolean = runCatching { node.refresh() }.getOrDefault(false)
+                override fun scrollable(): Boolean = runCatching { node.isScrollable }.getOrDefault(false)
+                override fun offers(action: String): Boolean {
+                    val id = scrollActionId(action) ?: return false
+                    return runCatching { node.actionList.any { it.id == id } }.getOrDefault(false)
+                }
+                override fun perform(action: String): Boolean {
+                    val id = scrollActionId(action) ?: return false
+                    return runCatching { node.performAction(id) }.getOrDefault(false)
+                }
+            }
+        }
+        UiScroll.scroll(target, action)
+    }
 
     /** What covers [k]'s centre on a fresh walk of [displayId]: a key, `"window"`, or null. */
     private fun coverNow(automation: UiAutomation, displayId: Int, size: IntSize, keys: UiTreeKeys, k: Int): Any? {
@@ -670,6 +700,17 @@ internal class UiAutomationTree(private val log: (String) -> Unit) : UiTreeSourc
                 AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
                 AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             info.eventTypes = 0
+        }
+
+        /**
+         * The platform action id for a `ui.scroll` action word (item 11), or
+         * null for any other word.
+         */
+        internal fun scrollActionId(action: String): Int? = when (action) {
+            UiScroll.FORWARD -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            UiScroll.BACKWARD -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            UiScroll.SHOW -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id
+            else -> null
         }
 
         /** `UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES`. */

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""MCP input e2e suite (docs/specs/mcp.md MCP-88, MCP-90; plan T2).
+"""MCP input e2e suite (docs/specs/mcp.md MCP-88, MCP-90, MCP-118; plan T2).
 
 `tap` with `holdMs` is the long press, and `swipe` takes a direction through
-the window's centre. The fake phone's event log is the proof of what TOUCH
+the window's centre, pages a list by its accessibility action (`mode: "page"`),
+brings a ref on screen (`toRef`) and repeats `until` an element shows. The fake phone's event log is the proof of what TOUCH
 frames reached it. Run it through driver.py (`--suite input`).
 """
 
@@ -62,5 +63,48 @@ def suite(args):
                % (down.get("nx"), down.get("ny"), up.get("nx"), up.get("ny")))
         report(len(moves) >= 5 and all(a.get("ny", 0) >= b.get("ny", 0) for a, b in zip(moves, moves[1:])),
                "[MCP-90] MCP swipe up moves the finger up (%d moves)" % len(moves))
+
+        # [MCP-118] A page: the fake list (e11) scrolls by ui.scroll, no touch.
+        client.text("ui_tree", {"window": window})
+        since = time.time()
+        page = dict(quick, window=window, direction="up", ref="e11", mode="page")
+        reply = client.tool("swipe", page, timeout=30)
+        did = (reply.get("structuredContent") or {}).get("did") or {}
+        report(not reply.get("isError") and did.get("mode") == "page" and did.get("moved") is True,
+               "[MCP-118] MCP swipe mode page up scrolls the list (did %s)" % did)
+        time.sleep(0.5)
+        report(not touches(args.events, window, since),
+               "[MCP-118] MCP swipe mode page injects no touch")
+        scrolls = [e for e in events(args.events) if e.get("ev") == "scroll" and e.get("ts", 0) >= since]
+        report([(e.get("k"), e.get("action")) for e in scrolls] == [(11, "forward")],
+               "[MCP-118] MCP swipe mode page up sends ui.scroll forward on k 11 (%s)" % scrolls)
+
+        # [MCP-118] until: the next page shows Row 8, the last row.
+        answer = client.text("swipe", dict(page, until={"text": "row 8"}), timeout=60)
+        report(answer.get("until") == "met" and answer.get("steps") == 1
+               and (answer.get("match") or {}).get("ref") == "e19",
+               "[MCP-118] MCP swipe until text met at the last row (until %s, steps %s, match %s)"
+               % (answer.get("until"), answer.get("steps"), answer.get("match")))
+        answer = client.text("swipe", dict(page, until={"id": "nothing"}, maxSteps=5), timeout=60)
+        report(answer.get("until") == "end" and answer.get("steps") == 1
+               and (answer.get("did") or {}).get("moved") is False,
+               "[MCP-118] MCP swipe until at the list's end answers end after one step (until %s, steps %s)"
+               % (answer.get("until"), answer.get("steps")))
+
+        # [MCP-118] toRef: Row 1, now above the list, comes back in one step.
+        answer = client.text("swipe", dict(quick, window=window, toRef="e12"), timeout=30)
+        did = answer.get("did") or {}
+        report(did.get("toRef") == "e12" and did.get("moved") is True,
+               "[MCP-118] MCP swipe toRef brings an off-screen row on screen (did %s)" % did)
+
+        # [MCP-118] maxSteps needs until; page needs a ref; toRef stands alone.
+        for bad in ({"direction": "up", "maxSteps": 3}, {"direction": "up", "mode": "page"},
+                    {"toRef": "e12", "direction": "up"}):
+            try:
+                client.tool("swipe", dict(bad, window=window), timeout=30)
+                refused = False
+            except RuntimeError as error:
+                refused = "-32602" in str(error)
+            report(refused, "[MCP-118] MCP swipe %s fails -32602" % sorted(bad))
     finally:
         client.close()

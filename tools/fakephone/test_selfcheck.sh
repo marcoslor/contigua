@@ -179,6 +179,27 @@ assert order.index(4) < order.index(1) and order.index(4) < order.index(3), orde
 print("  two displays settled at once; the same display answered busy; the read did not wait")
 PY
 
+# --- ui.scroll (MCP-118): pages to the end, back, show, refusals -------------
+note "ui-scroll (forward to the end, backward, show, not_supported, gone)"
+"${DECK[@]}" ui-scroll --step 11:forward --step 11:forward --step 11:forward \
+    --step 11:backward --step 19:show --step 19:show --step 2:forward --step 999:forward \
+    --step 11:sideways > "$WORK/scroll.txt" 2>"$WORK/scroll.err" \
+    || die "ui-scroll failed: $(cat "$WORK/scroll.err")"
+cat "$WORK/scroll.txt"
+"$PY" - "$WORK/scroll.txt" <<'PY' || die "ui-scroll reply assertions failed"
+import json
+import sys
+
+got = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+want = [(True, True), (True, True), (True, False), (True, True), (True, True), (True, False)]
+assert [(r["ok"], r.get("moved")) for r in got[:6]] == want, got
+assert [r.get("code") for r in got[6:]] == ["not_supported", "gone", "not_supported"], got
+assert all(r["t"] == "ui.scroll" and r["stream"] == 1 for r in got), got
+print("  scroll replies ok: %d" % len(got))
+PY
+grep -q "ui.scroll stream=1 action=forward moved=False" "$WORK/fh.err" \
+    || die "fakephone did not log the scroll at the list's end"
+
 # --- ui.tree keys, heading, covered (MCP-71/72/73): its own fake phones -----
 note "ui-tree keys (test_tree_keys.sh)"
 bash "$HERE/test_tree_keys.sh" > "$WORK/treekeys.txt" 2>&1 \

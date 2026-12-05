@@ -628,6 +628,101 @@ final class MCPToolHostTests: XCTestCase {
         XCTAssertTrue(fixture.sent("link.navigate").isEmpty)
     }
 
+    // MARK: swipe pages, toRef and until (MCP-118)
+
+    private static let listRows: [[String: Any]] = [
+        ["i": 0, "k": 5, "role": "RecyclerView", "scroll": true, "box": [0, 200, 1080, 2000], "at": [0.5, 0.47]],
+        ["i": 1, "p": 0, "k": 6, "role": "TextView", "text": "Target row", "id": "target",
+         "box": [0, 200, 1080, 400], "at": [0.5, 0.13]],
+    ]
+
+    /// [MCP-118] `toRef` sends one `ui.scroll` `show` with the ref's key and
+    /// no TOUCH; `did` names the ref and `moved`.
+    @MainActor
+    func testSwipeToRefSendsShow_MCP118() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        fixture.treeNodes = Self.listRows
+        let window = try await fixture.liveWindow()
+        _ = await fixture.call("ui_tree", ["window": Int(window.stream)])
+        let touchesBefore = fixture.touches
+        let (answer, _) = await fixture.call("swipe", ["window": Int(window.stream), "toRef": "e6"])
+        XCTAssertEqual(answer["isError"] as? Bool, false, "swipe toRef failed: \(answer)")
+        let scrolls = fixture.sent("ui.scroll")
+        XCTAssertEqual(scrolls.count, 1, "\(fixture.sentTypes())")
+        XCTAssertEqual(scrolls.first?.int("k"), 6)
+        XCTAssertEqual(scrolls.first?.string("action"), "show")
+        XCTAssertEqual(fixture.touches, touchesBefore, "toRef sent a TOUCH")
+        let structured = try XCTUnwrap(answer["structuredContent"] as? [String: Any])
+        XCTAssertEqual(structured["did"] as? NSDictionary,
+                       ["action": "swipe", "toRef": "e6", "moved": true] as NSDictionary)
+        XCTAssertNil(structured["until"], "no until, no loop fields")
+        XCTAssertNil(structured["steps"])
+    }
+
+    /// [MCP-118] A page: up is `forward`, right is `backward`; a key the
+    /// phone does not know is `stale_ref` and scrolls nothing.
+    @MainActor
+    func testSwipePageSendsForwardForUp_MCP118() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        fixture.treeNodes = Self.listRows
+        let window = try await fixture.liveWindow()
+        _ = await fixture.call("ui_tree", ["window": Int(window.stream)])
+        let quick: [String: Any] = ["window": Int(window.stream), "ref": "e5", "mode": "page",
+                                    "wait": "none", "observe": "none"]
+        for (direction, action) in [("up", "forward"), ("left", "forward"), ("down", "backward"), ("right", "backward")] {
+            var arguments = quick
+            arguments["direction"] = direction
+            let (answer, _) = await fixture.call("swipe", arguments)
+            XCTAssertEqual(answer["isError"] as? Bool, false, "\(direction): \(answer)")
+            XCTAssertEqual(fixture.sent("ui.scroll").map { $0.string("action") }, [action], direction)
+            let did = (answer["structuredContent"] as? [String: Any])?["did"] as? NSDictionary
+            XCTAssertEqual(did, ["action": "swipe", "mode": "page", "direction": direction, "ref": "e5",
+                                 "moved": true] as NSDictionary, direction)
+        }
+        var gone = quick
+        gone["direction"] = "up"
+        gone["ref"] = "e77"
+        let (answer, _) = await fixture.call("swipe", gone)
+        XCTAssertEqual(answer["isError"] as? Bool, true)
+        let text = ((answer["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
+        XCTAssertTrue(text.contains("stale_ref"), text)
+    }
+
+    /// [MCP-118] `until` runs its steps inside one call: met at once when the
+    /// read shows the row, `limit` after `maxSteps` gestures otherwise.
+    @MainActor
+    func testSwipeUntilRunsInOneTurn_MCP118() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        fixture.treeNodes = Self.listRows
+        let window = try await fixture.liveWindow()
+        _ = await fixture.call("ui_tree", ["window": Int(window.stream)])
+        var (answer, _) = await fixture.call("swipe", [
+            "window": Int(window.stream), "direction": "up", "ref": "e5", "mode": "page",
+            "until": ["text": "target ROW"], "observe": "none",
+        ])
+        var structured = try XCTUnwrap(answer["structuredContent"] as? [String: Any], "\(answer)")
+        XCTAssertEqual(structured["until"] as? String, "met")
+        XCTAssertEqual(structured["steps"] as? Int, 1)
+        XCTAssertEqual(structured["match"] as? NSDictionary,
+                       ["ref": "e6", "text": "Target row", "id": "target"] as NSDictionary)
+        XCTAssertNil(structured["tree"], "observe none shows no tree, though the loop read one")
+        XCTAssertEqual(fixture.sent("ui.scroll").count, 1)
+
+        (answer, _) = await fixture.call("swipe", [
+            "window": Int(window.stream), "x1": 0.5, "y1": 0.8, "x2": 0.5, "y2": 0.2, "ms": 50,
+            "until": ["id": "nowhere"], "maxSteps": 2, "wait": "none",
+        ])
+        structured = try XCTUnwrap(answer["structuredContent"] as? [String: Any], "\(answer)")
+        XCTAssertEqual(structured["until"] as? String, "limit")
+        XCTAssertEqual(structured["steps"] as? Int, 2)
+        XCTAssertNil(structured["match"])
+        XCTAssertEqual(fixture.sent("ui.tree").count, 2, "one read per step: \(fixture.sentTypes())")
+        XCTAssertNotNil(structured["tree"], "observe tree (the default) shows the last read")
+    }
+
     // MARK: press_key and close_window (plan T2)
 
     /// [MCP-94] home and recents act only in the Phone Mirror (WIN-47): in an
@@ -1608,6 +1703,13 @@ final class TypeTextFixture {
         case "ui.settle":
             connection.sendJSON(["t": "ui.settle", "stream": stream, "seq": seq, "ok": true,
                                  "settled": true, "waitedMs": 300, "events": 0])
+        case "ui.scroll":
+            // MCP-118: every scroll moves; a key no row carries is gone.
+            let known = nodes.contains { $0["k"] as? Int == message.int("k") }
+            connection.sendJSON(known
+                ? ["t": "ui.scroll", "stream": stream, "seq": seq, "ok": true, "moved": true]
+                : ["t": "ui.scroll", "stream": stream, "seq": seq, "ok": false, "code": "gone",
+                   "message": "That element is no longer on the screen."])
         case "ui.tree" where treeFailure != nil:
             connection.sendJSON(["t": "ui.tree", "stream": stream, "seq": seq, "ok": false,
                                  "code": treeFailure ?? "failed", "message": "The display is busy."])

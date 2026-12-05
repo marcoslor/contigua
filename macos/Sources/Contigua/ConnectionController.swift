@@ -236,12 +236,14 @@ final class ConnectionController {
     @ObservationIgnored private var uiSettleBroker = UISettleBroker()
     /// `ui.press` (MCP-86): each press waits for the reply carrying its seq.
     @ObservationIgnored private var uiPressBroker = UIPressBroker()
+    /// `ui.scroll` (MCP-118): each scroll waits for the reply carrying its seq.
+    @ObservationIgnored private var uiScrollBroker = UIScrollBroker()
     /// `ui.type` (MCP-109): each type waits for the reply carrying its seq.
     @ObservationIgnored private var uiTypeBroker = UITypeBroker()
     /// `link.navigate` (MCP-114): each navigation waits for the reply carrying its seq.
     @ObservationIgnored private var linkNavigateBroker = LinkNavigateBroker()
     /// MCP-9: every instantaneous `ui.*` request to the phone (`ui.tree`,
-    /// `ui.press`, `ui.type`), one at a time, in arrival order.
+    /// `ui.press`, `ui.type`, `ui.scroll`), one at a time, in arrival order.
     @ObservationIgnored private var phoneReads = PhoneReadQueue()
     /// MCP-9, MCP-115: `ui.settle`, one at a time per window, beside other
     /// windows' settles and the reads above.
@@ -1582,6 +1584,18 @@ final class ConnectionController {
         }
     }
 
+    /// `ui.scroll` for a window's display (MCP-118), in the phone's read queue
+    /// (MCP-9): `forward`, `backward` or `show` on the node keyed `k`.
+    func uiScroll(stream: UInt32, k: Int, action: String,
+                  until: ContinuousClock.Instant) async throws -> UIScrollReply {
+        guard link.isOnline, let session else { throw UITreeError.notConnected }
+        return try await phoneReads.run(until: until) { [uiScrollBroker] in
+            try await uiScrollBroker.scroll { seq in
+                session.requestUIScroll(stream: stream, seq: seq, k: k, action: action)
+            }
+        }
+    }
+
     /// `ui.type` for a window's display (MCP-109), in the phone's read queue
     /// (MCP-9). The text goes as keys or set text, never through either
     /// clipboard (MCP-110). `until` bounds only the wait in the queue: once
@@ -1657,6 +1671,7 @@ final class ConnectionController {
         phoneSettles.fail(error)
         uiSettleBroker.fail(error)
         uiPressBroker.fail(error)
+        uiScrollBroker.fail(error)
         uiTypeBroker.fail(error)
         linkNavigateBroker.fail(error)
         windowActs.linkLost()
@@ -3647,6 +3662,8 @@ final class ConnectionController {
             uiSettleBroker.reply(reply)
         case .uiPress(let reply):
             uiPressBroker.reply(reply)
+        case .uiScroll(let reply):
+            uiScrollBroker.reply(reply)
         case .uiType(let reply):
             uiTypeBroker.reply(reply)
         case .linkNavigate(let reply):

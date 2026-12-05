@@ -233,6 +233,26 @@ extension MCPToolError {
                             fields)
     }
 
+    /// A `ui.scroll` the phone refused (MCP-118); nothing scrolled. `gone` is
+    /// a tap's `stale_ref`; `not_supported` names what the element cannot do.
+    public static func scrollRefusal(code: String, ref: String, window id: Int, latestSnapshot: Int?,
+                                     action: String) -> MCPToolError {
+        switch code {
+        case "gone":
+            return pressRefusal(code: code, ref: ref, window: id, latestSnapshot: latestSnapshot,
+                                expect: nil, now: nil, coveredBy: nil)
+        case "not_supported":
+            let message = action == "show"
+                ? "\(ref) on window \(id) can't be brought on screen by toRef. Swipe its list with direction instead."
+                : "\(ref) on window \(id) is no list that scrolls. Use mode: \"page\" with the ref of a row marked scroll in ui_tree, or swipe without mode."
+            return MCPToolError(.notSupported, message, ["window": id, "ref": ref])
+        case "no_window":
+            return .noWindow(id)
+        default:
+            return MCPToolError(.failed, "The phone could not scroll \(ref) in window \(id).", ["window": id, "ref": ref])
+        }
+    }
+
     public static func tapRefusal(_ resolution: UITreeResolution, ref: String, window id: Int) -> MCPToolError? {
         switch resolution {
         case .placed(_, let placed):
