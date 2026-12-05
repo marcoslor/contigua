@@ -68,8 +68,8 @@ struct MCPToolHost {
                 return .answer(listWindows())
             case .screenshot(let window, let ref, let wait, let ocr, let grid):
                 return try await screenshot(window, ref: ref, wait: wait, ocr: ocr, grid: grid)
-            case .uiTree(let window, let wait, let format, let find):
-                return .answer(try await uiTree(window, wait: wait, format: format, find: find))
+            case .uiTree(let window, let wait, let format, let find, let root):
+                return .answer(try await uiTree(window, wait: wait, format: format, find: find, root: root))
             case .wait(let window, let mode, let timeoutMs, let observe):
                 return .answer(try await wait(window: window, mode: mode, timeoutMs: timeoutMs,
                                               observe: observe))

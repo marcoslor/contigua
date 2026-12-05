@@ -9,35 +9,54 @@ extension MCPToolHost {
     /// only; the app's log line for the call carries name, duration, code and
     /// window (MCP-14). The phone's failure codes map per MCP-70. `find` keeps
     /// the matches, reading the off-screen nodes too (MCP-75, MCP-106);
-    /// `format: text` answers the text view (MCP-74).
+    /// `format: text` answers the text view (MCP-74); `root` keeps one subtree
+    /// (MCP-116).
     func uiTree(_ id: Int, wait: MCPWait, format: MCPTreeFormat = .tree,
-                find: String? = nil) async throws -> [String: Any] {
+                find: String? = nil, root: String? = nil) async throws -> [String: Any] {
         var settled: MCPActMachine.Settle?
         if wait == .settle {
             _ = try requireWindow(id)
             settled = await settleOnly(id)
         }
-        var answer = try await uiTree(id, format: format, find: find)
+        var answer = try await uiTree(id, format: format, find: find, root: root)
         if let settled { answer["settle"] = MCPActEnvelope.settle(settled) }
         return answer
     }
 
-    /// One read shaped as [format] asks, filtered by [find].
+    /// One read shaped as [format] asks, filtered by [root] and [find].
     func uiTree(_ id: Int, until: ContinuousClock.Instant? = nil, format: MCPTreeFormat,
-                find: String? = nil) async throws -> [String: Any] {
+                find: String? = nil, root: String? = nil) async throws -> [String: Any] {
         let (tree, answer) = try await readTree(id, until: until, offscreen: find != nil)
+        // MCP-116: `root` scopes every shape to that node and its descendants.
+        // A ref the fresh read does not name is stale, never an empty answer.
+        let scoped: [UITree.Node]?
+        if let root {
+            guard let kept = UITreeText.scope(root, in: tree.nodes) else {
+                throw MCPToolError.rootMissing(ref: root, window: id, snapshot: tree.snapshot)
+            }
+            scoped = kept
+        } else {
+            scoped = nil
+        }
+        let nodes = scoped ?? tree.nodes
+        let scopedAnswer = UITreeText.scopedAnswer(answer, rows: nodes.map(\.index))
         guard let find else {
-            controller.uiTreeAnswered(tree, client: client)  // MCP-86: this client's expects
+            // MCP-86: only the rows this client was shown become its `expect`s.
+            controller.uiTreeAnswered(tree, client: client,
+                                      only: scoped.map { Set($0.compactMap(\.k)) })
             switch format {
-            case .tree: return answer
-            case .text: return UITreeText.textAnswer(answer, text: UITreeText.text(tree.nodes))
+            case .tree: return scopedAnswer
+            case .text: return UITreeText.textAnswer(scopedAnswer, text: UITreeText.text(nodes))
             }
         }
-        let found = UITreeText.find(find, in: tree.nodes)
+        // MCP-116: a scoped find searches the subtree, and `total` counts it;
+        // `in` still names the scrollable that holds a match (it may sit above
+        // the subtree).
+        let found = UITreeText.find(find, in: nodes, lookup: scoped == nil ? nil : tree.nodes)
         let kept = Set(found.rows)
-        let shown = tree.nodes.filter { kept.contains($0.index) }
+        let shown = nodes.filter { kept.contains($0.index) }
         controller.uiTreeAnswered(tree, client: client, only: Set(shown.compactMap(\.k)))
-        let filtered = UITreeText.findAnswer(answer, found)
+        let filtered = UITreeText.findAnswer(scopedAnswer, found)
         switch format {
         case .tree: return filtered
         case .text:

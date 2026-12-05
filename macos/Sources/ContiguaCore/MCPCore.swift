@@ -108,7 +108,9 @@ public enum MCPCall: Equatable {
                     ocr: Bool = false, grid: Bool = false)
     /// WIN-79: the display's accessibility tree, for finding a node by its text.
     /// MCP-74, MCP-75: `format: text` answers the text view; `find` keeps the matches.
-    case uiTree(window: Int, wait: MCPWait = .none, format: MCPTreeFormat = .tree, find: String? = nil)
+    /// MCP-116: `root` keeps only that node's subtree.
+    case uiTree(window: Int, wait: MCPWait = .none, format: MCPTreeFormat = .tree, find: String? = nil,
+                root: String? = nil)
     /// MCP-96, MCP-97, MCP-111: a clock, a text condition or the settle.
     case wait(window: Int, mode: MCPWaitMode, timeoutMs: Int, observe: MCPObserve)
     // Every input tool settles and observes (MCP-81, MCP-82): `wait` defaults
@@ -142,7 +144,7 @@ extension MCPCall {
         switch self {
         case .phoneStatus, .listApps, .openApp, .listWindows, .sendLink, .sendFile:
             return nil
-        case .screenshot(let window, _, _, _, _), .uiTree(let window, _, _, _), .closeWindow(let window, _),
+        case .screenshot(let window, _, _, _, _), .uiTree(let window, _, _, _, _), .closeWindow(let window, _),
              .wait(let window, _, _, _),
              .tap(let window, _, _, _, _, _), .tapRef(let window, _, _, _, _),
              .swipe(let window, _, _, _, _, _, _, _), .swipeDirection(let window, _, _, _, _, _),
@@ -289,13 +291,15 @@ public enum MCPTools {
                              "description": "true draws a labelled grid at 0.1 steps of both axes on the returned picture, in the same 0..1 space tap takes, so an unlabelled icon can be placed by eye."],
                 ], required: ["window"])),
         MCPTool(name: .uiTree,
-                description: "What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. format: \"text\" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window.",
+                description: "What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A node only partly on screen says clipped: true. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. root keeps only that element's subtree: it and every node under it, in reading order. format: \"text\" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window.",
                 schema: object([
                     "window": window, "wait": wait,
                     "format": ["type": "string", "enum": MCPTreeFormat.allCases.map(\.rawValue),
                                "description": "tree (the default) answers the nodes; text answers one line per label in reading order, with [ref role states] after what can be acted on."],
                     "find": ["type": "string", "minLength": 1, "maxLength": maxQuery,
                              "description": "Keep only the nodes whose text, description, hint or view id contains this (case and accents ignored), off-screen ones included."],
+                    "root": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
+                             "description": "Element ref from ui_tree, e.g. \"e5\". Keep only that element's subtree."],
                 ], required: ["window"])),
         MCPTool(name: .wait,
                 description: "Wait on a window: for ms milliseconds, until text or a view id appears on it (with gone: true, until it disappears), until any of several conditions (any) is met, or with settle: true until it stops changing and nothing on it is loading, at most timeoutMs; if timeoutMs ends first, reason says whether it was still loading. Use this instead of sleeping or re-reading the tree as a clock.",
@@ -489,6 +493,9 @@ public enum MCPOutputSchemas {
             "hidden": describing(
                 array(integer),
                 "[before, after] count of omitted off-screen descendants in this scrollable."),
+            "clipped": describing(
+                boolean,
+                "True when the display or a scrollable ancestor clips the node, so only part of it is on screen."),
             "in": string,
         ], required: ["i", "role"])
         let layer = object([
@@ -808,13 +815,14 @@ public enum MCPArguments {
 
     /// A ref is the phone's key, `e<k>` (MCP-71); anything else is an argument
     /// error, never a refusal from the tool. The phone's key is a 32-bit int,
-    /// so a ref with more than `maxKey` is no key either.
-    public static func key(_ args: [String: Any], _ key: String) throws -> String {
+    /// so a ref with more than `maxKey` is no key either. [name] is the
+    /// argument's name in the sentence (MCP-116's `root`).
+    public static func key(_ args: [String: Any], _ key: String, named name: String = "ref") throws -> String {
         let value = try string(args, key, maximum: 32)
         let digits = value.dropFirst()
         guard value.count >= 2, value.first == "e", digits.allSatisfy({ $0.isASCII && $0.isNumber }),
               let k = Int(digits), k <= maxKey else {
-            throw MCPArgumentError(message: "ref must look like e12: use a ref from ui_tree")
+            throw MCPArgumentError(message: "\(name) must look like e12: use a ref from ui_tree")
         }
         return value
     }
@@ -974,7 +982,8 @@ public enum MCPArguments {
             return .uiTree(window: try integer(args, "window", minimum: 1, maximum: 1_000_000),
                            wait: try wait(args, default: .none),
                            format: try token(args, "format", default: MCPTreeFormat.tree),
-                           find: args["find"] == nil ? nil : try string(args, "find", maximum: MCPTools.maxQuery))
+                           find: args["find"] == nil ? nil : try string(args, "find", maximum: MCPTools.maxQuery),
+                           root: args["root"] == nil ? nil : try key(args, "root", named: "root"))
         case .wait:
             return try waitCall(args)
         case .tap:

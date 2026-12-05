@@ -5582,6 +5582,12 @@ class Session(object):
             box_spinner = [int(w * 0.45), int(h * 0.32), int(w * 0.55), int(h * 0.38)]
             nodes.append({"k": 8, "pk": 1, "l": 0, "role": "ProgressBar",
                           "box": box_spinner, "at": at(box_spinner), "loading": True})
+        # `clipped-tree` models a node the display clips (MCP-116): its box here
+        # is the visible part, and the row says only part of it is on screen.
+        if mode_on(self.phone.args, "clipped-tree"):
+            box_clipped = [int(w * 0.6), int(h * 0.56), w, int(h * 0.62)]
+            nodes.append({"k": 40, "pk": 1, "l": 0, "role": "TextView", "text": "Clipped row",
+                          "box": box_clipped, "at": at(box_clipped), "clipped": True})
         layers = [{"i": 0, "title": window.pkg if window is not None else None,
                    "type": "app", "active": True}]
         # --keyboard: the keyboard is up, a second layer that does not have

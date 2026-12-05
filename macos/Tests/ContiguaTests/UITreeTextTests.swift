@@ -403,6 +403,95 @@ final class UITreeTextTests: XCTestCase {
         XCTAssertNil(fixture.sent("ui.tree").first?.raw["offscreen"])
     }
 
+    // [MCP-116] A clipped row reads as a `clipped` state in its bracket, a
+    // plain label included: a sliver is never read as the whole control.
+    func testAClippedNodeReadsAsClipped_MCP116() throws {
+        let read = try tree([
+            ["i": 0, "k": 12, "role": "Button", "text": "Buy", "click": true, "clipped": true,
+             "box": box(1), "at": [0.5, 0.01]],
+            ["i": 1, "k": 13, "role": "TextView", "text": "Label", "clipped": true,
+             "box": box(2), "at": [0.5, 0.02]],
+            ["i": 2, "k": 14, "role": "TextView", "text": "Whole", "box": box(3), "at": [0.5, 0.03]],
+        ])
+        XCTAssertEqual(UITreeText.text(read.nodes),
+                       "Buy [e12 Button clipped]\nLabel [e13 TextView clipped]\nWhole")
+    }
+
+    // [MCP-116] `root` keeps the row and its descendants by `p` against kept
+    // `i` values: the rows an off-screen read leaves out make `i` and a
+    // position differ, so a position would keep the wrong rows.
+    func testRootKeepsTheSubtreeWithGappedIndices_MCP116() throws {
+        let read = try tree([
+            ["i": 0, "k": 1, "role": "TextView", "text": "Before", "box": box(0), "at": [0.5, 0.0]],
+            ["i": 1, "k": 20, "role": "RecyclerView", "scroll": true,
+             "box": [0, 20, 1080, 600], "at": [0.5, 0.2]],
+            ["i": 2, "k": 21, "p": 1, "role": "TextView", "text": "Row 1", "box": box(2), "at": [0.5, 0.02]],
+            ["i": 10, "k": 22, "p": 1, "role": "TextView", "text": "Row 10", "box": box(3), "at": [0.5, 0.03]],
+            ["i": 11, "k": 23, "role": "TextView", "text": "After", "box": box(4), "at": [0.5, 0.04]],
+        ])
+        XCTAssertEqual(UITreeText.scope("e20", in: read.nodes)?.map(\.index), [1, 2, 10])
+        XCTAssertEqual(UITreeText.scope("e21", in: read.nodes)?.map(\.index), [2])
+        XCTAssertNil(UITreeText.scope("e99", in: read.nodes), "a ref the read does not name")
+    }
+
+    // [MCP-116] Through the tool: a find under a row of a list searches only
+    // the subtree, counts it in `total`, and `in` still names the list above
+    // it, the scrollable a client must swipe.
+    @MainActor
+    func testRootScopesFindAndNamesTheListAboveIt_MCP116() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let window = try await fixture.liveWindow()
+        fixture.treeNodes = [
+            ["i": 0, "k": 20, "role": "RecyclerView", "scroll": true,
+             "box": [0, 200, 1080, 2000], "at": [0.5, 0.47]],
+            ["i": 1, "k": 21, "p": 0, "role": "LinearLayout",
+             "box": [0, 200, 1080, 400], "at": [0.5, 0.1]],
+            ["i": 2, "k": 22, "p": 1, "role": "TextView", "text": "Row 2", "off": true,
+             "where": "below"],
+            ["i": 3, "k": 24, "role": "TextView", "text": "Outside",
+             "box": [0, 600, 1080, 700], "at": [0.5, 0.2]],
+        ]
+        let (answer, _) = await fixture.call("ui_tree", ["window": Int(window.stream),
+                                                         "root": "e21", "find": "row"])
+        XCTAssertEqual(answer["isError"] as? Bool, false, "ui_tree failed: \(answer)")
+        let structured = try XCTUnwrap(answer["structuredContent"] as? [String: Any])
+        let nodes = try XCTUnwrap(structured["nodes"] as? [[String: Any]])
+        XCTAssertEqual(nodes.compactMap { $0["ref"] as? String }, ["e22"], "only the subtree's match")
+        XCTAssertEqual(nodes.first?["in"] as? String, "e20", "the list above the subtree holds it")
+        XCTAssertEqual(structured["matched"] as? Int, 1)
+        XCTAssertEqual(structured["total"] as? Int, 2, "total counts the subtree")
+        XCTAssertNotNil(structured["snapshot"] as? Int)
+    }
+
+    // [MCP-116] Through the tool: `root` scopes the tree answer and the text
+    // view alike, so a sibling outside the subtree never reaches the reader.
+    @MainActor
+    func testRootScopesTheTextView_MCP116() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let window = try await fixture.liveWindow()
+        fixture.treeNodes = [
+            ["i": 0, "k": 20, "role": "RecyclerView", "scroll": true,
+             "box": [0, 200, 1080, 2000], "at": [0.5, 0.47]],
+            ["i": 1, "k": 21, "p": 0, "role": "TextView", "text": "Row 1",
+             "box": [0, 200, 1080, 300], "at": [0.5, 0.1]],
+            ["i": 2, "k": 24, "role": "TextView", "text": "Outside",
+             "box": [0, 600, 1080, 700], "at": [0.5, 0.2]],
+        ]
+        let (treeAnswer, _) = await fixture.call("ui_tree", ["window": Int(window.stream), "root": "e21"])
+        XCTAssertEqual(treeAnswer["isError"] as? Bool, false, "ui_tree failed: \(treeAnswer)")
+        let tree = try XCTUnwrap(treeAnswer["structuredContent"] as? [String: Any])
+        XCTAssertEqual((tree["nodes"] as? [[String: Any]])?.compactMap { $0["ref"] as? String }, ["e21"])
+
+        let (textAnswer, _) = await fixture.call("ui_tree", ["window": Int(window.stream),
+                                                            "root": "e20", "format": "text"])
+        XCTAssertEqual(textAnswer["isError"] as? Bool, false, "ui_tree failed: \(textAnswer)")
+        let text = try XCTUnwrap(textAnswer["structuredContent"] as? [String: Any])
+        XCTAssertEqual(text["text"] as? String, "[e20 RecyclerView scroll]\nRow 1",
+                       "the list and its row, nothing outside")
+    }
+
     // MARK: Arguments
 
     // [MCP-34] [MCP-74] [MCP-75]

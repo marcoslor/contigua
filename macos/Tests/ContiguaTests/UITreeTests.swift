@@ -785,6 +785,23 @@ final class UITreeTests: XCTestCase {
         XCTAssertEqual(none["omitted"] as? Int, 0)
     }
 
+    // [MCP-116] A partially clipped row passes through as `clipped: true` and a
+    // wholly visible one omits the key: no defaults on the wire.
+    func testClippedPassesThroughOnlyWhenTrue_MCP116() throws {
+        let object = try encodedObject([
+            "t": "ui.tree", "stream": 3, "seq": 4, "ok": true,
+            "nodes": [
+                ["i": 0, "k": 5, "l": 0, "role": "Button", "text": "Edge", "click": true,
+                 "box": [0, 0, 100, 100], "at": [0.5, 0.5], "clipped": true],
+                ["i": 1, "k": 6, "l": 0, "role": "Button", "text": "Inside", "click": true,
+                 "box": [0, 120, 100, 200], "at": [0.5, 0.7]],
+            ],
+        ])
+        let nodes = try XCTUnwrap(object["nodes"] as? [[String: Any]])
+        XCTAssertEqual(nodes[0]["clipped"] as? Bool, true)
+        XCTAssertNil(nodes[1]["clipped"], "a wholly visible row sends no clipped")
+    }
+
     // [MCP-86] The label skips an off row: the phone, reading live nodes, does too.
     func testAnOffRowGivesNoLabel() {
         let item3 = UITree.Node(index: 1, ref: "e2", parent: 0, layer: 0,

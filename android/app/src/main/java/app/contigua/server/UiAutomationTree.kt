@@ -601,6 +601,7 @@ internal class UiAutomationTree(private val log: (String) -> Unit) : UiTreeSourc
             viewId = node.viewIdResourceName,
             box = UiTree.Box(box.left, box.top, box.right, box.bottom),
             sized = inParent.width() > 0 && inParent.height() > 0,
+            own = IntSize(inParent.width(), inParent.height()),
             clickable = node.isClickable,
             editable = node.isEditable,
             scrollable = node.isScrollable,

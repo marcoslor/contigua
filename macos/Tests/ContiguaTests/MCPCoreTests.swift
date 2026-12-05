@@ -462,6 +462,33 @@ final class MCPCoreTests: XCTestCase {
                        "Milliseconds since the window's newest frame arrived (null before the first frame).")
     }
 
+    // [MCP-116] `root` is a ref like `tap`'s: the same pattern and the phone's
+    // 32-bit key; a row declares `clipped` and says what it means.
+    func testRootIsAKeyAndTheSchemaNamesClipped_MCP116() throws {
+        XCTAssertEqual(try MCPArguments.call("ui_tree", ["window": 3, "root": "e5"]),
+                       .uiTree(window: 3, root: "e5"))
+        XCTAssertEqual(try MCPArguments.call("ui_tree", ["window": 3, "root": "e2147483647"]),
+                       .uiTree(window: 3, root: "e2147483647"))
+        for bad in ["e2147483648", "s1e5", "e", "5", "e-1"] {
+            XCTAssertThrowsError(try MCPArguments.call("ui_tree", ["window": 3, "root": bad])) {
+                XCTAssertEqual((($0 as? MCPArgumentError)?.message),
+                               "root must look like e12: use a ref from ui_tree", bad)
+            }
+        }
+        let input = MCPTools.tool("ui_tree")?.schema
+        let properties = try XCTUnwrap(input?["properties"] as? [String: Any])
+        let root = try XCTUnwrap(properties["root"] as? [String: Any])
+        XCTAssertEqual(root["pattern"] as? String, "^e[0-9]+$")
+        let output = MCPOutputSchemas.schema(for: .uiTree)
+        let outProperties = try XCTUnwrap(output["properties"] as? [String: Any])
+        let rows = try XCTUnwrap((outProperties["nodes"] as? [String: Any])?["items"] as? [String: Any])
+        let row = try XCTUnwrap(rows["properties"] as? [String: Any])
+        let clipped = try XCTUnwrap(row["clipped"] as? [String: Any])
+        XCTAssertEqual(clipped["type"] as? String, "boolean")
+        XCTAssertEqual(clipped["description"] as? String,
+                       "True when the display or a scrollable ancestor clips the node, so only part of it is on screen.")
+    }
+
     // [MCP-5]
     func testImageAnswerPutsTheImageFirst() async throws {
         let png = Data([0x89, 0x50, 0x4e, 0x47])

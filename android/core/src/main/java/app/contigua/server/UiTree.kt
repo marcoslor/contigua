@@ -50,6 +50,13 @@ object UiTree {
          * an empty [box] that is still a row a person could scroll to (MCP-106).
          */
         val sized: Boolean = box?.empty == false,
+        /**
+         * The view's own drawn size (its bounds in its parent), or null when
+         * unknown. The platform cuts a node's screen [box] to its parents before
+         * the walk sees it, so a row half out of its list arrives with a box
+         * smaller than this and nothing left for [clip] to cut (MCP-116).
+         */
+        val own: IntSize? = null,
         val clickable: Boolean = false,
         val editable: Boolean = false,
         val scrollable: Boolean = false,
@@ -292,6 +299,16 @@ object UiTree {
     private fun drawn(node: Node): Boolean {
         val box = node.box ?: return false
         return !box.empty || node.sized
+    }
+
+    /**
+     * Whether the platform already cut [node]'s screen box: it is narrower or
+     * shorter than the view's own drawn size (MCP-116).
+     */
+    private fun cut(node: Node): Boolean {
+        val box = node.box ?: return false
+        val own = node.own ?: return false
+        return box.width < own.w || box.height < own.h
     }
 
     /** The part of [box] inside [bounds], or null when none (F9). */
@@ -573,9 +590,18 @@ object UiTree {
                 // that holds it; `at` only when a person could tap it, else
                 // `off` with no tap point (F9). A box the platform clipped to
                 // nothing sends no `box` (MCP-106).
-                clip(box, bounds)?.let { row["box"] = listOf(it.left, it.top, it.right, it.bottom) }
+                val clamped = clip(box, bounds)
+                clamped?.let { row["box"] = listOf(it.left, it.top, it.right, it.bottom) }
                 val visible = visible(node, bounds)
-                if (visible == null) row["off"] = true else row["at"] = at(visible)
+                if (visible == null) {
+                    row["off"] = true
+                } else {
+                    row["at"] = at(visible)
+                    // MCP-116: a node only partly on screen says so, so a reader
+                    // never takes a sliver for the whole control. An `off` node
+                    // is known to be gone and carries no `clipped`.
+                    if (clamped != null && (clamped != box || cut(node))) row["clipped"] = true
+                }
             }
             // MCP-75: which way an off-screen row is, so `find` never guesses.
             where?.let { row["where"] = it }

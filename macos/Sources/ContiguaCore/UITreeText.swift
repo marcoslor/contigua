@@ -141,18 +141,21 @@ public enum UITreeText {
     }
 
     /// A node takes a tap, text, a swipe or a check; an off-screen match is
-    /// bracketed too, so the reader sees it is off and where.
+    /// bracketed too, so the reader sees it is off and where; so is a clipped
+    /// one (MCP-116), so a sliver is never read as the whole control.
     private static func bracket(_ node: UITree.Node, within: String?) -> String? {
         let acts = node.click || node.edit || node.scroll || node.check != nil
-        guard acts || node.off else { return nil }
+        guard acts || node.off || node.clipped else { return nil }
         var words: [String] = node.ref.isEmpty ? [] : [node.ref]
         words.append(node.role)
         // The row's own keys, in the row's order (WIN-79), true ones only.
         // MCP-75: an off-screen row names which way it is, right after `off`.
+        // MCP-116: a clipped row says so, before the off that can never
+        // accompany it.
         let states: [(Bool, String)] = [
             (node.edit, "edit"), (node.scroll, "scroll"), (node.check == true, "check"),
             (node.selected, "sel"), (node.focused, "focus"), (node.disabled, "disabled"),
-            (node.password, "pwd"),
+            (node.password, "pwd"), (node.clipped, "clipped"),
             (node.off, node.whereOff.map { "off \($0)" } ?? "off"),
         ]
         words += states.filter(\.0).map(\.1)
@@ -169,16 +172,49 @@ public enum UITreeText {
 
     // MARK: find (MCP-75, MCP-106)
 
+    /// MCP-116: [root] (`e<k>`) and the rows under it, in document order, or nil
+    /// when the read names no such row. A row is kept when its `p` names a kept
+    /// `i`: the rows left out off screen make a row's `i` and its position
+    /// differ, so a position never decides.
+    public static func scope(_ root: String, in nodes: [UITree.Node]) -> [UITree.Node]? {
+        guard let head = nodes.first(where: { $0.ref == root }) else { return nil }
+        var kept: Set<Int> = [head.index]
+        var out: [UITree.Node] = []
+        for node in nodes {
+            if node.index == head.index || node.parent.map(kept.contains) == true {
+                out.append(node)
+                kept.insert(node.index)
+            }
+        }
+        return out
+    }
+
+    /// The `ui_tree` answer [answer] (the encoded tree) keeping only the rows
+    /// whose `i` is in [rows], in the answer's order (MCP-116). Everything else
+    /// the read said — `snapshot`, `size`, `omitted` — stays as it was.
+    public static func scopedAnswer(_ answer: [String: Any], rows: [Int]) -> [String: Any] {
+        var out = answer
+        let keep = Set(rows)
+        out["nodes"] = (answer["nodes"] as? [[String: Any]] ?? []).filter { row in
+            guard let index = row["i"] as? Int else { return false }
+            return keep.contains(index)
+        }
+        return out
+    }
+
     /// The rows whose text, description, hint or view id contains [needle],
     /// ignoring case and accents, as `wait`'s text does (MCP-97). An empty
     /// field keeps its words in `hintText` (MCP-104), so `find` reads it or a
-    /// search bar can never be found.
-    public static func find(_ needle: String, in nodes: [UITree.Node]) -> UITreeFind {
+    /// search bar can never be found. [lookup] is the whole read when [nodes]
+    /// is one subtree (`root`, MCP-116): `in` names the scrollable that holds
+    /// an off-screen match even when that scrollable sits above the subtree.
+    public static func find(_ needle: String, in nodes: [UITree.Node],
+                            lookup: [UITree.Node]? = nil) -> UITreeFind {
         func has(_ value: String?) -> Bool {
             value?.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
         }
         var byIndex: [Int: UITree.Node] = [:]
-        for node in nodes where byIndex[node.index] == nil { byIndex[node.index] = node }
+        for node in lookup ?? nodes where byIndex[node.index] == nil { byIndex[node.index] = node }
         var rows: [Int] = []
         var within: [Int: String] = [:]
         for node in nodes where has(node.text) || has(node.desc) || has(node.hintText) || has(node.id) {
