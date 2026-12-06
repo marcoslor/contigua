@@ -366,7 +366,7 @@ One machine per phone service (`server/WindowDevice.kt`), keyed by the streams t
 - `PackageManager.getProperty("android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI", ComponentName)` reads the app's or the launcher activity's declaration (the constant's name is API 35+; the phone is API 34+, so the name is passed as a string).
 - The phone reads a task's label from `RecentTaskInfo.taskDescription` on the same hidden `IActivityTaskManager` the window observer already uses; a phone that cannot read it sends no label and the app's own label stands.
 - Four app windows per phone is the cap until a real phone's encoder says otherwise; the emulator's software encoder measures the shape of the cost, not a phone's numbers (`spike.md`).
-- The app's label comes from the phone's last stored app list (WIN-84); only an app that list does not know is titled with the package's last part until the phone's `apps` reply or `window.title` corrects it.
+- The app's label comes from the phone's last stored app list (WIN-85); only an app that list does not know is titled with the package's last part until the phone's `apps` reply or `window.title` corrects it.
 - 1280×800 is the smallest supported screen; the window's own minimum is a 320×240 pt stream plus the bar.
 - The window's style and density are stored in the active profile's defaults (`chrome.style.<pkg>`, `chrome.density.<pkg>`), never in the person's default domain.
 - A link window and a handoff window share this window kind but are remembered under one frame each (`link`, `handoff`), and their subjects are `design/links.md`'s and `design/handoff.md`'s.
