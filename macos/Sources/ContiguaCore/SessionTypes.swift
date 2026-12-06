@@ -57,7 +57,14 @@ public struct AppInfo: Equatable {
     public var displayLabel: String {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.isEmpty || trimmed == pkg else { return trimmed }
-        return pkg.split(separator: ".").last.map(String.init) ?? pkg
+        return Self.fallbackLabel(pkg: pkg)
+    }
+
+    /// The one stand-in for an app's name when its label is missing or blank:
+    /// the package's last part ("aliexpresshd"). Every surface that has to
+    /// name an app without a label uses this (WIN-85).
+    public static func fallbackLabel(pkg: String) -> String {
+        pkg.split(separator: ".").last.map(String.init) ?? pkg
     }
 }
 

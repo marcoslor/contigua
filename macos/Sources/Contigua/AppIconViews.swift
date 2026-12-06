@@ -71,7 +71,7 @@ enum FallbackIcon {
     /// First letter or digit of the label (the package's last part if there is none).
     static func initial(label: String, pkg: String) -> String {
         let source = label.first(where: { $0.isLetter || $0.isNumber }) != nil
-            ? label : (pkg.split(separator: ".").last.map(String.init) ?? pkg)
+            ? label : AppInfo.fallbackLabel(pkg: pkg)
         guard let first = source.first(where: { $0.isLetter || $0.isNumber }) else { return "?" }
         return String(first).uppercased()
     }

@@ -791,6 +791,12 @@ final class ConnectionController {
         // [CONV-MAC-23] A banner is drawn without the person asking, so it is
         // also spoken: one observation of the same value the Deck draws.
         observeBannerForVoiceOver()
+        // Seed the active remembered phone's name and cached apps on init so
+        // any window opened before `start()` or the live `apps` reply names
+        // the app from the cache, not its package (WIN-85).
+        if options.connect == nil, options.preview == nil, let active = remembered.active {
+            resetPhoneData(for: active.ref)
+        }
     }
 
     /// Start device audio when online with ≥1 window; stop otherwise.
@@ -2950,6 +2956,9 @@ final class ConnectionController {
         windows.setPhoneName(displayName(for: ref))
         apps = appsCache.load(deviceId: ref.id)
         appsLoaded = !apps.isEmpty
+        // Windows opened before the phone's `apps` reply name the app from
+        // this phone's last list, not the package (WIN-85).
+        windows.setApps(apps)
         status = nil
         icons = [:]
         iconLayers = [:]
@@ -4234,9 +4243,8 @@ final class ConnectionController {
         apps = list
         appsLoaded = true
         resolveAppsRefresh()
-        windows.appsByPkg = Dictionary(list.map { ($0.pkg, $0) }, uniquingKeysWith: { first, _ in first })
+        windows.setApps(list)
         reconcilePanelPage()
-        windows.applyLabels()
         prunePins(installed: list)
         if let id = link.phone?.id { appsCache.store(list, deviceId: id) }
         for app in list where icons[app.pkg] == nil {

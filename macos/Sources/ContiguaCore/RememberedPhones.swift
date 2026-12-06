@@ -187,16 +187,21 @@ public final class AppsCache {
     }
 
     public func store(_ apps: [AppInfo], deviceId: String) {
-        let rows = apps.map { ["pkg": $0.pkg, "label": $0.label, "activity": $0.activity ?? ""] }
+        // `multi` and `browser` are kept so a cached entry does not read as
+        // "one window at a time" or "not a browser" before the phone answers
+        // (WIN-85, WIN-27, WIN-84).
+        let rows: [[String: Any]] = apps.map {
+            ["pkg": $0.pkg, "label": $0.label, "activity": $0.activity ?? "", "multi": $0.multi, "browser": $0.browser]
+        }
         if let data = try? JSONSerialization.data(withJSONObject: rows) { try? data.write(to: url(deviceId)) }
     }
 
     public func load(deviceId: String) -> [AppInfo] {
         guard let data = try? Data(contentsOf: url(deviceId)),
-              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: String]] else { return [] }
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
         return rows.compactMap { row in
-            var json: [String: Any] = row
-            if row["activity"]?.isEmpty == true { json["activity"] = nil }
+            var json = row
+            if (row["activity"] as? String)?.isEmpty == true { json["activity"] = nil }
             return AppInfo(json: json)
         }
     }
