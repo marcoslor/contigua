@@ -65,7 +65,7 @@ Priority note: DECK-1, 2, 8, 9, 11, 12, 13, 14, 15, 17, 18, 19, 26, 27 and 29 ar
 
 ## States and events
 
-Five machines meet here: the Deck's *mode* (what the window shows, from the profile), the *Link* (the connection, one value the chip and banner read; `LinkMachine` in `macOS/Sources/ContiguaCore/Link.swift`, tables in design/mac-redesign.md §4.3), the rail's *pointer* (DECK-7, `RailPointer` in `macOS/Sources/Contigua/RailPointer.swift`) the rail's *emphasis* (DECK-32, `RailEmphasis` in `macOS/Sources/Contigua/RailEmphasis.swift`) and, on the phone, the `apps` *push* (DECK-35, `AppsPush` in `android/core/src/main/java/app/contigua/server/AppsPush.kt`). The grid's own state is a query, a selection and one stored zoom, not a mode.
+Five machines meet here: the Deck's *mode* (what the window shows, from the profile), the *Link* (the connection, one value the chip and banner read; `LinkMachine` in `macOS/Sources/ContiguaCore/Link.swift`, tables in design/mac-redesign.md §4.3), the rail's *pointer* (DECK-7, `RailPointer` in `macOS/Sources/Contigua/RailPointer.swift`), the rail's *emphasis* (DECK-32, `RailEmphasis` in `macOS/Sources/Contigua/RailEmphasis.swift`) and, on the phone, the `apps` *push* (DECK-35, `AppsPush` in `android/core/src/main/java/app/contigua/server/AppsPush.kt`). The grid's own state is a query, a selection and one stored zoom, not a mode.
 
 | State | Event | Result |
 |---|---|---|
