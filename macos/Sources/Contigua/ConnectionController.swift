@@ -785,6 +785,12 @@ final class ConnectionController {
         // [CONV-MAC-23] A banner is drawn without the person asking, so it is
         // also spoken: one observation of the same value the Deck draws.
         observeBannerForVoiceOver()
+        // Seed the active remembered phone's name and cached apps on init so
+        // any window opened before `start()` or the live `apps` reply names
+        // the app from the cache, not its package (WIN-85).
+        if options.connect == nil, options.preview == nil, let active = remembered.active {
+            resetPhoneData(for: active.ref)
+        }
     }
 
     /// Start device audio when online with ≥1 window; stop otherwise.
