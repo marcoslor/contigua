@@ -182,6 +182,10 @@ class Session(
      * the Mac on its own rule.
      */
     private val encoderReportProbe: () -> EncoderReport? = { null },
+    /** The phone's package changes for the `apps` push (DECK-35); null pushes nothing. */
+    private val packageEvents: PackageEvents? = null,
+    /** The push's debounce (DECK-35); the tests shorten it. */
+    private val appsPushTiming: AppsPush.Timing = AppsPush.Timing(),
 ) : VideoSink, AudioSink, LiveSession {
 
     /** What the TLS layer knows about this connection (§1/§4b). */
@@ -1140,6 +1144,9 @@ class Session(
         runCatching { fsWatcher?.close() }
         stopStreamWatch()
         runCatching { taskEvents?.stop() }
+        // DECK-35: the watch stops and a pending push is dropped.
+        appsPushOn(AppsPush.Event.Stop)
+        appsPushScheduler.shutdownNow()
         hoverExecutor.shutdownNow()
         shareArrivalScheduler.shutdownNow()
         // A removal already running finishes; no close can arrive now.
@@ -1622,6 +1629,7 @@ class Session(
         startClipboardSync()
         startClipImagePoll()
         startTaskListener()
+        appsPushOn(AppsPush.Event.Start)
     }
 
     /** A `welcome` on a joined path echoes the same session id (PATH-3). */
@@ -1767,7 +1775,13 @@ class Session(
     }
 
     private fun onAppsList() {
-        val apps = catalog.list().map {
+        sendApps(catalog.list())
+    }
+
+    /** One `apps` (a reply or a DECK-35 push); the push compares against it. */
+    private fun sendApps(list: List<AppEntry>) {
+        appsSent = list
+        val apps = list.map {
             val entry = linkedMapOf<String, Any?>(
                 "pkg" to it.pkg, "label" to it.label, "activity" to it.activity, "multi" to it.multi,
             )
@@ -1776,6 +1790,75 @@ class Session(
             entry
         }
         sendJson(mapOf("t" to "apps", "apps" to apps))
+    }
+
+    // ------------------------------------------------------------------
+    // apps push (DECK-35)
+    // ------------------------------------------------------------------
+
+    private val appsPush = AppsPush(appsPushTiming)
+    /** Guarded by [appsPushLock]. */
+    private var appsPushState: AppsPush.State = AppsPush.State.Off
+    private val appsPushLock = Any()
+    /** The list this session last sent (a reply or a push); a push equal to it sends nothing. */
+    @Volatile private var appsSent: List<AppEntry>? = null
+    /** The push's wakes; its thread starts with the first one. */
+    private val appsPushScheduler = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "contigua-apps-push").apply { isDaemon = true }
+    }
+
+    private fun appsPushOn(event: AppsPush.Event) {
+        val actions = synchronized(appsPushLock) {
+            val (next, actions) = appsPush.step(appsPushState, event)
+            appsPushState = next
+            actions
+        }
+        for (action in actions) performAppsPush(action)
+    }
+
+    private fun performAppsPush(action: AppsPush.Action) {
+        when (action) {
+            AppsPush.Action.Register -> {
+                val source = packageEvents
+                val ok = source != null &&
+                    runCatching { source.start { appsPushOn(AppsPush.Event.Changed(now())) } }.getOrDefault(false)
+                log(
+                    when {
+                        ok -> "apps push: watching"
+                        source == null -> "apps push: off (no package source)"
+                        else -> "apps push: refused (no push)"
+                    },
+                )
+                appsPushOn(AppsPush.Event.Registered(ok))
+            }
+            AppsPush.Action.Unregister -> {
+                runCatching { packageEvents?.stop() }
+                log("apps push: stopped")
+            }
+            is AppsPush.Action.WakeAt -> {
+                val delay = (action.atMs - now()).coerceAtLeast(0)
+                // The wake is for its own time: the scheduler never fires early.
+                runCatching {
+                    appsPushScheduler.schedule({ appsPushOn(AppsPush.Event.Tick(action.atMs)) }, delay, TimeUnit.MILLISECONDS)
+                }
+            }
+            is AppsPush.Action.Push -> pushApps(action.changes)
+        }
+    }
+
+    /** One fresh list to the Mac, unless it equals the last one this session sent. */
+    private fun pushApps(changes: Int) {
+        val list = runCatching { catalog.list() }.getOrNull() ?: run {
+            log("apps push: list failed changes=$changes")
+            return
+        }
+        if (list == appsSent) {
+            log("apps push: unchanged apps=${list.size} changes=$changes")
+            return
+        }
+        if (teardown.get() != SessionTeardown.State.LIVE) return
+        sendApps(list)
+        log("apps push: sent apps=${list.size} changes=$changes")
     }
 
     private fun onAppsIcon(obj: Map<String, Any?>) {

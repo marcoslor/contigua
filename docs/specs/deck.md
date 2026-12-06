@@ -20,6 +20,7 @@ The Deck is the app's one home window and the only place a person starts from: y
 | DECK-S8 | P2 | As a person, I want a drag onto the Deck to install an app, open a link or send a file, so that I do not hunt for the right window. |
 | DECK-S9 | P1 | As a person with an app open on this Mac, I want it at the top of the Deck, so that coming back to it is one click. |
 | DECK-S10 | P2 | As a person with favourite apps, I want to pin them above the grid, so that they are always in the same place. |
+| DECK-S11 | P2 | As a person who installs or removes an app on the phone while the Mac is connected, I want the Deck and Spotlight to follow at once, so that I do not reconnect to see it. |
 
 ## Requirements
 
@@ -58,12 +59,13 @@ The Deck is the app's one home window and the only place a person starts from: y
 | DECK-32 | WHILE the mouse button is down on a rail letter (a press, or a drag across letters, DECK-7) THE Deck SHALL emphasise the All Apps tiles filed under the letter a jump would land on — each at 1.08× its drawn size with a semibold label — and draw every other All Apps tile at 30 % opacity; hover alone SHALL emphasise nothing on the grid (the rail's own hover magnification and tag stay, DECK-7); THE Open on this Mac and Pinned sections, their tiles and their headers SHALL NOT dim or lift; a move from one letter to the next SHALL cross-fade, entering over 0.12 s ease-out; WHEN the button goes up THE emphasis SHALL end at once over 0.2 s if the press was held 300 ms or longer or the pointer moved to another letter during it, and otherwise SHALL linger on the last letter for 1000 ms after the release and then end over 0.2 s; a new press during the linger SHALL replace the letter at once and discard the linger's clock; leaving the rail with the pointer SHALL NOT cut the linger short; scrolling the grid by the wheel or trackpad, typing in search, a zoom change and the page going offline SHALL end it at once; an empty letter SHALL emphasise the letter its jump lands on, so the grid and the rail's accent agree; WHILE the rail is hidden (searching) or the link is not online THE emphasis SHALL not apply; with Reduce Motion the tiles SHALL take no scale and no animation, and the opacity SHALL change at once (the linger still applies); the emphasis SHALL be visual only — VoiceOver's order and labels SHALL NOT change. The 300 ms click threshold and the 1000 ms linger SHALL each be one named constant. | K2 `RailEmphasisTests` (every transition: hover lights nothing, a press, a drag to the next letter, a release after a hold, a release as a click → linger → expiry, a new press in the linger, each early end, Reduce Motion, and an empty letter's landed letter); e2e `deckrail` `[DECK-32]` (hover lights nothing; a held press at C that starts a jump keeps its emphasis after the landing and lifts its All Apps tiles 1.08×, dimming the rest to 30 %; a drag to D cross-fades; a click lingers 1 s then returns the whole grid to rest; the Open and Pinned tiles at rest; a search ends it) |
 | DECK-33 | WHILE a rail pick's jump is in flight THE rail's accent SHALL stay the letter the pick names — the clicked letter, or the letter an empty click skips to — through every frame of the animated scroll, never taking the letter of a row the scroll passes; the jump SHALL settle only at its landing (the picked row's top, or the grid's end when that row cannot reach it), and only then SHALL a scroll by other means hand the accent back to the top row's letter; a pick whose row is already the top row SHALL settle at once. | K2 `RailAccentTests` (the gutter frames before the landing keep the pick, the landing offset, the grid's end, and a pick at rest); e2e `deckrail` `[DECK-33]` (every accent from the pick to the settle for J, Z, `#` and the last-screenful X: nothing but the clicked letter; then a scroll hands it back) |
 | DECK-34 | THE rail SHALL take the pointer only in the letters' column widened by at most 4 pt on each side horizontally: the gaps between letters and at most 4 pt above the first and below the last letter SHALL belong to the nearest letter, and the strip to the right of that column SHALL NOT hover, press, jump or emphasise the grid; while magnified (DECK-7) the hit area SHALL also take the arc's room left of the column; a click on a letter's glyph SHALL still pick it, and the freed strip SHALL behave as the grid's background — the wheel scrolls the grid and a scroller under it works. | K2 `RailHitTests` (the hit column against the letters' column at every width and zoom, the vertical bands, the freed strip, the magnified room); e2e `deckrail` `[DECK-34]` (the probe's hit rect against the letters' column; a click and a hover at the letters' right edge + 6 pt and at the window's right edge do nothing — no jump, no accent, no emphasis; a glyph click picks; a wheel over the freed strip scrolls the grid) |
+| DECK-35 | WHILE a session is up (from `welcome` to its end) THE phone SHALL watch its own user's package changes — an app added, removed, replaced (updated) or changed, or packages made available, unavailable, suspended or unsuspended — and, after the changes stop for 500 ms (or 2 s after the first of a burst, whichever comes first), SHALL send the Mac one unsolicited `apps` with its fresh launchable list, so the Deck and Spotlight (SPOT-1) follow a store install, a sideload or `adb install`/`uninstall` without a reconnect or a poll; a burst of changes SHALL be one `apps`; a list equal to the last one this session sent SHALL send nothing; the watch SHALL start at `welcome`, stop when the session ends and push nothing after that; IF the phone refuses the watch THEN the session SHALL carry on with no push and nothing else changed. The watch's lifecycle and debounce are one pure machine (`AppsPush`). Its log lines SHALL carry counts and states only, never a package or a label (DECK-23). | K1 `AppsPushTest` `[DECK-35]` (every state × event of the machine: start, registered/refused, a change, the quiet window, the 2 s cap, early and stale ticks, stop from each state, nothing after the end), `AppsPushSessionTest` `[DECK-35]` (a change pushes one fresh `apps` with no request; a burst is one push; an unchanged list sends nothing; the end stops the watch and pushes nothing after; a refused watch breaks nothing; the log has counts and no package); emulator `apps-push` `[DECK-35]` (with the e2e Mac app connected, an `adb install` and an `adb uninstall` of a probe each reach the Mac's app list within 15 s, one push each, one welcome) |
 
 Priority note: DECK-1, 2, 8, 9, 11, 12, 13, 14, 15, 17, 18, 19, 26, 27 and 29 are P1 — without them the Deck is not the app's home. Zoom, the rail, the popover, drop, the wide-window cap (DECK-4) and the standard zoom (DECK-24) are P2; the pins (DECK-28), the phone menu (DECK-30) and the page's offline dim (DECK-31) are P2.
 
 ## States and events
 
-Four machines meet here: the Deck's *mode* (what the window shows, from the profile), the *Link* (the connection, one value the chip and banner read; `LinkMachine` in `macOS/Sources/ContiguaCore/Link.swift`, tables in design/mac-redesign.md §4.3), the rail's *pointer* (DECK-7, `RailPointer` in `macOS/Sources/Contigua/RailPointer.swift`) and the rail's *emphasis* (DECK-32, `RailEmphasis` in `macOS/Sources/Contigua/RailEmphasis.swift`). The grid's own state is a query, a selection and one stored zoom, not a mode.
+Five machines meet here: the Deck's *mode* (what the window shows, from the profile), the *Link* (the connection, one value the chip and banner read; `LinkMachine` in `macOS/Sources/ContiguaCore/Link.swift`, tables in design/mac-redesign.md §4.3), the rail's *pointer* (DECK-7, `RailPointer` in `macOS/Sources/Contigua/RailPointer.swift`), the rail's *emphasis* (DECK-32, `RailEmphasis` in `macOS/Sources/Contigua/RailEmphasis.swift`) and, on the phone, the `apps` *push* (DECK-35, `AppsPush` in `android/core/src/main/java/app/contigua/server/AppsPush.kt`). The grid's own state is a query, a selection and one stored zoom, not a mode.
 
 | State | Event | Result |
 |---|---|---|
@@ -138,6 +140,24 @@ The rail's emphasis (`RailEmphasis`, DECK-32): the letter All Apps lights while 
 
 The Open on this Mac and Pinned sections never take part: the machine names the letter, and only All Apps tiles read it; their tiles and headers stay at rest.
 
+The phone's `apps` push (`AppsPush`, DECK-35, Android `:core`): the watch lives from `welcome` to the session's end, and a burst of package changes is one push. Timings: 500 ms of quiet after the latest change, at most 2 s after the first.
+
+| State | Event | Result |
+|---|---|---|
+| off | `start` (`welcome` went out) | starting: register the platform's package watch |
+| off | `registered` / `changed` / `tick` | off: ignored (no session yet) |
+| starting | `registered(ok)` / `registered(refused)` | watching / unavailable (the session carries on with no push) |
+| starting, watching | `changed(t)` | pending(first t, last t, 1): wake at t + 500 ms |
+| pending | `changed(t)` | pending(first, last t, n + 1): wake at min(t + 500 ms, first + 2 s) |
+| pending | `tick` before the due time | pending: ignored (a later wake is already set for the due time) |
+| pending | `tick` at or past the due time | watching: read the list; send `apps` unless it equals the last one this session sent |
+| watching | `tick` | watching: ignored (a stale wake) |
+| starting, watching, pending | `start` / `registered` | unchanged: ignored |
+| unavailable | anything but `stop` | unavailable: ignored |
+| starting, watching, pending | `stop` | ended: unregister; a pending push is dropped |
+| off, unavailable | `stop` | ended: nothing to unregister |
+| ended | anything | ended: nothing is pushed after the session's end |
+
 Ignored events, stated so nobody builds them: Esc with an empty query (no window closes), Return with no apps and no selection, an arrow with a modifier held, a drop while the phone is away, and any zoom key while another window is key.
 
 ## Phone count and connection
@@ -183,17 +203,18 @@ Ignored events, stated so nobody builds them: Esc with an empty query (no window
 | CONV-AND-03 | n/a: no Android permission is asked from the Deck |
 | CONV-AND-04 | applies: opening an app never changes a phone setting; the phone stays locked and its own timeout applies |
 | CONV-PD-01 | applies: DECK-17, DECK-30 and the table above (0, 1, 2+; the Deck shows the phone in use, its title menu switches it, and Settings is the other way to another) |
-| CONV-PD-02 | applies: DECK-14, DECK-15 and the table above (connecting, connected, offline, pair-again, incompatible version) |
+| CONV-PD-02 | applies: DECK-14, DECK-15 and the table above (connecting, connected, offline, pair-again, incompatible version); DECK-35 pushes only while connected, a reconnect asks again (DECK-1), and a phone that refuses the package watch keeps the list it sent at connect |
 | CONV-PD-03 | n/a: the Deck starts no action the phone must confirm — opening an app is a request whose failure is a banner ("Couldn't open *app* on the phone."), and the chip only ever repeats what the link reported |
 | CONV-PD-04 | n/a: the Deck has no live slider or toggle |
-| CONV-PD-05 | applies: DECK-23 |
+| CONV-PD-05 | applies: DECK-23 and DECK-35 (the push's log lines carry counts and states, never a package or a label) |
 | CONV-PD-06 | applies: DECK-5 (the grid's frame p95 limits in NFR.md) and DECK-2/DECK-8 (`app_list_ms`) |
 | CONV-PD-07 | applies: "Deck", "Nearby", "Find Apps", "Pair again", "Try now", "Phone", "Open on this Mac", "Pinned", "Pin"/"Unpin" and "All Apps" carry one meaning across the Deck, menus, panel and designed docs (DECK-13, DECK-16, DECK-17, DECK-26, DECK-28) |
-| CONV-PD-08 | applies: the Link machine (design/mac-redesign.md §4.3, `LinkMachine`) plus the mode/query/section table above (DECK-26…DECK-31) |
+| CONV-PD-08 | applies: the Link machine (design/mac-redesign.md §4.3, `LinkMachine`) plus the mode/query/section table above (DECK-26…DECK-31), and the phone's `AppsPush` table (DECK-35) |
 | CONV-PD-09 | applies: DECK-15/16 (a banner names the next step), DECK-13 (the Phone button's help tag "Open Phone Mirror"), DECK-11 ("No apps match …" names the query) |
 
 ## Assumptions
 
+- The shell process receives no package broadcasts (the same as the battery and screen broadcasts, `AndroidDeviceState`), so the phone watches packages through the launcher-apps binder callback at shell UID, as `com.android.shell`; a phone that refuses it pushes nothing (DECK-35).
 - The app list and icons are cached per phone in the profile; a launch with a remembered phone therefore has every cell before the first connection (design/mac-redesign.md §3.3 "Data").
 - All Apps is sorted by name with `localizedStandardCompare` (the Finder's ordering, so "App 2" comes before "App 10"); the phone's own order is not kept on the start page.
 - The pins are this Mac's, one list per device id in the profile's defaults (`deckPins.<deviceId>`), at most eight, in pin order; nothing about them is sent to the phone.
@@ -204,6 +225,7 @@ Ignored events, stated so nobody builds them: Esc with an empty query (no window
 
 ## Non-goals
 
+- A poll of the phone's packages, or a push while no session is up: the list follows package changes only while connected (DECK-35); a reconnect asks again (DECK-1) and MCP asks on demand (MCP-33).
 - A phone switcher, an add-phone button or per-phone lists in the Deck: Settings owns phones (settings.md). The title menu of DECK-30 is the one exception — it switches the phone in use, nothing else.
 - A settings page, a file browser or a media player in the Deck: the panel, Settings, Finder and the media surfaces own those.
 - A section of the person's own making, a category list, or a reorder handle for the sections: the list is Open, Pinned, All Apps, in that order (DECK-26).
