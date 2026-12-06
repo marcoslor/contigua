@@ -283,6 +283,25 @@ final class ShareFileReceiver {
     }
 }
 
+/// The words a person reads when a share is refused (SHARE-5, CONV-PD-09):
+/// one plain sentence with the next step, never the receiver's internal reason,
+/// a code or a path.
+enum ShareRefusal {
+    static func sentence(for reason: String, kind: String) -> String {
+        switch reason {
+        case "checksum mismatch":
+            return "The \(kind) didn't arrive in one piece. Try sharing it again."
+        case "no file type":
+            return "The phone didn't say what kind of file this is. Try sharing it again."
+        case _ where reason.hasPrefix("larger than"):
+            return "The \(kind) is larger than \(ShareInPolicy.maxFileBytes / 1_048_576) MB. Share a smaller one."
+        default:
+            // Every write failure: the folder, the temp file, the move.
+            return "Contigua couldn't save the \(kind) in Downloads. Try sharing it again."
+        }
+    }
+}
+
 /// What a share does on the Mac; `SystemShareActions` is the real one.
 protocol ShareInActions: AnyObject {
     func open(_ url: URL)
@@ -394,7 +413,9 @@ final class ShareInbox {
             }
         case .failed(let why):
             Log.app.notice("share: \(kind, privacy: .public) refused: \(why, privacy: .public)")  // log-ok: a closed set of content-free reasons
-            actions.notify(title: "Couldn't save the \(kind) from \(phoneName)", body: why, file: nil)
+            // The log keeps the reason; the person gets a sentence and a next step (CONV-PD-09).
+            actions.notify(title: "Couldn't save the \(kind) from \(phoneName)",
+                           body: ShareRefusal.sentence(for: why, kind: kind), file: nil)
         case nil:
             break
         }

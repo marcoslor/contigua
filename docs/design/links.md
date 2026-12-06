@@ -11,7 +11,8 @@ in a new Contigua window (its own virtual display).
   extension entry point). Sandboxed, ad-hoc signed, no UI: it takes the first web URL item
   (or text that is / contains exactly one link), hands it to the app and closes. Activation:
   `SupportsWebURLWithMaxCount 1` + `SupportsText`; text without a link cancels the request.
-- **Services** "Open on Phone" and **dragging** a URL / `.webloc` onto the Deck.
+- **Services** "Open on Phone", **dragging** a URL / `.webloc` onto the Deck, and a `.webloc` onto a
+  stream window (the same route as the Deck's, SHARE-11).
 - **Hand-off (internal pipe)**: the extension opens `contigua://open?url=…[&phone=id]` with
   `NSWorkspace.open(_:withApplicationAt:)` naming its *containing* app, so LaunchServices can
   never route it to another Contigua copy. The open does not activate the app: the person

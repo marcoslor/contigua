@@ -2843,6 +2843,17 @@ final class ConnectionController {
             installApk(app)
             return
         }
+        var drag = drag
+        if DropSourceOrder.choose(drag) == .files {
+            // SHARE-11: a `.webloc` is a link on a window as on the Deck; the
+            // other files in the same drop keep the transfer.
+            let split = DropLinkRouter.split(drag.files)
+            for link in split.links { openLink(OpenLinkRequest(url: link.absoluteString)) }
+            if !split.links.isEmpty {
+                guard !split.rest.isEmpty else { return }
+                drag = DropDrag(files: split.rest)
+            }
+        }
         guard DropSourceOrder.choose(drag) != .none else { return }
         resolveDrop(drag, target: target, deck: deck)
     }

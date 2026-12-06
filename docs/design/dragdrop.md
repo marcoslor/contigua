@@ -8,7 +8,8 @@ images travel both ways. Dragging **out** of a phone window is design only (§Dr
 
 ## Protocol
 - **Drop** on any stream window (app, link, phone mode) and on the Deck. A lone `.apk`/`.apks`/`.xapk`
-  keeps going to the APK installer (docs/design/apk.md); anything else is a transfer (several queue,
+  keeps going to the APK installer (docs/design/apk.md), a `.webloc` opens its link on the phone as a
+  link dropped on the Deck does (docs/design/links.md); anything else is a transfer (several queue,
   one at a time). `--debug-input-script` gains `dropfile PATH` (e2e): it feeds the same handler the
   drag ends in; `application(_:open:)` stays APK-only, like Open With.
 - Mirrors `apk.install` + `APK_DATA`: Mac → `{"t":"drop.start","id":N,"name","mime","size",
