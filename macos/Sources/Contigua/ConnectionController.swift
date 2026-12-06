@@ -699,6 +699,12 @@ final class ConnectionController {
         windows.onDensityOverridesChanged = { [weak self] in
             MainActor.assumeIsolated { self?.refreshDensityOverrides() }
         }
+        windows.onFilesDropped = { [weak self] urls, target in
+            MainActor.assumeIsolated { self?.dropFiles(urls, target: target) }
+        }
+        windows.onDropDrag = { [weak self] drag, target in
+            MainActor.assumeIsolated { self?.dropSources(drag, target: target, deck: false) }
+        }
         // The drop pill has one owner: the sender reports every phase, the
         // timeout included, and the windows only render what they are told.
         dropSender.onPhase = { [weak self] _ in
@@ -867,12 +873,6 @@ final class ConnectionController {
             MainActor.assumeIsolated {
                 self?.windowActs.macClosed(window: stream, by: closer)
             }
-        }
-        windows.onFilesDropped = { [weak self] urls, target in
-            MainActor.assumeIsolated { self?.dropFiles(urls, target: target) }
-        }
-        windows.onDropDrag = { [weak self] drag, target in
-            MainActor.assumeIsolated { self?.dropSources(drag, target: target, deck: false) }
         }
         windows.onAppWindowOpened = { [weak self] pkg, stream in
             MainActor.assumeIsolated { self?.establishDockFollow(pkg: pkg, stream: stream) }
@@ -2842,6 +2842,17 @@ final class ConnectionController {
         if drag.files.count == 1, let app = drag.files.first(where: { ApkBundle.kind(of: $0) != nil }) {
             installApk(app)
             return
+        }
+        var drag = drag
+        if DropSourceOrder.choose(drag) == .files {
+            // SHARE-11: a `.webloc` is a link on a window as on the Deck; the
+            // other files in the same drop keep the transfer.
+            let split = DropLinkRouter.split(drag.files)
+            for link in split.links { openLink(OpenLinkRequest(url: link.absoluteString)) }
+            if !split.links.isEmpty {
+                guard !split.rest.isEmpty else { return }
+                drag = DropDrag(files: split.rest)
+            }
         }
         guard DropSourceOrder.choose(drag) != .none else { return }
         resolveDrop(drag, target: target, deck: deck)

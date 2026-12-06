@@ -578,6 +578,24 @@ struct DeckDropActions: Equatable {
     }
 }
 
+/// SHARE-11: a `.webloc` file whose link passes SHARE-7 is a link, wherever it
+/// lands. The Deck and a stream window use this one reader.
+enum DropLinkRouter {
+    /// The links in `files` (in order) and the files that are not one.
+    static func split(_ files: [URL]) -> (links: [URL], rest: [URL]) {
+        var links: [URL] = []
+        var rest: [URL] = []
+        for file in files {
+            if let link = OpenLinkRequest.webloc(at: file).flatMap({ URL(string: $0) }) {
+                links.append(link)
+            } else {
+                rest.append(file)
+            }
+        }
+        return (links, rest)
+    }
+}
+
 enum DeckDropRouter {
     static func actions(_ drag: DropDrag) -> DeckDropActions {
         var routed = DeckDropActions()
@@ -586,10 +604,10 @@ enum DeckDropRouter {
             for url in drag.files {
                 if ApkBundle.kind(of: url) != nil {
                     if routed.install == nil { routed.install = url }
-                } else if let link = OpenLinkRequest.webloc(at: url) {
-                    if let url = URL(string: link) { routed.links.append(url) }
                 } else {
-                    routed.files.append(url)
+                    let split = DropLinkRouter.split([url])
+                    routed.links += split.links
+                    routed.files += split.rest
                 }
             }
         case .promises, .image:

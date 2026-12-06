@@ -318,6 +318,55 @@ final class ShareInTests: XCTestCase {
         XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [], [])
     }
 
+    /// [SHARE-5] [SHARE-22] [CONV-PD-09] A refusal's body is a plain sentence
+    /// that says what to do next: never an internal phrase, a code or a path.
+    @MainActor
+    func testRefusalBodiesArePlainSentences() throws {
+        let actions = RecordingActions()
+        let inbox = ShareInbox(directory: directory, actions: actions)
+        inbox.phoneName = "Pixel"
+        // Damaged on the way.
+        inbox.fileBegin(id: 1, name: "a.png", mime: "image/png")
+        inbox.fileData(id: 1, bytes: [1])
+        inbox.fileEnd(id: 1, size: 1, sha256: hex([2]))
+        inbox.fileBegin(id: 2, name: "Report.pdf", mime: "application/pdf")
+        inbox.fileData(id: 2, bytes: [1])
+        inbox.fileEnd(id: 2, size: 1, sha256: hex([2]))
+        // No type to save it as.
+        inbox.fileBegin(id: 3, name: "x", mime: "pdf")
+        inbox.fileData(id: 3, bytes: [1])
+        inbox.fileEnd(id: 3, size: 1, sha256: hex([1]))
+        // Over the cap.
+        inbox.fileBegin(id: 4, name: "big.mp4", mime: "video/mp4")
+        let chunk = [UInt8](repeating: 0, count: 1_048_576)
+        for _ in 0...(ShareInPolicy.maxFileBytes / chunk.count) { inbox.fileData(id: 4, bytes: chunk) }
+        inbox.fileEnd(id: 4, size: ShareInPolicy.maxFileBytes + chunk.count, sha256: hex([]))
+        // The folder cannot be made: a file stands where its parent should be.
+        let blocked = directory.appendingPathComponent("blocked")
+        try Data("x".utf8).write(to: blocked)
+        let stuck = ShareInbox(directory: blocked.appendingPathComponent("Contigua"), actions: actions)
+        stuck.phoneName = "Pixel"
+        stuck.fileBegin(id: 5, name: "b.png", mime: "image/png")
+        stuck.fileData(id: 5, bytes: [1])
+        stuck.fileEnd(id: 5, size: 1, sha256: hex([1]))
+        XCTAssertEqual(actions.notes, [
+            "Couldn't save the image from Pixel", "Couldn't save the file from Pixel",
+            "Couldn't save the file from Pixel", "Couldn't save the file from Pixel",
+            "Couldn't save the image from Pixel",
+        ])
+        XCTAssertEqual(actions.bodies, [
+            "The image didn't arrive in one piece. Try sharing it again.",
+            "The file didn't arrive in one piece. Try sharing it again.",
+            "The phone didn't say what kind of file this is. Try sharing it again.",
+            "The file is larger than 50 MB. Share a smaller one.",
+            "Contigua couldn't save the image in Downloads. Try sharing it again.",
+        ])
+        for body in actions.bodies {
+            XCTAssertFalse(body.contains("/"), body)
+            XCTAssertFalse(body.lowercased().contains("checksum"), body)
+        }
+    }
+
     // MARK: link rate limit (sec H-2)
 
     func testTheOpenLimiterAllowsOneLinkPerPhonePerWindow() {
