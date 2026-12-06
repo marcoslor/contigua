@@ -1012,6 +1012,17 @@ final class StreamChromeView: NSView {
         if liveTextCapsule.material != material { liveTextCapsule.material = material }
     }
 
+    /// The system's mirror is never a click target (WIN-86): over the picture
+    /// the hit is the picture's own (the video, or Live Text's overlay in it).
+    /// On macOS 26 NSBackgroundExtensionView lays its own hosting view over
+    /// its content view and the hit test names that view, which refuses
+    /// first mouse, so AppKit dropped an inactive window's click on the
+    /// picture as an activation click (#245). `point` is in the superview.
+    private func throughTheMirror(_ hit: NSView?, at point: NSPoint) -> NSView? {
+        guard let hit, hit.isDescendant(of: bandMirror), !hit.isDescendant(of: video) else { return hit }
+        return video.hitTest(bandMirror.convert(point, from: superview)) ?? hit
+    }
+
     /// True at a point in this view that the chrome owns over the picture:
     /// Compact's band (AppKit's title bar is over it), Framed's margins and
     /// rounded-off corners, and Immersive's pill while it is up. Full
@@ -1029,7 +1040,7 @@ final class StreamChromeView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let hit = super.hitTest(point)
+        let hit = throughTheMirror(super.hitTest(point), at: point)
         let local = convert(point, from: superview)
         // The chrome's own controls always keep their clicks: the kind's
         // actions, the Live Text capsule and its button, and the pill.

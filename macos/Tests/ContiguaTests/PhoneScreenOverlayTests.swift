@@ -184,7 +184,7 @@ final class PhoneScreenOverlayTests: XCTestCase {
     /// the bar and become a tap on the phone. Frozen (the screen-off cover) and
     /// disabled outside a frozen mode (a kind the phone cannot use) both count;
     /// the input mapper is the witness.
-    func testAClickOnADisabledBarButtonNeverReachesThePhone() {
+    @MainActor func testAClickOnADisabledBarButtonNeverReachesThePhone() {
         let manager = makeManager()
         let phone = manager.openPhoneWindow()
         defer { phone.window?.close() }
@@ -195,11 +195,9 @@ final class PhoneScreenOverlayTests: XCTestCase {
             return XCTFail("the phone window has no Back button")
         }
         let centre = phone.chrome.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), from: back)
-        func deliverClick(at point: NSPoint) {
-            guard let hit = phone.chrome.hitTest(point) else { return }
-            hit.mouseDown(with: click())
-            hit.mouseUp(with: click())
-        }
+        // AppKit's own dispatch (#245, WIN-86): the window routes the click as
+        // it routes a person's.
+        func deliverClick(at point: NSPoint) { WindowClick.click(point, in: phone.chrome) }
         // The witness works: a click on the video itself is a touch.
         let videoCentre = phone.chrome.convert(NSPoint(x: phone.videoView.bounds.midX,
                                                        y: phone.videoView.bounds.midY),

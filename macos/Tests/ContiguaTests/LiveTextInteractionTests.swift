@@ -7,9 +7,11 @@
 // resolved set has no text selection, so the person's drags selected nothing.
 //
 // The down/drag/up itself runs in the app (e2e `livetext`, the `drag-check`
-// script action): an XCTest bundle has no NSApplication, so a window can never
-// become key there and AppKit drops the activation click before VisionKit sees
-// it. K2 pins the view tree and the interaction set; the quiet e2e's app is
+// script action): an XCTest bundle's app is never active, so a window can
+// never become key there and AppKit drops the activation click before
+// VisionKit sees it. K2 pins the view tree, the interaction set, and the
+// window's own dispatch (NSWindow.sendEvent, #245, WIN-86): a click over the
+// overlay never reaches the video's mouse-down. The quiet e2e's app is
 // inactive too, so the selection itself is the person's (an active window).
 
 import AppKit
@@ -77,6 +79,9 @@ final class LiveTextInteractionTests: XCTestCase {
         return hit.isDescendant(of: overlay)
     }
 
+    /// A click through the window's own dispatch (#245).
+    private func click(_ point: NSPoint, in content: NSView) { WindowClick.click(point, in: content) }
+
     func testTheOverlayTakesAHitTestOnTextAndKeepsTextSelection() throws {
         let manager = makeManager()
         let controller = AppWindowController(stream: 1, pkg: "com.example.app", activity: nil,
@@ -89,6 +94,20 @@ final class LiveTextInteractionTests: XCTestCase {
         controller.noteFirstFrame()
         let content = try XCTUnwrap(window.contentView)
         content.layoutSubtreeIfNeeded()
+
+        // The video's own mouse-down, whatever the mapper then lets through.
+        let video = controller.videoView
+        var videoDowns = 0
+        let pointerDown = video.onPointerDown
+        video.onPointerDown = {
+            videoDowns += 1
+            pointerDown?()
+        }
+        // The witness: before the freeze, a click on the picture is the video's.
+        let videoCentre = content.convert(NSPoint(x: video.bounds.midX, y: video.bounds.midY), from: video)
+        click(videoCentre, in: content)
+        XCTAssertEqual(videoDowns, 1, "a click on the live picture reaches the video (the witness)")
+        videoDowns = 0
 
         let session = try XCTUnwrap(controller.videoView.liveText)
         // VisionKit's analyser occasionally comes back with no results at all
@@ -136,6 +155,10 @@ final class LiveTextInteractionTests: XCTestCase {
         }
         XCTAssertEqual(videoHits, 0, "the video view swallowed \(videoHits) points over the overlay")
         XCTAssertGreaterThan(overlayHits, 0, "no point over the frozen frame hit the overlay")
+        // The window's own dispatch agrees: a click over the overlay is never
+        // the video's.
+        click(NSPoint(x: frame.midX, y: frame.midY), in: content)
+        XCTAssertEqual(videoDowns, 0, "a click over the overlay reached the video's mouse-down")
 
         // With recognised text, the hit at the word itself is the same route
         // the pointer takes (VisionKit lays its text views out after the
@@ -162,5 +185,7 @@ final class LiveTextInteractionTests: XCTestCase {
         let hit = try XCTUnwrap(content.hitTest(point))
         XCTAssertTrue(isOverlay(hit, overlay: overlay),
                       "a drag at recognised text must reach the overlay, not \(type(of: hit))")
+        click(point, in: content)
+        XCTAssertEqual(videoDowns, 0, "a click at recognised text reached the video's mouse-down")
     }
 }
