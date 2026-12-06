@@ -82,6 +82,17 @@ fun interface SecureProbe {
 }
 
 /**
+ * Whether a display shows a visible `FLAG_SECURE` window now (docs/PROTOCOL.md
+ * "UI tree" item 12, MCP-120): `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` are refused
+ * `secure` there. Read at shell UID when a request is taken up, off the reader
+ * thread.
+ */
+fun interface DisplaySecureProbe {
+    /** True while a visible window on [displayId] has `FLAG_SECURE`; null when unreadable. */
+    fun secure(displayId: Int): Boolean?
+}
+
+/**
  * The phone's own screen (display 0), as `state.screen` names it
  * (docs/PROTOCOL.md "Phone screen"). Doze and doze-suspend are off: an
  * Always-On Display is not a live picture.

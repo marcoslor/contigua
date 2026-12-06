@@ -16,13 +16,27 @@ import java.util.concurrent.TimeUnit
  *
  * Both reads are `dumpsys` calls; [Session] polls this at most once a second
  * and only while a phone window stream is open.
+ *
+ * [secure] answers the same question for any display, from the window list
+ * alone (docs/PROTOCOL.md "UI tree" item 12, MCP-120): [Session] asks it when
+ * it takes up a `ui.tree`, `ui.press` or `ui.type`.
  */
 internal class AndroidSecureProbe(
     private val ctx: Context,
     private val log: (String) -> Unit,
-) : SecureProbe {
+) : SecureProbe, DisplaySecureProbe {
 
     private var loggedUnreadable = false
+    @Volatile private var loggedWindowsUnreadable = false
+
+    override fun secure(displayId: Int): Boolean? {
+        val secure = exec(WINDOWS_DUMP)?.let { SecureDump.displaySecure(it, displayId) }
+        if (secure == null && !loggedWindowsUnreadable) {
+            loggedWindowsUnreadable = true
+            log("ui: secure window list unreadable display=$displayId")
+        }
+        return secure
+    }
 
     override fun read(): Boolean? {
         val dump = exec(WINDOW_DUMP) ?: return unreadable("window")
@@ -66,6 +80,14 @@ internal class AndroidSecureProbe(
         const val WINDOW_DUMP =
             "/system/bin/dumpsys window | /system/bin/grep -E " +
                 "'^ *Display: mDisplayId=|mCurrentFocus=|^ *Window #|mAttrs=|fl='"
+
+        /**
+         * Every window's header, display, flags and visibility (MCP-120). The
+         * flag names may sit on their own `fl=` line (API 36) or in `mAttrs`.
+         */
+        const val WINDOWS_DUMP =
+            "/system/bin/dumpsys window windows | /system/bin/grep -E " +
+                "'^ *Window #|^ *mDisplayId=|mAttrs=|fl=|isVisible='"
 
         /** SystemUI's keyguard view manager is the only one that knows the bouncer. */
         const val BOUNCER_DUMP =

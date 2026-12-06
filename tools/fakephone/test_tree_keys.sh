@@ -13,6 +13,8 @@
 #    covered k 6 is `covered` by 7; --relabel's k 2 is `changed`, no touch.
 # 4. ui.type (item 10, MCP-109/110): "café" is set text, "milk 42" keys, and
 #    with clear set text that replaces; the `type` event counts and never the text; --type-refuse refuses.
+# 5. Item 12 (MCP-119/120): --ui-refuse locked and secure refuse the mirror's
+#    ui.tree, ui.type and ui.scroll with that code; nothing is typed or scrolled.
 # Exits 0 only if every check passed.
 set -u
 
@@ -248,5 +250,37 @@ assert [e.get("code") for e in events if e.get("ev") == "type"] == ["not_support
 assert not [e for e in events if e.get("last_input") == "type"], "a refused type typed"
 print("  refused %s, no clear: true in the sentence" % reply["code"])
 PY
+
+for code in locked secure; do
+    note "ui-tree, ui-type and ui-scroll --ui-refuse $code: the mirror is refused $code, nothing typed or scrolled (MCP-119/120)"
+    start "refuse-$code" --ui-refuse "$code"
+    reads "refuse-$code"
+    types "refuse-$code-type" --ui-refuse "$code" -- --text "1234"
+    start "refuse-$code-scroll" --ui-refuse "$code" --events "$WORK/refuse-$code-scroll-events.jsonl"
+    "$PY" "$HERE/deckctl.py" --host 127.0.0.1 --port "$PORT" --state "$WORK/refuse-$code-scroll-deck.json" \
+        --pair ui-scroll --step 11:forward > "$WORK/refuse-$code-scroll.jsonl" \
+        2>"$WORK/refuse-$code-scroll-deck.err" \
+        || die "ui-scroll (refuse-$code) failed: $(cat "$WORK/refuse-$code-scroll-deck.err")"
+    "$PY" - "$code" "$WORK/refuse-$code.jsonl" "$WORK/refuse-$code-type.jsonl" \
+        "$WORK/refuse-$code-type-events.jsonl" "$WORK/refuse-$code-scroll.jsonl" \
+    "$WORK/refuse-$code-scroll-events.jsonl" <<'PY' || die "ui refuse $code assertions failed"
+import json, sys
+code = sys.argv[1]
+trees = [json.loads(l) for l in open(sys.argv[2]) if l.strip()]
+(typed,) = [json.loads(l) for l in open(sys.argv[3]) if l.strip()]
+events = list(map(json.loads, open(sys.argv[4])))
+assert len(trees) == 2, trees
+for reply in trees + [typed]:
+    assert reply["ok"] is False and reply["code"] == code and reply["message"], reply
+    assert "nodes" not in reply, reply
+assert [e.get("code") for e in events if e.get("ev") == "type"] == [code], events
+assert not [e for e in events if e.get("last_input") == "type"], "a refused type typed"
+(scrolled,) = [json.loads(l) for l in open(sys.argv[5]) if l.strip()]
+assert scrolled["ok"] is False and scrolled["code"] == code and scrolled["message"], scrolled
+scroll_events = list(map(json.loads, open(sys.argv[6])))
+assert [e.get("code") for e in scroll_events if e.get("ev") == "scroll"] == [code], scroll_events
+print("  tree %s x%d, type %s, scroll %s" % (code, len(trees), typed["code"], scrolled["code"]))
+PY
+done
 
 echo "TREE-KEYS OK"

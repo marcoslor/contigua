@@ -248,6 +248,44 @@ final class MCPActMachineTests: XCTestCase {
         }
     }
 
+    /// #411: the phone's `locked` refusal of the Phone Mirror ends a press or
+    /// a type with its own closed code, never `failed` ([MCP-119]).
+    func testALockedRefusalEndsPressAndType_MCP119() {
+        var (state, actions, _) = step(machine(.pressing), .pressFailed("locked"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.fail("locked")])
+        (state, actions, _) = step(machine(.typing), .typeFailed("locked"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.fail("locked")])
+    }
+
+    /// #411: the phone's `locked` refusal of a Phone Mirror scroll (`swipe` by
+    /// ref, MCP-118) ends it with its own closed code, never `failed` ([MCP-119]).
+    func testALockedRefusalEndsAScroll_MCP119() {
+        let (state, actions, _) = step(machine(.scrolling, path: .scroll), .scrollFailed("locked"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.fail("locked")])
+    }
+
+    /// #410: a display showing a secure window refuses a scroll with `secure`,
+    /// its own closed code ([MCP-120]).
+    func testASecureRefusalEndsAScroll_MCP120() {
+        let (state, actions, _) = step(machine(.scrolling, path: .scroll), .scrollFailed("secure"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.fail("secure")])
+    }
+
+    /// #410: a display showing a secure window refuses a press or a type with
+    /// `secure`, its own closed code ([MCP-120]).
+    func testASecureRefusalEndsPressAndType_MCP120() {
+        var (state, actions, _) = step(machine(.pressing), .pressFailed("secure"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.fail("secure")])
+        (state, actions, _) = step(machine(.typing), .typeFailed("secure"))
+        XCTAssertEqual(state, .done)
+        XCTAssertEqual(actions, [.fail("secure")])
+    }
+
     // MARK: Sent
 
     func testSettledThenTreeAnswersWithTheTree_MCP81() {

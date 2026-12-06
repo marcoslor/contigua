@@ -1753,7 +1753,7 @@ for it.
    `{"t":"ui.tree","stream":N,"seq":S,"ok":false,"code":C,"message":"…"}` with `no_window`
    (no such stream), `not_available` (this phone cannot read a tree), `busy` (the previous
    read is still running), `no_display` (the display went away), `no_a11y` (the platform
-   refused the connection) or `failed`. A `ui.tree` without a `stream` answers `no_window`,
+   refused the connection), `locked` or `secure` (item 12) or `failed`. A `ui.tree` without a `stream` answers `no_window`,
    never a silence.
 4. One read at a time per session. The Mac serializes `ui_tree` calls per session, so a
    second window's read waits for the first instead of being refused `busy`; it asks only
@@ -1841,7 +1841,7 @@ for it.
    key is not in the latest read, or `refresh()` failed), `not_visible`, `off_screen`,
    `covered` (with `"coveredBy"`: a key or `"window"`), `changed` (with `"now"`: the label read
    now — a list reused the row's node for another item, or the node relabelled itself; #188),
-   `no_window`, `busy` or `failed`. A key the phone never issued is `gone`. The checks run in
+   `no_window`, `busy`, `locked`, `secure` (item 12) or `failed`. A key the phone never issued is `gone`. The checks run in
    that order — `gone`, `not_visible`, `off_screen`, `changed`, `covered` — and the first that
    fails answers. A phone that cannot press by element answers `failed`. The phone logs the stream, the outcome,
    whether `expect` came (`expect=yes|no`) and the duration, never the node's text or `expect`.
@@ -1926,7 +1926,7 @@ for it.
     `ACTION_SET_TEXT`, or is a password field holding text without `clear`; its sentence names
     `clear: true` only when the call did not set it, and otherwise names the text a keyboard can
     type, without accents, since the field already had its text replaced), `no_window`,
-    `busy` or `failed` (the app refused the action, the phone could not read the focused field,
+    `busy`, `locked`, `secure` (item 12) or `failed` (the app refused the action, the phone could not read the focused field,
     or `text` is missing or outside 1–2000 characters). Characters are counted as code points. The
     phone logs the stream, the outcome,
     `via`, the character count and the duration, never the text. The Mac waits for the answer
@@ -1956,10 +1956,33 @@ for it.
     `moved: false` meaning the app reported that nothing scrolled (the list was already at
     that end, or the node already on screen), or, performing nothing,
     `{"t":"ui.scroll","stream":N,"seq":S,"ok":false,"code":C,"message":"…"}` with `gone`,
-    `not_supported`, `no_window` (no such stream, or no `stream`), `busy` (item 6) or `failed`
-    (the platform threw, or this phone cannot scroll by element). A key the phone never issued
+    `not_supported`, `no_window` (no such stream, or no `stream`), `busy` (item 6), `locked`,
+    `secure` (item 12) or `failed` (the platform threw, or this phone cannot scroll by element). A key the phone never issued
     is `gone`. The phone logs the stream, the action word, `moved` or the code, and the
     duration, never a node's text. The Mac waits its read deadline (5 s) from the send.
+
+12. **A locked phone and secure screens** (**wire addition**, docs/specs/mcp.md MCP-119,
+    MCP-120; #411, #410). `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` carry or act on the
+    screen's content, so the phone refuses them where the Mac's picture shows none of it. It
+    checks when it takes the request up, after `no_window` and `busy`, in this order, and a
+    refusal reads, presses, types and scrolls nothing:
+    - `locked`: the stream is the Phone Mirror's (display 0) and the phone reads itself
+      locked (`KeyguardManager.isDeviceLocked`, the value `state.locked` carries); a lock it
+      cannot read counts as locked. The mirror shows only the lock screen. App windows on their
+      own displays are never refused for the lock: they run whether the phone is locked or not.
+    - `secure`: a visible window on the stream's display has `FLAG_SECURE`. Its pixels reach the
+      Mac black — a Contigua virtual display carries no `VIRTUAL_DISPLAY_FLAG_SECURE`, and
+      display 0's capture blanks it ("Secure screens") — so its text, nodes and fields are
+      withheld the same way. The phone reads every window on that display at shell UID
+      (`dumpsys window windows`: each window's `mDisplayId`, its flags and `isVisible`); when
+      it cannot read them it answers `failed` and reads nothing, never a tree it could not
+      check. A secure window that appears after the check is not caught.
+
+    The reply is the exchange's own failure,
+    `{"t":"ui.tree","stream":N,"seq":S,"ok":false,"code":"locked","message":"…"}` (likewise
+    `ui.press`, `ui.type` and `ui.scroll`). `ui.settle` is not refused (it carries counts and times, no
+    content), and neither are TOUCH and KEY frames: they are the person's own input path. The
+    phone logs the stream and the code.
 
 ## Secure screens
 
@@ -1974,6 +1997,9 @@ black, so the Mac must say why instead of showing a dead picture.
    With no phone window it stops polling; `secure` is absent until the first read, and the
    last value is cleared when the last phone window closes.
 3. A Mac that gets no `secure` field treats the mirror as not secure.
+4. `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` follow the same rule on every display, from the
+   window flags alone: a display showing a visible `FLAG_SECURE` window answers them
+   `secure`, and the Phone Mirror of a locked phone answers them `locked` ("UI tree" item 12).
 
 ## Focus and Do Not Disturb
 
@@ -2048,11 +2074,13 @@ up.
 (`sensitive`, `none`, `too_large` and `unavailable` are its refusals; "Paste from Phone").
 The `ui.*` exchanges answer in their own reply with `ok: false` and a `code`, never with an
 `error` message: `ui.tree` `no_window`, `not_available`, `busy`, `no_display`, `no_a11y`,
-`failed`; `ui.settle` (**wire addition**) `no_window`, `no_display`, `not_available`,
+`locked`, `secure`, `failed`; `ui.settle` (**wire addition**) `no_window`, `no_display`, `not_available`,
 `busy`, `failed`; `ui.press` (**wire addition**) `gone`, `not_visible`, `off_screen`,
-`covered`, `changed`, `no_window`, `busy`, `failed`; `ui.type` (**wire addition**) `no_field`,
-`not_supported`, `no_window`, `busy`, `failed`; `ui.scroll` (**wire addition**) `gone`,
-`not_supported`, `no_window`, `busy`, `failed` ("UI tree" §3, §7, §8, §10, §11). `page.front`
+`covered`, `changed`, `no_window`, `busy`, `locked`, `secure`, `failed`; `ui.type` (**wire
+addition**) `no_field`, `not_supported`, `no_window`, `busy`, `locked`, `secure`, `failed`;
+`ui.scroll` (**wire addition**) `gone`, `not_supported`, `no_window`, `busy`, `locked`,
+`secure`, `failed` (`locked` and `secure` are **wire additions** for `ui.tree`, `ui.press`,
+`ui.type` and `ui.scroll`; "UI tree" §3, §7, §8, §10, §11, §12). `page.front`
 (**wire addition**) answers the same way: `no_window`, `no_page`, `busy`, `disabled`,
 `locked`, `screen_off`, `not_available` ("Current webpage"). `link.navigate`
 (**wire addition**) answers the same way, in its own reply: `bad_url`, `no_window`,

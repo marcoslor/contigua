@@ -5564,6 +5564,27 @@ class Session(object):
         self.phone.events.page_state(on, "enable")
         self._send({"t": "page.state", "on": on})
 
+    # -- docs/PROTOCOL.md "UI tree" item 12: a locked mirror, a secure display.
+    UI_REFUSALS = {
+        "locked": "The phone is locked: the Phone Mirror shows only its lock screen.",
+        "secure": "A secure window is on this display: its content is not read.",
+    }
+
+    def _ui_refusal(self, stream):
+        """`--ui-refuse CODE` (or the mode file's `ui-refuse=CODE`): `locked`
+        refuses the Phone Mirror's ui.tree, ui.press, ui.type and ui.scroll as a locked
+        phone does (MCP-119) and leaves app windows alone; `secure` refuses
+        every window's, as a display showing a FLAG_SECURE window does
+        (MCP-120). None when the request goes on. The fake reports itself
+        locked from the start, so the refusal is opt-in, never the default."""
+        code = mode_value(self.phone.args, "ui_refuse", self.UI_REFUSALS)
+        if not code:
+            return None
+        window = self.windows.get(stream)
+        if code == "locked" and window is not None and window.display_id != 0:
+            return None
+        return code
+
     # -- ui.tree (docs/PROTOCOL.md "UI tree", WIN-79): the display's a11y tree.
     def _on_ui_tree(self, msg):
         """Answer with the trimmed tree a real phone sends. `--ignore-ui-tree`
@@ -5572,6 +5593,15 @@ class Session(object):
             return
         stream = msg.get("stream")
         seq = msg.get("seq")
+        refusal = self._ui_refusal(stream)
+        if refusal:
+            reply = {"t": "ui.tree", "stream": stream, "ok": False, "code": refusal,
+                     "message": self.UI_REFUSALS[refusal]}
+            if seq is not None:
+                reply["seq"] = seq
+            print("fakephone: ui.tree stream=%s failed=%s" % (stream, refusal), file=sys.stderr)
+            self._send(reply)
+            return
         window = self.windows.get(stream)
         w = window.w if window is not None else SCREEN_W
         h = window.h if window is not None else SCREEN_H
@@ -5762,6 +5792,10 @@ class Session(object):
         if stream is None or self.windows.get(stream) is None:
             refuse("no_window", "There is no window %r." % (stream,))
             return
+        refusal = self._ui_refusal(stream)
+        if refusal:
+            refuse(refusal, self.UI_REFUSALS[refusal])
+            return
         node = self._tree_latest.get(msg.get("k"))
         if node is None:
             refuse("gone", "That element is no longer on the screen.")
@@ -5828,6 +5862,10 @@ class Session(object):
 
         if stream is None or self.windows.get(stream) is None:
             refuse("no_window", "There is no window %r." % (stream,))
+            return
+        guard = self._ui_refusal(stream)
+        if guard:
+            refuse(guard, self.UI_REFUSALS[guard])
             return
         node = self._tree_latest.get(k)
         if node is None:
@@ -5903,6 +5941,10 @@ class Session(object):
 
         if stream is None or self.windows.get(stream) is None:
             refuse("no_window")
+            return
+        guard = self._ui_refusal(stream)
+        if guard:
+            refuse(guard, self.UI_REFUSALS[guard])
             return
         refusal = mode_value(self.phone.args, "type_refuse", self.UI_TYPE_SENTENCES)
         if refusal:
@@ -7161,6 +7203,11 @@ def build_parser():
                    choices=["launch_failed", "failed"],
                    help="link.navigate answers this code for a valid URL in an open window and "
                         "starts nothing (MCP-114); also the mode file's navigate-refuse=CODE word")
+    p.add_argument("--ui-refuse", default=None, metavar="CODE", dest="ui_refuse",
+                   choices=["locked", "secure"],
+                   help="ui.tree, ui.press, ui.type and ui.scroll answer this code and do nothing: locked "
+                        "on the Phone Mirror only (MCP-119), secure on every window (MCP-120); "
+                        "also the mode file's ui-refuse=CODE word")
     p.add_argument("--ignore-ui-settle", action="store_true",
                    help="never answer ui.settle (a phone that cannot watch a display)")
     p.add_argument("--settle-ms", type=int, default=120, metavar="MS",

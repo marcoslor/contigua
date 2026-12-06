@@ -12,6 +12,7 @@ import android.text.TextWatcher
 import android.util.Log
 import android.view.KeyEvent
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -49,11 +50,18 @@ import java.io.File
  * `noset text length=…`. `--es expect 61.e9` (hex code points) adds
  * ` match=true|false` to each length line: whether the field now holds
  * exactly that text, so an order can be checked without logging the text.
+ *
+ * `--ez secure true` sets `FLAG_SECURE` on the window before it shows, as a
+ * password manager or a banking app does: the rig's secure screen for
+ * docs/PROTOCOL.md "UI tree" item 12 (MCP-120, tools/emulator/secure-tree.sh).
+ * The `ready` line names it (`secure=true|false`).
  */
 class PasteDebugActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val secure = intent.getBooleanExtra("secure", false)
+        if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val plain = EditText(this).apply {
             hint = "plain field"
             inputType = android.text.InputType.TYPE_CLASS_TEXT
@@ -127,7 +135,7 @@ class PasteDebugActivity : Activity() {
         }
         target.requestFocus()
         Log.i(TAG, "ready field=$name " +  // log-ok: fixed state names, never text
-            "item=${intent.getStringExtra("item") ?: "keep"}")
+            "item=${intent.getStringExtra("item") ?: "keep"} secure=$secure")
     }
 
     /** `--es expect`'s text, from dot-separated hex code points; null without it. */

@@ -177,6 +177,11 @@ class Session(
      */
     private val isBrowserPackage: (String) -> Boolean = { false },
     /**
+     * Whether a stream's display shows a secure window (docs/PROTOCOL.md "UI
+     * tree" item 12, MCP-120); null checks only the lock (tests, the C4 harness).
+     */
+    private val displaySecure: DisplaySecureProbe? = null,
+    /**
      * The encoder's limits for `welcome.device.encoder` (ISS-39), probed once
      * per session; the platform's is `AndroidEncoderReport.probe`. Null keeps
      * the Mac on its own rule.
@@ -2171,11 +2176,12 @@ class Session(
         val seq = Json.int(obj["seq"])
         // MCP-106: off-screen rows are left out unless the Mac asks for them.
         val offscreen = obj["offscreen"] == true
-        val displayId = synchronized(streams) { streams[stream]?.displayId }
-        if (displayId == null) {
+        val state = synchronized(streams) { streams[stream] }
+        if (state == null) {
             sendUiTree(stream, seq, UiTree.failure(UiCodes.NO_WINDOW, "There is no window $stream."))
             return
         }
+        val displayId = state.displayId
         val source = uiTree
         if (source == null) {
             sendUiTree(stream, seq, UiTree.failure(
@@ -2193,7 +2199,10 @@ class Session(
         val started = now()
         Thread({
             val answer = try {
-                source.dump(displayId, size)
+                // Item 12: a locked mirror or a secure display is never read.
+                val refusal = uiRefusal(state)
+                if (refusal != null) UiTree.Answer.Failure(refusal.code, refusal.sentence)
+                else source.dump(displayId, size)
             } catch (t: Throwable) {
                 UiTree.Answer.Failure(UiCodes.FAILED, "The accessibility tree could not be read.")
             } finally {
@@ -2433,6 +2442,18 @@ class Session(
         )
     }
 
+    /**
+     * docs/PROTOCOL.md "UI tree" item 12 (MCP-119, MCP-120): the refusal for a
+     * `ui.tree`, `ui.press`, `ui.type` or `ui.scroll` on [state]'s stream, or null. Runs on
+     * the request's own thread: the lock is read fresh and the window list is
+     * a shell dump.
+     */
+    private fun uiRefusal(state: StreamState): UiGuard.Refusal? = UiGuard.check(
+        phoneMirror = state.content == WindowContent.Phone,
+        locked = { device.state().locked },
+        secure = displaySecure?.let { probe -> { probe.secure(state.displayId) } },
+    )
+
     /** One `ui.tree` reply: the body, then what every reply carries. */
     private fun sendUiTree(stream: Int, seq: Int?, body: Map<String, Any?>) {
         val reply = LinkedHashMap<String, Any?>()
@@ -2553,7 +2574,13 @@ class Session(
         Thread({
             try {
                 val decision = try {
-                    source.press(state.displayId, size, k, expect)
+                    // Item 12: nothing is pressed on a locked mirror or a secure display.
+                    val refusal = uiRefusal(state)
+                    if (refusal != null) {
+                        UiPress.Decision.Refuse(refusal.code, UiTree.failure(refusal.code, refusal.sentence))
+                    } else {
+                        source.press(state.displayId, size, k, expect)
+                    }
                 } catch (t: Throwable) {
                     UiPress.Decision.Refuse(UiCodes.FAILED, UiTree.failure(UiCodes.FAILED, "The element could not be pressed."))
                 }
@@ -2612,7 +2639,10 @@ class Session(
         Thread({
             try {
                 val outcome = try {
-                    source.scroll(state.displayId, k, action)
+                    // Item 12: nothing is scrolled on a locked mirror or a secure display.
+                    val refusal = uiRefusal(state)
+                    if (refusal != null) UiScroll.Outcome.Refused(refusal.code, refusal.sentence)
+                    else source.scroll(state.displayId, k, action)
                 } catch (t: Throwable) {
                     UiScroll.Outcome.Refused(UiCodes.FAILED, "The element could not be scrolled.")
                 }
@@ -2704,7 +2734,10 @@ class Session(
         Thread({
             try {
                 val outcome = try {
-                    source.type(state.displayId, stream, text, clear, submit, keys)
+                    // Item 12: nothing is typed on a locked mirror or a secure display.
+                    val refusal = uiRefusal(state)
+                    if (refusal != null) TextEntry.Outcome.Refused(refusal.code, refusal.sentence)
+                    else source.type(state.displayId, stream, text, clear, submit, keys)
                 } catch (t: Throwable) {
                     TextEntry.Outcome.Refused(UiCodes.FAILED, TextEntry.sentence(UiCodes.FAILED, stream))
                 }
