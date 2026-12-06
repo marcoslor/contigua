@@ -85,10 +85,15 @@ object DeviceStateRelay {
     }
 }
 
-/** Registers the state relay before anything else in the process runs. */
+/**
+ * Registers the state relay and the binder hook before anything else in the
+ * process runs: Shizuku's provider can start the process with no other
+ * component (PHONE-32).
+ */
 class DeckApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         DeviceStateRelay.start(this)
+        BinderStart.register(this)
     }
 }

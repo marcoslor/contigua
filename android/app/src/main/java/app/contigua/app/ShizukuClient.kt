@@ -278,8 +278,9 @@ object ShizukuClient {
 
     /**
      * Restart only this app's process: Shizuku and its server are never touched
-     * (PHONE-23). An automatic restart happens once per lost-binder episode (the
-     * pref survives the restart and is cleared on Ready); a tap is consent, so
+     * (PHONE-23). An automatic restart (a lost binder, or a round that fails on
+     * the 60 s step) happens once per episode (the pref survives the restart
+     * and is cleared on Ready); a tap is consent, so
      * it skips that bound but still never loops. With the background switch off
      * the service is not sticky, so killing the process would leave the app
      * dead: decline.
@@ -465,7 +466,7 @@ object ShizukuClient {
 
     private fun onReady() {
         val bound = service ?: return
-        // Ready ends the lost-binder episode: the next one may restart once.
+        // Ready ends the episode: the next loss or failed ladder may restart once.
         context?.let { Prefs.setShellRestartedForBinder(it, false) }
         for (callback in pending.toList()) callback(bound)
         pending.clear()
