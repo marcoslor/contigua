@@ -699,6 +699,12 @@ final class ConnectionController {
         windows.onDensityOverridesChanged = { [weak self] in
             MainActor.assumeIsolated { self?.refreshDensityOverrides() }
         }
+        windows.onFilesDropped = { [weak self] urls, target in
+            MainActor.assumeIsolated { self?.dropFiles(urls, target: target) }
+        }
+        windows.onDropDrag = { [weak self] drag, target in
+            MainActor.assumeIsolated { self?.dropSources(drag, target: target, deck: false) }
+        }
         // The drop pill has one owner: the sender reports every phase, the
         // timeout included, and the windows only render what they are told.
         dropSender.onPhase = { [weak self] _ in
@@ -867,12 +873,6 @@ final class ConnectionController {
             MainActor.assumeIsolated {
                 self?.windowActs.macClosed(window: stream, by: closer)
             }
-        }
-        windows.onFilesDropped = { [weak self] urls, target in
-            MainActor.assumeIsolated { self?.dropFiles(urls, target: target) }
-        }
-        windows.onDropDrag = { [weak self] drag, target in
-            MainActor.assumeIsolated { self?.dropSources(drag, target: target, deck: false) }
         }
         windows.onAppWindowOpened = { [weak self] pkg, stream in
             MainActor.assumeIsolated { self?.establishDockFollow(pkg: pkg, stream: stream) }
