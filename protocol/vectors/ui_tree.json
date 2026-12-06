@@ -46,6 +46,8 @@
     {"name": "scroll_not_supported", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 3, "seq": 54, "ok": false, "code": "not_supported", "message": "That element does not scroll."}},
     {"name": "scroll_no_window", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 99, "seq": 55, "ok": false, "code": "no_window", "message": "There is no window 99."}},
     {"name": "scroll_busy", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 3, "seq": 56, "ok": false, "code": "busy", "message": "Another request is running."}},
+    {"name": "scroll_locked", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 0, "seq": 58, "ok": false, "code": "locked", "message": "The phone is locked: the Phone Mirror shows only its lock screen."}},
+    {"name": "scroll_secure", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 3, "seq": 59, "ok": false, "code": "secure", "message": "A secure window is on this display: its content is not read."}},
     {"name": "scroll_failed", "dir": "phone_to_mac", "msg": {"t": "ui.scroll", "stream": 3, "seq": 57, "ok": false, "code": "failed", "message": "This phone cannot scroll by element."}},
     {"name": "type_request", "dir": "mac_to_phone", "msg": {"t": "ui.type", "stream": 3, "seq": 40, "text": "hello", "clear": true, "submit": true}},
     {"name": "type_ok_keys", "dir": "phone_to_mac", "msg": {"t": "ui.type", "stream": 3, "seq": 40, "ok": true, "entry": "replaced", "via": "keys", "characters": 5}},

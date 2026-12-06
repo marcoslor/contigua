@@ -1956,16 +1956,16 @@ for it.
     `moved: false` meaning the app reported that nothing scrolled (the list was already at
     that end, or the node already on screen), or, performing nothing,
     `{"t":"ui.scroll","stream":N,"seq":S,"ok":false,"code":C,"message":"…"}` with `gone`,
-    `not_supported`, `no_window` (no such stream, or no `stream`), `busy` (item 6) or `failed`
-    (the platform threw, or this phone cannot scroll by element). A key the phone never issued
+    `not_supported`, `no_window` (no such stream, or no `stream`), `busy` (item 6), `locked`,
+    `secure` (item 12) or `failed` (the platform threw, or this phone cannot scroll by element). A key the phone never issued
     is `gone`. The phone logs the stream, the action word, `moved` or the code, and the
     duration, never a node's text. The Mac waits its read deadline (5 s) from the send.
 
 12. **A locked phone and secure screens** (**wire addition**, docs/specs/mcp.md MCP-119,
-    MCP-120; #411, #410). `ui.tree`, `ui.press` and `ui.type` carry the screen's content, so
-    the phone refuses them where the Mac's picture shows none of it. It checks when it takes
-    the request up, after `no_window` and `busy`, in this order, and a refusal reads, presses
-    and types nothing:
+    MCP-120; #411, #410). `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` carry or act on the
+    screen's content, so the phone refuses them where the Mac's picture shows none of it. It
+    checks when it takes the request up, after `no_window` and `busy`, in this order, and a
+    refusal reads, presses, types and scrolls nothing:
     - `locked`: the stream is the Phone Mirror's (display 0) and the phone reads itself
       locked (`KeyguardManager.isDeviceLocked`, the value `state.locked` carries); a lock it
       cannot read counts as locked. The mirror shows only the lock screen. App windows on their
@@ -1980,7 +1980,7 @@ for it.
 
     The reply is the exchange's own failure,
     `{"t":"ui.tree","stream":N,"seq":S,"ok":false,"code":"locked","message":"…"}` (likewise
-    `ui.press` and `ui.type`). `ui.settle` is not refused (it carries counts and times, no
+    `ui.press`, `ui.type` and `ui.scroll`). `ui.settle` is not refused (it carries counts and times, no
     content), and neither are TOUCH and KEY frames: they are the person's own input path. The
     phone logs the stream and the code.
 
@@ -1997,7 +1997,7 @@ black, so the Mac must say why instead of showing a dead picture.
    With no phone window it stops polling; `secure` is absent until the first read, and the
    last value is cleared when the last phone window closes.
 3. A Mac that gets no `secure` field treats the mirror as not secure.
-4. `ui.tree`, `ui.press` and `ui.type` follow the same rule on every display, from the
+4. `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` follow the same rule on every display, from the
    window flags alone: a display showing a visible `FLAG_SECURE` window answers them
    `secure`, and the Phone Mirror of a locked phone answers them `locked` ("UI tree" item 12).
 
@@ -2078,9 +2078,9 @@ The `ui.*` exchanges answer in their own reply with `ok: false` and a `code`, ne
 `busy`, `failed`; `ui.press` (**wire addition**) `gone`, `not_visible`, `off_screen`,
 `covered`, `changed`, `no_window`, `busy`, `locked`, `secure`, `failed`; `ui.type` (**wire
 addition**) `no_field`, `not_supported`, `no_window`, `busy`, `locked`, `secure`, `failed`;
-`ui.scroll` (**wire addition**) `gone`, `not_supported`, `no_window`, `busy`, `failed`
-(`locked` and `secure` are **wire additions** for `ui.tree`, `ui.press` and `ui.type`; "UI
-tree" §3, §7, §8, §10, §11, §12). `page.front`
+`ui.scroll` (**wire addition**) `gone`, `not_supported`, `no_window`, `busy`, `locked`,
+`secure`, `failed` (`locked` and `secure` are **wire additions** for `ui.tree`, `ui.press`,
+`ui.type` and `ui.scroll`; "UI tree" §3, §7, §8, §10, §11, §12). `page.front`
 (**wire addition**) answers the same way: `no_window`, `no_page`, `busy`, `disabled`,
 `locked`, `screen_off`, `not_available` ("Current webpage"). `link.navigate`
 (**wire addition**) answers the same way, in its own reply: `bad_url`, `no_window`,

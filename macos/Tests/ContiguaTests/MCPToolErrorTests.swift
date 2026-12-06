@@ -178,6 +178,12 @@ final class MCPToolErrorTests: XCTestCase {
         let type = try XCTUnwrap(MCPToolError.typeRefusal(code: "locked", window: 1))
         XCTAssertEqual(type.code, .locked)
         XCTAssertEqual(type.message, sentence)
+        // A `swipe` by ref (MCP-118) keeps its ref.
+        let scroll = MCPToolError.scrollRefusal(code: "locked", ref: "e9", window: 1, latestSnapshot: 2,
+                                                action: "forward")
+        XCTAssertEqual(scroll.code, .locked)
+        XCTAssertEqual(scroll.message, sentence)
+        XCTAssertEqual(scroll.extra["ref"] as? String, "e9")
     }
 
     // [MCP-120] #410: a window whose display shows a secure screen is refused
@@ -196,6 +202,11 @@ final class MCPToolErrorTests: XCTestCase {
         let type = try XCTUnwrap(MCPToolError.typeRefusal(code: "secure", window: 3))
         XCTAssertEqual(type.code, .secure)
         XCTAssertEqual(type.message, sentence)
+        let scroll = MCPToolError.scrollRefusal(code: "secure", ref: "e5", window: 3, latestSnapshot: 2,
+                                                action: "show")
+        XCTAssertEqual(scroll.code, .secure)
+        XCTAssertEqual(scroll.message, sentence)
+        XCTAssertEqual(scroll.extra["ref"] as? String, "e5")
     }
 
     // [MCP-5] The text mirror is JSON: escapes, booleans apart from 1,

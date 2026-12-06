@@ -25,8 +25,8 @@ class UiTreeSessionTest : SessionFixture() {
         readUntil("window.opened")
     }
 
-    /** A source that records every read, press and type it is asked for, and answers each. */
-    private class Recording : UiTreeSource, UiPressSource, UiTypeSource {
+    /** A source that records every read, press, type and scroll it is asked for, and answers each. */
+    private class Recording : UiTreeSource, UiPressSource, UiTypeSource, UiScrollSource {
         val calls = java.util.Collections.synchronizedList(ArrayList<String>())
         override fun dump(displayId: Int, size: IntSize): UiTree.Answer {
             calls += "dump $displayId"
@@ -44,6 +44,16 @@ class UiTreeSessionTest : SessionFixture() {
             calls += "type $displayId"
             return TextEntry.Outcome.Refused(UiCodes.FAILED, "not in this test")
         }
+        override fun scroll(displayId: Int, k: Int, action: String?): UiScroll.Outcome {
+            calls += "scroll $displayId"
+            return UiScroll.Outcome.Done(moved = true, performed = true)
+        }
+    }
+
+    /** `ui.scroll` on [stream], answered; its reply. */
+    private fun scroll(stream: Int, seq: Int): Map<String, Any?> {
+        send(mapOf("t" to "ui.scroll", "stream" to stream, "seq" to seq, "k" to 1, "action" to "forward"))
+        return readUntil("ui.scroll")
     }
 
     /** `ui.tree`, `ui.press` and `ui.type` on [stream], each answered; their codes in order. */
@@ -117,6 +127,43 @@ class UiTreeSessionTest : SessionFixture() {
         secure.set(false)
         send(mapOf("t" to "ui.tree", "stream" to 7, "seq" to 4))
         assertEquals(true, readUntil("ui.tree")["ok"])
+    }
+
+    @Test
+    fun testALockedPhoneRefusesTheMirrorsScroll_MCP119() {
+        val source = Recording()
+        connect(uiTree = source, displaySecure = DisplaySecureProbe { false })
+        platform.deviceState = platform.deviceState.copy(locked = true)
+        send(mapOf("t" to "window.open", "stream" to 1, "w" to 640, "h" to 480, "dpi" to 160, "mode" to "phone"))
+        readUntil("window.opened")
+        val refused = scroll(1, 1)
+        assertEquals(false, refused["ok"])
+        assertEquals("locked", refused["code"])
+        assertTrue("a refusal carries a sentence", (refused["message"] as? String).orEmpty().isNotBlank())
+        // Nothing was scrolled.
+        assertEquals(emptyList<String>(), source.calls.toList())
+        // Unlocked, the same mirror scrolls.
+        platform.deviceState = platform.deviceState.copy(locked = false)
+        assertEquals(true, scroll(1, 2)["ok"])
+        assertEquals(listOf("scroll 0"), source.calls.toList())
+    }
+
+    @Test
+    fun testASecureDisplayRefusesScroll_MCP120() {
+        val source = Recording()
+        val secure = java.util.concurrent.atomic.AtomicBoolean(true)
+        connect(uiTree = source, displaySecure = DisplaySecureProbe { secure.get() })
+        send(mapOf("t" to "window.open", "stream" to 7, "w" to 1000, "h" to 700, "dpi" to 160,
+            "pkg" to "com.android.settings"))
+        val displayId = (readUntil("window.opened")["displayId"] as Number).toInt()
+        val refused = scroll(7, 1)
+        assertEquals(false, refused["ok"])
+        assertEquals("secure", refused["code"])
+        assertEquals(emptyList<String>(), source.calls.toList())
+        // The app cleared its flag: the same window scrolls.
+        secure.set(false)
+        assertEquals(true, scroll(7, 2)["ok"])
+        assertEquals(listOf("scroll $displayId"), source.calls.toList())
     }
 
     @Test

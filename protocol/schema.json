@@ -235,7 +235,7 @@
     "uiType": ["no_field", "not_supported", "no_window", "busy", "locked", "secure", "failed"],
     "pageFront": ["no_window", "no_page", "busy", "disabled", "locked", "screen_off", "not_available"],
     "linkNavigate": ["bad_url", "no_window", "launch_failed", "failed"],
-    "uiScroll": ["gone", "not_supported", "no_window", "busy", "failed"],
+    "uiScroll": ["gone", "not_supported", "no_window", "busy", "locked", "secure", "failed"],
     "apkResult": ["bad_request", "too_large", "busy", "checksum", "cancelled", "failed"],
     "dropResult": ["bad_request", "too_large", "busy", "checksum", "cancelled", "failed"],
     "windowClosed": ["requested", "app_exited", "moved_to_phone", "error"],
