@@ -83,7 +83,7 @@ fun interface SecureProbe {
 
 /**
  * Whether a display shows a visible `FLAG_SECURE` window now (docs/PROTOCOL.md
- * "UI tree" item 12, MCP-120): `ui.tree`, `ui.press` and `ui.type` are refused
+ * "UI tree" item 12, MCP-120): `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` are refused
  * `secure` there. Read at shell UID when a request is taken up, off the reader
  * thread.
  */

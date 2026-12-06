@@ -2441,9 +2441,10 @@ class Session(
                 "code=${code ?: "none"} source=${source ?: "none"} ms=$ms len=$len",
         )
     }
+
     /**
      * docs/PROTOCOL.md "UI tree" item 12 (MCP-119, MCP-120): the refusal for a
-     * `ui.tree`, `ui.press` or `ui.type` on [state]'s stream, or null. Runs on
+     * `ui.tree`, `ui.press`, `ui.type` or `ui.scroll` on [state]'s stream, or null. Runs on
      * the request's own thread: the lock is read fresh and the window list is
      * a shell dump.
      */
@@ -2638,7 +2639,10 @@ class Session(
         Thread({
             try {
                 val outcome = try {
-                    source.scroll(state.displayId, k, action)
+                    // Item 12: nothing is scrolled on a locked mirror or a secure display.
+                    val refusal = uiRefusal(state)
+                    if (refusal != null) UiScroll.Outcome.Refused(refusal.code, refusal.sentence)
+                    else source.scroll(state.displayId, k, action)
                 } catch (t: Throwable) {
                     UiScroll.Outcome.Refused(UiCodes.FAILED, "The element could not be scrolled.")
                 }

@@ -280,6 +280,10 @@ extension MCPToolError {
             return MCPToolError(.notSupported, message, ["window": id, "ref": ref])
         case "no_window":
             return .noWindow(id)
+        case "locked":
+            return locked(window: id, ref: ref)
+        case "secure":
+            return secure(window: id, ref: ref)
         default:
             return MCPToolError(.failed, "The phone could not scroll \(ref) in window \(id).", ["window": id, "ref": ref])
         }

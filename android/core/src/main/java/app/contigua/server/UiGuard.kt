@@ -1,10 +1,10 @@
 package app.contigua.server
 
 /**
- * The refusals `ui.tree`, `ui.press` and `ui.type` check when the phone takes
- * one up, before it reads, presses or types anything (docs/PROTOCOL.md "UI
- * tree" item 12). They carry the screen's content, so the phone withholds them
- * where the Mac's picture shows none of it:
+ * The refusals `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` check when the
+ * phone takes one up, before it reads, presses, types or scrolls anything
+ * (docs/PROTOCOL.md "UI tree" item 12). They carry or act on the screen's
+ * content, so the phone withholds them where the Mac's picture shows none of it:
  * - `locked` (MCP-119, #411): the Phone Mirror of a locked phone shows only the
  *   lock screen. App windows run whether the phone is locked or not, so the
  *   lock is not even read for them. A lock that cannot be read counts as locked.

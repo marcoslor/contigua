@@ -5572,7 +5572,7 @@ class Session(object):
 
     def _ui_refusal(self, stream):
         """`--ui-refuse CODE` (or the mode file's `ui-refuse=CODE`): `locked`
-        refuses the Phone Mirror's ui.tree, ui.press and ui.type as a locked
+        refuses the Phone Mirror's ui.tree, ui.press, ui.type and ui.scroll as a locked
         phone does (MCP-119) and leaves app windows alone; `secure` refuses
         every window's, as a display showing a FLAG_SECURE window does
         (MCP-120). None when the request goes on. The fake reports itself
@@ -5862,6 +5862,10 @@ class Session(object):
 
         if stream is None or self.windows.get(stream) is None:
             refuse("no_window", "There is no window %r." % (stream,))
+            return
+        guard = self._ui_refusal(stream)
+        if guard:
+            refuse(guard, self.UI_REFUSALS[guard])
             return
         node = self._tree_latest.get(k)
         if node is None:
@@ -7201,7 +7205,7 @@ def build_parser():
                         "starts nothing (MCP-114); also the mode file's navigate-refuse=CODE word")
     p.add_argument("--ui-refuse", default=None, metavar="CODE", dest="ui_refuse",
                    choices=["locked", "secure"],
-                   help="ui.tree, ui.press and ui.type answer this code and do nothing: locked "
+                   help="ui.tree, ui.press, ui.type and ui.scroll answer this code and do nothing: locked "
                         "on the Phone Mirror only (MCP-119), secure on every window (MCP-120); "
                         "also the mode file's ui-refuse=CODE word")
     p.add_argument("--ignore-ui-settle", action="store_true",

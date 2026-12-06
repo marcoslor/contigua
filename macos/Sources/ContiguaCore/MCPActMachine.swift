@@ -451,7 +451,9 @@ public struct MCPActMachine: Equatable {
             // (busy) are failed (MCP-6); `gone` is the ref's node gone.
             switch why {
             case "gone": return finish(.fail("stale_ref"))
-            case "not_supported", "no_window", "timeout", "phone_offline": return finish(.fail(why))
+            // MCP-119/MCP-120: a locked mirror or a secure screen keeps its own code.
+            case "not_supported", "no_window", "timeout", "phone_offline", "locked", "secure":
+                return finish(.fail(why))
             default: return finish(.fail("failed"))
             }
 
