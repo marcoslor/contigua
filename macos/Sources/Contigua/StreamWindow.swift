@@ -18,10 +18,10 @@ final class StreamWindow: NSWindow {
 
     /// WIN-88: AppKit's close brackets. Before it, the window is still on
     /// screen and still key, so the manager decides where the keyboard goes
-    /// (the same app's next window takes it now, or the hold goes up and
-    /// activation goes back to the app used before); AppKit then orders the
-    /// window out and looks for a new key window under the hold; after it, the
-    /// hold is released. Every close comes through here: ⌘W and the close
+    /// (the same app's next window takes it now, or the hold goes up and no
+    /// window of the app may take it); AppKit then orders the window out and
+    /// looks for a new key window under the hold, finding none; after it, the
+    /// hold is released. No other Mac app is activated either way. Every close comes through here: ⌘W and the close
     /// light (`performClose`), the cover's buttons and the phone's close.
     override func close() {
         guard let controller = windowController as? StreamWindowController, !controller.hasClosed else {
@@ -33,16 +33,6 @@ final class StreamWindow: NSWindow {
         manager.closeFocusWillClose(controller)
         super.close()
         manager.closeFocusDidClose(stream)
-    }
-
-    /// No stream window takes the keyboard while another one's close holds
-    /// AppKit's key promotion (WIN-88).
-    override var canBecomeKey: Bool {
-        CloseFocusHold.isHolding ? false : super.canBecomeKey
-    }
-
-    override var canBecomeMain: Bool {
-        CloseFocusHold.isHolding ? false : super.canBecomeMain
     }
 
     override func zoom(_ sender: Any?) {
