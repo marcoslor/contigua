@@ -991,7 +991,7 @@ final class MCPCoreTests: XCTestCase {
                        .sendLink("https://example.com", window: 4, wait: .none, observe: .text))
         XCTAssertEqual(MCPCall.sendLink("https://example.com", window: 4).window, 4)
         XCTAssertNil(MCPCall.sendLink("https://example.com").window)
-        for shape in ["phone", "window"] {
+        for shape in ["phone", "tall", "window"] {
             XCTAssertThrowsError(try MCPArguments.call("send_link", ["url": "https://example.com", "window": 4,
                                                                      "shape": shape])) {
                 XCTAssertTrue($0 is MCPArgumentError)
@@ -1275,7 +1275,9 @@ final class MCPActArgumentTests: XCTestCase {
                        .screenshot(window: 3, ref: nil, wait: .none))
     }
 
-    func testShapeIsPhoneOrWindow_MCP100() throws {
+    /// [MCP-100] [MCP-121] `shape` is `phone` (the default), `tall` or
+    /// `window` on both `open_app` and `send_link`; anything else is refused.
+    func testShapeIsPhoneTallOrWindow_MCP100_MCP121() throws {
         XCTAssertEqual(try MCPArguments.call("open_app", ["app": "Shop"]),
                        .openApp("Shop", newWindow: false, shape: .phone))
         XCTAssertEqual(try MCPArguments.call("open_app", ["app": "Shop", "shape": "window"]),
@@ -1284,12 +1286,25 @@ final class MCPActArgumentTests: XCTestCase {
                        .sendLink("https://example.com", shape: .phone))
         XCTAssertEqual(try MCPArguments.call("send_link", ["url": "https://example.com", "shape": "window"]),
                        .sendLink("https://example.com", shape: .window))
-        XCTAssertThrowsError(try MCPArguments.call("open_app", ["app": "Shop", "shape": "tablet"])) {
-            XCTAssertTrue($0 is MCPArgumentError)
+        XCTAssertEqual(try MCPArguments.call("open_app", ["app": "Shop", "shape": "tall"]),
+                       .openApp("Shop", newWindow: false, shape: .tall))
+        XCTAssertEqual(try MCPArguments.call("open_app", ["app": "Shop", "newWindow": true, "shape": "tall"]),
+                       .openApp("Shop", newWindow: true, shape: .tall))
+        XCTAssertEqual(try MCPArguments.call("send_link", ["url": "https://example.com", "shape": "tall"]),
+                       .sendLink("https://example.com", shape: .tall))
+        for tool in ["open_app", "send_link"] {
+            let base: [String: Any] = tool == "open_app" ? ["app": "Shop"] : ["url": "https://example.com"]
+            for bad: Any in ["tablet", "TALL", "", 2] {
+                XCTAssertThrowsError(try MCPArguments.call(tool, base.merging(["shape": bad]) { _, new in new }),
+                                     "\(tool) shape \(bad)") {
+                    XCTAssertTrue($0 is MCPArgumentError)
+                }
+            }
+            let schema = MCPTools.tool(tool)?.schema["properties"] as? [String: Any]
+            let shape = schema?["shape"] as? [String: Any]
+            XCTAssertEqual(shape?["enum"] as? [String], ["phone", "tall", "window"], tool)
+            XCTAssertTrue((shape?["description"] as? String)?.contains("tall") == true, tool)
         }
-        let schema = MCPTools.tool("open_app")?.schema["properties"] as? [String: Any]
-        let shape = schema?["shape"] as? [String: Any]
-        XCTAssertEqual(shape?["enum"] as? [String], ["phone", "window"])
     }
 
     func testWaitAndObserveAreTakenOnEveryAction_MCP81_MCP82() throws {

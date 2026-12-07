@@ -528,7 +528,7 @@ final class WindowManager {
         let stream = allocateStream()
         let controller = make(stream)
         // MCP-100: an agent's new window takes the phone's shape.
-        if openShape == .phone, let shape = agentShape(for: controller) {
+        if openShape == .phone, let shape = agentShape(for: controller, kind: openShape) {
             controller.takeAgentShape(shape)
         }
         store(controller, stream: stream)
@@ -609,7 +609,7 @@ final class WindowManager {
         }
         // MCP-100: an agent's added window takes the phone's shape too, at the
         // cascade's place.
-        if openShape == .phone, let shape = agentShape(for: controller) {
+        if openShape == .phone, let shape = agentShape(for: controller, kind: openShape) {
             controller.takeAgentShape(shape)
             if let placed = controller.placementOverride, let frame = controller.window?.frame {
                 controller.placementOverride = NSRect(x: placed.minX, y: placed.maxY - frame.height,
@@ -1249,12 +1249,12 @@ final class WindowManager {
     /// otherwise (an MCP connection's `open_app`, the app's own task).
     var opener: MCPWindowLedger.Opener = .person
 
-    /// The shape a new window opens at (MCP-100): `.window` for every
-    /// person's open, the MCP call's `shape` for an agent's.
+    /// The shape a new window opens at (MCP-100, MCP-121): `.window` for
+    /// every person's open, the MCP call's `shape` for an agent's.
     private(set) var openShape: MCPWindowShape = .window
 
     /// Run `body` with `opener` naming who opens (MCP-51) and `shape` the
-    /// shape a window it creates takes (MCP-100).
+    /// shape a window it creates takes (MCP-100, MCP-121).
     func opening<T>(by opener: MCPWindowLedger.Opener, shape: MCPWindowShape = .window,
                     _ body: () throws -> T) rethrows -> T {
         let before = (self.opener, openShape)
@@ -1264,16 +1264,18 @@ final class WindowManager {
         return try body()
     }
 
-    /// MCP-100: the phone shape for a new app or link window, fitted to the
-    /// visible frame of the screen it opens on with its style's chrome; nil
-    /// when the phone reported no screen (the window opens as a person's).
-    func agentShape(for controller: StreamWindowController) -> AgentWindowShape? {
+    /// MCP-100, MCP-121: the phone (or tall) shape for a new app or link
+    /// window, fitted to the visible frame of the screen it opens on with its
+    /// style's chrome (CONV-MAC-12); nil when the phone reported no screen or
+    /// `kind` is `.window` (the window opens as a person's).
+    func agentShape(for controller: StreamWindowController,
+                    kind: MCPWindowShape = .phone) -> AgentWindowShape? {
         guard controller is AppWindowController || controller is LinkWindowController,
               let phone else { return nil }
         let visible = (controller.window?.screen ?? NSScreen.main)?.visibleFrame.size
             ?? CGSize(width: 1440, height: 900)
         return AgentWindowShape.make(screenWidth: phone.screenWidth, screenHeight: phone.screenHeight,
-                                     screenDpi: phone.screenDpi, encoder: phone.encoder,
+                                     screenDpi: phone.screenDpi, kind: kind, encoder: phone.encoder,
                                      visible: visible, chrome: controller.style.windowSize(stream: .zero))
     }
 

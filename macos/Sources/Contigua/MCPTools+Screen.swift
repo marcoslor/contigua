@@ -49,6 +49,7 @@ extension MCPToolHost {
         return try await Screenshot.result(id: id, state: { self.stateToken(for: window) },
                                            source: window, size: size, crop: crop,
                                            ocr: ocr, grid: grid,
+                                           maxSide: FrameGrab.maxSide(for: window.agentShape),
                                            online: controller.link.isOnline, phone: phoneName,
                                            noWindow: { self.noWindow(id) })
     }
@@ -223,6 +224,8 @@ struct ScreenshotJob: Sendable {
     let size: (Int, Int)
     let ocr: Bool
     let grid: Bool
+    /// The PNG's longest side: 1280, or 2560 for a tall window (MCP-121).
+    var maxSide = FrameGrab.maxSide
 }
 
 /// What the pipeline made: the PNG, whether the frame is one flat colour, and
@@ -245,6 +248,7 @@ enum Screenshot {
     static func result(id: Int, state: () -> String, source: ScreenshotSource,
                        size: (Int, Int), crop: [Int]?,
                        ocr: Bool = false, grid: Bool = false,
+                       maxSide: Int = FrameGrab.maxSide,
                        online: Bool = true, phone: String? = nil,
                        noWindow: (() -> MCPToolError)? = nil,
                        render: @escaping @Sendable (ScreenshotJob) -> ScreenshotRender = Screenshot.render)

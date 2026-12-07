@@ -2,14 +2,25 @@
 // itself comes from VideoLayerView, by the same route Live Text freezes on;
 // this only crops, scales and encodes it.
 
+import ContiguaCore
 import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
 enum FrameGrab {
-    /// A screenshot's longest side, in pixels.
+    /// A screenshot's longest side, in pixels (MCP-60).
     static let maxSide = 1280
+    /// MCP-121: a tall-shape window's screenshot keeps the stream's density,
+    /// so 14 sp text is not halved to about 10 px.
+    static let tallMaxSide = Int(AgentWindowShape.tallMaxLongSide)
+
+    /// The longest side of a screenshot of a window in `shape` (nil for a
+    /// person's window or one handed back, MCP-101): MCP-60's 1280, or 2560
+    /// while the window is still in the tall shape (MCP-121).
+    static func maxSide(for shape: AgentWindowShape?) -> Int {
+        maxSide
+    }
 
     /// The PNG's pixel size for a frame of `sourceWidth`×`sourceHeight`, cropped
     /// to `crop` (top-left `[l, t, r, b]` in source pixels) before scaling.
