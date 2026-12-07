@@ -249,7 +249,7 @@ Ignored events, stated so nobody builds them: a post while sharing is off, a mut
 - The phone runs API 34+ and Android 16's promotion rules apply only there; a `NotificationListenerService` in Contigua is granted at shell UID when the Mac's switch turns on (design/notify.md).
 - The Mac's banners are `UNUserNotificationCenter` notifications: the system draws them, owns their Focus behaviour, and puts the action titles in a category keyed by the notification's shape.
 - A notification's buttons are the phone's own; an advertised action always has a PendingIntent, and the phone can run it after the Mac asks.
-- The phone's ids are the listener's own and are not reused across sessions; the Mac's request id is derived from the phone id and the notification id.
+- The phone's ids are the listener's own and are not reused across sessions; the Mac's request id is derived from the phone id and the notification id, and every banner is stored under that pair, so two phones that issue the same id keep separate banners (NOTIFY-25).
 - The phone's Do Not Disturb and ringer are the phone's; forwarding neither reads nor changes them.
 
 ## Non-goals
@@ -263,4 +263,4 @@ Ignored events, stated so nobody builds them: a post while sharing is off, a mut
 
 ## Open questions
 
-None. (Decided, 2026-11-30: Mac notification banners stay silent (`sound = nil`) because the phone already chimes; two-phone composed `requestIds` key + K2 test tracked in #333; `notify.state {on:false, reason:"no_access"}` keeps one sentence `"Allow notification access on the phone."` per `SET-DEV-09`; unpromoted ongoing notifications are skipped for banners and handled by `LIVE-3` per `NOTIFY-1`/`live.md`.)
+None. (Decided, 2026-11-30: Mac notification banners stay silent (`sound = nil`) because the phone already chimes; `notify.state {on:false, reason:"no_access"}` keeps one sentence `"Allow notification access on the phone."` per `SET-DEV-09`; unpromoted ongoing notifications are skipped for banners and handled by `LIVE-3` per `NOTIFY-1`/`live.md`.)

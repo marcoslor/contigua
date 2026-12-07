@@ -406,6 +406,14 @@ struct NotifyClick: Equatable {
     var phoneId: String
 }
 
+/// One banner's identity: the phone it came from and the id the phone's own
+/// listener issued (NOTIFY-25). Two phones can post the same Android id, so no
+/// banner store or withdrawal may be keyed by the id alone.
+struct NotifyBannerKey: Hashable {
+    var phoneId: String
+    var id: String
+}
+
 /// Pure rules: the macOS title/body and the recording line. Unit-tested.
 enum NotifyMapping {
 
@@ -696,10 +704,10 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     var onDismiss: ((NotifyClick) -> Void)?
     /// A button or reply action; nil text for a button.
     var onAction: ((NotifyClick, Int, String?) -> Void)?
-    /// Copy code was pressed (the id names the notification).
-    var onCopy: ((String) -> Void)?
-    /// Open link was pressed (the id names the notification, NOTIFY-24).
-    var onOpenLink: ((String) -> Void)?
+    /// Copy code was pressed (the click names the notification and its phone).
+    var onCopy: ((NotifyClick) -> Void)?
+    /// Open link was pressed (the click names the notification, NOTIFY-24).
+    var onOpenLink: ((NotifyClick) -> Void)?
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse,
@@ -726,10 +734,10 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
                 DispatchQueue.main.async { dismiss(click) }
             case .copyCode:
                 let copy = onCopy ?? { _ in }
-                DispatchQueue.main.async { copy(id) }
+                DispatchQueue.main.async { copy(click) }  // gcd: the main-queue hop every banner response above takes
             case .openLink:
                 let openLink = onOpenLink ?? { _ in }
-                DispatchQueue.main.async { openLink(id) }  // gcd: the main-queue hop every banner response above takes
+                DispatchQueue.main.async { openLink(click) }  // gcd: the main-queue hop every banner response above takes
             case .button(let index):
                 let action = onAction ?? { _, _, _ in }
                 DispatchQueue.main.async { action(click, index, nil) }
@@ -838,14 +846,16 @@ final class NotifyCenter {
         var replacesDelivered: Bool
     }
 
-    private var known: [String: Known] = [:]
-    private var knownOrder: [String] = []
-    private(set) var requestIds: [String: String] = [:]
-    /// Per id: how many posts presented and how many replaced quietly (NOTIFY-19).
-    private var postCounts: [String: (presented: Int, quiet: Int)] = [:]
-    private var pending: [String: PendingPost] = [:]
-    /// The id → temp attachment path; deleted with the banner or a disconnect.
-    private var attachments: [String: URL] = [:]
+    private var known: [NotifyBannerKey: Known] = [:]
+    private var knownOrder: [NotifyBannerKey] = []
+    /// Each banner's system request identifier, one per phone and notification
+    /// id (NOTIFY-25): a removal names only its own phone's banner.
+    private(set) var requestIds: [NotifyBannerKey: String] = [:]
+    /// Per banner: how many posts presented and how many replaced quietly (NOTIFY-19).
+    private var postCounts: [NotifyBannerKey: (presented: Int, quiet: Int)] = [:]
+    private var pending: [NotifyBannerKey: PendingPost] = [:]
+    /// The banner key → temp attachment path; deleted with the banner or a disconnect.
+    private var attachments: [NotifyBannerKey: URL] = [:]
     private var liveFlush: DispatchWorkItem?
     private var authorized = false
     private var registering = false
@@ -897,8 +907,12 @@ final class NotifyCenter {
         router.onOpen = { [weak self] click in self?.onOpen?(click) }
         router.onDismiss = { [weak self] click in self?.onDismiss?(click) }
         router.onAction = { [weak self] click, index, text in self?.onAction?(click, index, text) }
-        router.onCopy = { [weak self] id in _ = self?.performCopy(id: id) }
-        router.onOpenLink = { [weak self] id in _ = self?.performOpenLink(id: id) }
+        router.onCopy = { [weak self] click in
+            _ = self?.performCopy(id: click.id, phoneId: click.phoneId)
+        }
+        router.onOpenLink = { [weak self] click in
+            _ = self?.performOpenLink(id: click.id, phoneId: click.phoneId)
+        }
         categories.onUpdate = { [weak self] phoneCategories in self?.register(phoneCategories) }
         UNUserNotificationCenter.current().delegate = router
         register([])
@@ -916,6 +930,7 @@ final class NotifyCenter {
     /// Posts one phone notification; the thread groups them under the phone's id.
     func post(_ n: PhoneNotification, phoneId: String, phoneName: String, phonesPaired: Int,
               labelFor: (String) -> String?) {
+        let key = NotifyBannerKey(phoneId: phoneId, id: n.id)
         let (title, body) = NotifyMapping.content(n, phoneName: phoneName, phonesPaired: phonesPaired,
                                                   labelFor: labelFor)
         let code = NotifyCode.find(title: n.title, text: n.text)
@@ -946,7 +961,7 @@ final class NotifyCenter {
                  click: NotifyClick(id: n.id, pkg: n.pkg, phoneId: phoneId),
                  code: code,
                  link: link,
-                 requestId: requestId(phoneId: phoneId, id: n.id))
+                 key: key)
         let shape = NotifyCategories.identifier(
             titles: n.actions.map(\.title),
             reply: n.actions.contains { $0.reply },
@@ -963,63 +978,67 @@ final class NotifyCenter {
         // it inherits that post's delivery state and alerts if either did, so a
         // quiet re-post can never swallow the first banner. Only a banner
         // already handed to Notification Center can be replaced quietly.
-        let superseded = pending[n.id]
+        let superseded = pending[key]
         var delivered = n
         delivered.alert = NotifyPostMerge.alert(new: n.alert, superseded: superseded?.notification.alert)
         let replacesDelivered = NotifyPostMerge.delivered(
             supersededReplacesDelivered: superseded?.replacesDelivered,
-            requestIdExists: requestIds[n.id] != nil,
+            requestIdExists: requestIds[key] != nil,
         )
-        requestIds[n.id] = requestId
+        requestIds[key] = requestId
         // A cancellation of an earlier post for the same id ends its wait too.
-        pending.removeValue(forKey: n.id)?.work.cancel()
+        pending.removeValue(forKey: key)?.work.cancel()
         let work = DispatchWorkItem { [weak self] in
-            self?.deliver(id: n.id)
+            self?.deliver(key: key)
         }
-        pending[n.id] = PendingPost(notification: delivered, phoneId: phoneId, phoneName: phoneName,
-                                    title: title, body: body, category: category, link: link != nil,
-                                    image: nil, work: work, replacesDelivered: replacesDelivered)
+        pending[key] = PendingPost(notification: delivered, phoneId: phoneId, phoneName: phoneName,
+                                   title: title, body: body, category: category, link: link != nil,
+                                   image: nil, work: work, replacesDelivered: replacesDelivered)
         if hold > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: work)
         } else {
-            deliver(id: n.id)
+            deliver(key: key)
         }
     }
 
     /// `notify.image` (docs/design/notify.md): the picture that follows a post.
     /// Refused when it breaks the Mac's caps, dropped when the post is already
-    /// out (a second banner is worse than a missing thumbnail).
-    func image(id: String, mime: String, width: Int, height: Int, data: Data,
-              phoneId: String? = nil) {
+    /// out (a second banner is worse than a missing thumbnail). `phoneId` names
+    /// the phone whose banner the picture belongs to (NOTIFY-25); nil means the
+    /// one that holds that id.
+    func image(id: String, mime: String, width: Int, height: Int, data: Data, phoneId: String? = nil) {
         let reason = NotifyImageCaps.refusal(mime: mime, width: width, height: height,
                                              decoded: data.count)
         if let reason {
             record(NotifyMapping.record(imageRefused: id, reason: reason))
             return
         }
-        guard pending[id] != nil else {
-            if known[id] != nil {
-                record(NotifyMapping.record(imageLate: id))
-            } else {
-                record(NotifyMapping.record(imageRefused: id, reason: "unknown"))
-            }
+        let keys = bannerKeys(id: id, phoneId: phoneId)
+        if let key = keys.first(where: { pending[$0] != nil }) {
+            let info = NotifyImageInfo(mime: mime.lowercased(), width: width, height: height,
+                                       size: data.count)
+            pending[key]?.image = (info, data)
             return
         }
-        let info = NotifyImageInfo(mime: mime.lowercased(), width: width, height: height, size: data.count)
-        pending[id]?.image = (info, data)
+        if keys.contains(where: { known[$0] != nil }) {
+            record(NotifyMapping.record(imageLate: id))
+        } else {
+            record(NotifyMapping.record(imageRefused: id, reason: "unknown"))
+        }
     }
 
     /// The post's wait is over: write its attachment (if any) and submit it.
-    private func deliver(id: String) {
-        guard let post = pending.removeValue(forKey: id) else { return }
+    private func deliver(key: NotifyBannerKey) {
+        let id = key.id
+        guard let post = pending.removeValue(forKey: key) else { return }
         let plan = NotifyPostPolicy.plan(alert: post.notification.alert,
                                         delivered: post.replacesDelivered)
         // NOTIFY-19: a quiet update replaces the delivered banner without
         // presenting it. `.passive` is the level that adds to the list without
         // lighting the screen (UNNotificationContent.h, docs/design/notify.md).
-        var counts = postCounts[id] ?? (presented: 0, quiet: 0)
+        var counts = postCounts[key] ?? (presented: 0, quiet: 0)
         if plan.quiet { counts.quiet += 1 } else { counts.presented += 1 }
-        postCounts[id] = counts
+        postCounts[key] = counts
         let thread = NotifyMapping.thread(phoneId: post.phoneId, group: post.notification.group)
         var info = post.image?.info
         var url: URL?
@@ -1044,14 +1063,14 @@ final class NotifyCenter {
                                              data: composed.data) {
                 url = written
                 info?.attachment = written.path
-                attachments[id] = written
+                attachments[key] = written
             }
         } else if let image = post.image, let written = writeAttachment(phoneId: post.phoneId, id: id,
                                                                          info: image.info, data: image.data) {
             // The composition could not meet the caps: today's picture.
             url = written
             info?.attachment = written.path
-            attachments[id] = written
+            attachments[key] = written
         }
         record(NotifyMapping.record(posted: post.notification, title: post.title, body: post.body,
                                     thread: thread, code: NotifyCode.find(title: post.notification.title,
@@ -1059,7 +1078,7 @@ final class NotifyCenter {
                                     link: post.link,
                                     category: post.category, composed: composition.record,
                                     facts: NotifyBannerFacts(alert: post.notification.alert,
-                                                             banners: requestIds[id] == nil ? 0 : 1,
+                                                             banners: requestIds[key] == nil ? 0 : 1,
                                                              presented: counts.presented,
                                                              quiet: counts.quiet),
                                     image: info))
@@ -1101,9 +1120,9 @@ final class NotifyCenter {
         }
     }
 
-    /// Deletes one id's temp file (banner removed, phone ended it).
-    private func dropAttachment(_ id: String) {
-        guard let url = attachments.removeValue(forKey: id) else { return }
+    /// Deletes one banner's temp file (banner removed, phone ended it).
+    private func dropAttachment(_ key: NotifyBannerKey) {
+        guard let url = attachments.removeValue(forKey: key) else { return }
         try? FileManager.default.removeItem(at: url)
     }
 
@@ -1176,61 +1195,81 @@ final class NotifyCenter {
         phoneId.isEmpty ? "pd.\(id)" : "pd.\(phoneId).\(id)"
     }
 
-    /// The poster's app took the notification away: drop the Mac banner too.
+    /// The banners an id names: the phone's own when the message carried it
+    /// (NOTIFY-25), else every phone's — a one-phone caller, the debug input
+    /// and the tests. Two phones that posted the same id never share an entry.
+    private func bannerKeys(id: String, phoneId: String?) -> [NotifyBannerKey] {
+        if let phoneId { return [NotifyBannerKey(phoneId: phoneId, id: id)] }
+        var keys = knownOrder.filter { $0.id == id }
+        for key in pending.keys where key.id == id && !keys.contains(key) { keys.append(key) }
+        return Array(keys.reversed())
+    }
+
+    /// The poster's app took the notification away: drop the Mac banner too,
+    /// and only that phone's banner (NOTIFY-25).
     func remove(id: String, phoneId: String? = nil) {
+        let keys = bannerKeys(id: id, phoneId: phoneId)
         // A post still inside its hold is delivered first, so the phone's own
         // post → remove order survives (the banner is then taken away at once).
-        if pending[id] != nil { deliver(id: id) }
+        for key in keys where pending[key] != nil { deliver(key: key) }
         if log != nil { record(NotifyMapping.record(removed: id)) }
-        pending.removeValue(forKey: id)?.work.cancel()
+        for key in keys {
+            pending.removeValue(forKey: key)?.work.cancel()
+            dropAttachment(key)
+            known.removeValue(forKey: key)
+            knownOrder.removeAll { $0 == key }
+            postCounts.removeValue(forKey: key)
+            if let requestId = requestIds.removeValue(forKey: key) {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [requestId])
+            }
+        }
         if liveStore.end(id) {
             record(NotifyMapping.record(liveEnded: id))
             publishLive()
-        }
-        dropAttachment(id)
-        known.removeValue(forKey: id)
-        knownOrder.removeAll { $0 == id }
-        postCounts.removeValue(forKey: id)
-        if let requestId = requestIds.removeValue(forKey: id) {
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [requestId])
         }
     }
 
     /// `notify.snapshot` (NOTIFY-1): the phone's complete active set after a
     /// rejoin. A banner, a live row or a post still waiting that the set no
     /// longer holds leaves; the quiet posts before the marker already updated
-    /// the rest in place, so nothing here presents a banner.
+    /// the rest in place, so nothing here presents a banner. Only the phone
+    /// that sent it loses banners (NOTIFY-25).
     func snapshot(ids: [String], phoneId: String? = nil) {
         let keep = Set(ids)
-        var going = liveStore.items.map(\.id)
-        for id in knownOrder where !going.contains(id) { going.append(id) }
-        for id in pending.keys where !going.contains(id) { going.append(id) }
+        var going = knownOrder.filter { phoneId == nil || $0.phoneId == phoneId }
+        for key in pending.keys where !going.contains(key) && (phoneId == nil || key.phoneId == phoneId) {
+            going.append(key)
+        }
         var ended = 0
-        for id in going where !keep.contains(id) {
+        for key in going where !keep.contains(key.id) {
+            pending.removeValue(forKey: key)?.work.cancel()
+            dropAttachment(key)
+            known.removeValue(forKey: key)
+            knownOrder.removeAll { $0 == key }
+            postCounts.removeValue(forKey: key)
+            if let requestId = requestIds.removeValue(forKey: key), log == nil {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [requestId])
+            }
+            record(NotifyMapping.record(snapshotEnded: key.id))
+            ended += 1
+        }
+        // A live row the set no longer holds ends with it (`live.md`).
+        for id in liveStore.items.map(\.id) where !keep.contains(id) {
             if liveStore.end(id) {
                 record(NotifyMapping.record(liveEnded: id))
                 publishLive()
             }
-            pending.removeValue(forKey: id)?.work.cancel()
-            dropAttachment(id)
-            known.removeValue(forKey: id)
-            postCounts.removeValue(forKey: id)
-            if let requestId = requestIds.removeValue(forKey: id), log == nil {
-                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [requestId])
-            }
-            record(NotifyMapping.record(snapshotEnded: id))
-            ended += 1
         }
-        knownOrder.removeAll { !keep.contains($0) }
         record(NotifyMapping.record(snapshot: ids.count, ended: ended))
     }
 
     /// A banner click (and the `notifyclick` debug action): opens the package's
     /// window through the same routing the UN delegate uses. False when no such
-    /// notification is known (yet).
+    /// notification is known (yet). `phoneId` names the phone whose banner, so
+    /// two phones' same id never reach each other's click (NOTIFY-25).
     @discardableResult
     func performOpen(id: String, phoneId: String? = nil) -> Bool {
-        guard let known = known[id] else { return false }
+        guard let known = knownBanner(id: id, phoneId: phoneId) else { return false }
         if log != nil { record(NotifyMapping.record(opened: known.click.pkg, id: id)) }
         onOpen?(known.click)
         return true
@@ -1240,7 +1279,7 @@ final class NotifyCenter {
     /// advertised index is unknown, or the text came on a non-reply action.
     @discardableResult
     func performAction(id: String, index: Int, text: String?, phoneId: String? = nil) -> Bool {
-        guard let known = known[id] else {
+        guard let known = knownBanner(id: id, phoneId: phoneId) else {
             record(NotifyMapping.record(actionUnknown: id, index: index))
             return false
         }
@@ -1262,7 +1301,7 @@ final class NotifyCenter {
     /// phone's own chrome and are refused here as well.
     @discardableResult
     func performDismiss(id: String, phoneId: String? = nil) -> Bool {
-        guard let known = known[id] else { return false }
+        guard let known = knownBanner(id: id, phoneId: phoneId) else { return false }
         if known.ongoing {
             // Handled (and refused): the driver/UI needs no retry.
             record(NotifyMapping.record(dismissRefused: id))
@@ -1276,7 +1315,7 @@ final class NotifyCenter {
     /// `notifycopy` and a real Copy code press: only then is the pasteboard written.
     @discardableResult
     func performCopy(id: String, phoneId: String? = nil) -> Bool {
-        guard let known = known[id], let code = known.code else { return false }
+        guard let known = knownBanner(id: id, phoneId: phoneId), let code = known.code else { return false }
         let len = copyService.copy(code)
         record(NotifyMapping.record(copied: id, len: len))
         onCopied?()
@@ -1289,7 +1328,7 @@ final class NotifyCenter {
     /// is unknown or its banner offered no Open link.
     @discardableResult
     func performOpenLink(id: String, phoneId: String? = nil) -> Bool {
-        guard let known = known[id], let link = known.link else { return false }
+        guard let known = knownBanner(id: id, phoneId: phoneId), let link = known.link else { return false }
         record(NotifyMapping.record(openedLink: id))
         openURL(link)
         return true
@@ -1300,13 +1339,24 @@ final class NotifyCenter {
         record(NotifyMapping.record(muted: pkg, phone: phoneId))
     }
 
+    /// The banner a click/action/copy names: the phone's own when the message
+    /// carried it (NOTIFY-25), else the newest holder of that id. Nil when no
+    /// phone holds it.
+    private func knownBanner(id: String, phoneId: String?) -> Known? {
+        for key in bannerKeys(id: id, phoneId: phoneId) {
+            if let known = known[key] { return known }
+        }
+        return nil
+    }
+
     private func remember(_ n: PhoneNotification, click: NotifyClick, code: String?, link: URL?,
-                          requestId: String) {
-        known[n.id] = Known(click: click, title: n.title, text: n.text,
-                            actions: n.actions, code: code, link: link, ongoing: n.ongoing,
-                            live: n.live, requestId: requestId)
-        knownOrder.removeAll { $0 == n.id }
-        knownOrder.append(n.id)
+                          key: NotifyBannerKey) {
+        let requestId = requestId(phoneId: key.phoneId, id: key.id)
+        known[key] = Known(click: click, title: n.title, text: n.text,
+                          actions: n.actions, code: code, link: link, ongoing: n.ongoing,
+                          live: n.live, requestId: requestId)
+        knownOrder.removeAll { $0 == key }
+        knownOrder.append(key)
         while knownOrder.count > Self.maxKnown {
             let oldest = knownOrder.removeFirst()
             known.removeValue(forKey: oldest)

@@ -3533,6 +3533,14 @@ final class ConnectionController {
         if let record = book.current { handle(event, from: record) }
     }
 
+    /// The phone a live session's event belongs to (NOTIFY-25): the link's
+    /// phone, else the session's own report. Nil only when nothing is known.
+    private var currentPhoneId: String? {
+        if let id = link.phone?.id, !id.isEmpty { return id }
+        guard let id = session?.phone?.id, !id.isEmpty else { return nil }
+        return id
+    }
+
     private func handleCurrent(_ event: SessionEvent) {
         switch event {
         case .state(let state, _):
@@ -3704,13 +3712,14 @@ final class ConnectionController {
                 labelFor: { [weak self] in self?.labelFor($0) ?? nil },
             )
         case .notifyImage(let id, let mime, let w, let h, let data):
-            notifyCenter.image(id: id, mime: mime, width: w, height: h, data: data)
+            notifyCenter.image(id: id, mime: mime, width: w, height: h, data: data,
+                               phoneId: currentPhoneId)
         case .notifyRemoved(let id):
-            notifyCenter.remove(id: id)
+            notifyCenter.remove(id: id, phoneId: currentPhoneId)
         case .notifySnapshot(let ids):
             // NOTIFY-1: the active set after a rejoin. The posts before it
             // already added or updated the rows; this drops what it lacks.
-            notifyCenter.snapshot(ids: ids)
+            notifyCenter.snapshot(ids: ids, phoneId: currentPhoneId)
         case .mediaState(let media):
             nowPlaying.apply(media)
         case .mediaSessions(let rows, let chosen):
