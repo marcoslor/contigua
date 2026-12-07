@@ -1293,6 +1293,18 @@ final class ConnectionController {
         return windows.appWindows().map(\.pkg).filter { seen.insert($0).inserted }
     }
 
+    /// The windows an agent's task owns, in open order: the Deck's Agents
+    /// section (DECK-36). Empty hides the section.
+    var deckAgentRows: [DeckAgentRow] {
+        _ = openWindowsRevision
+        return windows.agentWindowRows()
+    }
+
+    /// An Agents row's Show, Keep or Close (DECK-36).
+    func deckAgentAct(_ action: DeckAgentAction, stream: UInt32) {
+        windows.agentAct(action, stream: stream)
+    }
+
     /// This phone's pins, in pin order (DECK-28). Per phone: another phone in
     /// use has its own list; the phone is never asked and never written to.
     var deckPins: [String] {

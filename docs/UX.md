@@ -71,6 +71,12 @@ work is disabled, never hidden.
      Pair again) and the phone's name (its nickname when one is set; with 2+ phones that name is a menu of the
      remembered phones, the one in use checked, and **Phone Settings…** opens that phone's Settings page) — and one at the right: **Phone** button, the Settings gear (⌘,), then the
      search field (macOS keeps a toolbar search at the trailing end); nothing floats in the middle between them.
+     While an AI agent owns a window (it opened it, and its end would close it), an **Agents** section heads the page:
+     one row per such window, in the order they opened — the app's icon and name ("Link" until a link window knows its
+     app), where it is ("On screen"), and **Show** (brings it to the front without taking the keyboard), **Keep** (the
+     window becomes yours and stays open when the agent is done, as the window's agent marker does) and **Close** (as
+     ⌘W). The section goes when no agent owns a window; it stays while searching and is not dimmed while the phone is
+     away.
      The start page, top to bottom: **Open on this Mac** (the apps with a Mac window, front window first; a click
      raises it; a small Mac-window mark on the tile), **Pinned** (up to eight, kept on this Mac per phone, from the
      tile's context menu **Pin** / **Unpin**), then **All Apps** sorted by name. Every section sits on All Apps'

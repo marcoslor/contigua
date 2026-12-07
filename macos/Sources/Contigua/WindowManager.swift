@@ -1486,6 +1486,46 @@ final class WindowManager {
         // WIN-90: the marker stays only while the agent still holds it.
         controller(for: stream)?.refreshHeaderActions()
         Log.app.notice("stream \(stream, privacy: .public): kept by the person")  // log-ok: an id only
+        // DECK-36: the Deck's Agents section drops the window.
+        onChange?()
+    }
+
+    // MARK: The Deck's Agents section (DECK-36)
+
+    /// Every window an agent's task owns, in the order the windows opened.
+    func agentWindowRows() -> [DeckAgentRow] {
+        DeckAgents.rows(allControllers().filter { !$0.hasClosed }.map { controller in
+            DeckAgents.Window(stream: controller.stream, owned: ledger.canKeep(controller.stream),
+                              label: agentRowLabel(controller), package: Self.ledgerPackage(controller))
+        })
+    }
+
+    /// A row's name: the app's label; a link window that has not learnt its
+    /// app yet is "Link".
+    private func agentRowLabel(_ controller: StreamWindowController) -> String {
+        if let pkg = Self.ledgerPackage(controller), !pkg.isEmpty { return appLabel(for: pkg) }
+        if controller is LinkWindowController { return DeckAgents.linkLabel }
+        return controller.window?.title ?? DeckAgents.linkLabel
+    }
+
+    /// A row's button (DECK-36). Acts only while an agent still owns the
+    /// window: a row the section has just dropped does nothing.
+    func agentAct(_ action: DeckAgentAction, stream: UInt32) {
+        guard ledger.canKeep(stream), let controller = controller(for: stream) else { return }
+        switch action {
+        case .show:
+            // MCP-125's steps: in front, never key, never activating.
+            guard let window = controller.window else { return }
+            bringFront(controller, steps: WindowFront.steps(asker: .agent, miniaturized: window.isMiniaturized,
+                                                            activate: false))
+            noteFront(stream)
+        case .keep:
+            keep(stream)
+        case .close:
+            // The person's ⌘W: MCP-52's `closed` by `person`.
+            controller.closedBy = nil
+            controller.window?.close()
+        }
     }
 
     /// MCP-124: an MCP connection ended. Every window it opened and still owns
