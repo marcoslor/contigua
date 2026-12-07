@@ -1009,24 +1009,9 @@ final class WindowManager {
     /// Fired after a window is raised (WIN-2, WIN-88); the tests read it.
     var onRaise: ((UInt32) -> Void)?
 
-    /// Gives activation back to another Mac app (nil: none known). The app
-    /// installs the platform's in `watchExternalApps()`; a test records it, so
-    /// nothing in a test run activates another app.
-    var yieldActivation: ((Int32?) -> Void)?
-
-    /// Where the keyboard goes when a window closes; it remembers the last
-    /// other Mac app.
+    /// Where the keyboard goes when a window closes. It never activates or
+    /// steps back from any Mac app (WIN-88).
     private var closeFocus = CloseFocusMachine()
-
-    /// Another Mac app became active (never this one).
-    func noteExternalApp(activated pid: Int32) {
-        performCloseFocus(closeFocus.handle(.externalAppActivated(pid: pid)))
-    }
-
-    /// A Mac app quit.
-    func noteExternalApp(terminated pid: Int32) {
-        performCloseFocus(closeFocus.handle(.externalAppTerminated(pid: pid)))
-    }
 
     /// `StreamWindow.close()`, before AppKit's close: decide where the
     /// keyboard goes while the window is still on screen and still key, so a
@@ -1080,11 +1065,9 @@ final class WindowManager {
             case .focus(let stream):
                 if let sibling = controller(for: stream) { raise(sibling) }
             case .holdKeyPromotion:
-                MainActor.assumeIsolated { CloseFocusHold.isHolding = true }
+                MainActor.assumeIsolated { CloseFocusHold.setHolding(true) }
             case .releaseKeyPromotion:
-                MainActor.assumeIsolated { CloseFocusHold.isHolding = false }
-            case .yieldActivation(let pid):
-                yieldActivation?(pid)
+                MainActor.assumeIsolated { CloseFocusHold.setHolding(false) }
             }
         }
     }

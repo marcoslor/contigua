@@ -5,12 +5,13 @@
 // next Contigua window in z-order, which may be another streamed app or the
 // Deck. Each streamed app should behave like its own Mac app instead: closing
 // one of its windows moves to that app's next window, and closing its last
-// window gives the keyboard back to the Mac app the person used before.
+// window leaves the desktop calm, as ⌘W on a Mac app's last window does: no
+// other window takes the keyboard and no other Mac app is activated.
 //
 // Two pure pieces: the rule for one close (`CloseFocusPolicy`), and the
 // machine (`CloseFocusMachine`, a pure `(state, event) -> (state, actions)`)
-// that remembers the last other Mac app and brackets AppKit's close with a
-// hold on key promotion. The app side performs the actions.
+// that brackets AppKit's close with a hold on key promotion. The app side
+// performs the actions.
 
 import Foundation
 
@@ -62,9 +63,9 @@ public struct CloseFocusRequest: Equatable, Sendable {
 public enum CloseFocusDecision: Equatable, Sendable {
     /// Raise and focus the same app's next window.
     case focusSameApp(stream: UInt32)
-    /// No other Contigua window takes the keyboard; the Mac app used before
-    /// Contigua gets it back.
-    case yieldToExternalApp
+    /// No other Contigua window takes the keyboard and no other Mac app is
+    /// activated: Contigua stays active with no key window.
+    case holdQuiet
     /// Focus is left alone: the window was not key, or every window is closing.
     case none
 
@@ -72,7 +73,7 @@ public enum CloseFocusDecision: Equatable, Sendable {
     public var token: String {
         switch self {
         case .focusSameApp: return "same_app"
-        case .yieldToExternalApp: return "yield"
+        case .holdQuiet: return "hold"
         case .none: return "none"
         }
     }
@@ -87,16 +88,16 @@ public enum CloseFocusPolicy {
             if let next = request.siblings.first(where: { $0 != request.stream }) {
                 return .focusSameApp(stream: next)
             }
-            return .yieldToExternalApp
+            return .holdQuiet
         case .phone, .handoff, .link:
-            return .yieldToExternalApp
+            return .holdQuiet
         }
     }
 }
 
 /// The close-focus machine (WIN-88). Two states: `idle`, and `holding` while
-/// AppKit closes a key window that yields, so no other Contigua window may
-/// become key. Its one fact is the last other Mac app that was active.
+/// AppKit closes a key window that holds quiet, so no other Contigua window
+/// may become key or main.
 public struct CloseFocusMachine: Equatable, Sendable {
     public enum State: Equatable, Sendable {
         case idle
@@ -105,10 +106,6 @@ public struct CloseFocusMachine: Equatable, Sendable {
     }
 
     public enum Event: Equatable, Sendable {
-        /// Another Mac app became active (never Contigua itself).
-        case externalAppActivated(pid: Int32)
-        /// A Mac app quit.
-        case externalAppTerminated(pid: Int32)
         /// A stream window is about to close (before AppKit orders it out).
         case willClose(CloseFocusRequest)
         /// AppKit finished closing that window.
@@ -121,35 +118,23 @@ public struct CloseFocusMachine: Equatable, Sendable {
         case focus(stream: UInt32)
         /// No other Contigua window may become key or main until released.
         case holdKeyPromotion
-        /// Give activation to that app (nil: no other app is known, so
-        /// Contigua only steps back and the system picks).
-        case yieldActivation(to: Int32?)
         /// Windows may become key again.
         case releaseKeyPromotion
     }
 
     public private(set) var state: State = .idle
-    /// The last other Mac app that was active, by process id; nil when none
-    /// is known or it quit.
-    public private(set) var lastExternalApp: Int32?
 
     public init() {}
 
     public mutating func handle(_ event: Event) -> [Action] {
         switch (state, event) {
-        case (_, .externalAppActivated(let pid)):
-            lastExternalApp = pid
-            return []
-        case (_, .externalAppTerminated(let pid)):
-            if lastExternalApp == pid { lastExternalApp = nil }
-            return []
         case (.idle, .willClose(let request)):
             switch CloseFocusPolicy.decide(request) {
             case .focusSameApp(let stream):
                 return [.focus(stream: stream)]
-            case .yieldToExternalApp:
+            case .holdQuiet:
                 state = .holding(stream: request.stream)
-                return [.holdKeyPromotion, .yieldActivation(to: lastExternalApp)]
+                return [.holdKeyPromotion]
             case .none:
                 return []
             }

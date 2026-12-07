@@ -56,9 +56,10 @@ enum BackgroundKeyWindow {
             MainActor.assumeIsolated {
                 guard let closing = note.object as? NSWindow, closing === window else { return }
                 window = nil
-                // WIN-88: a key stream window that yields lets no other window
-                // take the keyboard while the hold is up. (One whose app has
-                // another window already handed it over before closing.)
+                // WIN-88: a key stream window that holds quiet lets no other
+                // window take the keyboard while the hold is up. (One whose
+                // app has another window already handed it over before
+                // closing.)
                 guard !CloseFocusHold.isHolding else { return }
                 let next = NSApp.windows.first {
                     $0 !== closing && $0.isVisible && !$0.isMiniaturized && $0.canBecomeKey

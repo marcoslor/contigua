@@ -8,14 +8,14 @@
     "R-SUPP-1": 18,
     "R-SWIFT-1": 0,
     "R-SWIFT-2": 0,
-    "R-SWIFT-3": 81,
+    "R-SWIFT-3": 80,
     "R-SWIFT-4": 17,
     "R-SWIFT-5": 2,
     "R-TEST-1": 42,
     "R-TEST-2": 18,
-    "total": 228
+    "total": 227
   },
   "spec_coverage": {
-    "max_uncited_rows": 150
+    "max_uncited_rows": 147
   }
 }
