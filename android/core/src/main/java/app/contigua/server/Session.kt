@@ -228,7 +228,7 @@ class Session(
     }
 
     private enum class Phase { HELLO, PAIR, READY }
-    private class StreamState(val stream: Int, val displayId: Int, var size: IntSize) {
+    private class StreamState(val stream: Int, val displayId: Int, var size: IntSize, val openedAtMs: Long = 0L) {
         /** Read by contigua-watch; written by the reader thread. */
         @Volatile var paused = false
 
@@ -237,6 +237,9 @@ class Session(
 
         /** Written before the state is published under `streams`; never reassigned. */
         var content: WindowContent? = null
+
+        /** WIN-89: a link window's settled app package once its initial redirect finishes. */
+        @Volatile var resolvedLinkPkg: String? = null
 
         /** Written by contigua-watch, read by the audio thread's capture plan. */
         @Volatile var lastTitle: TopTask? = null
@@ -247,8 +250,8 @@ class Session(
         /** contigua-watch only: a browser is on the display's top task (WIN-84, #443). */
         var browser: Boolean? = null
 
-        /** contigua-watch only. */
-        var hadTask = false
+        /** contigua-watch, and a WIN-89 redirect that fills the display. */
+        @Volatile var hadTask = false
         @Volatile var gestureDownTime = 0L
         @Volatile var lastEventTime = 0L
         var keyDownTime = 0L
@@ -1956,12 +1959,12 @@ class Session(
         }
         gate.expect(stream)
         val displayId = openAppDisplay(stream, w, h, dpi) ?: return
-        val state = StreamState(stream, displayId, IntSize(w, h)).also {
+        val state = StreamState(stream, displayId, IntSize(w, h), openedAtMs = now()).also {
             it.content = WindowContent.App(pkg, null)
         }
         synchronized(streams) { streams[stream] = state }
         updatePower()
-        arrival.on(TaskArrivalEvent.OwnMove(taskId))
+        arrival.on(TaskArrivalEvent.OwnMove(taskId, displayId))
         val moved = runCatching { mover.adopt(taskId, displayId) }.getOrDefault(false)
         if (!moved) {
             synchronized(streams) { streams.remove(stream) }
@@ -2074,7 +2077,7 @@ class Session(
         }
         gate.expect(stream)
         val displayId = openAppDisplay(stream, w, h, dpi) ?: return
-        val state = StreamState(stream, displayId, IntSize(w, h)).also { it.content = WindowContent.App(task.pkg, task.activity) }
+        val state = StreamState(stream, displayId, IntSize(w, h), openedAtMs = now()).also { it.content = WindowContent.App(task.pkg, task.activity) }
         synchronized(streams) { streams[stream] = state }
         // The episode first: the move waits for the window display's group to
         // be awake (WIN-23), so the wake cannot wait for it.
@@ -2084,7 +2087,7 @@ class Session(
         if (moved) {
             goHome()
             state.taskId = task.taskId
-            arrival.on(TaskArrivalEvent.OwnMove(task.taskId))
+            arrival.on(TaskArrivalEvent.OwnMove(task.taskId, displayId))
         } else {
             arrival.on(TaskArrivalEvent.OwnLaunchStarted(task.pkg))
             launchOn(displayId, task.pkg, task.activity, newInstance = false)
@@ -2923,7 +2926,7 @@ class Session(
             }
         } else {
             val displayId = openAppDisplay(stream, w, h, dpi) ?: return
-            val state = StreamState(stream, displayId, IntSize(w, h)).also { it.content = content }
+            val state = StreamState(stream, displayId, IntSize(w, h), openedAtMs = now()).also { it.content = content }
             synchronized(streams) { streams[stream] = state }
             // The episode's take-over first: a VD created while the panel's
             // group sleeps starts OFF, and the launch waits for the wake (the
@@ -4792,6 +4795,10 @@ class Session(
                     val nowMs = System.currentTimeMillis()
                     for (s in unpaused) {
                         val top = runCatching { observer.topTask(s.displayId) }.getOrNull() ?: continue
+                        // WIN-89: another app's task on top of an app window is
+                        // not the window's app: it never takes the stream's task
+                        // or its title; it leaves for a window of its own.
+                        if (foreignOnTop(s, top)) continue
                         val previous = s.lastTitle
                         val changed = top != previous
                         // #443 (WIN-84): a Custom Tab on top of the app's task.
@@ -4910,7 +4917,7 @@ class Session(
             s.hadTask = hasTask
         }
         for (stream in AppExit.exited(previous, current)) {
-            dispatchArrival(arrival.on(TaskArrivalEvent.DisplayEmpty(stream)))
+            dispatchArrival(arrival.on(TaskArrivalEvent.DisplayEmpty(stream, now())))
         }
     }
 
@@ -4962,8 +4969,13 @@ class Session(
             is TaskStackEvent.Created -> TaskArrivalEvent.Created(event.taskId, event.pkg, now())
             is TaskStackEvent.DisplayChanged -> TaskArrivalEvent.DisplayChanged(event.taskId, event.displayId, now())
             is TaskStackEvent.Removed -> TaskArrivalEvent.Removed(event.taskId)
+            // SHARE-26 & WIN-89: page watch hears every move to front; cross-app
+            // arrival hears moves onto a streamed app display.
+            is TaskStackEvent.MovedToFront -> {
+                pokePageWatch(event.taskId, event.displayId)
+                TaskArrivalEvent.MovedToFront(event.taskId, event.displayId, event.pkg, now())
+            }
             // SHARE-26: the page watch's own callbacks; the arrival rules never see them.
-            is TaskStackEvent.MovedToFront -> return pokePageWatch(event.taskId, event.displayId)
             is TaskStackEvent.DescriptionChanged -> return pokePageWatch(event.taskId, event.displayId)
             TaskStackEvent.StackChanged -> return pageWatch(PageWatchEvent.Poke(PageTarget.Phone))
         }
@@ -5117,6 +5129,149 @@ class Session(
     }
 
     // ------------------------------------------------------------------
+    // cross-app windows (WIN-89)
+    // ------------------------------------------------------------------
+
+    /** The phone's launchable apps, read once when no `apps` went out yet; a push replaces it. */
+    @Volatile private var launchableFallback: List<AppEntry>? = null
+
+    private fun launchableApps(): List<AppEntry> {
+        appsSent?.let { return it }
+        launchableFallback?.let { return it }
+        val list = runCatching { catalog.list() }.getOrNull() ?: return emptyList()
+        launchableFallback = list
+        return list
+    }
+
+    private fun splitEligible(hostPkg: String, pkg: String?, home: Boolean = false, systemUi: Boolean = false): Boolean =
+        CrossAppSplit.eligible(
+            pkg = pkg,
+            hostPkg = hostPkg,
+            launchable = launchableApps().mapTo(HashSet()) { it.pkg },
+            ownPkg = OWN_PACKAGE,
+            home = home,
+            systemUi = systemUi,
+        )
+
+    private fun hostPkgOf(s: StreamState): String? = when (val c = s.content) {
+        is WindowContent.App -> c.pkg
+        is WindowContent.Link -> s.resolvedLinkPkg
+        else -> null
+    }
+
+    /**
+     * The title poll's half of WIN-89. True while the display's top task is
+     * another launchable app's and still inside the adoption grace: the
+     * machine hears of it, and the stream keeps its own task and title. Past
+     * [TaskArrivalMachine.ADOPT_GRACE_MS] (at the cap, offline, or refused),
+     * returns false so the window's title, audio follow and Continue on Phone
+     * match what it is actually showing. A link window settles on its resolved
+     * app once [LINK_SETTLE_MS] passes after open so initial URL redirects stay
+     * intact while later cross-app taps split like an app window.
+     */
+    private fun foreignOnTop(s: StreamState, top: TopTask): Boolean {
+        if (top.taskId <= 0 || s.displayId <= PHONE_DISPLAY) return false
+        val nowMs = now()
+        if (s.content is WindowContent.Link && s.resolvedLinkPkg == null) {
+            if (nowMs - s.openedAtMs >= LINK_SETTLE_MS &&
+                top.pkg.isNotEmpty() &&
+                top.pkg != OWN_PACKAGE &&
+                launchableApps().any { it.pkg == top.pkg }
+            ) {
+                s.resolvedLinkPkg = top.pkg
+                arrival.on(TaskArrivalEvent.StreamResolved(s.stream, top.pkg, top.taskId))
+            }
+            return false
+        }
+        val hostPkg = hostPkgOf(s) ?: return false
+        if (top.taskId == s.taskId) {
+            arrival.on(TaskArrivalEvent.StreamOnTop(s.displayId, nowMs))
+            return false
+        }
+        if (top.pkg.isEmpty() || top.pkg == hostPkg) return false
+        if (!splitEligible(hostPkg, top.pkg)) return false
+        dispatchArrival(arrival.on(TaskArrivalEvent.ForeignTask(s.displayId, top.taskId, top.pkg, true, nowMs)))
+        return arrival.holdsForeignTop(s.displayId, top.taskId, nowMs)
+    }
+
+    /**
+     * WIN-89: where task [taskId] is and which app it is. A task the list
+     * does not show yet is read again every [CrossAppSplit.RETRY_MS], a few
+     * times; a task on a streamed app display is judged and handed to the
+     * machine, and any other location resolves a deferred same-app report.
+     */
+    private fun probeTask(taskId: Int, reads: Int = 0, startMs: Long = now()) {
+        val mover = taskMove
+        if (mover == null) {
+            dispatchArrival(arrival.on(TaskArrivalEvent.TaskLocation(taskId, PHONE_DISPLAY, null, now())))
+            return
+        }
+        val task = runCatching { mover.tasks() }.getOrNull()?.firstOrNull { it.taskId == taskId }
+        when (val step = CrossAppSplit.afterRead(reads + 1, task != null)) {
+            is CrossAppSplit.Step.Retry -> runCatching {
+                shareArrivalScheduler.schedule({ probeTask(taskId, reads + 1, startMs) }, step.ms, TimeUnit.MILLISECONDS)
+            }
+            CrossAppSplit.Step.GiveUp -> {
+                log("cross-app: task=$taskId not listed reads=${reads + 1} after_ms=${now() - startMs}")
+                dispatchArrival(arrival.on(TaskArrivalEvent.TaskLocation(taskId, PHONE_DISPLAY, null, now())))
+            }
+            CrossAppSplit.Step.Judge -> {
+                val listed = task ?: return
+                val pkg = listed.appPkg
+                if (listed.displayId <= PHONE_DISPLAY) {
+                    dispatchArrival(arrival.on(TaskArrivalEvent.TaskLocation(taskId, listed.displayId, pkg.ifEmpty { null }, now())))
+                    return
+                }
+                val host = synchronized(streams) {
+                    streams.values.firstOrNull { it.displayId == listed.displayId && hostPkgOf(it) != null }
+                }
+                val hostPkg = host?.let(::hostPkgOf)
+                if (hostPkg == null || pkg.isEmpty() || pkg == hostPkg) {
+                    dispatchArrival(arrival.on(TaskArrivalEvent.TaskLocation(taskId, listed.displayId, pkg.ifEmpty { null }, now())))
+                    return
+                }
+                val eligible = splitEligible(hostPkg, pkg, home = listed.isHome, systemUi = listed.isSystemUi)
+                dispatchArrival(arrival.on(TaskArrivalEvent.ForeignTask(listed.displayId, taskId, pkg, eligible, now())))
+            }
+        }
+    }
+
+    /**
+     * WIN-89: the app [pkg] already has a window: its task goes back to that
+     * window's display and the Mac raises it. Recents with a launch display
+     * first (WIN-46), the direct move when that is refused.
+     */
+    private fun redirectTask(action: TaskArrivalAction.RedirectTask) {
+        val target = synchronized(streams) { streams[action.targetStream] }
+        val mover = taskMove
+        var moved = false
+        if (target != null && mover != null && target.displayId == action.targetDisplayId) {
+            moved = runCatching { mover.adopt(action.taskId, action.targetDisplayId) }.getOrDefault(false)
+            if (!moved) moved = runCatching { mover.move(action.taskId, action.targetDisplayId) }.getOrDefault(false)
+        }
+        if (moved && target != null) {
+            target.taskId = action.taskId
+            target.hadTask = true
+        }
+        dispatchArrival(arrival.on(TaskArrivalEvent.RedirectDone(action.targetStream, action.taskId, moved, now())))
+        log("cross-app: redirect task=${action.taskId} stream=${action.sourceStream} -> ${action.targetStream} moved=$moved")
+        if (!moved) return
+        val label = runCatching { taskPresence?.taskLabel(action.taskId) }.getOrNull()
+            ?: appLabel(action.pkg)
+            ?: action.pkg
+        sendJson(
+            mapOf(
+                "t" to "window.task", "stream" to action.sourceStream,
+                "taskId" to action.taskId, "pkg" to action.pkg, "label" to label,
+                "targetStream" to action.targetStream,
+            ),
+        )
+        log("window.task stream=${action.sourceStream} task=${action.taskId} target=${action.targetStream} len=${label.length}")
+    }
+
+    private fun appLabel(pkg: String): String? = launchableApps().firstOrNull { it.pkg == pkg }?.label
+
+    // ------------------------------------------------------------------
     // share arrivals (ISS-51)
     // ------------------------------------------------------------------
 
@@ -5245,8 +5400,11 @@ class Session(
         when (action) {
             is TaskArrivalAction.Report -> {
                 val state = synchronized(streams) { streams[action.stream] } ?: return
+                // WIN-89: a cross-app report names the arriving app, never the
+                // window's own (whose label the window's last title carries).
+                val sameApp = hostPkgOf(state) == action.pkg
                 val label = runCatching { taskPresence?.taskLabel(action.taskId) }.getOrNull()
-                    ?: state.lastTitle?.label
+                    ?: (if (sameApp) state.lastTitle?.label else appLabel(action.pkg))
                     ?: action.pkg
                 sendJson(
                     mapOf(
@@ -5263,7 +5421,7 @@ class Session(
                 if (still == false) {
                     // The only task is gone: an exit, or a move when the
                     // display change put the stream's task on the phone.
-                    dispatchArrival(arrival.on(TaskArrivalEvent.DisplayEmpty(action.stream)))
+                    dispatchArrival(arrival.on(TaskArrivalEvent.DisplayEmpty(action.stream, now())))
                     return
                 }
                 val top = if (still == true) {
@@ -5271,7 +5429,11 @@ class Session(
                 } else {
                     null
                 }
-                if (top != null && top > 0) {
+                if (top != null && top > 0 && foreignTop(action.stream, action.displayId, top)) {
+                    // WIN-89: another app's task is on top, not the window's:
+                    // it was handed to the machine, and the stream stays.
+                    dispatchArrival(arrival.on(TaskArrivalEvent.MoveCheck(action.stream, true)))
+                } else if (top != null && top > 0) {
                     // A sheet closed over the app's task: follow the display's
                     // top task again (ISS-33).
                     dispatchArrival(arrival.on(TaskArrivalEvent.StreamTask(action.stream, top)))
@@ -5283,7 +5445,28 @@ class Session(
             }
             is TaskArrivalAction.CloseMovedToPhone -> closeMovedToPhone(action.stream)
             is TaskArrivalAction.CloseAppExited -> closeAppExited(action.stream)
+            is TaskArrivalAction.ProbeTask -> probeTask(action.taskId)
+            is TaskArrivalAction.RedirectTask -> redirectTask(action)
         }
+    }
+
+    /**
+     * WIN-89, for the re-point after a removed task (WIN-50): whether [taskId],
+     * now on top of [displayId], is another launchable app's task. When it is,
+     * the machine hears of it here and the stream does not follow it.
+     */
+    private fun foreignTop(stream: Int, displayId: Int, taskId: Int): Boolean {
+        val state = synchronized(streams) { streams[stream] } ?: return false
+        val hostPkg = hostPkgOf(state) ?: return false
+        if (displayId <= PHONE_DISPLAY) return false
+        val task = taskMove?.let { mover -> runCatching { mover.tasks() }.getOrNull() }
+            ?.firstOrNull { it.taskId == taskId } ?: return false
+        val pkg = task.appPkg
+        if (pkg.isEmpty() || pkg == hostPkg) return false
+        val eligible = splitEligible(hostPkg, pkg, home = task.isHome, systemUi = task.isSystemUi)
+        if (!eligible) return false
+        dispatchArrival(arrival.on(TaskArrivalEvent.ForeignTask(displayId, taskId, pkg, true, now())))
+        return true
     }
 
     /** One `state.secure` probe; a read failure leaves the last value alone. */
@@ -5433,6 +5616,9 @@ class Session(
 
         /** `state.secure` is polled at most this often, and only for a phone window. */
         const val SECURE_POLL_MS = 1_000L
+
+        /** WIN-89: how long a link window settles before its resolved app hosts cross-app splits. */
+        const val LINK_SETTLE_MS = 2_000L
 
         /** Bounds the kernel's video backlog so the delta-drop rule can fire. */
         const val SEND_BUFFER_BYTES = 128 * 1024

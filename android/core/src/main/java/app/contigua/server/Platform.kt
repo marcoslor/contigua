@@ -315,7 +315,7 @@ fun interface TaskPresence {
     fun taskLabel(taskId: Int): String? = null
 }
 
-/** One task-stack callback the phone's system reports (WIN-44, WIN-48, WIN-49, SHARE-26). */
+/** One task-stack callback the phone's system reports (WIN-44, WIN-48, WIN-49, WIN-89, SHARE-26). */
 sealed class TaskStackEvent {
     /** A task was created. [pkg] may be null on the first callback for an id. */
     data class Created(val taskId: Int, val pkg: String?) : TaskStackEvent()
@@ -327,10 +327,12 @@ sealed class TaskStackEvent {
     data class Removed(val taskId: Int) : TaskStackEvent()
 
     /**
-     * A task came to the front (`onTaskMovedToFront`, SHARE-26). [displayId]
-     * is -1 when the phone's task info did not say.
+     * A task came to the front (`onTaskMovedToFront`, SHARE-26 / WIN-89).
+     * [displayId] is -1 when the phone's task info did not say; [pkg] is its
+     * root package (`baseActivity`, then `baseIntent`, then the top activity),
+     * null when the callback named none.
      */
-    data class MovedToFront(val taskId: Int, val displayId: Int) : TaskStackEvent()
+    data class MovedToFront(val taskId: Int, val displayId: Int, val pkg: String? = null) : TaskStackEvent()
 
     /**
      * A task's own description changed (`onTaskDescriptionChanged`, SHARE-26):
@@ -592,7 +594,16 @@ data class SystemTask(
      * whether a browser is in front (`task.front`'s `browser`, SHARE-25).
      */
     val topPkg: String? = null,
-)
+    /**
+     * The task's own app: the package of its root activity (`baseActivity`,
+     * then `baseIntent`), null when the phone reports none. Unlike [pkg] it
+     * never names another app's activity on top of the task (WIN-84, WIN-89).
+     */
+    val basePkg: String? = null,
+) {
+    /** The task's app: its root package, the top activity's only when no root is reported. */
+    val appPkg: String get() = basePkg?.takeIf { it.isNotEmpty() } ?: pkg
+}
 
 /**
  * The system's task list and task-to-display moves, at shell UID. Null from

@@ -1228,10 +1228,15 @@ class EventLog(object):
             event["code"] = code
         self._emit(event)
 
-    def task_report(self, stream, task_id):
-        """`window.task` went out: the app started a task of its own (WIN-44)."""
-        self._emit({"ev": "window", "kind": "task.report", "stream": stream,
-                    "taskId": task_id, "ts": time.time()})
+    def task_report(self, stream, task_id, target=None):
+        """`window.task` went out: the app started a task of its own (WIN-44),
+        or another app's task arrived in the window (WIN-89; `target` is the
+        window the phone moved it back to)."""
+        event = {"ev": "window", "kind": "task.report", "stream": stream,
+                 "taskId": task_id, "ts": time.time()}
+        if target is not None:
+            event["target"] = target
+        self._emit(event)
 
     def adopt(self, stream, task_id):
         """`window.adopt` was answered with `started: "moved"` (WIN-46)."""
@@ -5336,16 +5341,39 @@ class Session(object):
 
     def _report_task_later(self, window):
         """WIN-44: the app started a task of its own. The fake creates a fresh
-        id (not the stream's own) and reports it exactly once."""
+        id (not the stream's own) and reports it exactly once.
+
+        With --report-task-pkg it is another app's task arriving in an app
+        window (WIN-89): the report names that app and its label, from a
+        window of another app; when that app already has a window, the fake
+        moves the task there itself, as the phone's redirect does, and the
+        report carries `targetStream`."""
         time.sleep(self.phone.args.report_task_after)
-        if self.windows.get(window.stream_id) is not window:
+        other = self.phone.args.report_task_pkg
+        if other:
+            sources = [w for w in self.windows.values() if w.mode == "app" and w.pkg != other]
+            if not sources:
+                return
+            window = sources[0]
+        elif self.windows.get(window.stream_id) is not window:
             return
-        task_id = self.phone.next_task_id()
+        pkg = other or window.pkg
+        label = "New tab"
+        if other:
+            label = next((a["label"] for a in APPS if a["pkg"] == other), other)
+        target = None
+        if other:
+            target = next((w for w in self.windows.values() if w.mode == "app" and w.pkg == other), None)
+        task_id = target.task_id if target is not None else self.phone.next_task_id()
         self.phone.known_tasks.add(task_id)
-        self._report_source = (window.stream_id, window.pkg, "New tab")
-        self._send({"t": "window.task", "stream": window.stream_id,
-                    "taskId": task_id, "pkg": window.pkg, "label": "New tab"})
-        self.phone.events.task_report(window.stream_id, task_id)
+        self._report_source = (window.stream_id, pkg, label)
+        message = {"t": "window.task", "stream": window.stream_id,
+                   "taskId": task_id, "pkg": pkg, "label": label}
+        if target is not None:
+            message["targetStream"] = target.stream_id
+        self._send(message)
+        self.phone.events.task_report(window.stream_id, task_id,
+                                      target.stream_id if target is not None else None)
 
     def _on_window_adopt(self, msg):
         """WIN-46: a window for a task the app started itself."""
@@ -7391,6 +7419,10 @@ def build_parser():
                    dest="report_task_after",
                    help="once per process, N seconds after the first app window: report a "
                         "fresh task of that app as window.task (WIN-44)")
+    p.add_argument("--report-task-pkg", default=None, metavar="PKG", dest="report_task_pkg",
+                   help="with --report-task-after: the reported task is another app's, PKG, "
+                        "arriving in an app window (WIN-89); when PKG already has a window the "
+                        "report carries targetStream, as the phone's redirect does")
     p.add_argument("--refuse-adopt", action="store_true", dest="refuse_adopt",
                    help="answer every window.adopt with error cannot_adopt (WIN-46)")
     p.add_argument("--refuse-release", action="store_true", dest="refuse_release",

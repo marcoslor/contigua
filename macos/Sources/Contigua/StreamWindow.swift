@@ -1241,7 +1241,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// step from the previous stream window (never on top of the Deck). An
     /// added window of an app opens where the caller placed it, 28 pt from the
     /// app's front window (WIN-13).
-    func present() {
+    func present(activate: Bool = true) {
         if let window {
             if let placed = placementOverride {
                 window.setFrame(manager.clampedToScreen(placed), display: false)
@@ -1263,7 +1263,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         configureDwell()
         if manager.floatWindows { window?.orderFrontRegardless() }
         window?.makeFirstResponder(videoView)
-        BackgroundMode.activateApp()
+        if activate { BackgroundMode.activateApp() }
         // M2 with the switch on: what the display reports and what the cap did,
         // once per window. Numbers only (R-PRIV-1).
         if strategy.pixels == .panel, let screen = window?.screen,

@@ -105,7 +105,9 @@ enum SessionEvent {
     case windowTask(stream: UInt32, taskId: Int)
     /// `window.task` (WIN-44): the app started a task of its own while one of
     /// its apps was streamed. The Mac decides with the New-item rule (WIN-45).
-    case appTaskArrived(stream: UInt32, taskId: Int, pkg: String, label: String?)
+    /// Another app's task (WIN-89) gets that app's own window; `targetStream`
+    /// names the window the phone already moved it to.
+    case appTaskArrived(stream: UInt32, taskId: Int, pkg: String, label: String?, targetStream: UInt32?)
     /// `state.maxWindows`: the most app windows the phone allows at once
     /// (WIN-32); a phone that reports none never sends this.
     case maxWindows(Int)
@@ -1758,7 +1760,8 @@ final class Session {
             emit(.appTaskArrived(stream: UInt32(message.int("stream") ?? 0),
                                  taskId: message.int("taskId") ?? 0,
                                  pkg: message.string("pkg") ?? "",
-                                 label: message.string("label")))
+                                 label: message.string("label"),
+                                 targetStream: message.int("targetStream").map { UInt32($0) }))
         case "window.closed":
             let closed = UInt32(message.int("stream") ?? 0)
             // RRR-5: the phone ended it, so it is no longer an open stream

@@ -2,6 +2,8 @@ package app.contigua.server
 
 import android.app.ActivityManager
 import android.app.TaskInfo
+import android.content.ComponentName
+import android.content.Intent
 import android.os.Binder
 import android.os.Parcel
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -12,9 +14,10 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * [SHARE-26] the task info `onTaskMovedToFront` and `onTaskDescriptionChanged`
- * carry, decoded as the platform writes it; a parcel this build cannot read is
- * ignored, never thrown into the system's callback.
+ * [SHARE-26, WIN-89] the task info `onTaskMovedToFront` and
+ * `onTaskDescriptionChanged` carry, decoded as the platform writes it, plus
+ * `onTaskMovedToFront`'s root package resolution. A parcel this build cannot
+ * read is ignored, never thrown into the system's callback.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
@@ -84,5 +87,39 @@ class AndroidTaskStackEventsTest {
             noId.recycle()
             truncated.recycle()
         }
+    }
+
+    internal class FakeRunningTask(
+        @JvmField val taskId: Int? = 42,
+        @JvmField val displayId: Int? = 100,
+        @JvmField val baseActivity: ComponentName? = null,
+        @JvmField val baseIntent: Intent? = null,
+        @JvmField val topActivity: ComponentName? = null,
+    )
+
+    private val youtube = ComponentName("com.google.android.youtube", "com.google.android.youtube.Main")
+    private val chrome = ComponentName("com.android.chrome", "org.chromium.Tab")
+
+    @Test
+    fun theRootActivityNamesTheTasksApp() {
+        val event = AndroidTaskStackEvents.movedToFront(FakeRunningTask(baseActivity = youtube, topActivity = chrome))
+        assertEquals(TaskStackEvent.MovedToFront(42, 100, "com.google.android.youtube"), event)
+    }
+
+    @Test
+    fun theBaseIntentThenTheTopActivityAreTheFallbacks() {
+        val byIntent = AndroidTaskStackEvents.movedToFront(
+            FakeRunningTask(baseIntent = Intent().setComponent(youtube), topActivity = chrome),
+        )
+        assertEquals("com.google.android.youtube", byIntent?.pkg)
+        val byTop = AndroidTaskStackEvents.movedToFront(FakeRunningTask(topActivity = chrome))
+        assertEquals("com.android.chrome", byTop?.pkg)
+        assertNull(AndroidTaskStackEvents.movedToFront(FakeRunningTask())?.pkg)
+    }
+
+    @Test
+    fun aTaskWithNoIdOrDisplayIsNoEvent() {
+        assertNull(AndroidTaskStackEvents.movedToFront(FakeRunningTask(taskId = null)))
+        assertNull(AndroidTaskStackEvents.movedToFront(FakeRunningTask(displayId = null)))
     }
 }
