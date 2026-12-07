@@ -3,7 +3,10 @@
 // chooses Show in the Deck's Agents section (DECK-36). It pauses between calls
 // (WIN-18 counts it as fully covered) and the agent hold keeps it live from each
 // call's start until 15 s after (MCP-22). `screenshot` and `ui_tree` work on
-// it. `hidden` on a raise of a window already on screen changes nothing.
+// it. `hidden` on a raise of a window already on screen changes nothing. The
+// person's explicit raise (a Deck tile, the Dock, a window menu row) shows it
+// the WIN-2 way; an implicit raise (a task the app started, the close-focus
+// raise, ⌘`) leaves it hidden (HiddenAgentWindowRaiseTests).
 //
 // The fake phone has no encoder: an open answers at its (shortened) bound with
 // `state: "opening"`, and a screenshot has no frame to decode, so its proof here
@@ -234,10 +237,177 @@ final class HiddenAgentWindowTests: XCTestCase {
         XCTAssertNil(row(clock.stream), "[DECK-36] a kept window stays in the Agents section")
     }
 
+    func testMCP127_ADockClickShowsAHiddenWindowTheWIN2Way() async throws {
+        _ = try await fixture.liveWindow()
+        await fixture.sendApps([["pkg": "com.android.settings", "label": "Settings"],
+                                ["pkg": "com.android.deskclock", "label": "Clock"]])
+        let (clock, _) = try await open("open_app", ["app": "Clock", "hidden": true])
+        let ended = ProcessInfo.processInfo.systemUptime
+        clock.tickFrameWatchdog(at: ended + AgentHold.holdSeconds + 0.5)
+        XCTAssertTrue(clock.isPaused, "the hidden window is paused once the hold ends")
+
+        // The Dock shim bound to the window is clicked (what DockApps.onOpen
+        // runs). The binding watches its pid, so a live one stands in for the
+        // shim's.
+        let pid = Int(ProcessInfo.processInfo.processIdentifier)
+        fixture.controller.dockApps.bind(pid: pid, stream: clock.stream, pkg: "com.android.deskclock")
+        steps = [:]
+        fixture.controller.openFromDock(deviceId: "phone-1", pkg: "com.android.deskclock", pid: pid)
+
+        XCTAssertEqual(steps[clock.stream], [.makeKeyAndOrderFront, .activateApp],
+                       "[MCP-127] the Dock's raise of a hidden window is not WIN-2's steps")
+        XCTAssertFalse(clock.isAgentHidden, "[MCP-127] a Dock click left the window's state hidden")
+        XCTAssertTrue(clock.window?.isVisible == true, "[MCP-127] a Dock click left the window off screen")
+        XCTAssertEqual(row(clock.stream)?.state, .onScreen, "[MCP-127] the row still says Hidden after a Dock click")
+        // A test process is never the active app: the window cannot be key,
+        // and whatever the person has in front on this Mac may cover it, so
+        // AppKit's occlusion here is the desktop's. What is fixed is the rule:
+        // once its occlusion is reported, the shown window pauses exactly as
+        // WIN-18 says for any window on screen, never as a hidden one (which
+        // pauses whatever its inputs say).
+        let window = try XCTUnwrap(clock.window)
+        clock.windowDidChangeOcclusionState(Notification(name: NSWindow.didChangeOcclusionStateNotification,
+                                                         object: window))
+        let visible = window.occlusionState.contains(.visible)
+        let byWIN18 = StreamPause.shouldPause(miniaturized: window.isMiniaturized, key: window.isKeyWindow,
+                                              main: window.isMainWindow, occludedVisible: visible,
+                                              menuTracking: MenuTracking.isTracking, agentHold: false, hidden: false)
+        XCTAssertEqual(clock.isPaused, byWIN18,
+                       "[MCP-127] after a Dock click the window pauses as a hidden one, not by WIN-18 (visible: \(visible))")
+    }
+
     private func errorObject(_ result: [String: Any]) -> [String: Any]? {
         guard let text = (result["content"] as? [[String: Any]])?.first?["text"] as? String,
               let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
         else { return nil }
         return object["error"] as? [String: Any]
+    }
+}
+
+/// MCP-127: which raises show a hidden window. The person's explicit raise (a
+/// Deck tile, a window menu row) shows it the WIN-2 way; a task the app
+/// started, the close-focus raise (WIN-88) and Next Window ⌘` (WIN-30) leave
+/// it hidden and take no step.
+@MainActor
+final class HiddenAgentWindowRaiseTests: XCTestCase {
+    private var fixture: MultiWindowFixture!
+    private var steps: [UInt32: [WindowFront.Step]] = [:]
+    private var raised: [UInt32] = []
+
+    override func setUp() {
+        super.setUp()
+        fixture = MultiWindowFixture()
+        steps = [:]
+        raised = []
+        fixture.manager.onFrontStep = { [weak self] stream, step in
+            self?.steps[stream, default: []].append(step)
+        }
+        fixture.manager.onRaise = { [weak self] in self?.raised.append($0) }
+    }
+
+    override func tearDown() {
+        fixture.closeAll()
+        fixture = nil
+        super.tearDown()
+    }
+
+    private var manager: WindowManager { fixture.manager }
+    private let chrome = MultiWindowFixture.chrome.pkg
+
+    /// An agent's `open_app` with `hidden: true`: the app's first window, or
+    /// one more when the app has one.
+    private func hiddenWindow(_ pkg: String = MultiWindowFixture.chrome.pkg,
+                              file: StaticString = #filePath, line: UInt = #line) throws -> AppWindowController {
+        let window = try XCTUnwrap(manager.opening(by: .client(MCPClientID(1)), hidden: true) {
+            manager.appWindows(pkg: pkg).isEmpty ? manager.openOrRaise(pkg: pkg) : manager.openAdditional(pkg: pkg)
+        }, file: file, line: line)
+        window.noteFirstFrame()
+        XCTAssertTrue(window.isAgentHidden, "the agent's window opened hidden", file: file, line: line)
+        steps = [:]
+        raised = []
+        return window
+    }
+
+    private func assertStillHidden(_ window: AppWindowController, _ what: String,
+                                   file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertNil(steps[window.stream], "[MCP-127] \(what) took steps for a hidden window: \(steps[window.stream] ?? [])",
+                     file: file, line: line)
+        XCTAssertFalse(raised.contains(window.stream), "[MCP-127] \(what) raised a hidden window", file: file, line: line)
+        XCTAssertTrue(window.isAgentHidden, "[MCP-127] \(what) showed a hidden window", file: file, line: line)
+        XCTAssertFalse(window.window?.isVisible == true, "[MCP-127] \(what) put a hidden window on screen",
+                       file: file, line: line)
+    }
+
+    func testMCP127_ATaskTheAppStartedLeavesAHiddenWindowHidden() throws {
+        let settings = try hiddenWindow(MultiWindowFixture.settings.pkg)
+        // The agent taps a link inside its hidden window and the app's task
+        // lands in that same window (WIN-89's raise).
+        let target = manager.noteTaskArrival(stream: settings.stream, taskId: 42, pkg: settings.pkg,
+                                             label: "Wi-Fi", targetStream: settings.stream)
+        XCTAssertEqual(target?.stream, settings.stream)
+        assertStillHidden(settings, "a task the app started in its window")
+
+        // Another app's task for an app whose only window is hidden.
+        let chromeWindow = fixture.open(taskLabel: "Docs")
+        steps = [:]
+        raised = []
+        let other = manager.noteTaskArrival(stream: chromeWindow.stream, taskId: 43, pkg: settings.pkg, label: nil)
+        XCTAssertEqual(other?.stream, settings.stream)
+        assertStillHidden(settings, "another app's task for the hidden window's app")
+    }
+
+    func testMCP127_ClosingTheKeyWindowNeverRaisesAHiddenSibling() throws {
+        let person = fixture.open(taskLabel: "Docs")
+        let hidden = try hiddenWindow()
+        manager.noteFront(person.stream)
+        manager.noteKey(person.stream)
+        steps = [:]
+        raised = []
+
+        person.window?.close()
+
+        XCTAssertEqual(raised, [], "[MCP-127] the close-focus raise (WIN-88) raised something")
+        assertStillHidden(hidden, "the close-focus raise")
+    }
+
+    func testMCP127_NextWindowSkipsAHiddenWindow() throws {
+        let person = fixture.open(taskLabel: "Docs")
+        let hidden = try hiddenWindow()
+        manager.noteFront(person.stream)
+        manager.noteKey(person.stream)
+        XCTAssertFalse(manager.canCycleWindows, "[MCP-127] ⌘` counts a hidden window")
+        XCTAssertNil(manager.cycleWindows(pkg: chrome), "[MCP-127] ⌘` went to a hidden window")
+        assertStillHidden(hidden, "⌘`")
+
+        let other = try XCTUnwrap(fixture.add(taskLabel: "Mail"))
+        manager.noteKey(other.stream)
+        steps = [:]
+        raised = []
+        let first = manager.cycleWindows(pkg: chrome)?.stream
+        let second = manager.cycleWindows(pkg: chrome)?.stream
+        XCTAssertEqual(Set([first, second].compactMap { $0 }), [person.stream, other.stream],
+                       "[MCP-127] ⌘` does not cycle the windows on screen")
+        assertStillHidden(hidden, "⌘` among windows on screen")
+    }
+
+    func testMCP127_PickingAHiddenWindowsMenuRowShowsItTheWIN2Way() throws {
+        fixture.open(taskLabel: "Docs")
+        let hidden = try hiddenWindow()
+        let row = try XCTUnwrap(manager.windowMenuRows(pkg: chrome).first { $0.action == .raise(stream: hidden.stream) },
+                                "the app's window menu lists the hidden window")
+        XCTAssertTrue(manager.pickWindowMenuRow(row, pkg: chrome))
+        XCTAssertEqual(steps[hidden.stream], [.makeKeyAndOrderFront, .activateApp],
+                       "[MCP-127] a menu row's raise of a hidden window is not WIN-2's steps")
+        XCTAssertFalse(hidden.isAgentHidden, "[MCP-127] picking its row left the window hidden")
+        XCTAssertTrue(hidden.window?.isVisible == true)
+    }
+
+    func testMCP127_TheDeckTileShowsAnAppsOnlyHiddenWindow() throws {
+        let hidden = try hiddenWindow()
+        XCTAssertEqual(manager.openOrRaise(pkg: chrome).stream, hidden.stream)
+        XCTAssertEqual(steps[hidden.stream], [.makeKeyAndOrderFront, .activateApp],
+                       "[MCP-127] the Deck tile's raise of a hidden window is not WIN-2's steps")
+        XCTAssertFalse(hidden.isAgentHidden, "[MCP-127] the Deck tile left the window hidden")
+        XCTAssertTrue(hidden.window?.isVisible == true)
     }
 }

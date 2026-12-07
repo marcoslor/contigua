@@ -1,7 +1,9 @@
 // MCP-127: every state × event of a window's visibility (docs/specs/mcp.md
-// "A window's visibility"). A hidden window takes no step to the front until
-// the Deck's Show or Keep; `hidden` on a raise of a shown window changes
-// nothing.
+// "A window's visibility"). A hidden window stays hidden until someone asks
+// for that window: the Deck's Show or Keep, an agent's raise without `hidden`,
+// or the person's explicit raise. An implicit raise (a task the app started,
+// the close-focus raise, ⌘`) leaves it hidden and takes no step. `hidden` on
+// a raise of a shown window changes nothing.
 
 import ContiguaCore
 import XCTest
@@ -41,6 +43,15 @@ final class AgentWindowVisibilityTests: XCTestCase {
         XCTAssertEqual(V.next(.shown, .personRaise).1, [.front(.person)], "[MCP-127] WIN-2's raise")
         XCTAssertEqual(V.next(.hidden, .personRaise).0, .shown)
         XCTAssertEqual(V.next(.hidden, .personRaise).1, [.front(.person), .reevaluatePause], "[MCP-127]")
+    }
+
+    func testMCP127_AnImplicitRaiseLeavesAHiddenWindowHidden() {
+        let (state, actions) = V.next(.hidden, .appRaise)
+        XCTAssertEqual(state, .hidden, "[MCP-127] a task, a close-focus raise or ⌘` showed a hidden window")
+        XCTAssertEqual(actions, [], "[MCP-127] an implicit raise took a step for a hidden window")
+        XCTAssertEqual(V.next(.shown, .appRaise).0, .shown)
+        XCTAssertEqual(V.next(.shown, .appRaise).1, [.front(.person)],
+                       "[MCP-127] an implicit raise of a shown window is not WIN-2's")
     }
 
     func testMCP127_ShowBringsTheWindowOnScreenWithoutTheKeyboard() {

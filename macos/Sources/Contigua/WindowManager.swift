@@ -671,7 +671,8 @@ final class WindowManager {
             // the phone's task label names what it shows now.
             guard let window = target ?? existing.first else { return nil }
             if target != nil { setTaskLabel(label, stream: window.stream) }
-            raise(window, activate: activate)
+            // MCP-127: nobody asked for this window; a hidden one stays hidden.
+            raise(window, activate: activate, implicit: true)
             return window
         case .adoptAnother:
             return adoptAdditional(sourceStream: stream, taskId: taskId, pkg: pkg, label: label,
@@ -882,14 +883,22 @@ final class WindowManager {
     /// raises themselves would reorder the list on every press, so a cycle
     /// read from the live order would bounce between the top two windows.
     @discardableResult
+    ///
+    /// An agent's hidden window is not in the cycle (MCP-127).
     func cycleWindows(pkg: String, deviceId: String? = nil) -> AppWindowController? {
-        let windows = appWindows(pkg: pkg, deviceId: deviceId)
+        let windows = cycleCandidates(pkg: pkg, deviceId: deviceId)
         guard windows.count > 1, let front = windows.first else { return nil }
         let order = windows.sorted { $0.stream > $1.stream }
         guard let index = order.firstIndex(where: { $0.stream == front.stream }) else { return nil }
         let next = order[(index + 1) % order.count]
-        raise(next)
+        raise(next, implicit: true)
         return next
+    }
+
+    /// The app's windows ⌘` goes through: every one but an agent's hidden
+    /// window (MCP-127).
+    private func cycleCandidates(pkg: String, deviceId: String? = nil) -> [AppWindowController] {
+        appWindows(pkg: pkg, deviceId: deviceId).filter { !$0.isAgentHidden }
     }
 
     /// Window ▸ Next Window from the keyboard or the menu: the key app's.
@@ -902,7 +911,7 @@ final class WindowManager {
     /// Whether ⌘` has somewhere to go: two or more windows of the key app.
     var canCycleWindows: Bool {
         guard let pkg = keyApp else { return false }
-        return appWindows(pkg: pkg).count > 1
+        return cycleCandidates(pkg: pkg).count > 1
     }
 
     /// The Dock shim's and the Deck cell's menu for an app (WIN-26).
@@ -995,9 +1004,26 @@ final class WindowManager {
 
     /// Bring an open window front: out of the Dock, and to its Space when it
     /// lives in one of its own (a full-screen window).
-    private func raise(_ controller: StreamWindowController, activate: Bool = true) {
-        let event: AgentWindowVisibility.Event = frontAsker == .agent ? .agentRaise(hidden: openHidden) : .personRaise
+    ///
+    /// `implicit` is a raise nobody asked for by this window (a task the app
+    /// started, the close-focus raise, ⌘`): it leaves an agent's hidden window
+    /// hidden (MCP-127).
+    private func raise(_ controller: StreamWindowController, activate: Bool = true, implicit: Bool = false) {
+        let event: AgentWindowVisibility.Event
+        if frontAsker == .agent {
+            event = .agentRaise(hidden: openHidden)
+        } else {
+            event = implicit ? .appRaise : .personRaise
+        }
         runVisibility(controller, event, activate: activate)
+    }
+
+    /// The person's explicit raise of one open window from outside the
+    /// manager (a Dock click, DOCK-10): WIN-2's steps, front then activate,
+    /// and an agent's hidden window comes on screen (MCP-127).
+    func raiseByPerson(stream: UInt32) {
+        guard let controller = controller(for: stream) else { return }
+        runVisibility(controller, .personRaise)
     }
 
     /// MCP-127: one window's visibility event, and its steps: a hidden window
@@ -1113,7 +1139,9 @@ final class WindowManager {
             subject = .app(pkg: app.pkg, deviceId: app.deviceId)
             siblings = appWindows(pkg: app.pkg, deviceId: app.deviceId)
                 .filter { sibling in
-                    guard sibling.stream != stream, !sibling.hasClosed, let window = sibling.window else { return false }
+                    // An agent's hidden window is never a candidate (MCP-127).
+                    guard sibling.stream != stream, !sibling.hasClosed, !sibling.isAgentHidden,
+                          let window = sibling.window else { return false }
                     return window.isVisible && !window.isMiniaturized
                 }
                 .map(\.stream)
@@ -1132,7 +1160,7 @@ final class WindowManager {
         for action in actions {
             switch action {
             case .focus(let stream):
-                if let sibling = controller(for: stream) { raise(sibling) }
+                if let sibling = controller(for: stream) { raise(sibling, implicit: true) }
             case .holdKeyPromotion:
                 MainActor.assumeIsolated { CloseFocusHold.setHolding(true) }
             case .releaseKeyPromotion:

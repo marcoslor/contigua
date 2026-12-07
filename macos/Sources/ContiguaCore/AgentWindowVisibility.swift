@@ -1,10 +1,13 @@
 // Whether a stream window is on screen or hidden (MCP-127, DECK-36). An agent's
 // `open_app` or `send_link` with `hidden: true` opens a window that streams but
-// is never ordered on screen until the person chooses Show in the Deck's
-// Agents section (or Keep there, which shows it first so a kept window is never
-// out of sight). `hidden` on a raise of a window already on screen changes
-// nothing. A pure `(state, event) -> (state, actions)` machine; every pair is
-// tested (AgentWindowVisibilityTests).
+// is never ordered on screen until someone asks for that window: the Deck's
+// Show (or Keep, which shows it first so a kept window is never out of sight),
+// the agent's own raise without `hidden`, or the person's explicit raise (a
+// Deck tile, Spotlight, an intent or `contigua://` link, the Dock, a pick of
+// its row in a window menu). An implicit raise (a task the app started, the
+// close-focus raise, ⌘`) leaves it hidden. `hidden` on a raise of a window
+// already on screen changes nothing. A pure `(state, event) -> (state,
+// actions)` machine; every pair is tested (AgentWindowVisibilityTests).
 
 public enum AgentWindowVisibility {
     public enum State: Equatable, CaseIterable {
@@ -16,9 +19,14 @@ public enum AgentWindowVisibility {
         /// An MCP connection's `open_app` or `send_link` raising the window,
         /// with the call's `hidden`.
         case agentRaise(hidden: Bool)
-        /// The person's raise: a Deck tile, the Dock, the Window menu, ⌘`, a
-        /// task the app started (WIN-2).
+        /// The person's explicit raise of this window (WIN-2): a Deck tile,
+        /// Spotlight, an intent or `contigua://` link, a Dock click, a pick of
+        /// its row in the app's window menu or the Dock shim's menu.
         case personRaise
+        /// An implicit raise nobody asked for by this window: a task the app
+        /// started (WIN-89), the close-focus raise of a sibling (WIN-88),
+        /// Next Window ⌘` (WIN-30).
+        case appRaise
         /// The Deck's Show (DECK-36).
         case show
         /// The Deck's Keep (DECK-36), before the ownership machine's `keep`.
@@ -46,13 +54,16 @@ public enum AgentWindowVisibility {
         case (.hidden, .agentRaise(hidden: true)):
             return (.hidden, [])
         case (.hidden, .agentRaise(hidden: false)):
-            // [NEEDS CLARIFICATION, MCP-127] for now the default raise shows it.
+            // The agent's explicit call is the only way it brings its own
+            // window up (a hand-over to the person needs it).
             return (.shown, [.front(.agent), .reevaluatePause])
-        case (.shown, .personRaise):
+        case (.shown, .personRaise), (.shown, .appRaise):
             return (.shown, [.front(.person)])
         case (.hidden, .personRaise):
-            // [NEEDS CLARIFICATION, MCP-127] for now the person's raise shows it.
+            // The person's intent wins over the agent's: WIN-2's raise.
             return (.shown, [.front(.person), .reevaluatePause])
+        case (.hidden, .appRaise):
+            return (.hidden, [])
         case (.shown, .show):
             return (.shown, [.front(.agent)])
         case (.hidden, .show), (.hidden, .keep):

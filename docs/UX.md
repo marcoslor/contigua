@@ -131,7 +131,10 @@ work is disabled, never hidden.
    agent is waiting for you to finish here and press Done."), and the menu bar's agent dot becomes a ring while any
    hand-over waits. Until Done, no agent can read, type into or close the window; only Done or closing the window ends
    it, and it never ends on its own. If the agent disconnects meanwhile, the window stays open and is the person's. A window an agent opens hidden (MCP-127) never appears on its own: it is
-   listed in the Deck's Agents section as "Hidden" until the person chooses Show there. A click on the picture of a window that is not key (another window or app had the keyboard)
+   listed in the Deck's Agents section as "Hidden" until someone asks for that window: Show there, the person's own
+   raise of it (its app's Deck tile, its Dock icon, its row in the app's window menu), which brings it front as any
+   window of theirs, or the agent's raise without `hidden`. A task the app starts in it, ⌘` and a closing window's
+   hand-off of the keyboard pass it by. A click on the picture of a window that is not key (another window or app had the keyboard)
    only brings the window forward and gives it the keyboard; it is never a tap on the phone, and the next click is.
    ⌘+ / ⌘− / ⌘0 and View ▸ Density
    answer on the window with a glass pill, **Density 125 %**, for 1.5 s — also at 75 % and 150 %, where the key cannot go further — and

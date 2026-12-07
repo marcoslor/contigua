@@ -552,6 +552,8 @@ struct PhoneDeckView: View {
     private var sections: [DeckSection] { sections(for: query) }
 
     var body: some View {
+        // [DECK-36] Read once: the section and its animation see one value.
+        let agentRows = controller.deckAgentRows
         VStack(spacing: 0) {
             if let banner = controller.banner {
                 BannerView(banner: banner)
@@ -575,7 +577,6 @@ struct PhoneDeckView: View {
             }
             // [DECK-36] Above the start page while an agent owns a window;
             // absent otherwise, and never dimmed with the page.
-            let agentRows = controller.deckAgentRows
             if !agentRows.isEmpty {
                 DeckAgentsSection(rows: agentRows, icons: controller.icons) { action, stream in
                     controller.deckAgentAct(action, stream: stream)
@@ -598,7 +599,7 @@ struct PhoneDeckView: View {
         .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
                    value: controller.filesDomain.needsSwitch)
         .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
-                   value: controller.deckAgentRows)
+                   value: agentRows)
         .navigationTitle(DeckTitle.isMenu(phoneCount: controller.rememberedPhones.count)
                          ? "" : controller.activePhone.map { controller.displayName(for: $0) } ?? "Contigua")
         .searchable(text: $query, placement: .toolbar, prompt: "Search apps")

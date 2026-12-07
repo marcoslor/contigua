@@ -363,11 +363,18 @@ after 15 s of quiet adds one `window.resume`. It saves the phone's encoder,
 the Wi-Fi and the Mac's decoder for a picture nobody sees.
 
 `hidden` on a raise of a window already on screen changes nothing, and
-`hidden: true` on a raise of a hidden window leaves it hidden. Whether a raise
-without `hidden`, or the person's own raise of the app (a Deck tile, the Dock,
-the Window menu), should also leave it hidden is an open question
-([NEEDS CLARIFICATION] in MCP-127); for now both bring it on screen their own
-way. Whether a window is on screen is one pure machine
+`hidden: true` on a raise of a hidden window leaves it hidden. A hidden window
+stays hidden until someone asks for that window. The agent's raise without
+`hidden` shows it by MCP-125's steps: the agent's explicit call is the only
+way it brings its own window up, which a hand-over to the person needs. The
+person's explicit raise shows it by WIN-2's steps (key, the app activated),
+since the person's intent wins over the agent's: a Deck tile, Spotlight, an
+intent or a `contigua://` link, a Dock click, or a pick of its row in the
+app's window menu or the Dock shim's menu. An implicit raise leaves it hidden
+and takes no step: a task the app started that lands in it (an agent tapping a
+link inside its hidden window does not pop it up), the close-focus raise of a
+sibling (a hidden window is never a candidate) and Next Window ⌘` (a hidden
+window is not in the cycle). Whether a window is on screen is one pure machine
 (`AgentWindowVisibility`).
 
 #### A link inside an open window (MCP-114)
