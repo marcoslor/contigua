@@ -31,6 +31,9 @@ enum HeaderActionKind: String, CaseIterable {
     case openPage
     /// A window kind's own action with its own symbol; frozen by Live Text too.
     case custom
+    /// The agent marker (WIN-90): shown while an MCP client holds the window,
+    /// its menu holds Keep. It acts on the Mac alone, so nothing dims it.
+    case agent
 }
 
 /// Actions with the same group share one capsule.
@@ -106,6 +109,12 @@ struct HeaderAction {
     /// A browser window's Open Page on Mac (WIN-84), "Open Page on Mac
     /// (⌥⌘O)": dimmed with "Reading this page…" while a request is out, so a
     /// second click sends nothing.
+    /// The agent marker (WIN-90): first in the bar while an agent holds the
+    /// window; a click opens its menu.
+    static func agent(_ perform: @escaping () -> Void) -> HeaderAction {
+        HeaderAction(kind: .agent, perform: perform)
+    }
+
     static func openPage(busy: Bool, perform: @escaping () -> Void) -> HeaderAction {
         HeaderAction(kind: .openPage, unavailableReason: busy ? HeaderBar.pageBusyReason : nil,
                      perform: perform)
@@ -118,6 +127,7 @@ struct HeaderAction {
         case .newWindow: return .custom("newwindow")
         case .openPage: return .custom("openpage")
         case .liveText: return .custom("livetext")
+        case .agent: return .custom("agent")
         case .custom: return .custom(help)
         }
     }
@@ -128,7 +138,7 @@ struct HeaderAction {
         switch kind {
         case .back, .home, .recents, .openPage: return "Connect your phone to use these."
         case .custom: return "Connect your phone to turn off its screen."
-        case .liveText: return ""
+        case .liveText, .agent: return ""
         case .cameraSwitch: return "Connect your phone to switch cameras."
         case .newWindow: return "Connect your phone to open another window."
         }
@@ -145,7 +155,8 @@ enum HeaderActionPolicy {
     /// too: a request into a dead session is a click that silently does
     /// nothing (M3). The Live Text button itself stays live.
     static func isEnabled(_ kind: HeaderActionKind, frozen: Bool, offline: Bool = false) -> Bool {
-        if kind == .liveText { return true }
+        // Live Text's own button and the agent marker (WIN-90) act on the Mac.
+        if kind == .liveText || kind == .agent { return true }
         return !frozen && !offline
     }
 
@@ -163,7 +174,7 @@ enum HeaderActionPolicy {
                       offline: Bool) -> (enabled: Bool, reason: String?) {
         let allowed = isEnabled(action.kind, frozen: frozen, offline: offline)
         if !allowed, offline { return (false, action.offlineReason) }
-        if let own = action.unavailableReason, action.kind != .liveText {
+        if let own = action.unavailableReason, action.kind != .liveText, action.kind != .agent {
             return (false, own.isEmpty ? nil : own)
         }
         return (allowed, nil)
@@ -193,6 +204,7 @@ enum HeaderBar {
         case .cameraSwitch: return "arrow.triangle.2.circlepath.camera"
         case .newWindow: return "plus.rectangle.on.rectangle"
         case .openPage: return "globe"
+        case .agent: return "sparkles"
         case .custom: return nil
         }
     }
@@ -206,6 +218,7 @@ enum HeaderBar {
         case .cameraSwitch: return "Switch Camera"
         case .newWindow: return "New Window (⌘N)"
         case .openPage: return "Open Page on Mac (⌥⌘O)"
+        case .agent: return "An AI agent is using this window"
         case .custom: return ""
         }
     }
@@ -213,7 +226,11 @@ enum HeaderBar {
     /// The VoiceOver label where it differs from the help (the shortcut is
     /// the help tag's, not the name's).
     static func label(for kind: HeaderActionKind) -> String? {
-        kind == .openPage ? "Open Page on Mac" : nil
+        switch kind {
+        case .openPage: return "Open Page on Mac"
+        case .agent: return "AI agent"
+        default: return nil
+        }
     }
 
     /// The page capsule's sentence while its request is out (WIN-84).

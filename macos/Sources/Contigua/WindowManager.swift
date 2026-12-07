@@ -1467,6 +1467,14 @@ final class WindowManager {
         ledger.closed(stream, cause: cause, now: ProcessInfo.processInfo.systemUptime)
     }
 
+    /// WIN-90: the person's Keep in the window's agent marker. The window is
+    /// the person's from now on: the agent's end leaves it open (MCP-124).
+    func keep(_ stream: UInt32) {
+        guard ledger.canKeep(stream) else { return }
+        ledger.keep(stream)
+        Log.app.notice("stream \(stream, privacy: .public): kept by the person")  // log-ok: an id only
+    }
+
     /// A link or handoff window learned the app its display shows (`window.title`):
     /// the ledger keeps it for the window's close record (MCP-52).
     func noteAdoptedPackage(_ pkg: String, stream: UInt32) {

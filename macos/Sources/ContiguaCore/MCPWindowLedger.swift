@@ -40,7 +40,7 @@ public struct MCPWindowLedger {
     private struct Open {
         let kind: Kind
         var package: String?
-        let opener: Opener
+        var opener: Opener
         let at: TimeInterval
     }
 
@@ -72,6 +72,17 @@ public struct MCPWindowLedger {
     public mutating func setPackage(_ package: String, for id: UInt32) {
         guard !package.isEmpty else { return }
         open[id]?.package = package
+    }
+
+    /// WIN-90: the person's Keep; the window is the person's from now on.
+    public mutating func keep(_ id: UInt32) {
+        guard let entry = open[id] else { return }
+        open[id]?.opener = MCPWindowOwnership.next(entry.opener, .keep).0
+    }
+
+    /// WIN-90: whether the window's Keep may act (an agent owns it).
+    public func canKeep(_ id: UInt32) -> Bool {
+        open[id].map { MCPWindowOwnership.canKeep($0.opener) } ?? false
     }
 
     public mutating func closed(_ id: UInt32, cause: Cause, now: TimeInterval) {

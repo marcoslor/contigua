@@ -317,7 +317,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         chrome.onBarPress = { [weak self] in self?.barPresses += 1; self?.writeChromeState() }
         chrome.onLiveTextToggle = { [weak self] in self?.toggleLiveText() }
         chrome.liveTextDragProvider = { [weak self] in self?.liveText.dragFileURL() }
-        chrome.setActions(headerActions())
+        chrome.setActions(barActions())
         refreshBarTitle()
         // The drop target and its hint ride over the picture (SHARE-11); z
         // above the stream, below the chrome's own controls.
@@ -517,6 +517,40 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// immersive pill.
     func headerActions() -> [HeaderAction] { [] }
 
+    /// What the bar shows: the agent marker first while an agent holds the
+    /// window (WIN-90), then the window kind's own actions.
+    func barActions() -> [HeaderAction] {
+        guard AgentHold.isHeld(agentHold) else { return headerActions() }
+        return [.agent { [weak self] in self?.showAgentMenu() }] + headerActions()
+    }
+
+    /// The agent marker's menu (WIN-90): a line saying an agent uses the
+    /// window, and Keep, live only while an agent owns it.
+    func agentMenu() -> NSMenu {
+        let menu = NSMenu(title: "AI agent")
+        menu.autoenablesItems = false
+        let line = NSMenuItem(title: "An AI agent is using this window.", action: nil, keyEquivalent: "")
+        line.isEnabled = false
+        menu.addItem(line)
+        let keep = NSMenuItem(title: "Keep", action: #selector(keepFromAgent(_:)), keyEquivalent: "")
+        keep.target = self
+        keep.isEnabled = manager.ledger.canKeep(stream)
+        keep.toolTip = "Keep this window open when the agent is done."
+        menu.addItem(keep)
+        return menu
+    }
+
+    /// A click on the marker: its menu, under the marker.
+    private func showAgentMenu() {
+        guard let button = chrome.headerButton(for: .agent) else { return }
+        agentMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: button)
+    }
+
+    /// WIN-90: the person takes the window out of the agent's task.
+    @objc func keepFromAgent(_ sender: Any?) {
+        manager.keep(stream)
+    }
+
     /// One-click Back beside Live Text (WIN-22): the same action as ⌘[ and
     /// Navigate ▸ Back, so the same policy freezes it (frozen or offline).
     func backAction() -> HeaderAction {
@@ -528,7 +562,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// follows the app list and its request, WIN-84); the bar rebuilds only on
     /// a change, and the window's minimum follows a bar that grew or shrank.
     func refreshHeaderActions() {
-        let actions = headerActions()
+        let actions = barActions()
         guard HeaderBar.ordered(actions).map(\.signature) != chrome.actionSignatures else { return }
         let countChanged = actions.count != chrome.actionSignatures.count
         chrome.setActions(actions)
@@ -543,7 +577,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// widened to fit the bar's controls beside the lights (WIN-22).
     func minimumWindowSize() -> NSSize {
         HeaderBar.minimumWindowSize(floor: style.windowSize(stream: NSSize(width: 320, height: 240)),
-                                    actions: headerActions())
+                                    actions: barActions())
     }
 
     /// What the bars name (Compact, Framed, full screen): an app window's app, the Mirror's phone, or
@@ -1705,7 +1739,10 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     private func runHold(_ event: AgentHold.Event) {
         let (next, actions) = AgentHold.next(agentHold, event)
+        let wasHeld = AgentHold.isHeld(agentHold)
         agentHold = next
+        // The bar's agent marker follows the hold (WIN-90).
+        if wasHeld != AgentHold.isHeld(next), !hasClosed { refreshHeaderActions() }
         for action in actions {
             switch action {
             case .reevaluatePause: reevaluatePause()

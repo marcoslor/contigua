@@ -140,6 +140,27 @@ final class MCPWindowLedgerTests: XCTestCase {
         XCTAssertEqual(ledger.openedBy(9, asker: c1), "person")
     }
 
+    // [WIN-90] Keep makes an agent's window the person's to every connection;
+    // a window no agent owns stays as it was, and a window the ledger never
+    // saw is left alone.
+    func testWIN90_AKeptWindowIsThePersons() {
+        var ledger = MCPWindowLedger()
+        ledger.opened(3, kind: .app, package: "com.a", by: .client(c1), now: 0)
+        ledger.opened(4, kind: .app, package: "com.b", by: .app, now: 0)
+        XCTAssertTrue(ledger.canKeep(3))
+        XCTAssertFalse(ledger.canKeep(4))
+        XCTAssertFalse(ledger.canKeep(9))
+        ledger.keep(3)
+        ledger.keep(4)
+        ledger.keep(9)
+        XCTAssertEqual(ledger.openedBy(3, asker: c1), "person")
+        XCTAssertEqual(ledger.openedBy(3, asker: c2), "person")
+        XCTAssertEqual(ledger.row(3, asker: c1, now: 1)?["openedBy"] as? String, "person")
+        XCTAssertFalse(ledger.canKeep(3))
+        XCTAssertEqual(ledger.openedBy(4, asker: c1), "app")
+        XCTAssertNil(ledger.row(9, asker: c1, now: 1))
+    }
+
     // [MCP-102]
     func testADisconnectedClientsWindowsStayOpenAndKeepTheirOpener() {
         var ledger = MCPWindowLedger()

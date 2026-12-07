@@ -222,7 +222,7 @@ final class PhoneWindowController: StreamWindowController {
     /// (the lights, the gap, the action row and the Live Text button), so the
     /// phone's fourth bar control never sits over the traffic lights.
     private var minWindowWidth: CGFloat {
-        max(Self.minVideoWidth, HeaderBar.minimumWidth(for: headerActions()))
+        max(Self.minVideoWidth, HeaderBar.minimumWidth(for: barActions()))
     }
 
     override func headerActions() -> [HeaderAction] {
@@ -305,7 +305,7 @@ final class PhoneWindowController: StreamWindowController {
     private func applyPanelState() {
         chrome.setPanelOff(screenModel.panelOff)
         chrome.setPanelPill(screenModel.panelPill)
-        chrome.setActions(headerActions())
+        chrome.setActions(barActions())
         if window?.isKeyWindow ?? false {
             refreshMenuState()
         }

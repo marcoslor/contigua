@@ -220,7 +220,12 @@ using the phone with fingers.
   window kind's capsules before it (an app window's Back, the Mirror's four).
   On an app window the "+" capsule rides after Live Text and takes the 7 pt
   right inset, a 6 pt capsule gap after it: Back · Live Text · +
-  (`HeaderBar.isTrailing`). The
+  (`HeaderBar.isTrailing`). While an agent holds the window (WIN-90) the agent
+  marker leads the row in a capsule of its own, 6 pt before the kind's first
+  capsule: one 32×28 pt button with `sparkles` at the bar's 14 pt medium
+  weight and the capsule's own symbol colour, like every bar control (no
+  accent, no badge, no animation): Agent · Back · Live Text · +. Its menu is a
+  plain `NSMenu` under the marker. The
   Immersive pill and the covers' top row use these numbers; Compact's title
   bar is AppKit's own, at the system's height. Framed's taller bar is 38 pt with the same 14 pt lights 12 pt in from the
   left and top, and our controls 12 pt in from the right. Under the opening

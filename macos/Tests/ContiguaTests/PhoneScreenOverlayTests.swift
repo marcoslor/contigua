@@ -160,10 +160,12 @@ final class PhoneScreenOverlayTests: XCTestCase {
         manager.setPhoneScreen(.off)
         XCTAssertTrue(phone.frozen)
         XCTAssertFalse(HeaderActionPolicy.allowsPhoneShortcut(frozen: phone.frozen))
-        for kind in HeaderActionKind.allCases where kind != .liveText {
+        // Live Text and the agent marker (WIN-90) act on the Mac alone.
+        for kind in HeaderActionKind.allCases where kind != .liveText && kind != .agent {
             XCTAssertFalse(HeaderActionPolicy.isEnabled(kind, frozen: phone.frozen), "\(kind)")
         }
         XCTAssertTrue(HeaderActionPolicy.isEnabled(.liveText, frozen: phone.frozen))
+        XCTAssertTrue(HeaderActionPolicy.isEnabled(.agent, frozen: phone.frozen))
         if let back = buttons(in: phone.chrome).first(where: { $0.action.kind == .back }) {
             let centre = phone.chrome.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), from: back)
             XCTAssertTrue(phone.chrome.hitTest(centre) === back, "the frozen Back takes and swallows its click")

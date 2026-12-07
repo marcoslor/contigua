@@ -685,7 +685,10 @@ The Mac keeps a ledger per window (MCP-50…53): its kind, its opener and when,
 its state, and — after it closes — why and by whom, for the last 16 closes or
 10 minutes. `openedBy` and `closedBy` are relative to the asking connection
 (`you` vs `another_agent`), so two agents sharing the phone each see their own
-windows as `you` without comparing ids. A window id that is gone answers
+windows as `you` without comparing ids. A window an agent opened belongs to
+that agent's task until the person chooses **Keep** in the window's agent
+marker (WIN-90); from then on it answers `openedBy: "person"` to every
+connection. Who owns a window is one pure machine (`MCPWindowOwnership`). A window id that is gone answers
 `no_window` with its close record, so "the app exited", "the person closed it",
 "another agent closed it" and "the phone switched" are four different answers
 instead of one sentence.
@@ -1014,7 +1017,9 @@ author can update in one pass.
   socket. A stale socket file left by a crash cannot be used by a client: the
   shim reports the setting hint and exits.
 * **Visible while in use.** The menu bar shows an indicator and a Disconnect
-  action; every call is logged by name, duration, outcome code and window id.
+  action; the bar of a window an agent is using shows the agent marker while
+  the agent hold lasts, and its **Keep** makes the window the person's
+  (WIN-90); every call is logged by name, duration, outcome code and window id.
   No arguments, text, labels, URLs, file names or pixels are recorded, so the
   log itself is not a transcript of what the agent did.
 * **What an agent can do.** Read the app list and phone state, including the
