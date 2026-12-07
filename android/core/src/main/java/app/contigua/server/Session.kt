@@ -5020,7 +5020,12 @@ class Session(
                         action.delayMs, TimeUnit.MILLISECONDS,
                     )
                 }
-                is PageWatchAction.Read -> stepPageWatch(PageWatchEvent.ReadDone(action.target, readPassivePage(action.target)))
+                is PageWatchAction.Read -> {
+                    val outcome = readPassivePage(action.target)
+                    // Enqueue behind events that arrived during the read (switch off,
+                    // lock, stream close, another poke) so PageWatch can drop or queue.
+                    pageWatch(PageWatchEvent.ReadDone(action.target, outcome))
+                }
                 is PageWatchAction.Push -> sendPageSeen(action)
             }
         }
@@ -5220,12 +5225,16 @@ class Session(
         // SHARE-26: the passive page watch rides the same callbacks; without
         // them there is nothing to watch with and no page.seen goes out.
         pageWatchOn = true
-        val known = stateTracker.current
-        pageWatch(PageWatchEvent.Start(
-            gate = pageReading.isOn,
-            unlocked = known?.locked == false,
-            screenOn = known?.screen == ScreenState.ON,
-        ))
+        runCatching {
+            pageWatchExecutor.execute {
+                val known = stateTracker.current
+                stepPageWatch(PageWatchEvent.Start(
+                    gate = pageReading.isOn,
+                    unlocked = known?.locked == false,
+                    screenOn = known?.screen == ScreenState.ON,
+                ))
+            }
+        }
     }
 
     private fun dispatchArrival(actions: List<TaskArrivalAction>) {

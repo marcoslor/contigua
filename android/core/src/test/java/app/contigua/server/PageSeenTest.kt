@@ -195,6 +195,21 @@ class PageSeenTest : SessionFixture() {
         assertTrue(platform.pageReads.isEmpty())
     }
 
+    /** [SHARE-26] turning the switch off during a passive read drops its push. */
+    @Test
+    fun switchingOffMidReadDropsThePush() {
+        connectPhone()
+        platform.pageResult = PageProbeResult.Found("https://example.org/mid", true, "assist")
+        val slow = java.util.concurrent.CountDownLatch(1)
+        platform.onReadPage = { slow.await(2, java.util.concurrent.TimeUnit.SECONDS) }
+        platform.pushState(unlockedLit)
+        await { platform.pageReads.isNotEmpty() }
+        send(mapOf("t" to "page.enable", "on" to false))
+        assertEquals(false, readUntil("page.state")["on"])
+        slow.countDown()
+        assertTrue(drain().pageSeen().isEmpty())
+    }
+
     /** [SHARE-26] a passive read never makes the person's own `page.front` busy. */
     @Test
     fun aPassiveReadNeverMakesPageFrontBusy() {
