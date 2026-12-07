@@ -372,7 +372,10 @@ toolbar item group:
 
 ### 3.9 Dock / lifecycle
 
-Closing the Deck hides it; `applicationShouldHandleReopen` shows it (Dock click, A08). The app quits only on ⌘Q or
+Closing the Deck hides it; a Dock click or Finder reopen (A08) always opens or raises it —
+unminimised, key, even while a stream window, the Phone Mirror or Settings is visible — through
+`applicationShouldHandleReopen`, which takes the reopen itself and answers `false` so AppKit never
+raises the last window on screen instead (DECK-10, DECK-18). The app quits only on ⌘Q or
 "Quit". Stream windows are independent of the Deck. Quit closes sessions cleanly (existing `beginShutdown`).
 
 ## 4. Connection and pairing — the state machine the UI sees

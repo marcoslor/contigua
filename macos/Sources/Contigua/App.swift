@@ -582,11 +582,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// Dock click with no window open brings the Deck back.
+    /// A Dock click (DECK-10, DECK-18): the Deck always comes forward — opened
+    /// when it was closed, unminimised, key — even while a stream window, the
+    /// Phone Mirror or Settings is visible. Returning false keeps AppKit from
+    /// raising the last window on screen over the Deck instead.
     @MainActor
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { DeckWindow.show() }
-        return true
+        let outcome = DeckReopen.outcome(hasVisibleWindows: flag)
+        if outcome.opensDeck { DeckWindow.open() }
+        return outcome.appKitRaisesAnotherWindow
     }
 
     /// The Dock icon's own menu: Find Apps and Phone Mirror, the icons' two
@@ -619,13 +623,16 @@ enum DeckWindow {
         NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(id) == true }
     }
 
-    /// Bring the Deck front, creating it if it was closed.
+    /// Bring the Deck front, creating it if it was closed. The `Window` scene is
+    /// one window, so its action creates the one Deck and a later ask raises
+    /// that same window, never a second (DECK-10, DECK-18).
     @MainActor
     static func open() {
         if window == nil { openAction?() }
         show()
     }
 
+    /// Unminimise the Deck and raise it, bringing the app forward with it.
     @MainActor
     static func show() {
         BackgroundMode.activateApp()
