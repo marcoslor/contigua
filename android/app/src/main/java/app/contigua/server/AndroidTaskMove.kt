@@ -251,7 +251,8 @@ internal class AndroidTaskMove(private val ctx: android.content.Context, private
     private fun toSystemTask(info: Any): SystemTask? {
         val id = intValue(info, "taskId") ?: return null
         val display = intValue(info, "displayId") ?: return null
-        val component = componentValue(info, "topActivity") ?: componentValue(info, "baseActivity")
+        val top = componentValue(info, "topActivity")
+        val component = top ?: componentValue(info, "baseActivity")
         val pkg = component?.packageName ?: ""
         val home = boolValue(info, "isHomeTask") || homePackages.contains(pkg)
         return SystemTask(
@@ -261,6 +262,7 @@ internal class AndroidTaskMove(private val ctx: android.content.Context, private
             displayId = display,
             isHome = home,
             isSystemUi = pkg == "com.android.systemui",
+            topPkg = top?.packageName,
         )
     }
 

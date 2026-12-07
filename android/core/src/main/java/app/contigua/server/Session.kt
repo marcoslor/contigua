@@ -242,6 +242,9 @@ class Session(
         /** contigua-watch only: an app stream's `window.title` throttle (WIN-28). */
         var title = TaskLabelThrottle.State()
 
+        /** contigua-watch only: a browser is on the display's top task (WIN-84, #443). */
+        var browser: Boolean? = null
+
         /** contigua-watch only. */
         var hadTask = false
         @Volatile var gestureDownTime = 0L
@@ -2154,7 +2157,20 @@ class Session(
         // Mac ignores the message, so no version bump.
         val reply = linkedMapOf<String, Any?>("t" to "task.front", "pkg" to task?.pkg)
         if (seq != null) reply["seq"] = seq
+        // #443 (PANEL-30): a browser's Custom Tab on a non-browser app's task
+        // is a browser in front, though `pkg` stays the task's app.
+        if (task != null && isBrowserTask(task.pkg, task.topPkg)) reply["browser"] = true
         sendJson(reply)
+    }
+
+    /**
+     * The task's app or its top activity is a browser (#443): a browser's own
+     * task, or a Custom Tab on another app's task. Either check failing counts
+     * as not a browser.
+     */
+    private fun isBrowserTask(pkg: String, topPkg: String?): Boolean {
+        fun browser(p: String?) = !p.isNullOrEmpty() && runCatching { isBrowserPackage(p) }.getOrDefault(false)
+        return browser(pkg) || (topPkg != pkg && browser(topPkg))
     }
 
     /**
@@ -2324,7 +2340,7 @@ class Session(
             code = when {
                 tasks == null -> PageCodes.NOT_AVAILABLE
                 task == null -> PageCodes.NO_PAGE
-                !runCatching { isBrowserPackage(task.pkg) }.getOrDefault(false) -> PageCodes.NO_PAGE
+                !isBrowserTask(task.pkg, task.topPkg) -> PageCodes.NO_PAGE
                 else -> null
             }
             if (code == null && task != null) {
@@ -4736,9 +4752,21 @@ class Session(
                         val top = runCatching { observer.topTask(s.displayId) }.getOrNull() ?: continue
                         val previous = s.lastTitle
                         val changed = top != previous
+                        // #443 (WIN-84): a Custom Tab on top of the app's task.
+                        // The browser check asks the package manager, so it runs
+                        // only when a package changed.
+                        val browser = if (previous != null && previous.pkg == top.pkg && previous.topPkg == top.topPkg) {
+                            s.browser
+                        } else {
+                            isBrowserTask(top.pkg, top.topPkg)
+                        }
+                        val browserChanged = browser != s.browser
+                        s.browser = browser
                         // The app on top, not its label: a browser's tab title is
-                        // the throttled case, its package is not (WIN-3, WIN-28).
-                        val appChanged = previous == null || previous.pkg != top.pkg || previous.label != top.label
+                        // the throttled case, its package is not (WIN-3, WIN-28),
+                        // and nor is a browser coming on top or leaving (WIN-84).
+                        val appChanged = previous == null || previous.pkg != top.pkg || previous.label != top.label ||
+                            browserChanged
                         if (changed) {
                             s.lastTitle = top
                             titlesChanged = true
@@ -4811,6 +4839,7 @@ class Session(
                         mapOf(
                             "t" to "window.title", "stream" to s.stream,
                             "label" to top.label, "pkg" to top.pkg, "title" to action.label,
+                            "browser" to s.browser,
                         ),
                     )
                     // R-PRIV-1: a label is phone content — its length, never it.

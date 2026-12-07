@@ -67,6 +67,17 @@ class AndroidWindowObserverTest {
         assertEquals(11, top.taskId)
     }
 
+    /** #443 (WIN-84): a Custom Tab keeps the host as the app and reports the browser as the top. */
+    @Test
+    fun `a custom tab keeps the root app and reports the top package`() {
+        val top = topTask(FakeTask(baseActivity = component("com.a"), topActivity = component("com.b")))!!
+
+        assertEquals("com.a", top.pkg)
+        assertEquals("com.b", top.topPkg)
+        assertEquals("com.b", topTask(FakeTask(baseActivity = component("com.a"), topActivityInfo = info("com.b")))!!.topPkg)
+        assertNull(topTask(FakeTask(baseActivity = component("com.a")))!!.topPkg)
+    }
+
     @Test
     fun `a base intent alone names the root app`() {
         val top = topTask(FakeTask(baseIntent = intent("com.a"), topActivity = component("com.b")))!!

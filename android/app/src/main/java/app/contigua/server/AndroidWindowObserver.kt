@@ -34,9 +34,10 @@ internal class AndroidWindowObserver(private val ctx: Context, private val log: 
         labelOf: (String) -> String,
         taskLabelById: (Int) -> String?,
     ): TopTask? {
-        val pkg = packageOf(info) ?: return null
+        val fields = appFields(info)
+        val pkg = taskAppPackage(fields) ?: return null
         val taskId = runCatching { info.javaClass.getField("taskId").get(info) as? Int }.getOrNull() ?: 0
-        return TopTask(pkg, labelOf(pkg), taskId, taskLabel(info) ?: taskLabelById(taskId))
+        return TopTask(pkg, labelOf(pkg), taskId, taskLabel(info) ?: taskLabelById(taskId), taskTopPackage(fields))
     }
 
     /**
@@ -123,9 +124,6 @@ internal class AndroidWindowObserver(private val ctx: Context, private val log: 
         return args
     }
 
-    /** The task's own app: an activity from another package can sit on top of it. */
-    private fun packageOf(info: Any): String? = taskAppPackage(appFields(info))
-
     /**
      * One `RecentTaskInfo` reduced to the packages its app can come from. The
      * fields are read by reflection because the class is hidden.
@@ -167,3 +165,10 @@ internal data class TaskAppFields(
 /** The task's app: its root first, then the top activity, then its info (WIN-28). */
 internal fun taskAppPackage(fields: TaskAppFields): String? =
     fields.baseActivity ?: fields.baseIntent ?: fields.topActivity ?: fields.topActivityInfo
+
+/**
+ * The package of the task's top activity, which may be another app's: a
+ * browser's Custom Tab on a non-browser app's task (#443). Never the window's
+ * app (that is [taskAppPackage]); only whether a browser is on top (WIN-84).
+ */
+internal fun taskTopPackage(fields: TaskAppFields): String? = fields.topActivity ?: fields.topActivityInfo

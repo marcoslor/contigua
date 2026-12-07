@@ -94,7 +94,7 @@
     "task.release":     {"direction": "mac_to_phone", "required": ["stream"], "optional": []},
     "task.front":       {"direction": "both",
                          "mac_to_phone": {"required": ["seq"], "optional": []},
-                         "phone_to_mac": {"required": ["seq", "pkg"], "optional": []}},
+                         "phone_to_mac": {"required": ["seq", "pkg"], "optional": ["browser"]}},
     "page.front":       {"direction": "both",
                          "mac_to_phone": {"required": ["seq"], "optional": ["stream"]},
                          "phone_to_mac": {"required": ["seq", "ok"], "optional": ["url", "exact", "title", "code"]},
@@ -109,7 +109,7 @@
     "window.closed":    {"direction": "phone_to_mac", "required": ["stream", "reason"], "optional": [], "codes": {"field": "reason", "set": "windowClosed"}},
     "window.resize.ack":{"direction": "phone_to_mac", "required": ["stream", "w", "h", "dpi", "outcome"], "optional": [], "codes": {"field": "outcome", "set": "windowResizeAck"}},
     "window.still":     {"direction": "phone_to_mac", "required": ["stream"], "optional": []},
-    "window.title":     {"direction": "phone_to_mac", "required": ["stream", "label", "pkg"], "optional": ["title"]},
+    "window.title":     {"direction": "phone_to_mac", "required": ["stream", "label", "pkg"], "optional": ["title", "browser"]},
     "power.locked":     {"direction": "phone_to_mac", "required": [], "optional": []},
 
     "audio.start":      {"direction": "mac_to_phone", "required": ["codecs"], "optional": []},

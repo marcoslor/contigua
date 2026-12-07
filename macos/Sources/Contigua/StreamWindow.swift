@@ -2556,10 +2556,26 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// the phone named it; the Phone Mirror has none.
     var pagePackage: String? { nil }
 
-    /// The app list reports this window's app as a browser (`browser: true`).
+    /// The phone's live word on the display's top task (`window.title`'s
+    /// `browser`, #443): true while a browser is on top — the app's own or a
+    /// browser's Custom Tab another app opened on its task. nil until the
+    /// phone says, and the app list decides then.
+    private(set) var topActivityIsBrowser: Bool?
+
+    /// A browser shows in this window: the phone's live `browser` when it sent
+    /// one, else the app list's flag for the window's app (`browser: true`).
     var isBrowserWindow: Bool {
         guard let pagePackage else { return false }
-        return manager.appsByPkg[pagePackage]?.browser == true
+        return topActivityIsBrowser ?? (manager.appsByPkg[pagePackage]?.browser == true)
+    }
+
+    /// `window.title`'s `browser`: the capsule and Phone ▸ Open Page on Mac
+    /// follow a Custom Tab opening and closing (WIN-84, MENU-21). A message
+    /// without the flag leaves the last word standing.
+    func noteTopActivityBrowser(_ browser: Bool?) {
+        guard let browser, browser != topActivityIsBrowser else { return }
+        topActivityIsBrowser = browser
+        refreshHeaderActions()
     }
 
     /// This window's request, as the pure machine.

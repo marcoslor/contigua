@@ -102,4 +102,27 @@ final class FrontAppMachineTests: XCTestCase {
         XCTAssertEqual(FrontAppRow.nothingToOpen,
                        "Nothing to move. Your phone is showing its home screen or Contigua.")
     }
+
+    /// #443: `task.front`'s `browser` (a Custom Tab on the app's task) rides
+    /// with the answer: kept on show while asking, replaced by each reply,
+    /// dropped with a None, a stale reply or a reset.
+    func testTheBrowserFlagFollowsTheNewestReply() {
+        var machine = FrontAppMachine()
+        machine.ask(seq: 1)
+        XCTAssertTrue(machine.reply(seq: 1, pkg: "com.example.social", browser: true))
+        XCTAssertTrue(machine.browser, "[PANEL-30] a Custom Tab in front")
+        machine.ask(seq: 2)
+        XCTAssertTrue(machine.browser, "[PANEL-30] kept on show while the next is asked")
+        XCTAssertFalse(machine.reply(seq: 1, pkg: "com.example.social", browser: false), "stale")
+        XCTAssertTrue(machine.browser, "[PANEL-30] a stale reply changes nothing")
+        XCTAssertTrue(machine.reply(seq: 2, pkg: "com.example.social"))
+        XCTAssertFalse(machine.browser, "[PANEL-30] back in the app: no flag")
+        machine.ask(seq: 3)
+        XCTAssertTrue(machine.reply(seq: 3, pkg: nil, browser: true))
+        XCTAssertFalse(machine.browser, "[PANEL-30] nothing in front is no browser")
+        machine.ask(seq: 4)
+        XCTAssertTrue(machine.reply(seq: 4, pkg: "com.example.social", browser: true))
+        machine.reset()
+        XCTAssertFalse(machine.browser, "[PANEL-30] a reset forgets the flag")
+    }
 }
