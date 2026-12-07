@@ -64,6 +64,22 @@ class ApkInstallerTest {
     }
 
     @Test
+    fun anInstallIsLoggedWithoutThePackageName() {
+        // R-PRIV-1 (#419): the Mac gets the package in apk.result; the log
+        // carries the install's id and whether the new app was found.
+        val logs = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val installer = ApkInstaller(FakeShell(), { sent += it }, log = { logs += it })
+        val apk = ByteArray(10) { 1 }
+        begin(installer, 3, "base.apk" to apk)
+        installer.data(3, apk)
+        assertEquals(true, result()["ok"])
+        val written = logs.joinToString("\n")
+        assertFalse("log carried the package", written.contains("com.example.tiny"))
+        assertFalse("log carried the label", written.contains("Tiny"))
+        assertTrue(logs.toString(), logs.contains("apk 3 installed found=true"))
+    }
+
+    @Test
     fun commitFailureCarriesPmCode() {
         val shell = FakeShell("Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected]\n")
         val installer = ApkInstaller(shell, { sent += it })

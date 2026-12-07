@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows
@@ -18,7 +19,9 @@ import org.robolectric.annotation.Config
 /**
  * R-PRIV-1: the launcher's log lines carry counts, never installed package
  * names or labels. `list()` writes `apps: N, multi=M` and `apps: browsers=B`; the
- * multi-instance apps are counted, not named.
+ * multi-instance apps are counted, not named. A launch with no launcher
+ * activity and a failed icon or layer render say so without the package, and
+ * with the exception's class rather than its message, which names it (#419).
  *
  * SDK 35 so the real `PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` path runs
  * (the property exists from API 35).
@@ -32,6 +35,7 @@ class AndroidLauncherLogTest {
     private val multiPkg = "com.test.logmulti"
     private val singlePkg = "com.test.logsingle"
     private val otherPkg = "com.test.logother"
+    private val absentPkg = "com.test.logabsent"
     private val launcher = AndroidLauncher(
         ctx,
         log = { logs.add(it) },
@@ -54,6 +58,35 @@ class AndroidLauncherLogTest {
             assertFalse("log carried $text", written.contains(text))
         }
         assertEquals(listOf("apps: 3, multi=1", "apps: browsers=0"), logs)
+    }
+
+    @Test
+    fun aLaunchWithNoLauncherActivityLogsWithoutThePackageName() {
+        assertFalse(launcher.launch(displayId = 1, pkg = absentPkg, activity = null, newInstance = false))
+
+        assertNoPackage(absentPkg)
+        assertEquals(listOf("no launcher activity"), logs)
+    }
+
+    @Test
+    fun aFailedIconLogsTheErrorClassAndNeverThePackageName() {
+        assertNull(launcher.iconPng(absentPkg, null))
+
+        assertNoPackage(absentPkg)
+        assertEquals(listOf("icon failed: NameNotFoundException"), logs)
+    }
+
+    @Test
+    fun failedIconLayersLogTheErrorClassAndNeverThePackageName() {
+        assertNull(launcher.iconLayers(absentPkg, null))
+
+        assertNoPackage(absentPkg)
+        assertEquals(listOf("layers failed: NameNotFoundException"), logs)
+    }
+
+    private fun assertNoPackage(pkg: String) {
+        val written = logs.joinToString("\n")
+        assertFalse("log carried $pkg", written.contains(pkg))
     }
 
     private fun installLauncher(pkg: String, label: String, launchMode: Int) {

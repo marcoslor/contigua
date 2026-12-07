@@ -634,22 +634,11 @@ class DeckService internal constructor(
      * `cmd notification allow_listener` at shell UID (docs/design/notify.md):
      * the phone's one attempt to honour the Mac's opt-in by itself.
      */
-    private fun runListenerGrant(): Boolean {
-        val component = "${app.contigua.BuildConfig.APPLICATION_ID}/app.contigua.app.PdNotificationListener"
-        run("cmd", "notification", "allow_listener", component)
-        // The grant command is silent and the settings write can lag a moment
-        // behind it (seen on API 36); poll briefly -- the listener list is the
-        // truth, but the first read right after the command may be stale.
-        var granted = false
-        for (attempt in 1..15) {
-            granted = run("settings", "get", "secure", "enabled_notification_listeners")
-                .contains(component)
-            if (granted) break
-            Thread.sleep(200)
-        }
-        log("notify: listener grant=$granted component=$component")
-        return granted
-    }
+    private fun runListenerGrant(): Boolean = ListenerGrant.attempt(
+        "${app.contigua.BuildConfig.APPLICATION_ID}/app.contigua.app.PdNotificationListener",
+        run = { argv -> run(*argv) },
+        log = ::log,
+    )
 
     /** Runs argv (no shell) and returns its output; "" on any failure. */
     private fun run(vararg argv: String): String = runCatching {

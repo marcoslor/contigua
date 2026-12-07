@@ -53,7 +53,7 @@ internal class AndroidTaskMove(private val ctx: android.content.Context, private
     private fun read(verbose: Boolean): List<SystemTask>? {
         if (homePackages.isEmpty()) {
             homePackages = resolveHomePackages()
-            log("home packages: $homePackages")
+            log(TaskMoveLog.home(homePackages))
         }
         val raw = viaGetTasks() ?: viaAllRootTaskInfos() ?: run {
             if (verbose) log("task list: no source answered (getTasks / getAllRootTaskInfos)")
@@ -70,7 +70,7 @@ internal class AndroidTaskMove(private val ctx: android.content.Context, private
             log("task list (first): ${raw.size} entries, ${out.size} with a package")
         }
         if (verbose) {
-            log("picked pool: ${out.joinToString { "${it.pkg}#" + it.taskId + "@d" + it.displayId + (if (it.isHome) "(home)" else "") + (if (it.isSystemUi) "(sysui)" else "") }}")
+            log(TaskMoveLog.pool(out))
         }
         return out
     }
@@ -327,4 +327,14 @@ internal class AndroidTaskMove(private val ctx: android.content.Context, private
         /** `ActivityOptions`' hidden fullscreen windowing mode. */
         const val WINDOWING_FULLSCREEN = 1
     }
+}
+
+/** The task list's log lines (R-PRIV-1, WIN-83). */
+internal object TaskMoveLog {
+    /** The once-per-resolve line for the packages that answer CATEGORY_HOME. */
+    fun home(homes: Set<String>): String = "home packages: $homes"
+
+    /** The verbose read's whole list. */
+    fun pool(tasks: List<SystemTask>): String =
+        "picked pool: ${tasks.joinToString { "${it.pkg}#" + it.taskId + "@d" + it.displayId + (if (it.isHome) "(home)" else "") + (if (it.isSystemUi) "(sysui)" else "") }}"
 }
