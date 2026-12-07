@@ -1001,7 +1001,24 @@ final class WindowManager {
         window.makeKeyAndOrderFront(nil)
         noteFront(controller.stream)
         if activate { BackgroundMode.activateApp() }
+        onRaise?(controller.stream)
     }
+
+    // MARK: Closing a key window (WIN-88)
+
+    /// Fired after a window is raised (WIN-2, WIN-88); the tests read it.
+    var onRaise: ((UInt32) -> Void)?
+
+    /// Gives activation back to another Mac app (nil: none known). The app
+    /// installs the platform's in `watchExternalApps()`; a test records it, so
+    /// nothing in a test run activates another app.
+    var yieldActivation: ((Int32?) -> Void)?
+
+    /// Another Mac app became active (never this one).
+    func noteExternalApp(activated pid: Int32) {}
+
+    /// A Mac app quit.
+    func noteExternalApp(terminated pid: Int32) {}
 
     /// The open phone window, if any (the debug route and the screen state).
     var phoneWindow: PhoneWindowController? {
