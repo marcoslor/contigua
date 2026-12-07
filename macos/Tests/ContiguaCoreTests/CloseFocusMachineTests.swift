@@ -13,9 +13,8 @@ final class CloseFocusMachineTests: XCTestCase {
                           siblings: siblings)
     }
 
-    private func holding(_ stream: UInt32 = 3, external: Int32? = nil) -> CloseFocusMachine {
+    private func holding(_ stream: UInt32 = 3) -> CloseFocusMachine {
         var machine = CloseFocusMachine()
-        if let external { _ = machine.handle(.externalAppActivated(pid: external)) }
         _ = machine.handle(.willClose(request(stream)))
         XCTAssertEqual(machine.state, .holding(stream: stream))
         return machine
@@ -32,21 +31,21 @@ final class CloseFocusMachineTests: XCTestCase {
     /// [WIN-88] The closing window itself is never its own sibling.
     func testWIN88_TheClosingWindowIsNeverItsOwnSibling() {
         XCTAssertEqual(CloseFocusPolicy.decide(request(3, siblings: [3, 2])), .focusSameApp(stream: 2))
-        XCTAssertEqual(CloseFocusPolicy.decide(request(3, siblings: [3])), .yieldToExternalApp)
+        XCTAssertEqual(CloseFocusPolicy.decide(request(3, siblings: [3])), .holdQuiet)
     }
 
-    /// [WIN-88] The last key window of an app yields: no other streamed app
-    /// and no Deck takes the keyboard.
-    func testWIN88_TheLastKeyWindowOfAnAppYields() {
-        XCTAssertEqual(CloseFocusPolicy.decide(request(siblings: [])), .yieldToExternalApp)
+    /// [WIN-88] The last key window of an app holds quiet: no other Contigua
+    /// window takes the keyboard, and no Mac app is activated.
+    func testWIN88_TheLastKeyWindowOfAnAppHoldsQuiet() {
+        XCTAssertEqual(CloseFocusPolicy.decide(request(siblings: [])), .holdQuiet)
     }
 
     /// [WIN-88] The Phone Mirror, a handoff and a link window have no same-app
-    /// window: a key close yields.
-    func testWIN88_TheMirrorHandoffAndLinkWindowsYield() {
+    /// window: a key close holds quiet.
+    func testWIN88_TheMirrorHandoffAndLinkWindowsHoldQuiet() {
         for subject in [CloseFocusSubject.phone, .handoff, .link] {
             XCTAssertEqual(CloseFocusPolicy.decide(request(subject: subject, siblings: [7])),
-                           .yieldToExternalApp, "\(subject)")
+                           .holdQuiet, "\(subject)")
         }
     }
 
@@ -62,7 +61,7 @@ final class CloseFocusMachineTests: XCTestCase {
     /// [WIN-88] The phone closing the key window follows the person's rule.
     func testWIN88_ARemoteCloseOfTheKeyWindowFollowsTheSameRule() {
         XCTAssertEqual(CloseFocusPolicy.decide(request(cause: .remote, siblings: [5])), .focusSameApp(stream: 5))
-        XCTAssertEqual(CloseFocusPolicy.decide(request(cause: .remote)), .yieldToExternalApp)
+        XCTAssertEqual(CloseFocusPolicy.decide(request(cause: .remote)), .holdQuiet)
     }
 
     /// [WIN-88] Every window closing at once (a phone switch, the phone gone,
@@ -76,63 +75,45 @@ final class CloseFocusMachineTests: XCTestCase {
     /// [WIN-88] The log reads a state token, never a name.
     func testWIN88_TheDecisionsLogTokens() {
         XCTAssertEqual(CloseFocusDecision.focusSameApp(stream: 4).token, "same_app")
-        XCTAssertEqual(CloseFocusDecision.yieldToExternalApp.token, "yield")
+        XCTAssertEqual(CloseFocusDecision.holdQuiet.token, "hold")
         XCTAssertEqual(CloseFocusDecision.none.token, "none")
     }
 
     // MARK: idle
 
-    /// [WIN-88] idle + another Mac app activates: remembered, nothing done.
-    func testWIN88_IdleRemembersTheLastExternalApp() {
-        var machine = CloseFocusMachine()
-        XCTAssertNil(machine.lastExternalApp)
-        XCTAssertEqual(machine.handle(.externalAppActivated(pid: 41)), [])
-        XCTAssertEqual(machine.handle(.externalAppActivated(pid: 42)), [])
-        XCTAssertEqual(machine.lastExternalApp, 42)
-        XCTAssertEqual(machine.state, .idle)
-    }
-
-    /// [WIN-88] idle + the remembered app quits: forgotten; another app's
-    /// quit changes nothing.
-    func testWIN88_IdleForgetsTheExternalAppWhenItQuits() {
-        var machine = CloseFocusMachine()
-        _ = machine.handle(.externalAppActivated(pid: 42))
-        XCTAssertEqual(machine.handle(.externalAppTerminated(pid: 7)), [])
-        XCTAssertEqual(machine.lastExternalApp, 42)
-        XCTAssertEqual(machine.handle(.externalAppTerminated(pid: 42)), [])
-        XCTAssertNil(machine.lastExternalApp)
-        XCTAssertEqual(machine.state, .idle)
-    }
-
     /// [WIN-88] idle + a key close with a sibling: focus it, no hold.
     func testWIN88_IdleKeyCloseWithASiblingFocusesIt() {
         var machine = CloseFocusMachine()
-        _ = machine.handle(.externalAppActivated(pid: 42))
         XCTAssertEqual(machine.handle(.willClose(request(siblings: [5, 2]))), [.focus(stream: 5)])
         XCTAssertEqual(machine.state, .idle)
     }
 
-    /// [WIN-88] idle + the last key window closes: hold key promotion, then
-    /// yield to the remembered app.
-    func testWIN88_IdleLastKeyCloseHoldsAndYieldsToTheExternalApp() {
+    /// [WIN-88] idle + the last key window closes: hold key promotion and
+    /// nothing else; no Mac app is activated or stepped back from.
+    func testWIN88_IdleLastKeyCloseOnlyHoldsKeyPromotion() {
         var machine = CloseFocusMachine()
-        _ = machine.handle(.externalAppActivated(pid: 42))
-        XCTAssertEqual(machine.handle(.willClose(request(3))), [.holdKeyPromotion, .yieldActivation(to: 42)])
+        XCTAssertEqual(machine.handle(.willClose(request(3))), [.holdKeyPromotion])
         XCTAssertEqual(machine.state, .holding(stream: 3))
     }
 
-    /// [WIN-88] With no other Mac app known, the yield names none.
-    func testWIN88_IdleLastKeyCloseWithNoExternalAppYieldsToNone() {
-        var machine = CloseFocusMachine()
-        XCTAssertEqual(machine.handle(.willClose(request(3))), [.holdKeyPromotion, .yieldActivation(to: nil)])
-        XCTAssertEqual(machine.state, .holding(stream: 3))
+    /// [WIN-88] idle + a key close of the mirror, a handoff or a link: the
+    /// same quiet hold.
+    func testWIN88_IdleKeyCloseOfAWindowWithoutSiblingsHolds() {
+        for subject in [CloseFocusSubject.phone, .handoff, .link] {
+            var machine = CloseFocusMachine()
+            XCTAssertEqual(machine.handle(.willClose(request(4, subject: subject))), [.holdKeyPromotion],
+                           "\(subject)")
+            XCTAssertEqual(machine.state, .holding(stream: 4), "\(subject)")
+        }
     }
 
     /// [WIN-88] idle + a non-key or bulk close: nothing.
     func testWIN88_IdleNonKeyOrBulkCloseDoesNothing() {
         var machine = CloseFocusMachine()
         XCTAssertEqual(machine.handle(.willClose(request(wasKey: false))), [])
+        XCTAssertEqual(machine.handle(.willClose(request(wasKey: false, siblings: [5]))), [])
         XCTAssertEqual(machine.handle(.willClose(request(cause: .bulk))), [])
+        XCTAssertEqual(machine.handle(.willClose(request(cause: .bulk, siblings: [5]))), [])
         XCTAssertEqual(machine.state, .idle)
     }
 
@@ -168,21 +149,12 @@ final class CloseFocusMachineTests: XCTestCase {
         XCTAssertEqual(machine.state, .holding(stream: 3))
     }
 
-    /// [WIN-88] holding + an app activates or quits: the fact moves, the hold stays.
-    func testWIN88_HoldingStillFollowsTheExternalApp() {
-        var machine = holding(3, external: 42)
-        XCTAssertEqual(machine.handle(.externalAppActivated(pid: 50)), [])
-        XCTAssertEqual(machine.lastExternalApp, 50)
-        XCTAssertEqual(machine.handle(.externalAppTerminated(pid: 50)), [])
-        XCTAssertNil(machine.lastExternalApp)
-        XCTAssertEqual(machine.state, .holding(stream: 3))
-    }
-
     /// [WIN-88] After a release the next close is decided afresh.
     func testWIN88_AfterAReleaseTheNextCloseIsDecidedAgain() {
-        var machine = holding(3, external: 42)
+        var machine = holding(3)
         _ = machine.handle(.didClose(stream: 3))
         XCTAssertEqual(machine.handle(.willClose(request(4, siblings: [6]))), [.focus(stream: 6)])
-        XCTAssertEqual(machine.handle(.willClose(request(6))), [.holdKeyPromotion, .yieldActivation(to: 42)])
+        XCTAssertEqual(machine.handle(.willClose(request(6))), [.holdKeyPromotion])
+        XCTAssertEqual(machine.state, .holding(stream: 6))
     }
 }
