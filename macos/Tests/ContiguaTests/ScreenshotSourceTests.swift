@@ -3,6 +3,7 @@
 // with the window's state when none arrives, marks a one-colour frame blank,
 // and crops to a ref's box (docs/specs/mcp.md "Screenshot").
 
+import AppKit
 import CoreVideo
 import XCTest
 @testable import Contigua
@@ -500,6 +501,27 @@ final class ScreenshotSourceTests: XCTestCase {
             id: 3, state: "live", source: source, size: (1080, 2400), crop: nil)
         XCTAssertEqual(answer["image"] as? [Int], [576, 1280])
         XCTAssertEqual(answer["size"] as? [Int], [1080, 2400])
+    }
+
+    /// [MCP-121] A tall window's screenshot is at most 2560 px on its long
+    /// side: the tool passes the window's side and both `image` and the PNG
+    /// keep the 590×2560 stream's pixels; the default stays MCP-60's 1280.
+    func testATallWindowsImageIsAtMost2560_MCP121() async throws {
+        let buffer = makeBuffer(width: 590, height: 2560, value: 90)
+        let tall = try await Screenshot.result(
+            id: 3, state: { "live" }, source: FakeSource(newestSeq: 0, deliver: frame(buffer, seq: 1)),
+            size: (590, 2560), crop: nil, maxSide: FrameGrab.tallMaxSide)
+        guard case .image(let png, let answer) = tall else { return XCTFail("expected an image") }
+        XCTAssertEqual(answer["image"] as? [Int], [590, 2560])
+        XCTAssertEqual(answer["size"] as? [Int], [590, 2560])
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: png))
+        XCTAssertEqual(bitmap.pixelsWide, 590)
+        XCTAssertEqual(bitmap.pixelsHigh, 2560)
+
+        let phone = try await shot(id: 3, state: "live",
+                                   source: FakeSource(newestSeq: 0, deliver: frame(buffer, seq: 2)),
+                                   size: (590, 2560), crop: nil)
+        XCTAssertEqual(phone["image"] as? [Int], [295, 1280], "[MCP-60] every other window: 1280")
     }
 
     // [MCP-61]

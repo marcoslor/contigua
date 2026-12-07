@@ -4,6 +4,7 @@
 import CoreVideo
 import XCTest
 @testable import Contigua
+import ContiguaCore
 
 final class FrameGrabTests: XCTestCase {
 
@@ -50,5 +51,38 @@ final class FrameGrabTests: XCTestCase {
         let image = try XCTUnwrap(NSBitmapImageRep(data: png))
         XCTAssertEqual(image.pixelsWide, 640)
         XCTAssertEqual(image.pixelsHigh, 360)
+    }
+
+    // MARK: Per window (MCP-60, MCP-121)
+
+    private func agentShape(_ kind: MCPWindowShape) -> AgentWindowShape? {
+        AgentWindowShape.make(screenWidth: 1080, screenHeight: 2340, screenDpi: 450, kind: kind,
+                              encoder: nil, visible: CGSize(width: 3000, height: 3000), chrome: .zero)
+    }
+
+    /// [MCP-121] A window still in the tall shape keeps its density in a
+    /// screenshot: 2560 px on the long side, so a 590×2560 frame is not
+    /// halved to 295×1280. Every other window keeps MCP-60's 1280.
+    func testATallWindowsScreenshotSideIs2560_MCP121() throws {
+        let tall = try XCTUnwrap(agentShape(.tall))
+        XCTAssertEqual(FrameGrab.maxSide(for: tall), 2560)
+        XCTAssertEqual(FrameGrab.maxSide(for: try XCTUnwrap(agentShape(.phone))), 1280, "[MCP-60] phone shape")
+        XCTAssertEqual(FrameGrab.maxSide(for: nil), 1280, "[MCP-60] a person's or handed-back window")
+
+        let kept = FrameGrab.scaledSize(sourceWidth: 590, sourceHeight: 2560, maxSide: FrameGrab.maxSide(for: tall))
+        XCTAssertEqual(kept.0, 590)
+        XCTAssertEqual(kept.1, 2560)
+        let halved = FrameGrab.scaledSize(sourceWidth: 590, sourceHeight: 2560, maxSide: FrameGrab.maxSide(for: nil))
+        XCTAssertEqual(halved.0, 295)
+        XCTAssertEqual(halved.1, 1280)
+    }
+
+    /// [MCP-121] The PNG itself is made at the window's side.
+    func testATallPngKeepsItsPixels_MCP121() throws {
+        let pixels = try makePixelBuffer(width: 590, height: 2560)
+        let png = try XCTUnwrap(FrameGrab.png(from: pixels, maxSide: FrameGrab.maxSide(for: agentShape(.tall))))
+        let image = try XCTUnwrap(NSBitmapImageRep(data: png))
+        XCTAssertEqual(image.pixelsWide, 590)
+        XCTAssertEqual(image.pixelsHigh, 2560)
     }
 }

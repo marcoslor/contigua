@@ -234,7 +234,8 @@ Two arguments recur on every tool that acts or opens:
   text view (MCP-74), a string in `text`, in place of `tree`.
 
 `open_app` and `send_link` also take `shape`: `"phone"` (the default for a new
-window) or `"window"` (MCP-100, "A window an agent opens" below). `send_link`
+window), `"tall"` (MCP-121) or `"window"` (MCP-100, "A window an agent opens"
+below). `send_link`
 takes `window` instead when the link should open inside a window that is
 already open (MCP-114, "A link inside an open window" below); `window` with
 `shape` is `-32602`.
@@ -243,12 +244,12 @@ already open (MCP-114, "A link inside an open window" below); `window` with
 |---|---|---|
 | `phone_status` | — | The phone in use: connected or not, its name, battery, screen and lock state, the app in front on the phone's own screen, and how many windows are open. App windows take input whether or not the phone is locked. |
 | `list_apps` | `query`?, `limit`? (1–500, default 20 with `query`) | Apps on the phone that can be opened, as label and package. query keeps only the apps whose label or package contains it, ignoring case and accents, those whose label starts with it first; total says how many matched, and at most limit (default 20) are listed. |
-| `open_app` | `app`, `newWindow`?, `shape`? (`"phone"`/`"window"`), `wait`?, `observe`? | Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is "window"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. |
-| `send_link` | `url`, `window`? or `shape`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is "window". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window. |
+| `open_app` | `app`, `newWindow`?, `shape`? (`"phone"`/`"tall"`/`"window"`), `wait`?, `observe`? | Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. |
+| `send_link` | `url`, `window`? or `shape`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window. |
 | `send_file` | `path` | Copy one file from this Mac to the phone's Download/Contigua folder and wait until the phone has it. Nothing on the phone is replaced or removed. |
 | `list_windows` | — | Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs. |
 | `close_window` | `window`, `force`? | Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened needs force: true. |
-| `screenshot` | `window`, `ref`?, `wait`?, `ocr`?, `grid`? | A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px. A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. ocr: true reads the picture's text on this Mac and answers every line in ocr with its box and at, a tap point in 0..1 of the window; grid: true draws a labelled 0.1-step grid on the returned picture, in the same 0..1 space tap takes. |
+| `screenshot` | `window`, `ref`?, `wait`?, `ocr`?, `grid`? | A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px (2560 px for a tall window). A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. ocr: true reads the picture's text on this Mac and answers every line in ocr with its box and at, a tap point in 0..1 of the window; grid: true draws a labelled 0.1-step grid on the returned picture, in the same 0..1 space tap takes. |
 | `ui_tree` | `window`, `wait`? (default `"none"`), `format`? (`"tree"`/`"text"`), `find`?, `root`? | What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A node only partly on screen says clipped: true. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. root keeps only that element's subtree: it and every node under it, in reading order. format: "text" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window. |
 | `wait` | `window`, one of `ms` (1–30000), `text` (+ `gone`?), `id` (+ `gone`?), `any` (1–16 of `{text?}` or `{id?}`, each (+ `gone`?)), or `settle: true`; `timeoutMs`? (≤ 30000, default 10000), `observe`? | Wait on a window: for ms milliseconds, until text or a view id appears on it (with gone: true, until it disappears), until any of several conditions (any) is met, or with settle: true until it stops changing and nothing on it is loading, at most timeoutMs; if timeoutMs ends first, reason says whether it was still loading. Use this instead of sleeping or re-reading the tree as a clock. |
 | `tap` | `window`, `ref` or `x`+`y`, `holdMs`? (1–3000), `wait`?, `observe`? | Tap an element by its ref from ui_tree (preferred), or a point x, y (0..1 of the window); holdMs makes it a long press. A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. A ref whose element is off screen or covered is refused too, and nothing is pressed. The answer names what was pressed (its role and label). By default the call waits for the screen to settle and returns the new tree. |
@@ -696,7 +697,7 @@ records its close like any other: every close answers `recentlyClosed`. Its
 handoff window is the one its `window.title` adopted after it opened — never the
 nil it was created with.
 
-## A window an agent opens (MCP-100, MCP-101)
+## A window an agent opens (MCP-100, MCP-101, MCP-121)
 
 A person's new window is 900×600 pt, landscape, at the Mac's full backing
 resolution (WIN-5): to the app, a 900×600 dp tablet. Most phone apps do not
@@ -723,6 +724,27 @@ opens (a new window, not a raise) takes `shape: "phone"` by default:
   of that app opens as it always did.
 - **A raise keeps the shape it has**, whatever `shape` says, and the answer's
   `size` tells the agent what it got.
+
+`shape: "tall"` (MCP-121) is the phone shape twice as tall, for an agent that
+reads long lists: about twice the rows per `ui_tree` and per screenshot.
+
+- **The phone's dp width, twice its dp height.** The width stays the phone's
+  own (384 dp on a 1080×2340 phone at 450 dpi), so `smallestWidthDp` is the
+  phone's and no app switches to a tablet layout; the height is 1664 dp.
+- **A 2560 px cap.** The stream keeps the phone shape's density: 590×2560 px
+  at 246 dpi (576×2560 at 240 on an encoder that aligns to 16). A 1280 cap
+  would not do: the width would fall under the encoder's 320 px floor. An
+  encoder's own limits clamp it with the aspect kept: the emulator's 2048×2048
+  software encoder gives 460×2048 at 179 dpi on its 1080×2400 screen at 420.
+- **Points.** 384×1664 pt fits no laptop screen, so the window shrinks with
+  its aspect kept, as the phone shape does: 169×732 pt on a 775 pt visible
+  frame with 43 pt of chrome.
+- **Screenshots at 2560 px.** A tall window's screenshot is at most 2560 px on
+  its long side, not 1280, so 14 sp text is not halved to about 10 px. Once
+  the person hands the window back (MCP-101) it is 1280 again.
+- Everything else is the phone shape's: it reads no density setting, writes no
+  remembered frame, answers `size`, hands back on the person's resize and
+  keeps its shape on a raise.
 
 `shape: "window"` asks for a person's ordinary window. There is no pixel or dp
 argument: a further shape (a landscape phone, say) is added as an enum value
