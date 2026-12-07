@@ -70,8 +70,13 @@ struct MediaState: Equatable {
     /// Wall clock (seconds) when the Mac received the state, to advance position.
     var receivedAt: TimeInterval = 0
 
-    /// The track title/artist/album triple — empty when the session has no media.
-    var isEmptyInfo: Bool { (title ?? "").isEmpty && (artist ?? "").isEmpty && (album ?? "").isEmpty }
+    /// The track title/artist/album triple — empty when the session has no
+    /// media. Whitespace-only fields are no track either (MEDIA-6).
+    var isEmptyInfo: Bool {
+        [title, artist, album].allSatisfy {
+            ($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
 
     /// The volume as a slider fraction, when the phone reports one.
     var volumeFraction: Double? {
@@ -154,7 +159,10 @@ enum MediaMenu {
 /// (the recording line) would show now.
 enum MediaMapping {
     static func nowPlayingInfo(_ s: MediaState, artwork: MediaArtwork? = nil) -> [String: Any]? {
-        if s.isEmptyInfo && s.receivedAt == 0 { return nil }
+        // MEDIA-6: no title, artist or album is a clear, never a title-less
+        // entry. The wire stamps `receivedAt` on every report, so the clock
+        // cannot decide emptiness — the fields do.
+        if s.isEmptyInfo { return nil }
         var info: [String: Any] = [:]
         if let title = s.title, !title.isEmpty { info[MPMediaItemPropertyTitle] = title }
         if let artist = s.artist, !artist.isEmpty { info[MPMediaItemPropertyArtist] = artist }
@@ -228,7 +236,23 @@ final class NowPlayingController {
 
     private var registered = false
 
+    init() {
+        // MEDIA-2: no session is attached until the phone reports one, so the
+        // system's transport controls start disabled. A stray media key must
+        // not become a `media.command` on the phone.
+        registerCommands()
+        updateCommandAvailability()
+    }
+
     func apply(_ s: MediaState) {
+        // MEDIA-6: a live report with no title, artist or album is a clear of
+        // the entry and its picture, not a title-less entry the person could
+        // mistake for a track. The phone's session list stays as it reported.
+        guard !s.isEmptyInfo else {
+            registerCommands()
+            clearNowPlaying(key: s.key)
+            return
+        }
         current = s
         // A different session never inherits the previous one's picture; the
         // phone sends `media.art` when the new session has one.
@@ -284,9 +308,17 @@ final class NowPlayingController {
     /// Nothing the phone plays at the moment: clear macOS Now Playing.
     func clear() {
         guard current != nil || !sessions.isEmpty || artwork != nil else { return }
-        current = nil
         sessions = []
         chosenKey = nil
+        clearNowPlaying(key: nil)
+    }
+
+    /// Clear the entry, its picture and the transport controls while leaving
+    /// the phone's session list alone (MEDIA-6: an empty report is not a
+    /// disconnect, and the phone only resends `media.sessions` when it moves).
+    private func clearNowPlaying(key: String?) {
+        if let key { chosenKey = key }
+        current = nil
         artwork = nil
         artworkSessionKey = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -310,6 +342,9 @@ final class NowPlayingController {
             guard let max = current?.volumeMax, max > 0 else { return }
             bounded = .volume(Swift.min(Swift.max(level, 0), max))
         case .transport:
+            // MEDIA-2: a transport control acts only on the phone's session.
+            // The disabled controls should not fire; the debug route can.
+            guard current != nil else { return }
             bounded = command
         }
         record(bounded.record)
@@ -327,6 +362,11 @@ final class NowPlayingController {
     private func updateCommandAvailability() {
         guard registered else { return }
         let center = MPRemoteCommandCenter.shared()
+        let hasSession = current != nil
+        center.playCommand.isEnabled = hasSession
+        center.pauseCommand.isEnabled = hasSession
+        center.nextTrackCommand.isEnabled = hasSession
+        center.previousTrackCommand.isEnabled = hasSession
         let canSeek = current?.canSeek == true
         center.changePlaybackPositionCommand.isEnabled = canSeek
         center.skipForwardCommand.isEnabled = canSeek

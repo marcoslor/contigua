@@ -394,6 +394,43 @@ final class NotifyMacTests: XCTestCase {
         XCTAssertNil(MediaMapping.nowPlayingInfo(nothing))
     }
 
+    /// [MEDIA-6] The wire stamps `receivedAt` on every report, so emptiness is
+    /// the fields, not the clock: a live state with no title, artist or album
+    /// clears the entry and its picture instead of leaving a title-less one.
+    func testAnEmptyLiveStateClearsNowPlayingAndItsArtwork() {
+        var nothing = MediaState.empty
+        nothing.key = "s1"
+        nothing.receivedAt = 1_000.0
+        XCTAssertNil(MediaMapping.nowPlayingInfo(nothing), "[MEDIA-6] no text, no entry")
+
+        var blank = nothing
+        blank.title = "   "
+        blank.artist = "\n\t"
+        blank.album = " "
+        XCTAssertNil(MediaMapping.nowPlayingInfo(blank), "[MEDIA-6] whitespace is no track")
+
+        let player = NowPlayingController()
+        var track = nothing
+        track.title = "tone440"
+        player.apply(track)
+        XCTAssertNotNil(player.current, "[MEDIA-6] a titled state is the current session")
+
+        let jpeg = Data(base64Encoded: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==")!
+        let art = MediaArtwork.accepted(mime: "image/jpeg", width: 1, height: 1, data: jpeg).0
+        XCTAssertNotNil(art)
+        if let art {
+            player.applyArt(key: "s1", mime: art.mime, width: art.width,
+                            height: art.height, data: art.data)
+            XCTAssertNotNil(player.artwork, "[MEDIA-6] the session's picture joined the entry")
+        }
+
+        player.apply(nothing)
+        XCTAssertNil(player.current, "[MEDIA-6] the live empty report clears the entry")
+        XCTAssertNil(player.artwork, "[MEDIA-6] and its picture")
+        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo,
+                     "[MEDIA-6] and the system's entry")
+    }
+
     func testRecordingsCarrySizesNotText() {
         var state = MediaState.empty
         state.playing = true
@@ -467,6 +504,42 @@ final class NotifyMacTests: XCTestCase {
         XCTAssertEqual(MediaCommand.transport("next").record, "media command next")
     }
 
+    /// [MEDIA-2] A stray media key with no session attached must not become a
+    /// `media.command` on the phone. The four transport controls start (and
+    /// return to) disabled, and an empty report disables them again.
+    func testIdleTransportCommandsAreDisabledAndSendNothing() {
+        let center = MPRemoteCommandCenter.shared()
+        let player = NowPlayingController()
+        var commands: [MediaCommand] = []
+        player.onCommand = { commands.append($0) }
+        let transport = [center.playCommand, center.pauseCommand,
+                         center.nextTrackCommand, center.previousTrackCommand]
+        XCTAssertTrue(transport.allSatisfy { !$0.isEnabled },
+                      "[MEDIA-2] no session, no transport controls")
+        player.perform(.transport("play"))
+        XCTAssertTrue(commands.isEmpty, "[MEDIA-2] no session, no command")
+
+        var track = MediaState.empty
+        track.key = "s1"
+        track.title = "tone440"
+        track.receivedAt = 1_000.0
+        player.apply(track)
+        XCTAssertTrue(transport.allSatisfy { $0.isEnabled },
+                      "[MEDIA-2] a session enables the transport controls")
+        player.perform(.transport("play"))
+        XCTAssertEqual(commands, [.transport("play")], "[MEDIA-2] a session's command goes out")
+
+        var nothing = MediaState.empty
+        nothing.key = "s1"
+        nothing.receivedAt = 1_001.0
+        player.apply(nothing)
+        XCTAssertTrue(transport.allSatisfy { !$0.isEnabled },
+                      "[MEDIA-2] an empty report disables them")
+        player.perform(.transport("next"))
+        XCTAssertEqual(commands, [.transport("play")],
+                       "[MEDIA-2] an idle transport control sends nothing")
+    }
+
     /// A session's volume/volumeMax arrive together ("Media part 2"); a phone
     /// that sends neither is not told a level. The old fallback sent one
     /// unclamped, a guess no session could honour.
@@ -477,6 +550,7 @@ final class NotifyMacTests: XCTestCase {
         var noMaximum = MediaState()
         noMaximum.key = "s1"
         noMaximum.playing = true
+        noMaximum.title = "tone440"
         player.apply(noMaximum)
         player.perform(.volume(9))
         XCTAssertTrue(commands.isEmpty, "no maximum, no volume: \(commands)")
