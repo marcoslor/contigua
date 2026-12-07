@@ -106,7 +106,9 @@ work is disabled, never hidden.
    It asks the phone for the page the window shows and opens it in the Mac's default browser; a tab with no page answers with
    a 3 s glass pill, **This tab has no page to open.**, and any other failure with **Couldn't read this page.** (Esc takes the
    pill away). A frozen picture or a phone that is away dims Back, the page capsule and +, and they hide with the bar in full
-   screen and under a cover. ⌘+ / ⌘− / ⌘0 and View ▸ Density
+   screen and under a cover. A click on the picture of a window that is not key (another window or app had the keyboard)
+   only brings the window forward and gives it the keyboard; it is never a tap on the phone, and the next click is.
+   ⌘+ / ⌘− / ⌘0 and View ▸ Density
    answer on the window with a glass pill, **Density 125 %**, for 1.5 s — also at 75 % and 150 %, where the key cannot go further — and
    never on the Phone Mirror. The stream's own edges resize the window. The trackpad works like a touch screen: a two-finger scroll is a finger dragging
    (Android's own scrolling, overscroll and fling), a pinch or rotate is two fingers around the pointer, the mouse wheel stays a wheel, the mouse's side

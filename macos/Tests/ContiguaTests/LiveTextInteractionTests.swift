@@ -103,6 +103,9 @@ final class LiveTextInteractionTests: XCTestCase {
             videoDowns += 1
             pointerDown?()
         }
+        // The window is key, so a click on its picture is the video's (WIN-86:
+        // a window that is not key takes its first click as activation only).
+        controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: window))
         // The witness: before the freeze, a click on the picture is the video's.
         let videoCentre = content.convert(NSPoint(x: video.bounds.midX, y: video.bounds.midY), from: video)
         click(videoCentre, in: content)
