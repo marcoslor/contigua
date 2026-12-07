@@ -1727,6 +1727,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         manager.noteFront(stream)
         manager.noteKey(stream)
+        // From now on a click on the picture is a touch (WIN-86).
+        videoView.windowBecameKey()
         // The key window changed: its values replace whatever the last stream
         // window left, whole.
         performMenuKey(.streamBecameKey(menuValues))

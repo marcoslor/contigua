@@ -198,6 +198,9 @@ final class PhoneScreenOverlayTests: XCTestCase {
         // AppKit's own dispatch (#245, WIN-86): the window routes the click as
         // it routes a person's.
         func deliverClick(at point: NSPoint) { WindowClick.click(point, in: phone.chrome) }
+        // The window is key, so a click on its picture is a touch (WIN-86: a
+        // window that is not key takes its first click as activation only).
+        phone.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: phone.window))
         // The witness works: a click on the video itself is a touch.
         let videoCentre = phone.chrome.convert(NSPoint(x: phone.videoView.bounds.midX,
                                                        y: phone.videoView.bounds.midY),

@@ -3,7 +3,9 @@
 // whichever view a test picks (#245). The test process is never active, so
 // the window is never key: a down is AppKit's activation click, which reaches
 // the view the window's hit test names only when that view accepts first
-// mouse (the video does; the bar's own controls do not).
+// mouse (the video does once its window is key, WIN-86: a test makes it key
+// first through the controller's `windowDidBecomeKey`, or the video's
+// `windowBecameKey`; the bar's own controls never do).
 
 import AppKit
 import XCTest

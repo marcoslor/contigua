@@ -53,6 +53,10 @@ final class BarInertTests: XCTestCase {
         window.orderFront(nil)
         XCTAssertEqual(container.frame.size, chrome.frame.size, "the whole chrome is in the window")
         XCTAssertGreaterThan(window.frame.height, window.contentLayoutRect.height, "a title bar above the container")
+        // The window is key, so a click that reached the picture would be a
+        // touch (WIN-86: a window that is not key takes its first click as
+        // activation only, which would hide a band that leaks to the picture).
+        chrome.video.windowBecameKey()
         var downs = 0
         chrome.video.onPointerDown = { downs += 1 }
         func click(_ point: NSPoint) { WindowClick.click(point, in: chrome) }
@@ -81,8 +85,10 @@ final class BarInertTests: XCTestCase {
     /// WIN-86: the system's mirror is never a click target. A view the mirror
     /// lays over its content (macOS 26's own hosting view, and a stand-in that
     /// refuses first mouse as that one does, so 27 has one too) never takes
-    /// the picture's hit, so an inactive window's click on the picture is a
-    /// touch and the band is still the window's own.
+    /// the picture's hit, so a key window's click on the picture is a touch
+    /// and the band is still the window's own. The test process is never
+    /// active, so AppKit asks the hit view about every click (its first-mouse
+    /// answer): the stand-in, which refuses, would drop it.
     func testWIN86_TheSystemMirrorIsNeverAClickTarget() throws {
         let chrome = makeChrome(.compact)
         let window = UnclampedWindow(contentRect: NSRect(origin: .zero, size: chrome.frame.size),
@@ -103,12 +109,15 @@ final class BarInertTests: XCTestCase {
         let mirrorHit = try XCTUnwrap(chrome.bandMirror.hitTest(picture))
         XCTAssertFalse(mirrorHit.isDescendant(of: chrome.video),
                        "a view of the mirror's own is over the picture, as 26's hosting view is")
-        XCTAssertFalse(window.isKeyWindow, "the click is an inactive window's first click")
+        XCTAssertFalse(window.isKeyWindow, "AppKit asks the hit view whether it takes the click")
+        // The window's own key record: the picture takes the click as a key
+        // window's (an inactive window's first click is FirstClickTests').
+        chrome.video.windowBecameKey()
         var downs = 0
         chrome.video.onPointerDown = { downs += 1 }
         XCTAssertTrue(chrome.hitTest(picture) === chrome.video, "the picture's hit is the video, not the mirror's view")
         WindowClick.click(picture, in: chrome)
-        XCTAssertEqual(downs, 1, "a click on an inactive window's picture is a touch on the phone")
+        XCTAssertEqual(downs, 1, "a click on a key window's picture is a touch on the phone")
         XCTAssertEqual(cover.downs, 0, "the mirror's own view took the click")
         let band = NSPoint(x: 180, y: chrome.bounds.height - chrome.barHeight / 2)
         XCTAssertTrue(chrome.hitTest(band) === chrome, "the band is still the window's own (WIN-61)")

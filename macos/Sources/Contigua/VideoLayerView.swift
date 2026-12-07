@@ -255,7 +255,35 @@ final class VideoLayerView: NSView {
 
     override var isFlipped: Bool { false }
     override var acceptsFirstResponder: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// The window's key record for the first click (WIN-86): AppKit's key
+    /// reports, and the click that makes the window key.
+    private(set) var firstClick = FirstClickMachine()
+    /// A left press the picture took, so its drag and release are a touch's;
+    /// a release with no press of the picture's (an activation click AppKit
+    /// kept) is nothing on the phone.
+    private var pressed = false
+
+    /// The window became key (StreamWindowController's `windowDidBecomeKey`).
+    func windowBecameKey(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        _ = firstClick.handle(.becameKey(at: time))
+    }
+
+    /// A click on the picture of a window that is not key only activates the
+    /// window; the touch comes from the next click (WIN-86, #436). AppKit asks
+    /// only about a click that would activate the window or the app, so the
+    /// answer is the window's own key record, never a fixed `true`. Other
+    /// buttons (a right click's Back, a side button) keep today's answer.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        guard let event else { return false }
+        guard event.type == .leftMouseDown else { return true }
+        let actions = firstClick.handle(.click(at: event.timestamp))
+        if actions.contains(.activate), let window {
+            BackgroundMode.activateApp()
+            window.makeKeyAndOrderFront(nil)
+        }
+        return actions.contains(.touch)
+    }
 
     // MARK: Hover (docs/PROTOCOL.md HOVER)
 
@@ -1318,12 +1346,21 @@ final class VideoLayerView: NSView {
         // to the phone again, not to the bar (MIRROR-13). It may move the
         // phone's caret, so marked text goes unsent (WIN-82).
         cancelComposition(.pointer)
+        pressed = true
         onPointerDown?()
         inputMapper?.mouseDown(event)
     }
 
-    override func mouseDragged(with event: NSEvent) { inputMapper?.mouseDragged(event) }
-    override func mouseUp(with event: NSEvent) { inputMapper?.mouseUp(event) }
+    override func mouseDragged(with event: NSEvent) {
+        guard pressed else { return }
+        inputMapper?.mouseDragged(event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard pressed else { return }
+        pressed = false
+        inputMapper?.mouseUp(event)
+    }
     override func rightMouseDown(with event: NSEvent) { inputMapper?.rightMouseDown(event) }
     override func rightMouseDragged(with event: NSEvent) { inputMapper?.rightMouseDragged(event) }
     override func rightMouseUp(with event: NSEvent) { inputMapper?.rightMouseUp(event) }
@@ -1379,6 +1416,7 @@ final class VideoLayerView: NSView {
     /// The window lost focus: a gesture in flight and marked text (WIN-82)
     /// must not outlive it.
     func windowResignedKey() {
+        _ = firstClick.handle(.resignedKey)
         cancelComposition(.focusLost)
         inputMapper?.hoverExit()
         inputMapper?.cancelTrackpadGestures()
