@@ -1141,8 +1141,10 @@ final class NotifyCenter {
         if let directory = attachmentDirectory {
             try? FileManager.default.removeItem(at: directory)
         }
-        requestIds.values.forEach {
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [$0])
+        if log == nil {
+            requestIds.values.forEach {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [$0])
+            }
         }
         known.removeAll()
         knownOrder.removeAll()
@@ -1219,7 +1221,7 @@ final class NotifyCenter {
             known.removeValue(forKey: key)
             knownOrder.removeAll { $0 == key }
             postCounts.removeValue(forKey: key)
-            if let requestId = requestIds.removeValue(forKey: key) {
+            if let requestId = requestIds.removeValue(forKey: key), log == nil {
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [requestId])
             }
         }
