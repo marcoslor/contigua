@@ -1,9 +1,9 @@
 // Phone ▸ Recent Pages (docs/specs/menus.md MENU-22): the submenu's rows empty
 // and populated, the snapshot that carries them (MENU-17), the marks and the
 // cleanup on its shape (MENU-11, MENU-S4), and the controller against a fake
-// phone: each route that opens a phone page records it, a pick opens through
-// the same opener with nothing sent, and Clear Menu, a session's end and a
-// forget drop the list.
+// phone: each route that opens a phone page records it, a page the phone saw
+// (`page.seen`) records without opening, a pick opens through the same opener
+// with nothing sent, and Clear Menu, a session's end and a forget drop the list.
 
 import AppKit
 import XCTest
@@ -207,6 +207,52 @@ final class RecentPagesMenuTests: XCTestCase {
         XCTAssertEqual(controller.recentPageItems.map(\.title), ["docs.example.org"], "[MENU-22] [PANEL-30]")
         let id = try XCTUnwrap(controller.currentId)
         XCTAssertEqual(controller.recentPages.entries(for: id).first?.title, "Guide", "[MENU-22] the title is kept")
+    }
+
+    func testAPageSeenOnThePhoneRecordsWithNothingOpenedOrSent() throws {
+        let controller = try online()
+        var opened: [URL] = []
+        controller.windows.openPage = { opened.append($0) }
+        let id = try XCTUnwrap(controller.currentId)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+        let sent = received.count
+        phone(["t": "page.seen", "url": "https://www.example.org/story", "title": "Story"])
+        XCTAssertTrue(spin { !controller.recentPageItems.isEmpty }, "[MENU-22] [SHARE-26] page.seen was not recorded")
+        XCTAssertEqual(controller.recentPageItems.map(\.title), ["example.org"], "[MENU-22]")
+        XCTAssertEqual(controller.recentPages.entries(for: id).first?.title, "Story", "[MENU-22] the title is kept")
+        // A streamed window's page joins the same list, newest first.
+        phone(["t": "page.seen", "url": "https://docs.example.net/guide", "stream": 2])
+        XCTAssertTrue(spin { controller.recentPageItems.count == 2 }, "[MENU-22] the stream's page was not recorded")
+        XCTAssertEqual(controller.recentPageItems.map(\.title), ["docs.example.net", "example.org"], "[MENU-22]")
+        // The same page again moves to the top, never twice.
+        phone(["t": "page.seen", "url": "https://www.example.org/story"])
+        XCTAssertTrue(spin { controller.recentPageItems.first?.title == "example.org" }, "[MENU-22]")
+        XCTAssertEqual(controller.recentPageItems.count, 2, "[MENU-22] one item per URL")
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+        XCTAssertTrue(opened.isEmpty, "[MENU-22] a page seen on the phone never opens by itself")
+        XCTAssertEqual(received.count, sent, "[MENU-22] recording sends nothing to the phone")
+    }
+
+    func testAPageSeenTheMacWouldNotOpenIsNotRecorded() throws {
+        let controller = try online()
+        controller.windows.openPage = { _ in }
+        for url in ["http://localhost:8080/x", "https://127.0.0.1/", "ftp://example.org/file", "not a url"] {
+            phone(["t": "page.seen", "url": url])
+        }
+        phone(["t": "page.seen"])
+        phone(["t": "page.seen", "url": "https://ok.example.org/"])
+        XCTAssertTrue(spin { !controller.recentPageItems.isEmpty }, "[MENU-22]")
+        XCTAssertEqual(controller.recentPageItems.map(\.title), ["ok.example.org"], "[MENU-22] only a page the Mac may open")
+    }
+
+    func testPagesSeenGoWithTheSession() throws {
+        let controller = try online()
+        let id = try XCTUnwrap(controller.currentId)
+        phone(["t": "page.seen", "url": "https://example.org/a"])
+        XCTAssertTrue(spin { controller.recentPages.entries(for: id).count == 1 }, "[MENU-22]")
+        controller.disconnect(deviceId: id)
+        XCTAssertTrue(spin { controller.recentPages.entries(for: id).isEmpty },
+                      "[MENU-22] a page seen outlived the session")
     }
 
     func testTheSessionsEndDropsTheList() throws {

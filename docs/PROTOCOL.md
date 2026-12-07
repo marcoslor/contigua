@@ -786,6 +786,7 @@ Phone → Mac:
 | `task.front` | `seq` (the request echoed), `pkg`: string or null — the app in front on the phone's own screen when the Mac asked (docs/design/handoff.md); `null` when nothing continuable is in front. `browser`? (**wire addition**, #443): `true` when that task's app or its top activity is a browser — a browser's Custom Tab on a non-browser app's task included — and absent otherwise ("Foreground app"). A read: it opens nothing and changes nothing on the phone, and the phone never sends it unasked |
 | `page.front` | `seq` (the request echoed), `ok`; success: `url` (an `http`/`https` URL the phone checked, at most 8 KiB), `exact` (bool: `true` when the browser itself reported the page's address) and, for the phone's own screen only, an optional `title` (the browser task's own description, at most 120 characters, one line; absent when the phone has none or it is only the app's name); failure: `code` — `no_window`, `no_page`, `busy`, `disabled`, `locked`, `screen_off` or `not_available` ("Current webpage"). A read: the phone never sends it unasked |
 | `page.state` | `on`: bool — the phone's "Share open webpage" switch (**wire addition**, #367): sent right after `welcome`, whenever the person flips it on the phone, and as the answer to every `page.enable`. The Mac's own switch follows it. See "Current webpage" |
+| `page.seen` | `url`, `title`?, `stream`? (**wire addition**, #445) — a page the person viewed in a browser on the phone, pushed unasked: on the phone's own screen (no `stream`) only while the "Share open webpage" switch is on and the phone is unlocked and lit, and in a streamed app, link or handoff window (`stream`) without the switch. `url` passed the same check as `page.front`'s; `title` is the browser task's own description (at most 120 characters, one line). The Mac only adds it to Phone ▸ Recent Pages: it never opens it. See "Current webpage" item 7 |
 | `state` | `locked`: bool, `battery`: int, `charging`: bool, `dnd`: `"off"`/`"priority"`/`"alarms"`/`"none"`, `ringer`: `"normal"`/`"vibrate"`/`"silent"`, `volume`: int, `volumeMax`: int, `screen`: `"on"`/`"off"`, `secure`: bool, `panel`: `"on"`/`"off"`, `maxWindows`: int (the most app windows this phone allows at once; 4 today), `lockSource`: `"keyguard_listener"`/`"broadcast"`/`"app_relay"`/`"initial_read"` (**wire addition**: which source gave the current `locked`: the hidden window-manager keyguard listener, the screen broadcasts, the app process's relay, or the read at start that no event has replaced since; a change of source alone is a change) — sent on change; `dnd`/`ringer` are absent on a phone that does not support them (old builds), `volume`/`volumeMax` are both absent on one that cannot read its music stream, `secure` while no phone window is open; see "Phone screen", "Volume" and "Secure screens" |
 | `audio.state` | `on`: bool, `codec`: int — audio capture on/off (for the UI dot) |
 | `ring.state` | `ringing`: bool — a `phone.ring` started (`true`) or ended (`false`) |
@@ -1614,7 +1615,8 @@ without an answer: the window stays and says it could not move (WIN-83).
 
 **Wire addition** (#367, protocol v4 unchanged). The Mac's "Open Page on Mac" command
 reads the address of the page a browser on the phone shows, so the person can open it
-on the Mac. It is a **pull**, never a watch:
+on the Mac. `page.front` is a **pull**, never a watch; the one push is `page.seen`
+(item 7, #445), which only feeds the Mac's Phone ▸ Recent Pages:
 
 1. Mac → `{"t":"page.front","seq":S,"stream":N}` reads the page a streamed app window
    shows. Mac → `{"t":"page.front","seq":S}` (no `stream`), or a `stream` that is the
@@ -1679,6 +1681,38 @@ on the Mac. It is a **pull**, never a watch:
      `error bad_request` and changes nothing.
    - The Mac shows the phone's last `page.state`; it never assumes the switch is on.
      A streamed app window's read (item 1's `stream`) does not depend on the switch.
+7. **Pages seen** (**wire addition**, #445). Phone → `{"t":"page.seen","url":"https://…"}`,
+   with `"title":"…"` when the task describes one and `"stream":N` when the page is in a
+   streamed window, pushed as the person moves between pages and tabs, so the Mac's
+   Phone ▸ Recent Pages can offer them (docs/specs/menus.md MENU-22,
+   docs/specs/share-clipboard.md SHARE-26):
+   - **Targets.** The phone's own screen (display 0, the Phone Mirror included; no
+     `stream`) only while the switch is on (item 6) **and** the phone is known unlocked
+     **and** display 0 is known lit; a streamed app, link or handoff window always (it is
+     on the Mac already).
+   - **Events only, no poll.** The phone's `ITaskStackListener` at shell UID
+     (`onTaskMovedToFront`, `onTaskDescriptionChanged` — a browser renames its task as a
+     page loads or a tab changes — and `onTaskStackChanged` for a Custom Tab), the switch
+     turning on, the phone unlocking or lighting, and a streamed window's `window.title`
+     `browser` turning true. With none of these the phone arms nothing and reads nothing.
+     A phone whose task listener is refused sends no `page.seen`.
+   - **One read per burst.** A burst of callbacks for one target becomes one read 500 ms
+     after its first callback; one read runs at a time, and a callback during it queues
+     one more read after it. Turning the switch on (and a session's start) with the phone
+     unlocked and lit reads at once, so the open tab arrives without waiting.
+   - **The same read as `page.front`.** The same task choice, browser test (a Custom Tab
+     included), assist read and URL check (item 3), and for display 0 the lock and screen
+     read again after it; a private or incognito tab, a non-browser or a refused address
+     sends nothing. It never runs alongside an explicit `page.front` read (it waits), and
+     never makes that read answer `busy`.
+   - **Only new pages.** The phone pushes a page only when it differs from the last one it
+     pushed for that target: another `url`, or the same `url` with a new `title`. That
+     memory is dropped when the switch turns off, the phone locks or goes dark (display
+     0), the stream closes or the session ends; a read still running then sends nothing.
+   - The Mac validates `url` as for `page.front` and records it in that phone's Recent
+     Pages, in memory only; it opens nothing, sends nothing back and logs only the fact.
+     A `page.seen` without a string `url` is ignored. Both sides log no URL, host or
+     title.
 
 ## UI tree
 

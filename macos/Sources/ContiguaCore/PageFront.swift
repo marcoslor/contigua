@@ -80,6 +80,36 @@ public struct PageFrontReply: Equatable, Sendable {
     }
 }
 
+// MARK: - A page the phone saw (`page.seen`)
+
+/// One `page.seen` push (PROTOCOL.md "Current webpage" item 7, MENU-22): a
+/// page the person viewed in a browser on the phone. `url` is the phone's,
+/// checked again with `PageFrontURL` before anything keeps it; never logged.
+public struct PageSeen: Equatable, Sendable {
+    public var url: String
+    /// Trimmed and capped like a `page.front` title; nil when blank.
+    public var title: String?
+    /// The streamed window it was seen in; nil for the phone's own screen.
+    public var stream: UInt32?
+
+    public init(url: String, title: String? = nil, stream: UInt32? = nil) {
+        self.url = url
+        self.title = PageFrontReply.cleanTitle(title)
+        self.stream = stream
+    }
+
+    /// Nil when the message carries no string `url`: it is ignored like any
+    /// unknown message.
+    public init?(message: JSONMessage) {
+        guard let url = message.string("url") else { return nil }
+        self.init(url: url, title: message.string("title"),
+                  stream: message.int("stream").flatMap { UInt32(exactly: $0) })
+    }
+
+    /// The URL the Mac may keep, or nil (`PageFrontURL`).
+    public var validURL: URL? { PageFrontURL.validate(url) }
+}
+
 // MARK: - What the Mac may open
 
 /// The rule for a URL the phone sent back: the Mac opens only an `http` or
@@ -420,10 +450,10 @@ public struct PageSettingState: Equatable, Sendable {
     public var footer: String { Self.footerText(isOn: isOn, connected: connected) }
 
     public static func footerText(isOn: Bool, connected: Bool) -> String {
-        let what = "While this is on, the Mac reads the address of the page in front in the phone's browser, only while the menu-bar card is open and the phone is unlocked, so the card can offer to open it here. Private tabs are never read, and nothing is saved."
+        let what = "While this is on and the phone is connected and unlocked, the Mac reads the address of the page in front in the phone's browser: the menu-bar card can offer to open it here, and Phone ▸ Recent Pages keeps the pages you view in memory until the phone disconnects. Private tabs are never read, and nothing is saved."
         let state = isOn
             ? "The phone shows the same switch; turning it off on either side stops the reads."
-            : "Off: the Mac never asks for the page. The phone shows the same switch."
+            : "Off: no page on the phone's own screen is read. The phone shows the same switch."
         return "\(what) \(state)"
     }
 }

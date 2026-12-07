@@ -213,7 +213,7 @@ Ignored events, stated so nobody builds them: an icon click while the card is cl
 - A settings page, a notification history or a second card in the card (Settings and the notification surface own those).
 - Track title, artwork, a per-app volume, or a second audio device picker: the Mac's own Now Playing shows the track, and the phone's media volume is the only volume here.
 - A general customisable card (reordering, hiding rows) or extra control modules; the phone's own quick-settings tiles and their Edit Controls mode are a later option (ISS-76 P3), not this card.
-- A continuous foreground report or a foreground-history surface: the app in front is one read on the person's action (PANEL-26), never a watch, a log or a setting; the browser's page is the same kind of read behind its own opt-in switch (PANEL-30), never kept after the card closes.
+- A continuous foreground report or a foreground-history surface in the card: the app in front is one read on the person's action (PANEL-26), never a watch, a log or a setting; the card's page row is the same kind of read behind its own opt-in switch (PANEL-30), never kept after the card closes. The pages the phone pushes as viewed (`page.seen`, share-clipboard.md SHARE-26) behind that same switch go only to Phone ▸ Recent Pages (menus.md MENU-22), in memory, never to the card.
 - A Control Center control: Control Center is its own opt-in extension (design/controls.md). The Dock icon's own menu is the menus' two starting points (MENU-18), not the panel's.
 - Keeping the card open while another app is frontmost for more than a click or a key: the card is transient by convention.
 - A second card for another phone at the same time.

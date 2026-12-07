@@ -315,7 +315,7 @@ fun interface TaskPresence {
     fun taskLabel(taskId: Int): String? = null
 }
 
-/** One task-stack callback the phone's system reports (WIN-44, WIN-48, WIN-49). */
+/** One task-stack callback the phone's system reports (WIN-44, WIN-48, WIN-49, SHARE-26). */
 sealed class TaskStackEvent {
     /** A task was created. [pkg] may be null on the first callback for an id. */
     data class Created(val taskId: Int, val pkg: String?) : TaskStackEvent()
@@ -325,6 +325,22 @@ sealed class TaskStackEvent {
 
     /** A task was removed. */
     data class Removed(val taskId: Int) : TaskStackEvent()
+
+    /**
+     * A task came to the front (`onTaskMovedToFront`, SHARE-26). [displayId]
+     * is -1 when the phone's task info did not say.
+     */
+    data class MovedToFront(val taskId: Int, val displayId: Int) : TaskStackEvent()
+
+    /**
+     * A task's own description changed (`onTaskDescriptionChanged`, SHARE-26):
+     * a browser renames its task as a page loads or a tab is switched.
+     * [displayId] is -1 when the phone's task info did not say.
+     */
+    data class DescriptionChanged(val taskId: Int, val displayId: Int) : TaskStackEvent()
+
+    /** Some task's activities changed (`onTaskStackChanged`, SHARE-26): a Custom Tab opened or closed. */
+    data object StackChanged : TaskStackEvent()
 }
 
 /**
