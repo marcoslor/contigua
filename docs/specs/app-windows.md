@@ -154,7 +154,7 @@ The window has one lifecycle (`Opening` → `Live` → closed) whose picture sta
 | any, floating | `will enter full screen` | the level goes `.normal` before the transition; the choice is kept (WIN-81) |
 | full screen | `did exit full screen` / `failed to enter` | the window's own choice again: `.floating` when it is on (WIN-81) |
 | Live | `⌘+ / ⌘− / ⌘0` | the app's density steps or clears; one `window.resize` |
-| any | `⌘W / close light` | `window.close`; the window leaves the manager; nothing else is ever sent for that stream (WIN-38) |
+| any | `⌘W / close light` | `window.close`; the window leaves the manager; nothing else is ever sent for that stream (WIN-38); the keyboard goes to the same app's next window or back to the Mac app used before, never to another streamed app (WIN-88) |
 | any | `phone closed the stream` (`window.closed`) | the window closes without sending `window.close` |
 | any | `error no_stream` and no window for the stream | nothing visible; the log says so (WIN-38) |
 | Opening / Slow | `error no_stream` | the cover's refusal, Close alone (WIN-11, WIN-38) |
@@ -198,6 +198,7 @@ app's (WIN-7, WIN-10, WIN-13).
 | One · Several | `click` | raise the frontmost window; no `window.open` |
 | Several | ⌘` | raise the next window of that app in front-to-back order, wrapping |
 | Several | `a window closes` | one fewer window; only that task ends on the phone |
+| One · Several | `the key window closes` | Several: the next window of that app, front to back, is raised and takes the keyboard; One (its last): no other Contigua window takes it and the Mac app used before is activated (WIN-88) |
 | Several → One | `the second-to-last window closes` | the survivor retitles to "<App> (<phone>)" |
 | any | `a task label arrives` | that window retitles; the Dock and Deck menus re-list |
 | any at the cap | `New Window` | ignored; the item reads "Close a <App> window to open another." |
@@ -391,7 +392,7 @@ One machine per phone service (`server/WindowDevice.kt`), keyed by the streams t
 | CONV-PD-05 | applies: WIN-21, WIN-44 and WIN-53…WIN-56 (a stats line carries counts, sizes, rates, timings and the stream id only — never a title, package, URL or pixel; a task label can be a page title, so the log carries its length and ids only) |
 | CONV-PD-06 | applies: WIN-23 (`first_frame_ms`), WIN-6 (no gap while resizing), WIN-17 (`stale_picture_ms`) and WIN-55 (the stats window adds a ring-buffer sample, no per-frame allocation and no main-thread work); the window runs no work of its own beyond its 0.25 s watchdog tick and the 5 s stats line |
 | CONV-PD-07 | applies: "Phone Mirror", "Framed", "Compact", "Density", "Hide Controls", "Always Visible", "Live Text" carry one meaning across the window, the menu and Settings (MENU-13); a new window's command is "New <App> Window" in File, the Dock and the Deck, and a window is named "<App> — <task label>" wherever windows are listed (WIN-25, WIN-28, WIN-29) |
-| CONV-PD-08 | applies: the lifecycle, its covers (the shared cover's fade is `CoverFade`, WIN-65; `CoverFadeTests` pins every transition), the app's windows, the picture's reference chain (WIN-62), the process's HEVC encoder (unknown→available or unavailable(reason), probed once and retired on a configure failure, WIN-59), the phone's task-arrival machine, the window device (Closed/Open, WIN-75) and the stats subscription (off→on with the first window, on→off with the last; a refused ask is sent again on the ready session, WIN-54) are the tables above and "A task arrives on the phone" below; the clock estimator has or has no offset (WIN-53), and the bench has explicit run phases (WIN-57) |
+| CONV-PD-08 | applies: the lifecycle, its covers (the shared cover's fade is `CoverFade`, WIN-65; `CoverFadeTests` pins every transition), the app's windows, the picture's reference chain (WIN-62), the process's HEVC encoder (unknown→available or unavailable(reason), probed once and retired on a configure failure, WIN-59), the phone's task-arrival machine, the window device (Closed/Open, WIN-75), the close focus (idle/holding, WIN-88) and the stats subscription (off→on with the first window, on→off with the last; a refused ask is sent again on the ready session, WIN-54) are the tables above and "A task arrives on the phone" below; the clock estimator has or has no offset (WIN-53), and the bench has explicit run phases (WIN-57) |
 | CONV-PD-09 | applies: WIN-11 ("Couldn't open <app>." names the app and the next step), WIN-16 ("Reconnecting…", "Phone offline"), WIN-17 ("Not responding"), WIN-27 and WIN-32 ("<App> opens one window at a time.", "Close a <App> window to open another."), WIN-22 (a help tag on every bar control) |
 
 ## Assumptions

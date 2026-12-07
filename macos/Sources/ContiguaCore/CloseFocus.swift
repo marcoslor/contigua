@@ -81,7 +81,16 @@ public enum CloseFocusDecision: Equatable, Sendable {
 /// WIN-88's rule for one close.
 public enum CloseFocusPolicy {
     public static func decide(_ request: CloseFocusRequest) -> CloseFocusDecision {
-        .none  // WIN-88: not implemented yet
+        guard request.wasKey, request.cause != .bulk else { return .none }
+        switch request.subject {
+        case .app:
+            if let next = request.siblings.first(where: { $0 != request.stream }) {
+                return .focusSameApp(stream: next)
+            }
+            return .yieldToExternalApp
+        case .phone, .handoff, .link:
+            return .yieldToExternalApp
+        }
     }
 }
 
@@ -127,6 +136,32 @@ public struct CloseFocusMachine: Equatable, Sendable {
     public init() {}
 
     public mutating func handle(_ event: Event) -> [Action] {
-        []  // WIN-88: not implemented yet
+        switch (state, event) {
+        case (_, .externalAppActivated(let pid)):
+            lastExternalApp = pid
+            return []
+        case (_, .externalAppTerminated(let pid)):
+            if lastExternalApp == pid { lastExternalApp = nil }
+            return []
+        case (.idle, .willClose(let request)):
+            switch CloseFocusPolicy.decide(request) {
+            case .focusSameApp(let stream):
+                return [.focus(stream: stream)]
+            case .yieldToExternalApp:
+                state = .holding(stream: request.stream)
+                return [.holdKeyPromotion, .yieldActivation(to: lastExternalApp)]
+            case .none:
+                return []
+            }
+        case (.holding, .willClose):
+            // A close inside the held one: the first close owns the keyboard.
+            return []
+        case (.idle, .didClose):
+            return []
+        case (.holding(let held), .didClose(let stream)):
+            guard held == stream else { return [] }
+            state = .idle
+            return [.releaseKeyPromotion]
+        }
     }
 }

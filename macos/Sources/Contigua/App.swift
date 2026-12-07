@@ -511,6 +511,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MenuBarModel.shared.start(controller: environment.controller)
         WindowListMenu.start()
         WindowFrameLimit.start()
+        // WIN-88: closing an app's last window gives the keyboard back to the
+        // Mac app used before, never to another streamed app or the Deck.
+        environment.controller.windows.watchExternalApps(yields: !BackgroundMode.isOn)
         // VisionKit's analyser service is slow and unreliable on its first
         // call (LiveTextWarmer): pay that while the app starts, not when the
         // person presses Live Text.
