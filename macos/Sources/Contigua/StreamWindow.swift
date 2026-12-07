@@ -1272,7 +1272,10 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                 window.setFrameTopLeftPoint(manager.nextCascadeOrigin(for: window))
             }
         }
-        window?.makeKeyAndOrderFront(nil)
+        // WIN-2: a person's open makes the window key and activates; an
+        // agent's (MCP-125) only orders it in front.
+        let front = WindowFront.steps(asker: manager.frontAsker, miniaturized: false, activate: activate)
+        manager.bringFront(self, steps: front.filter { $0 != .activateApp })
         if let forced = ProcessInfo.processInfo.environment["PD_APPEARANCE"], let window {
             // Debug-only (bisect/screenshot runs): force the window's look.
             window.appearance = NSAppearance(named: forced == "light" ? .aqua : .darkAqua)
@@ -1282,7 +1285,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         configureDwell()
         if manager.floatWindows { window?.orderFrontRegardless() }
         window?.makeFirstResponder(videoView)
-        if activate { BackgroundMode.activateApp() }
+        if front.contains(.activateApp) { manager.bringFront(self, steps: [.activateApp]) }
         // M2 with the switch on: what the display reports and what the cap did,
         // once per window. Numbers only (R-PRIV-1).
         if strategy.pixels == .panel, let screen = window?.screen,

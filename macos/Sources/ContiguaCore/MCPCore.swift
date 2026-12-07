@@ -343,7 +343,7 @@ public enum MCPTools {
                               "description": "List at most this many apps (1 to \(maxAppsLimit); default 20 with query, every app without)."],
                 ], required: [])),
         MCPTool(name: .openApp,
-                description: "Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it.",
+                description: "Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it.",
                 schema: object([
                     "app": ["type": "string", "minLength": 1, "maxLength": 200,
                             "description": "Package name or app label (or a unique prefix)."],
@@ -480,7 +480,7 @@ public enum MCPTools {
                               "description": "true closes a window the person opened, too."],
                 ], required: ["window"])),
         MCPTool(name: .sendLink,
-                description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window.",
+                description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window.",
                 schema: object([
                     "url": ["type": "string", "minLength": 1, "maxLength": 8192,
                             "description": "The link to open on the phone."],

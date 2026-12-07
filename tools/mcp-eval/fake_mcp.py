@@ -172,14 +172,16 @@ TOOL_DESCRIPTIONS = {
         "limit (default 20) are listed.",
     "open_app":
         "Open a phone app in a window on this Mac, or bring its window to the front if "
-        "it has one, and return that window and the screen it shows. The app opens on "
-        "whatever screen it last showed. A new window has the phone's shape unless "
+        "it has one, and return that window and the screen it shows. It comes to the "
+        "front without taking the keyboard from what the person is typing in. The app "
+        "opens on whatever screen it last showed. A new window has the phone's shape unless "
         "shape is \"window\"; a window brought to the front keeps its shape, and size "
         "says what it is. newWindow: true opens a second window of an app that allows it.",
     "send_link":
         "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in "
-        "the app the phone picks, and return that window and the screen it shows. The "
-        "window has the phone's shape unless shape is \"window\". Pass window to open "
+        "the app the phone picks, and return that window and the screen it shows. It "
+        "comes to the front without taking the keyboard from what the person is typing "
+        "in. The window has the phone's shape unless shape is \"window\". Pass window to open "
         "the link inside that open window instead, with no new window (opened: "
         "navigated); shape does not go with window.",
     "send_file":

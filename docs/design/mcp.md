@@ -244,8 +244,8 @@ already open (MCP-114, "A link inside an open window" below); `window` with
 |---|---|---|
 | `phone_status` | — | The phone in use: connected or not, its name, battery, screen and lock state, the app in front on the phone's own screen, and how many windows are open. App windows take input whether or not the phone is locked. |
 | `list_apps` | `query`?, `limit`? (1–500, default 20 with `query`) | Apps on the phone that can be opened, as label and package. query keeps only the apps whose label or package contains it, ignoring case and accents, those whose label starts with it first; total says how many matched, and at most limit (default 20) are listed. |
-| `open_app` | `app`, `newWindow`?, `shape`? (`"phone"`/`"tall"`/`"window"`), `wait`?, `observe`? | Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. |
-| `send_link` | `url`, `window`? or `shape`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window. |
+| `open_app` | `app`, `newWindow`?, `shape`? (`"phone"`/`"tall"`/`"window"`), `wait`?, `observe`? | Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. |
+| `send_link` | `url`, `window`? or `shape`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window. |
 | `send_file` | `path` | Copy one file from this Mac to the phone's Download/Contigua folder and wait until the phone has it. Nothing on the phone is replaced or removed. |
 | `list_windows` | — | Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs. |
 | `close_window` | `window`, `force`? | Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened needs force: true. |
@@ -325,6 +325,14 @@ window answers the size its stream already has (MCP-50, MCP-100, MCP-101). An
 open with no first frame at the 10 s bound answers `state: "opening"`,
 `settle: {"state": "not_ready"}` and that `size` — the window exists; call
 `wait` or `ui_tree` on it.
+
+An open or a raise never takes the Mac's keyboard (MCP-125): the window comes
+in front of every other window (`orderFrontRegardless()`), but it is not made
+key and Contigua is not activated, so a terminal or a chat the person is typing
+in keeps the keys. A minimised window comes back the same way. The agent needs
+no keyboard focus: `type_text` and `press_key` go straight to the window's
+display. Every way a person opens a window (the Deck, Find Apps, the Dock, a
+link) still raises it, makes it key and activates Contigua (WIN-2).
 
 #### A link inside an open window (MCP-114)
 

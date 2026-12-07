@@ -997,11 +997,49 @@ final class WindowManager {
     /// lives in one of its own (a full-screen window).
     private func raise(_ controller: StreamWindowController, activate: Bool = true) {
         guard let window = controller.window else { return }
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        window.makeKeyAndOrderFront(nil)
+        bringFront(controller, steps: WindowFront.steps(asker: frontAsker, miniaturized: window.isMiniaturized,
+                                                        activate: activate))
         noteFront(controller.stream)
-        if activate { BackgroundMode.activateApp() }
         onRaise?(controller.stream)
+    }
+
+    // MARK: Bringing a window front (WIN-2, MCP-125)
+
+    /// Who is bringing a window front: an MCP connection's open or raise (run
+    /// inside `opening(by: .client)`) is an agent's, every other path the
+    /// person's (MCP-125).
+    var frontAsker: WindowFront.Asker {
+        if case .client = opener { return .agent }
+        return .person
+    }
+
+    /// Fired for each step a window takes to the front (WIN-2, MCP-125); the
+    /// tests read it, since a test process can never be the active app.
+    var onFrontStep: ((UInt32, WindowFront.Step) -> Void)?
+
+    /// Runs `steps` (WindowFront) on the controller's window, in order.
+    func bringFront(_ controller: StreamWindowController, steps: [WindowFront.Step]) {
+        guard let window = controller.window else { return }
+        let previousKey = NSApp.keyWindow
+        for step in steps {
+            onFrontStep?(controller.stream, step)
+            switch step {
+            case .deminiaturize:
+                window.deminiaturize(nil)
+            case .makeKeyAndOrderFront:
+                window.makeKeyAndOrderFront(nil)
+            case .orderFrontRegardless:
+                window.orderFrontRegardless()
+            case .keepKey:
+                // A deminiaturise may hand the window the keyboard: give it
+                // back to the window that had it (MCP-125).
+                if let previousKey, previousKey !== window, previousKey.isVisible, NSApp.keyWindow !== previousKey {
+                    previousKey.makeKey()
+                }
+            case .activateApp:
+                BackgroundMode.activateApp()
+            }
+        }
     }
 
     // MARK: Closing a key window (WIN-88)
