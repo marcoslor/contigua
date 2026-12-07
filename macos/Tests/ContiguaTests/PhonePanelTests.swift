@@ -260,11 +260,20 @@ final class PhonePanelTests: XCTestCase {
     /// lives — the Deck pairs — and grows no pairing or Settings control of
     /// its own (those stay in the Deck and in Settings).
     func testTheZeroPhonePanelPointsAtTheDeckToPair() throws {
+        var state = PhoneControlsState()
+        state.connection = .idle
+        XCTAssertEqual(state.zeroPhoneHint, "Open the Deck to pair a phone.")
+
+        state.connection = .online
+        XCTAssertNil(state.zeroPhoneHint, "a paired phone has no pairing hint")
+        state.connection = .offline
+        XCTAssertNil(state.zeroPhoneHint, "an away phone's next step is Pair again, not the Deck")
+        state.connection = .needsPairing
+        XCTAssertNil(state.zeroPhoneHint)
+
         let source = try source("PhonePanel.swift")
-        XCTAssertTrue(source.contains("Open the Deck to pair a phone."),
-                      "the 0-phone card names the one next step")
-        XCTAssertTrue(source.contains("zeroPhoneHint"),
-                      "the hint sits under the header's words, in the 0-phone state alone")
+        XCTAssertTrue(source.contains("state.zeroPhoneHint"),
+                      "the header draws the 0-phone next step")
         XCTAssertFalse(source.contains("Add Phone"),
                        "pairing stays in the Deck; the card offers no add-phone control")
     }
