@@ -212,6 +212,9 @@ public protocol MCPActEnvironment: AnyObject {
     /// S1: for a ref tap, the refusal code when the window's latest tree
     /// refuses the ref; nil to press.
     func refusal() -> String?
+    /// MCP-126: the person has the window (an `ask_person` hand-over): the
+    /// call is refused `person_has_it` at its turn and nothing is sent.
+    func personHasIt() -> Bool
     func sendInput() async
     func sendPress() async -> MCPActMachine.Event
     func sendType() async -> MCPActMachine.Event
@@ -232,6 +235,8 @@ public protocol MCPActEnvironment: AnyObject {
 }
 
 extension MCPActEnvironment {
+    /// An environment with no hand-over (the tests' fakes).
+    public func personHasIt() -> Bool { false }
     public func sendNavigate() async -> MCPActMachine.Event { .navigateFailed("failed") }
     /// An environment with no `ui.scroll` (a call that never scrolls).
     public func sendScroll() async -> MCPActMachine.Event { .scrollFailed("failed") }
@@ -314,7 +319,10 @@ public final class MCPActRunner {
                 }
             }
             let condition = env.windowCondition()
-            if condition == .live, ref, let code = env.refusal() {
+            if condition == .live, env.personHasIt() {
+                // MCP-126: a call that queued before the hand-over began sends nothing.
+                pending = feed(.refused(MCPErrorCode.personHasIt.rawValue))
+            } else if condition == .live, ref, let code = env.refusal() {
                 pending = feed(.refused(code))
             } else {
                 pending = feed(.turn(condition))

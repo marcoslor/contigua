@@ -51,6 +51,7 @@ public enum MCPToolName: String, CaseIterable {
     case pressKey = "press_key"
     case inputProbe = "input_probe"
     case closeWindow = "close_window"
+    case askPerson = "ask_person"
     case sendLink = "send_link"
     case sendFile = "send_file"
 }
@@ -154,6 +155,9 @@ public enum MCPCall: Equatable {
     case inputProbe(window: Int, x: Double, y: Double, width: Double?, height: Double?)
     /// MCP-54: a window the person opened closes only with `force`.
     case closeWindow(window: Int, force: Bool = false)
+    /// MCP-126: hand the window to the person with the agent's own reason,
+    /// and wait for Done, the window's close or the call's 50 s bound.
+    case askPerson(window: Int, reason: String)
     /// MCP-114: with `window`, the link opens inside that open window
     /// (`link.navigate`) instead of a new one.
     case sendLink(String, shape: MCPWindowShape = .phone, window: Int? = nil, wait: MCPWait = .settle,
@@ -170,7 +174,7 @@ extension MCPCall {
         case .sendLink(_, _, let window, _, _):
             return window
         case .screenshot(let window, _, _, _, _), .uiTree(let window, _, _, _, _), .closeWindow(let window, _),
-             .wait(let window, _, _, _),
+             .askPerson(let window, _), .wait(let window, _, _, _),
              .tap(let window, _, _, _, _, _), .tapRef(let window, _, _, _, _),
              .swipe(let window, _, _, _, _, _, _, _, _), .swipeDirection(let window, _, _, _, _, _, _, _),
              .swipeShow(let window, _, _, _),
@@ -326,6 +330,9 @@ public enum MCPTools {
     /// MCP-90: a swipe's `ms` when the call gives none.
     public static let defaultSwipeMs = 300
 
+    /// MCP-7, MCP-126: `ask_person`'s description, word for word design/mcp.md's.
+    public static let askPersonDescription = "Hand a window to the person for a step only they should do, such as logging in or entering a card number or a code. The window comes to the front with the keyboard, and its bar shows \"Your turn\" with your reason in quotes and a Done button. Until they press Done the window is theirs: every other call on it, reads and close_window included, fails person_has_it, and you cannot end the hand-over. answer is done when they press Done, closed when the window closed, or still_waiting after about 50 s: call ask_person again on the window to keep waiting. If you disconnect meanwhile, the window stays open and becomes the person's."
+
     /// MCP-7, MCP-118: `swipe`'s description, word for word design/mcp.md's.
     public static let swipeDescription = "Swipe in a window. direction is the way the finger moves (swipe up to see what is further down), through the centre of ref's element or of the window; or give the points x1,y1 to x2,y2. mode: \"page\" with direction and a list's ref scrolls that list one page by its accessibility action instead (up or left: forward, further down the list; down or right: backward), with no fling and nothing tapped; did.moved: false means the list was already at its end. toRef: a ref from ui_tree's find, even one off screen, brings that element on screen in one step. until: {text} or {id} repeats the swipe, at most maxSteps times (default 10), until an element on screen matches; the answer's until is met (with match), end (a page that no longer moved) or limit, and steps counts the swipes. By default the call waits for the screen to settle and returns the new tree."
 
@@ -479,6 +486,13 @@ public enum MCPTools {
                     "force": ["type": "boolean",
                               "description": "true closes a window the person opened, too."],
                 ], required: ["window"])),
+        MCPTool(name: .askPerson,
+                description: askPersonDescription,
+                schema: object([
+                    "window": window,
+                    "reason": ["type": "string", "minLength": 1, "maxLength": MCPHandOver.maxReason,
+                               "description": "What the person should do, in your own words: one line of at most \(MCPHandOver.maxReason) characters, shown to them in quotes as yours."],
+                ], required: ["window", "reason"])),
         MCPTool(name: .sendLink,
                 description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\". The new window is yours: it closes when you disconnect, unless the person keeps it. Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window.",
                 schema: object([
@@ -811,6 +825,13 @@ public enum MCPOutputSchemas {
                            "state": stateToken, "frame": frameObject],
                           required: ["ok", "window", "frames", "sent_ms", "changed_ms",
                                      "state", "frame"])
+        case .askPerson:
+            return object(["window": integer,
+                           "answer": describing(
+                               ["type": "string", "enum": MCPHandOver.Answer.allCases.map(\.rawValue)],
+                               "done: the person pressed Done and the window is yours again; closed: the window closed; still_waiting: about 50 s passed and the person still has it: call ask_person again to keep waiting."),
+                           "waitedMs": integer],
+                          required: ["window", "answer", "waitedMs"])
         case .closeWindow:
             return object(["window": integer,
                            "closed": object(["reason": string, "closedBy": string],
@@ -1066,6 +1087,20 @@ public enum MCPArguments {
         return MCPSwipeUntil(condition, maxSteps: maxSteps)
     }
 
+    /// MCP-126: the agent's reason, one line of plain text of at most 120
+    /// code points; a line break (any of Unicode's) or a reason of spaces
+    /// alone is refused, so the band shows exactly one line of the agent's words.
+    private static func reason(_ args: [String: Any]) throws -> String {
+        let reason = try string(args, "reason", maximum: MCPHandOver.maxReason)
+        if reason.unicodeScalars.contains(where: { CharacterSet.newlines.contains($0) }) {
+            throw MCPArgumentError(message: "“reason” must be one line: no line breaks")
+        }
+        guard !reason.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw MCPArgumentError(message: "“reason” must not be empty")
+        }
+        return reason
+    }
+
     /// MCP-90: the points form (`x1`,`y1`,`x2`,`y2`) or the direction form
     /// (`direction`, `ref`?), never both. MCP-118: `mode: page` needs the
     /// direction form with a ref and takes no `ms`; `toRef` stands alone;
@@ -1177,6 +1212,9 @@ public enum MCPArguments {
         case .closeWindow:
             return .closeWindow(window: try integer(args, "window", minimum: 1, maximum: 1_000_000),
                                 force: try boolean(args, "force", default: false))
+        case .askPerson:
+            return .askPerson(window: try integer(args, "window", minimum: 1, maximum: 1_000_000),
+                              reason: try reason(args))
         case .sendLink:
             // MCP-114: `window` navigates an open window, whose shape is its own.
             if args["window"] != nil, args["shape"] != nil {

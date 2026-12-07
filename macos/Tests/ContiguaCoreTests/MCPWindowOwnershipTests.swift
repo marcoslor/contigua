@@ -1,4 +1,4 @@
-// Who owns a window (WIN-90, MCP-51, MCP-124): every (owner, event) pair of
+// Who owns a window (WIN-90, MCP-51, MCP-124, MCP-126): every (owner, event) pair of
 // MCPWindowOwnership, one assertion each.
 
 import ContiguaCore
@@ -55,6 +55,33 @@ final class MCPWindowOwnershipTests: XCTestCase {
         // A kept window is the person's: its agent's end closes nothing.
         let kept = next(.client(c1), .keep).0
         XCTAssertEqual(next(kept, .clientGone(c1)).1, [])
+    }
+
+    /// [MCP-126] The owner leaves while the person has the window (a
+    /// hand-over): the window becomes the person's and nothing closes.
+    func testMCP126_TheOwnersEndDuringAHandOverMakesTheWindowThePersons() {
+        let (owner, actions) = next(.client(c1), .handedOverAtEnd(c1))
+        XCTAssertEqual(owner, .person)
+        XCTAssertEqual(actions, [])
+        // From then on no connection's end closes it.
+        XCTAssertEqual(next(owner, .clientGone(c1)).1, [])
+    }
+
+    /// [MCP-126] Another connection's end during a hand-over changes nothing.
+    func testMCP126_AnotherConnectionsEndDuringAHandOverChangesNothing() {
+        let (owner, actions) = next(.client(c1), .handedOverAtEnd(c2))
+        XCTAssertEqual(owner, .client(c1))
+        XCTAssertEqual(actions, [])
+    }
+
+    /// [MCP-126] The person's and the app's windows stay theirs.
+    func testMCP126_ThePersonsAndTheAppsWindowsStayTheirsDuringAHandOver() {
+        for client in [c1, c2] {
+            XCTAssertEqual(next(.person, .handedOverAtEnd(client)).0, .person)
+            XCTAssertEqual(next(.person, .handedOverAtEnd(client)).1, [])
+            XCTAssertEqual(next(.app, .handedOverAtEnd(client)).0, .app)
+            XCTAssertEqual(next(.app, .handedOverAtEnd(client)).1, [])
+        }
     }
 
     /// [WIN-90] Only an agent's window offers Keep.

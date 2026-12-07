@@ -88,6 +88,9 @@ extension MCPToolHost {
     private func readTree(_ id: Int, until: ContinuousClock.Instant?,
                           offscreen: Bool) async throws -> (UITree, [String: Any]) {
         _ = try requireWindow(id)
+        // MCP-126: no read of a window the person has, even from a call that
+        // began before the hand-over (a `wait`, an observe).
+        if controller.windows.personHas(UInt32(id)) { throw MCPToolError.personHasIt(window: id) }
         let sent = MCPSentFlag()
         let tree: UITree
         do {

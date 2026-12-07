@@ -251,6 +251,10 @@ final class StreamChromeView: NSView {
     /// never the bright stream while it is up. Above the covers, below the
     /// bar's controls and the traffic lights.
     let stallOverlay = StallOverlayView(frame: .zero)
+    /// The band's "Your turn" strip while the window is handed to the person
+    /// (MCP-126): over the picture's top, above every cover, so Done is
+    /// always reachable.
+    let handOverStrip = HandOverStripView(frame: .zero)
     /// Live Text (docs/design/livetext.md): its button rides the bar next to
     /// the kind's actions, and its status pill says the window is frozen while
     /// the mode is on.
@@ -369,6 +373,8 @@ final class StreamChromeView: NSView {
         }
         addSubview(stallOverlay)
         stallOverlay.layer?.zPosition = 1.7
+        addSubview(handOverStrip)
+        handOverStrip.layer?.zPosition = 2.5
         pillView.onPress = { [weak self] in self?.onBarPress?() }
         addSubview(pillView)
         addSubview(actions)
@@ -629,6 +635,33 @@ final class StreamChromeView: NSView {
         layoutControls()
         // After the controls: the title fits up to the accessory's row.
         layoutBand()
+        layoutHandOverStrip()
+    }
+
+    // MARK: The hand-over strip (MCP-126)
+
+    /// The band's "Your turn" with the agent's reason and Done; nil takes it away.
+    func setHandOver(_ reason: String?) {
+        guard handOverStrip.reason != reason else { return }
+        handOverStrip.setReason(reason)
+        layoutHandOverStrip()
+    }
+
+    /// Hangs from the band: centred on the picture, 8 pt in from its sides and
+    /// its top (under Immersive's pill row, which shares the picture's top).
+    private func layoutHandOverStrip() {
+        guard handOverStrip.reason != nil, !released else {
+            handOverStrip.isHidden = true
+            return
+        }
+        let picture = contentRect
+        let inset = HandOverStripView.inset
+        let width = max(0, min(picture.width - inset * 2, HandOverStripView.maxWidth))
+        let height = handOverStrip.height(forWidth: width)
+        let pillRow = immersiveChrome && !isFullScreen ? DwellChrome.pillHeight + inset : 0
+        handOverStrip.frame = NSRect(x: picture.midX - width / 2, y: picture.maxY - inset - pillRow - height,
+                                     width: width, height: height)
+        handOverStrip.isHidden = false
     }
 
     /// The window's own radius where our chrome draws the window's edge: 21

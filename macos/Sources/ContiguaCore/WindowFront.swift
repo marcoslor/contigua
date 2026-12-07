@@ -4,7 +4,9 @@
 // `send_link`, whether it opens a window or raises one, only orders the window
 // in front of every other: it never takes the keyboard from whatever the
 // person is typing in, never activates Contigua, and a minimised window comes
-// back without becoming key. Pure: the window manager runs the steps.
+// back without becoming key. The one exception is `ask_person` (MCP-126): the
+// window is handed to the person, so it takes the keyboard and Contigua
+// activates. Pure: the window manager runs the steps.
 
 public enum WindowFront {
     /// Who is bringing the window front.
@@ -13,6 +15,10 @@ public enum WindowFront {
         case person
         /// An MCP connection's open or raise (MCP-125).
         case agent
+        /// An agent's `ask_person` (MCP-126): MCP-125's one exception. The
+        /// person is meant to type now, so the window takes the keyboard and
+        /// Contigua activates, whatever the caller's own say.
+        case handOver
     }
 
     /// One AppKit step, in order.
@@ -37,6 +43,8 @@ public enum WindowFront {
                 + (activate ? [.activateApp] : [])
         case .agent:
             return (miniaturized ? [.deminiaturize, .keepKey] : []) + [.orderFrontRegardless]
+        case .handOver:
+            return (miniaturized ? [.deminiaturize] : []) + [.makeKeyAndOrderFront, .activateApp]
         }
     }
 }

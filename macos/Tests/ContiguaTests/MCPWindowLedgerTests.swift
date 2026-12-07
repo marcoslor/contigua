@@ -186,6 +186,22 @@ final class MCPWindowLedgerTests: XCTestCase {
         XCTAssertEqual(ledger.clientGone(c1), [5], "a closed window is named again")
     }
 
+    // [MCP-126] A connection's end while the person has its window (a
+    // hand-over) leaves that window open and makes it the person's; the
+    // connection's other windows still close.
+    func testMCP126_AConnectionsEndDuringAHandOverKeepsThatWindowAsThePersons() {
+        var ledger = MCPWindowLedger()
+        ledger.opened(3, kind: .app, package: "com.a", by: .client(c1), now: 0)
+        ledger.opened(4, kind: .app, package: "com.b", by: .client(c1), now: 0)
+        ledger.opened(5, kind: .app, package: "com.c", by: .client(c2), now: 0)
+
+        XCTAssertEqual(ledger.clientGone(c1, handedOver: [4, 5]), [3])
+        XCTAssertEqual(ledger.openedBy(4, asker: c2), "person")
+        XCTAssertFalse(ledger.canKeep(4))
+        XCTAssertEqual(ledger.openedBy(5, asker: c1), "another_agent", "another agent's window is not the person's")
+        XCTAssertEqual(ledger.clientGone(c1), [3], "the person's window never closes with the agent")
+    }
+
     // [MCP-124] Through the window manager: the agent's end closes the window
     // it opened (`closed`, by that agent, one `window.close`), even one the
     // person typed in; the window the person kept, the person's own and

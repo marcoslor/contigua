@@ -85,12 +85,16 @@ public struct MCPWindowLedger {
     /// MCP-124: a connection ended. Returns the windows it still owns, in id
     /// order, for the caller to close as that connection's `close_window`;
     /// the close is recorded when it happens (`closed`). A kept window, the
-    /// person's, the app's and another connection's are not named.
-    public mutating func clientGone(_ client: MCPClientID) -> [UInt32] {
+    /// person's, the app's and another connection's are not named. A window
+    /// in `handedOver` (the person has it, MCP-126) becomes the person's
+    /// instead and stays open.
+    public mutating func clientGone(_ client: MCPClientID, handedOver: Set<UInt32> = []) -> [UInt32] {
         var closing: [UInt32] = []
         for id in open.keys.sorted() {
             guard let entry = open[id] else { continue }
-            let (owner, actions) = MCPWindowOwnership.next(entry.opener, .clientGone(client))
+            let event: MCPWindowOwnership.Event = handedOver.contains(id)
+                ? .handedOverAtEnd(client) : .clientGone(client)
+            let (owner, actions) = MCPWindowOwnership.next(entry.opener, event)
             open[id]?.opener = owner
             for case .close(by: client) in actions { closing.append(id) }
         }

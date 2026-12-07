@@ -1938,6 +1938,11 @@ final class TypeTextFixture {
         return ((object?["result"] as? [String: Any]) ?? object ?? [:], lines.all)
     }
 
+    /// Forget what the Mac has sent so far.
+    func clearSent() {
+        lock.withLock { received.removeAll() }
+    }
+
     func sent(_ type: String) -> [JSONMessage] {
         lock.lock(); defer { lock.unlock() }
         return received.filter { $0.t == type }

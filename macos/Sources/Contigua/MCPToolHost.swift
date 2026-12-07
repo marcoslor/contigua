@@ -21,6 +21,9 @@ struct MCPToolHost {
     var started = ContinuousClock.now
     /// MCP-8: `open_app`'s and `send_link`'s bound, 20 s (tests shorten it).
     var openBound: Duration = MCPToolHost.openDeadline
+    /// MCP-126: the clock `ask_person`'s 50 s bound sleeps on; the tests
+    /// inject one they drive, so no test waits 50 s.
+    var handOverSleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
     init(controller: ConnectionController, client: MCPClientID? = nil) {
         self.controller = controller
@@ -32,6 +35,12 @@ struct MCPToolHost {
         host.client = client
         host.callID = id
         host.started = .now
+        // MCP-126: while the person has a window, every call naming it but
+        // ask_person is refused before anything (the hold's resume included)
+        // reaches the phone.
+        if let id = call.window, controller.windows.personHas(UInt32(id)) {
+            if case .askPerson = call {} else { return .failure(.personHasIt(window: id)) }
+        }
         // MCP-22: the hold runs from the call's start until 15 s after its end.
         host.hold(call)
         defer { host.hold(call) }
@@ -53,7 +62,7 @@ struct MCPToolHost {
             return .answer(MCPFreshness.stamp(answer, state: open ? stateToken(for: window) : "closed",
                                               frame: frameObject(for: window)))
         case .phoneStatus, .listApps, .openApp, .listWindows, .screenshot, .closeWindow,
-             .sendLink, .sendFile, .wait:
+             .sendLink, .sendFile, .wait, .askPerson:
             return result
         case .tap, .tapRef, .swipe, .swipeDirection, .swipeShow, .typeText, .pressKey:
             // The envelope stamps itself: a window that closed during the call
@@ -110,6 +119,8 @@ struct MCPToolHost {
                                                     width: width, height: height))
             case .closeWindow(let window, let force):
                 return .answer(try closeWindow(window, force: force))
+            case .askPerson(let window, let reason):
+                return .answer(try await askPerson(window, reason: reason))
             case .sendLink(let url, let shape, let window, let wait, let observe):
                 if let window {
                     return .answer(try await navigateLink(url, window: window, wait: wait, observe: observe))

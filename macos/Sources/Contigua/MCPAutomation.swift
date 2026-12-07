@@ -55,6 +55,9 @@ final class MCPAutomation {
     /// "Allow AI agents to control your phone".
     private(set) var enabled = false
     private(set) var clientCount = 0
+    /// MCP-126: how many windows a hand-over waits on (the window manager
+    /// sets it); the menu bar's waiting marker and the card's row follow it.
+    var handOversWaiting = 0
     /// Set when the socket could not be created; Settings shows it.
     private(set) var lastError: String?
 

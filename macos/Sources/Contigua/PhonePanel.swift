@@ -74,6 +74,8 @@ struct PhoneControlsState: Equatable {
     /// claims something nobody measured.
     var shownBattery: Int? { connection.isOnline ? battery : nil }
     var agentCount = 0
+    /// MCP-126: windows a hand-over waits on: the agent row says so.
+    var handOversWaiting = 0
     var media: MediaState?
     var sessions: [MediaSessionRow] = []
     var dnd: PhoneDndMode?
@@ -412,6 +414,7 @@ extension PhoneControlsState {
         frontNone = controller.frontAppNone
         frontPage = controller.frontPage
         agentCount = controller.mcp.clientCount
+        handOversWaiting = controller.mcp.handOversWaiting
         media = controller.mediaNow
         sessions = controller.mediaSessions
         dnd = controller.phoneDnd
@@ -758,7 +761,9 @@ struct PhonePanelView: View {
             if let notice = state.notice {
                 noticeRow(notice).padding(.top, PhonePanelMetrics.sectionGap)
             }
-            if state.agentCount > 0 { agentRow.padding(.top, PhonePanelMetrics.sectionGap) }
+            if state.agentCount > 0 || state.handOversWaiting > 0 {
+                agentRow.padding(.top, PhonePanelMetrics.sectionGap)
+            }
             soundModule.padding(.top, PhonePanelMetrics.sectionGap)
             modules.padding(.top, PhonePanelMetrics.sectionGap)
             if state.showsPicker { nowPlaying.padding(.top, PhonePanelMetrics.sectionGap) }
@@ -990,14 +995,19 @@ struct PhonePanelView: View {
 
     private var agentRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "sparkles").font(.callout)
-            Text("AI agent connected").font(.callout)
+            // MCP-126: while a hand-over waits, the row says so (the agent
+            // may have gone: then there is nothing to disconnect).
+            let waiting = state.handOversWaiting > 0
+            Image(systemName: waiting ? HandOverCopy.waitingSymbol : "sparkles").font(.callout)
+            Text(waiting ? "An AI agent is waiting for you" : "AI agent connected").font(.callout)
             Spacer(minLength: 6)
-            Button("Disconnect") { actions.disconnectAgent() }
-                .buttonStyle(.glass)
-                .controlSize(.mini)
-                .accessibilityLabel("Disconnect the AI agent")
-                .accessibilityIdentifier(PhonePanelItem.disconnectAgent.id)
+            if state.agentCount > 0 {
+                Button("Disconnect") { actions.disconnectAgent() }
+                    .buttonStyle(.glass)
+                    .controlSize(.mini)
+                    .accessibilityLabel("Disconnect the AI agent")
+                    .accessibilityIdentifier(PhonePanelItem.disconnectAgent.id)
+            }
         }
         .frame(minHeight: 24)
     }

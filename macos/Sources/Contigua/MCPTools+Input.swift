@@ -303,6 +303,9 @@ final class MCPHostActEnvironment: MCPActEnvironment {
 
     func windowCondition() -> MCPActMachine.Condition { host.actCondition(id) }
 
+    /// MCP-126: the person has the window: nothing is sent at the turn.
+    func personHasIt() -> Bool { host.controller.windows.personHas(UInt32(id)) }
+
     /// T10: before the press, the Mac refuses only what the phone cannot
     /// judge: a window with no tree since it opened or the phone reconnected (F4).
     func refusal() -> String? {
@@ -514,6 +517,7 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         let state = host.controller.windows.controller(for: UInt32(id)).map { host.stateToken(for: $0) }
         switch code {
         case "no_window": return host.noWindow(id)
+        case "person_has_it": return .personHasIt(window: id)
         case "phone_offline": return .phoneOffline(host.phoneName)
         case "timeout": return .timeout(host.phoneName, stage: stage)
         case "not_ready":

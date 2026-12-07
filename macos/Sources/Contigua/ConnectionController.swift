@@ -790,11 +790,18 @@ final class ConnectionController {
         mcp.onClientClosed = { [weak self] client in
             self?.windowActs.clientGone(client)
             self?.uiTreeBroker.forget(client: client)
-            // MCP-124: the windows the agent opened and still owns go with it.
+            // MCP-124: the windows the agent opened and still owns go with it;
+            // MCP-126: a window the person has stays and becomes theirs.
             self?.windows.agentGone(client)
+        }
+        windows.onHandOversChanged = { [weak self] in
+            guard let self else { return }
+            mcp.handOversWaiting = windows.handOversWaiting.count
         }
         mcp.onCallCancelled = { [weak self] call in
             self?.windowActs.cancel(call)
+            // MCP-126: a cancelled ask_person stops waiting; the hand-over goes on.
+            self?.windows.handOvers.cancel(call: call)
         }
         // A phone-side change has to reach the Finder UI even when no extension
         // process is running, and a replicated extension may only be signalled
@@ -4816,6 +4823,13 @@ final class ConnectionController {
                 return "livedump needs an absolute PATH"
             }
             return writeLiveDump(path) ? nil : "livedump could not write \(path)"
+        case "handoverdone":
+            // MCP-126's cleanup for the e2e hand-over check: the person's Done,
+            // the strip's real button, on window ID.
+            guard let id = arguments.first.flatMap(UInt32.init), let window = windows.controller(for: id),
+                  windows.personHas(id) else { return "handoverdone needs a window the person has" }
+            window.chrome.handOverStrip.doneButton.performClick(nil)
+            return nil
         case "keywindow":
             // Which window a raise actually put in front: a read, for a check
             // that must not infer it from the CG window list's order.

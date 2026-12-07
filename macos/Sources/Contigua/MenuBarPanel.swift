@@ -307,13 +307,15 @@ final class MenuBarController: NSObject {
         // the button; the states it had (the reconnecting pulse, the agent dot)
         // are frames of that image.
         button.image = MenuBarGlyph.image(link: controller.link,
-                                          dot: controller.mcp.clientCount > 0)
+                                          dot: controller.mcp.clientCount > 0,
+                                          waiting: controller.mcp.handOversWaiting > 0)
     }
 
     /// The image follows the link and the agent count through Observation, the
     /// same two reads the SwiftUI label made, re-armed after every change.
     private func observeIcon() {
         withObservationTracking {
+            _ = controller.mcp.handOversWaiting  // MCP-126: the waiting ring follows it too
             updateIcon(link: controller.link, dot: controller.mcp.clientCount > 0)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.observeIcon() }
@@ -368,10 +370,12 @@ final class MenuBarController: NSObject {
 
     private func renderIcon(link: ContiguaCore.Link, dot: Bool) {
         let button = statusItem.button
-        button?.image = MenuBarGlyph.image(link: link, dot: dot, dimmed: pulse.isDim)
+        let waiting = controller.mcp.handOversWaiting > 0
+        button?.image = MenuBarGlyph.image(link: link, dot: dot, waiting: waiting, dimmed: pulse.isDim)
         // The dot's meaning is part of the drawing now, so the item's label
         // carries it, as the dot view's own label did before.
-        button?.setAccessibilityLabel(dot ? "Contigua, an AI agent is connected" : "Contigua")
+        button?.setAccessibilityLabel(MenuBarGlyph.accessibilityLabel(dot: dot, waiting: waiting))
+        button?.toolTip = waiting ? "Contigua: an AI agent is waiting for you" : "Contigua"
     }
 
     private static let pulseInterval: TimeInterval = 0.55

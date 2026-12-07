@@ -1,4 +1,4 @@
-// list_windows and close_window (docs/design/mcp.md, MCP-50…54).
+// list_windows, close_window and ask_person (docs/design/mcp.md, MCP-50…54, MCP-126).
 
 import ContiguaCore
 import Foundation
@@ -54,5 +54,20 @@ extension MCPToolHost {
         window.closedBy = client
         window.window?.close()
         return ["window": id, "closed": ["reason": "closed", "closedBy": "you"]]
+    }
+
+    /// MCP-126: hands the window to the person with the agent's reason and
+    /// waits for Done, the window's close, or the call's 50 s bound
+    /// (`still_waiting`). A further call on a window the person has waits on
+    /// the same hand-over. The reason is shown, never logged (MCP-14).
+    func askPerson(_ id: Int, reason: String) async throws -> [String: Any] {
+        let window = try requireWindow(id)
+        let windows = controller.windows
+        windows.handOver(window.stream, reason: reason)
+        let answer = await windows.handOvers.wait(window.stream, client: client, call: callID,
+                                                  bound: MCPHandOver.waitBound, sleep: handOverSleep)
+        let waited = ContinuousClock.now - started
+        let ms = Int(waited.components.seconds * 1000 + waited.components.attoseconds / 1_000_000_000_000_000)
+        return ["window": id, "answer": answer.rawValue, "waitedMs": max(0, ms)]
     }
 }
