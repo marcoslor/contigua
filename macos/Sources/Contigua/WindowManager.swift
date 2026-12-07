@@ -1001,6 +1001,92 @@ final class WindowManager {
         window.makeKeyAndOrderFront(nil)
         noteFront(controller.stream)
         if activate { BackgroundMode.activateApp() }
+        onRaise?(controller.stream)
+    }
+
+    // MARK: Closing a key window (WIN-88)
+
+    /// Fired after a window is raised (WIN-2, WIN-88); the tests read it.
+    var onRaise: ((UInt32) -> Void)?
+
+    /// Gives activation back to another Mac app (nil: none known). The app
+    /// installs the platform's in `watchExternalApps()`; a test records it, so
+    /// nothing in a test run activates another app.
+    var yieldActivation: ((Int32?) -> Void)?
+
+    /// Where the keyboard goes when a window closes; it remembers the last
+    /// other Mac app.
+    private var closeFocus = CloseFocusMachine()
+
+    /// Another Mac app became active (never this one).
+    func noteExternalApp(activated pid: Int32) {
+        performCloseFocus(closeFocus.handle(.externalAppActivated(pid: pid)))
+    }
+
+    /// A Mac app quit.
+    func noteExternalApp(terminated pid: Int32) {
+        performCloseFocus(closeFocus.handle(.externalAppTerminated(pid: pid)))
+    }
+
+    /// `StreamWindow.close()`, before AppKit's close: decide where the
+    /// keyboard goes while the window is still on screen and still key, so a
+    /// sibling takes the keyboard before AppKit looks for a new key window,
+    /// and the hold is up while it looks.
+    func closeFocusWillClose(_ controller: StreamWindowController) {
+        let request = closeFocusRequest(for: controller)
+        let decision = CloseFocusPolicy.decide(request)
+        if decision != .none {
+            // Ids, a state token and a count only (WIN-21).
+            let state = decision.token
+            Log.video.notice("stream \(controller.stream, privacy: .public): close focus \(state, privacy: .public) siblings=\(request.siblings.count, privacy: .public)")
+        }
+        performCloseFocus(closeFocus.handle(.willClose(request)))
+    }
+
+    /// `StreamWindow.close()`, after AppKit's close: release the hold.
+    func closeFocusDidClose(_ stream: UInt32) {
+        performCloseFocus(closeFocus.handle(.didClose(stream: stream)))
+    }
+
+    private func closeFocusRequest(for controller: StreamWindowController) -> CloseFocusRequest {
+        let stream = controller.stream
+        let wasKey = controller.window?.isKeyWindow == true || keyStream == stream
+        let cause: CloseFocusCause = shuttingDown ? .bulk : controller.closeFocusCause
+        let subject: CloseFocusSubject
+        var siblings: [UInt32] = []
+        switch controller {
+        case let app as AppWindowController:
+            subject = .app(pkg: app.pkg, deviceId: app.deviceId)
+            siblings = appWindows(pkg: app.pkg, deviceId: app.deviceId)
+                .filter { sibling in
+                    guard sibling.stream != stream, !sibling.hasClosed, let window = sibling.window else { return false }
+                    return window.isVisible && !window.isMiniaturized
+                }
+                .map(\.stream)
+        case is PhoneWindowController:
+            subject = .phone
+        case is HandoffWindowController:
+            subject = .handoff
+        default:
+            subject = .link
+        }
+        return CloseFocusRequest(stream: stream, subject: subject, wasKey: wasKey, cause: cause,
+                                 siblings: siblings)
+    }
+
+    private func performCloseFocus(_ actions: [CloseFocusMachine.Action]) {
+        for action in actions {
+            switch action {
+            case .focus(let stream):
+                if let sibling = controller(for: stream) { raise(sibling) }
+            case .holdKeyPromotion:
+                MainActor.assumeIsolated { CloseFocusHold.isHolding = true }
+            case .releaseKeyPromotion:
+                MainActor.assumeIsolated { CloseFocusHold.isHolding = false }
+            case .yieldActivation(let pid):
+                yieldActivation?(pid)
+            }
+        }
     }
 
     /// The open phone window, if any (the debug route and the screen state).
@@ -1166,12 +1252,9 @@ final class WindowManager {
         if removed { onStreamClosed?(stream) }
         if removed { syncStatsSubscription() }
         refreshTitles()
-        // A closed key window hands the keyboard to another window. AppKit
-        // does this itself; a quiet run's emulated key window would otherwise
-        // stay nil, and the menu commands would act on nothing (WIN-31).
-        if keyStream == nil, let next = appWindows().first {
-            raise(next)
-        }
+        // Where the keyboard goes was decided before the window went
+        // (`closeFocusWillClose`, WIN-88): the same app's next window, or no
+        // other Contigua window at all. Nothing is raised here.
         onChange?()
     }
 
@@ -1189,7 +1272,7 @@ final class WindowManager {
         for controller in controllers {
             openWatchesClosed(controller.stream)
             onStreamClosed?(controller.stream)
-            controller.closeFromRemote()
+            controller.closeFromRemote(cause: .bulk)  // WIN-88: moves no focus
         }
         onChange?()
     }
@@ -1202,7 +1285,10 @@ final class WindowManager {
     /// styles and Show Touches (a fresh profile); without it they stay, as they
     /// do across a relaunch.
     func resetForNextCheck(forgetPrefs: Bool) {
-        for controller in allControllers() { controller.window?.close() }
+        for controller in allControllers() {
+            controller.closeFocusCause = .bulk  // WIN-88: every window goes, no focus moves
+            controller.window?.close()
+        }
         nextStream = 1
         cascadePoint = .zero
         floatWindows = false

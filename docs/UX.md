@@ -382,6 +382,18 @@ with two or more open is named **<App> — <task label>**; a lone window keeps
 - A phone that refuses one anyway closes the window that asked and the Deck says
   **Close a <App> window to open another.**
 
+### Closing a window
+
+Each streamed app behaves like its own Mac app when its window closes (WIN-88).
+Closing the window you are working in (⌘W, the close light, or the phone ending
+it) moves you to that app's next window, front to back, even when another app's
+window sat above it. Closing an app's last window — or the Phone Mirror, a link
+or a handoff window — brings no other streamed app, the Deck or Settings
+forward: the Mac app you used before Contigua (a browser, Terminal, Finder) gets
+the keyboard back, and the other windows stay where they were. Closing a window
+in the background, or every window at once (switching phones, quitting), moves
+nothing.
+
 ### Keep on Top
 
 **Window ▸ Keep on Top** (⌥⌘T) keeps the key stream window — an app, a link or
