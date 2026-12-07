@@ -2341,6 +2341,9 @@ class WindowStream(object):
                "label": self.label, "pkg": self.pkg or ""}
         if self.mode == "app":
             msg["title"] = self.task_title or self.label
+            # WIN-84 (#443): a browser is on the task's top, its own or a
+            # Custom Tab on this app's task (`--custom-tab`).
+            msg["browser"] = self.phone.custom_tab() or self.pkg in self.phone.browser_pkgs()
         return msg
 
     def _picture(self):
@@ -5511,6 +5514,10 @@ class Session(object):
         reply = {"t": "task.front", "pkg": pkg if present else None}
         if seq is not None:
             reply["seq"] = seq
+        # PANEL-30 (#443): a Custom Tab on the front app's task is a browser
+        # in front, though `pkg` stays the task's own app.
+        if present and (self.phone.custom_tab() or pkg in self.phone.browser_pkgs()):
+            reply["browser"] = True
         self._send(reply)
 
     # -- page.front (docs/PROTOCOL.md "Current webpage", WIN-84): the page a
@@ -6405,6 +6412,16 @@ class FakePhone(object):
         # tail) are reported like the real receiver's "more bytes than announced".
         self._finished_drops = {}
 
+    def custom_tab(self):
+        """`--custom-tab` (or the mode file's `custom-tab` word): a browser's
+        Custom Tab is on top of the front app's task and every app window's
+        (#443, PANEL-30, WIN-84)."""
+        return mode_on(self.args, "custom_tab")
+
+    def browser_pkgs(self):
+        """The packages `--browser-pkg` lists with `browser: true` (WIN-84)."""
+        return set(getattr(self.args, "browser_pkg", None) or [])
+
     def mac_codecs(self):
         """The codecs the live session's hello said this Mac decodes. A hello
         without the list is an older Mac: AVC only."""
@@ -7227,6 +7244,10 @@ def build_parser():
                    help="never answer task.front (the panel must keep its row hidden)")
     p.add_argument("--browser-pkg", action="append", default=[], metavar="PKG",
                    help="list this app with browser: true in apps (WIN-84); repeatable")
+    p.add_argument("--custom-tab", action="store_true",
+                   help="a browser's Custom Tab sits on top of the front app's task and of every "
+                        "app window's (#443): task.front and window.title say browser: true; "
+                        "also the mode file's custom-tab word, read at each request")
     p.add_argument("--page-url", default=None, metavar="URL",
                    help="answer page.front with this page (ok: true, exact: true); "
                         "without it page.front answers --page-code")

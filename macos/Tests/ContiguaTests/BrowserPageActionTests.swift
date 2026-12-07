@@ -195,6 +195,63 @@ final class BrowserPageActionTests: XCTestCase {
                        "[WIN-84] an adopted non-browser keeps Back alone")
     }
 
+    /// #443: a non-browser app opens a link in a browser's Custom Tab. The
+    /// phone's `window.title` says `browser: true` (its `pkg` stays the app's)
+    /// and the window gains the capsule and ⌥⌘O; `browser: false` when the
+    /// person is back in the app takes both away. A message without the flag
+    /// changes nothing.
+    func testACustomTabInANonBrowserWindowFollowsWindowTitle_WIN84() throws {
+        let app = fixture.open(MultiWindowFixture.settings)
+        let window = try XCTUnwrap(app.window)
+        let narrow = window.minSize.width
+        fixture.session.onEvent = { [manager = fixture.manager] event in manager.handle(event) }
+        func title(_ browser: Bool?) {
+            var raw: [String: Any] = ["t": "window.title", "stream": Int(app.stream), "label": "Settings",
+                                      "pkg": MultiWindowFixture.settings.pkg, "title": "Help"]
+            if let browser { raw["browser"] = browser }
+            fixture.session.receive(JSONMessage(raw: raw))
+        }
+        XCTAssertFalse(app.isBrowserWindow)
+        XCTAssertEqual(app.chrome.actionsForTesting.map(\.kind), [.back, .newWindow])
+
+        title(true)
+        XCTAssertTrue(app.isBrowserWindow, "[WIN-84] a Custom Tab on top is a browser window")
+        XCTAssertEqual(app.chrome.actionsForTesting.map(\.kind), [.back, .openPage, .newWindow],
+                       "[WIN-84] the capsule appears while the tab is on top")
+        let floor = app.style.windowSize(stream: NSSize(width: 320, height: 240))
+        XCTAssertEqual(window.minSize, HeaderBar.minimumWindowSize(floor: floor, actions: app.headerActions()),
+                       "[WIN-84] the minimum follows the longer bar")
+        XCTAssertGreaterThanOrEqual(window.minSize.width, narrow)
+        XCTAssertTrue(app.menuValues.browser, "[MENU-21] the menu's flag follows the tab")
+        let state = StreamMenuState()
+        state.handle(.streamBecameKey(app.menuValues))
+        XCTAssertTrue(state.openPage.enabled, "[MENU-21] ⌥⌘O is enabled while the tab is on top")
+        app.openCurrentPageOnMac()
+        XCTAssertEqual(requests.count, 1, "[WIN-84] the capsule's read goes out for the tab")
+        XCTAssertEqual(requests.last?["stream"] as? Int, Int(app.stream))
+
+        title(nil)
+        XCTAssertTrue(app.isBrowserWindow, "[WIN-84] no flag: the last one stands")
+
+        title(false)
+        XCTAssertFalse(app.isBrowserWindow, "[WIN-84] back in the app")
+        XCTAssertEqual(app.chrome.actionsForTesting.map(\.kind), [.back, .newWindow],
+                       "[WIN-84] the capsule leaves with the tab")
+        state.handle(.streamValuesChanged(app.menuValues))
+        XCTAssertFalse(state.openPage.enabled, "[MENU-21] ⌥⌘O is disabled once the tab is gone")
+    }
+
+    /// #443: the phone's live flag wins over the app list on a link window too.
+    func testALinkWindowFollowsTheLiveFlag_WIN84() {
+        let link = fixture.manager.openLink("https://example.com/a")
+        fixture.session.onEvent = { [manager = fixture.manager] event in manager.handle(event) }
+        fixture.session.receive(JSONMessage(raw: [
+            "t": "window.title", "stream": Int(link.stream), "label": "Settings",
+            "pkg": MultiWindowFixture.settings.pkg, "title": "Help", "browser": true]))
+        XCTAssertEqual(link.chrome.actionsForTesting.map(\.kind), [.back, .openPage],
+                       "[WIN-84] an adopted non-browser with a Custom Tab on top")
+    }
+
     // MARK: Dimmed (WIN-84)
 
     func testUnderTheCoverTheCapsuleIsDimmedAndSendsNothing_WIN81() throws {

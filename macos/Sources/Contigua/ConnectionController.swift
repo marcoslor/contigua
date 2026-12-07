@@ -1412,9 +1412,9 @@ final class ConnectionController {
         frontReads.ask()
     }
 
-    private func frontReplied(seq: Int, pkg: String?) {
+    private func frontReplied(seq: Int, pkg: String?, browser: Bool) {
         frontReads.reply(seq: seq, pkg: pkg)
-        guard frontApp.reply(seq: seq, pkg: pkg) else { return }
+        guard frontApp.reply(seq: seq, pkg: pkg, browser: browser) else { return }
         frontAppRepliedAt = Date()
         reconcilePanelPage()
         let presence = pkg == nil ? "none" : "present"
@@ -1488,10 +1488,13 @@ final class ConnectionController {
     }
 
     /// Every condition PANEL-30 reads under: the card open, online, the phone
-    /// reported unlocked, the switch on, and a browser in front.
+    /// reported unlocked, the switch on, and a browser in front — the phone's
+    /// `task.front` says so (a Custom Tab on a non-browser app's task, #443),
+    /// or the app list marks the front app a browser.
     private var panelPageWanted: Bool {
         guard frontWatchCount > 0, link.isOnline, session != nil, status?.locked == false,
               pageReadingEnabled, let pkg = frontApp.pkg else { return false }
+        if frontApp.browser { return true }
         return (windows.appsByPkg[pkg] ?? apps.first { $0.pkg == pkg })?.browser == true
     }
 
@@ -3730,8 +3733,8 @@ final class ConnectionController {
             runPendingApplicationAdds()
             pumpShortcutWork()
             recheckOpenWindows()
-        case .frontApp(let seq, let pkg):
-            frontReplied(seq: seq, pkg: pkg)
+        case .frontApp(let seq, let pkg, let browser):
+            frontReplied(seq: seq, pkg: pkg, browser: browser)
         case .pageFront(let reply):
             // The card's own read; a window's reply goes on to WindowManager.
             pageFrontReplied(reply)

@@ -35,6 +35,10 @@ enum FrontAppState: Equatable {
 /// for the newest request moves it; an older one is stale and ignored.
 struct FrontAppMachine: Equatable {
     private(set) var state: FrontAppState = .idle
+    /// The newest reply's `browser` (#443): a browser is on the front task's
+    /// top, its own or a Custom Tab on a non-browser app's task. Kept on show
+    /// while the next request is out, like the package; false with no package.
+    private(set) var browser = false
 
     mutating func ask(seq: Int) {
         state = .asking(seq: seq, showing: answer)
@@ -42,14 +46,16 @@ struct FrontAppMachine: Equatable {
 
     /// Returns true when the reply was for the newest request.
     @discardableResult
-    mutating func reply(seq: Int, pkg: String?) -> Bool {
+    mutating func reply(seq: Int, pkg: String?, browser: Bool = false) -> Bool {
         guard case .asking(let expected, _) = state, seq == expected else { return false }
         state = pkg.map(FrontAppState.known) ?? .none
+        self.browser = pkg != nil && browser
         return true
     }
 
     mutating func reset() {
         state = .idle
+        browser = false
     }
 
     /// The answer the views show: the newest reply, or the one before it

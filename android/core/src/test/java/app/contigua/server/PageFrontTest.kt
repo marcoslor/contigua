@@ -510,6 +510,26 @@ class PageFrontTest : SessionFixture() {
         assertTrue(platform.pageReads.isEmpty())
     }
 
+    /**
+     * [SHARE-25] a browser's Custom Tab on top of a non-browser app's task (#443)
+     * is read; once the person is back in the host app it is `no_page` again.
+     */
+    @Test
+    fun aCustomTabOverANonBrowserTaskIsRead() {
+        val tab = SystemTask(7, "org.example.social", null, 0, isHome = false, isSystemUi = false, topPkg = "org.example.browser")
+        val tasks = Tasks(listOf(tab))
+        connectDisplay0(tasks = tasks)
+        platform.pageResult = PageProbeResult.Found("https://example.org/post", true, "assist")
+        val reply = answer(1, null)
+        assertEquals(true, reply["ok"])
+        assertEquals("https://example.org/post", reply["url"])
+        assertEquals(listOf(FakePlatform.PageRead(0, 7)), platform.pageReads.toList())
+
+        tasks.list = listOf(tab.copy(topPkg = "org.example.social"))
+        assertEquals(PageCodes.NO_PAGE, answer(2, null)["code"])
+        assertEquals(1, platform.pageReads.size)
+    }
+
     /** [SHARE-25] a browser's page on the phone's own screen goes out with its normalized title. */
     @Test
     fun theFrontBrowsersPageIsSentWithItsTitle() {

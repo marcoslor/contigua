@@ -241,12 +241,15 @@ final class PanelBrowserPageTests: XCTestCase {
         return controller
     }
 
-    /// Open the card and answer its `task.front` with this package.
-    private func openCard(_ controller: ConnectionController, front pkg: String) throws {
+    /// Open the card and answer its `task.front` with this package (and, for
+    /// a Custom Tab, `browser: true`).
+    private func openCard(_ controller: ConnectionController, front pkg: String, browser: Bool? = nil) throws {
         controller.beginPanelFrontWatch()
         XCTAssertTrue(spin { self.received.contains { $0.t == "task.front" } }, "the card never asked task.front")
         let seq = try XCTUnwrap(received.last { $0.t == "task.front" }?.int("seq"))
-        phone(["t": "task.front", "seq": seq, "pkg": pkg])
+        var reply: [String: Any] = ["t": "task.front", "seq": seq, "pkg": pkg]
+        if let browser { reply["browser"] = browser }
+        phone(reply)
         XCTAssertTrue(spin { controller.frontApp.pkg == pkg }, "the front app never arrived")
     }
 
@@ -354,6 +357,23 @@ final class PanelBrowserPageTests: XCTestCase {
         try openCard(controller, front: "org.example.maps")
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
         XCTAssertTrue(pageRequests().isEmpty, "[PANEL-30] page.front with no browser in front")
+        controller.endPanelFrontWatch()
+    }
+
+    /// #443: a browser's Custom Tab on a non-browser app's task. The app list
+    /// says Maps is no browser, but the phone's `task.front` says a browser is
+    /// on top: the card reads the page (without the flag it does not:
+    /// `testANonBrowserInFrontIsNeverRead`).
+    func testACustomTabInANonBrowserAppIsRead() throws {
+        let controller = try online()
+        phone(["t": "state", "locked": false, "battery": 80, "charging": false])
+        phone(["t": "page.state", "on": true])
+        XCTAssertTrue(spin { controller.pageReadingEnabled && controller.status?.locked == false })
+        try openCard(controller, front: "org.example.maps", browser: true)
+        XCTAssertEqual(controller.frontApp.browser, true, "[PANEL-30] task.front's browser was not decoded")
+        XCTAssertTrue(spin { !self.pageRequests().isEmpty }, "[PANEL-30] a Custom Tab in front was never read")
+        XCTAssertNil(pageRequests().last?.raw["stream"], "[PANEL-30] Display 0 is asked with no stream")
+
         controller.endPanelFrontWatch()
     }
 }

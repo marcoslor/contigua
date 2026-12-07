@@ -1427,7 +1427,7 @@ final class WindowManager {
 
     func handle(_ event: SessionEvent) {
         switch event {
-        case .windowTitle(let stream, let label, let pkg, let title):
+        case .windowTitle(let stream, let label, let pkg, let title, let browser):
             // An app window names its task (`title`, falling back to the app's
             // own name, WIN-28); the phone, link and handoff windows name the
             // app the display shows (`label`), never the page it is on
@@ -1450,6 +1450,10 @@ final class WindowManager {
                     onAppWindowOpened?(pkg, stream)
                 }
             }
+            // #443 (WIN-84, MENU-21): a browser's Custom Tab on the task's top
+            // makes it a browser window while it stays; after the adoption
+            // above, so a link window names its app first.
+            controller(for: stream)?.noteTopActivityBrowser(browser)
         case .windowClosed(let stream, let reason):
             Log.app.info("phone closed stream \(stream, privacy: .public) (\(reason, privacy: .public))")
             controller(for: stream)?.closeFromRemote()

@@ -102,7 +102,7 @@ work is disabled, never hidden.
    **Live Text** and, on an app window, after it **New <App> Window** (`plus.rectangle.on.rectangle`, help "New <App> Window (⌘N)";
    dimmed with the New item's own sentence when the app opens one window, is at the phone's limit or still has a window opening):
    Back · Live Text · +. On a browser's window (the phone lists the app with `browser: true`, or a link or handoff window
-   adopted one) **Open Page on Mac** (`globe`, help "Open Page on Mac (⌥⌘O)") sits after Back: Back · Page · Live Text · +.
+   adopted one, or the phone says a browser's Custom Tab is on top of the app — then only while it stays) **Open Page on Mac** (`globe`, help "Open Page on Mac (⌥⌘O)") sits after Back: Back · Page · Live Text · +.
    It asks the phone for the page the window shows and opens it in the Mac's default browser; a tab with no page answers with
    a 3 s glass pill, **This tab has no page to open.**, and any other failure with **Couldn't read this page.** (Esc takes the
    pill away). A frozen picture or a phone that is away dims Back, the page capsule and +, and they hide with the bar in full

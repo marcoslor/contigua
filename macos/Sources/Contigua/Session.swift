@@ -117,7 +117,9 @@ enum SessionEvent {
     /// app or link stream, the task's own label (`title`, WIN-28). The two
     /// stay apart: a link or handoff window names its app, an app window names
     /// its task.
-    case windowTitle(stream: UInt32, label: String, pkg: String, title: String?)
+    /// `browser`: a browser is on the display's top task (#443, WIN-84); nil
+    /// when the message does not say.
+    case windowTitle(stream: UInt32, label: String, pkg: String, title: String?, browser: Bool? = nil)
     /// `window.still`: the stream is live but its encoder produced no output
     /// (PHONE-21). A picture heartbeat, never a first frame.
     case windowStill(stream: UInt32)
@@ -130,7 +132,8 @@ enum SessionEvent {
     /// `task.front`: the app in front on the phone's own screen, as one read
     /// (docs/PROTOCOL.md "Foreground app"). `seq` echoes the request; `pkg` is
     /// nil when nothing continuable was in front.
-    case frontApp(seq: Int, pkg: String?)
+    /// `browser`: `task.front` says a browser is in front (#443, PANEL-30).
+    case frontApp(seq: Int, pkg: String?, browser: Bool = false)
     /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-84): the page a
     /// browser window shows, or why the phone could not read it. `seq` echoes
     /// the request; the URL is never logged.
@@ -1770,7 +1773,8 @@ final class Session {
             emit(.windowTitle(stream: UInt32(message.int("stream") ?? 0),
                               label: message.string("label") ?? "",
                               pkg: message.string("pkg") ?? "",
-                              title: message.string("title")))
+                              title: message.string("title"),
+                              browser: message.bool("browser")))
         case "window.still":
             emit(.windowStill(stream: UInt32(message.int("stream") ?? 0)))
         case "stream.stats":
@@ -1780,7 +1784,8 @@ final class Session {
             emit(.phoneStats(stream: UInt32(raw),
                              stats: PhoneStreamStats(json: message.raw)))
         case "task.front":
-            emit(.frontApp(seq: message.int("seq") ?? 0, pkg: message.string("pkg")))
+            emit(.frontApp(seq: message.int("seq") ?? 0, pkg: message.string("pkg"),
+                           browser: message.bool("browser") == true))
         case "page.front":
             if let reply = PageFrontReply(message: message) { emit(.pageFront(reply)) }
         case "page.state":

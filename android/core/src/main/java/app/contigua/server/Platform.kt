@@ -254,8 +254,18 @@ interface AudioCaptureLayer {
  * @property taskLabel `taskDescription.label` — the window's own title (a
  *   browser page's, a conversation's); null when the phone described none and
  *   [label] is the fallback.
+ * @property topPkg the package of the task's top activity, which may be
+ *   another app's (a browser's Custom Tab on a non-browser app's task, #443);
+ *   null when the phone reports none. Never the window's app (WIN-28): it only
+ *   says whether a browser is on top (`window.title`'s `browser`, WIN-84).
  */
-data class TopTask(val pkg: String, val label: String, val taskId: Int = 0, val taskLabel: String? = null)
+data class TopTask(
+    val pkg: String,
+    val label: String,
+    val taskId: Int = 0,
+    val taskLabel: String? = null,
+    val topPkg: String? = null,
+)
 
 /**
  * What a `page.front` read found (docs/PROTOCOL.md "Current webpage",
@@ -560,6 +570,12 @@ data class SystemTask(
     val isHome: Boolean,
     /** A task drawn by SystemUI (recents UI, and the keyguard's surface). */
     val isSystemUi: Boolean,
+    /**
+     * Package of the task's top activity, when the phone reports one: a
+     * browser's Custom Tab on another app's task (#443). Read only to tell
+     * whether a browser is in front (`task.front`'s `browser`, SHARE-25).
+     */
+    val topPkg: String? = null,
 )
 
 /**
