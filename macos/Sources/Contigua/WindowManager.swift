@@ -635,28 +635,94 @@ final class WindowManager {
     /// link or a window still opening blocks it; at the cap the task stays on
     /// the phone and the Deck carries WIN-32's sentence.
     @discardableResult
-    func noteTaskArrival(stream: UInt32, taskId: Int, pkg: String, label: String?) -> AppWindowController? {
-        opening(by: .app) { noteTaskArrivalBody(stream: stream, taskId: taskId, pkg: pkg, label: label) }
+    func noteTaskArrival(stream: UInt32, taskId: Int, pkg: String, label: String?,
+                         targetStream: UInt32? = nil) -> AppWindowController? {
+        opening(by: .app) {
+            noteTaskArrivalBody(stream: stream, taskId: taskId, pkg: pkg, label: label, targetStream: targetStream)
+        }
     }
 
-    private func noteTaskArrivalBody(stream: UInt32, taskId: Int, pkg: String, label: String?) -> AppWindowController? {
-        guard taskId > 0, !pkg.isEmpty else { return nil }
-        let item = newWindowItem(for: pkg)
-        guard item.enabled else {
-            if item.blocker == .atCap {
-                let app = appLabel(for: pkg)
-                onTooManyWindows?(NewWindowBlocker.atCap.sentence(app: app) ?? "")
-            }
+    private func noteTaskArrivalBody(stream: UInt32, taskId: Int, pkg: String, label: String?,
+                                     targetStream: UInt32?) -> AppWindowController? {
+        let source = controller(for: stream)
+        let sourcePkg = (source as? AppWindowController)?.pkg
+            ?? (source as? LinkWindowController)?.pkg
+            ?? (source as? HandoffWindowController)?.pkg
+        let target = targetStream.flatMap { controller(for: $0) as? AppWindowController }
+        let existing = appWindows(pkg: pkg)
+        let app = appLabel(for: pkg)
+        let decision = TaskArrivalPolicy.decide(
+            taskId: taskId, sourcePkg: sourcePkg, pkg: pkg, app: app,
+            targetOpen: targetStream.map { _ in target != nil },
+            appWindowCount: existing.count, newWindow: newWindowItem(for: pkg),
+            windowCount: appWindows().count, cap: maxWindows, link: linkPhase)
+        // WIN-89: if the person already switched to another Mac app during a
+        // slow redirect, order the window forward inside Contigua without
+        // stealing focus from that other Mac app.
+        let activate = NSApp.isActive
+        switch decision {
+        case .ignore:
             return nil
+        case .atCap(let sentence):
+            onTooManyWindows?(sentence)
+            return nil
+        case .raise:
+            // WIN-89: the app already has a window; it comes forward, and
+            // the phone's task label names what it shows now.
+            guard let window = target ?? existing.first else { return nil }
+            if target != nil { setTaskLabel(label, stream: window.stream) }
+            raise(window, activate: activate)
+            return window
+        case .adoptAnother:
+            return adoptAdditional(sourceStream: stream, taskId: taskId, pkg: pkg, label: label,
+                                   activate: activate)
+        case .adoptFirst:
+            return adoptFirst(sourceStream: stream, taskId: taskId, pkg: pkg, label: label,
+                              activate: activate)
         }
-        return adoptAdditional(sourceStream: stream, taskId: taskId, pkg: pkg, label: label)
+    }
+
+    /// WIN-89: another app's task arrived in a window; it opens in that app's
+    /// first window, using its remembered frame when one exists, else on the
+    /// source window's screen (beside a floating Keep on Top source when room
+    /// exists), and one `window.adopt` moves the task there.
+    private func adoptFirst(sourceStream: UInt32, taskId: Int, pkg: String, label: String?,
+                            activate: Bool) -> AppWindowController? {
+        let phone = activeDeviceId
+        let name = appLabel(for: pkg)
+        let stream = allocateStream()
+        let adopted = AppWindowController(stream: stream, pkg: pkg, activity: nil,
+                                          label: name, deviceId: phone, manager: self)
+        let hasSaved = savedFrame(forKey: adopted.frameKey)
+            .map { $0.size.width >= 240 && $0.size.height >= 160 } ?? false
+        if !hasSaved,
+           let sourceWindow = controller(for: sourceStream)?.window,
+           let screen = sourceWindow.screen ?? NSScreen.main,
+           let size = adopted.window?.frame.size {
+            adopted.placementOverride = TaskArrivalPlacement.frame(
+                size: size,
+                source: sourceWindow.frame,
+                screen: screen.visibleFrame,
+                sourceFloating: sourceWindow.level == .floating)
+        }
+        store(adopted, stream: stream)
+        adopted.setDropPill(dropPill)
+        markLinkDown(adopted)
+        adopted.setTaskLabel(label)
+        adopted.present(activate: activate)
+        adopted.sendAdopt(taskId: taskId)
+        noteFront(stream)
+        refreshTitles()
+        onChange?()
+        onAppWindowOpened?(pkg, adopted.stream)
+        return adopted
     }
 
     /// The window an adopted task opens in: the app's front window's frame
     /// cascaded 28 pt, its task's label, one `window.adopt` (WIN-45, WIN-46).
     @discardableResult
     func adoptAdditional(sourceStream: UInt32, taskId: Int, pkg: String, label: String?,
-                         deviceId: String? = nil) -> AppWindowController? {
+                         deviceId: String? = nil, activate: Bool = true) -> AppWindowController? {
         let phone = deviceId ?? activeDeviceId
         guard newWindowItem(for: pkg, deviceId: phone).enabled else { return nil }
         let appLabel = appLabel(for: pkg)
@@ -674,7 +740,7 @@ final class WindowManager {
         adopted.setDropPill(dropPill)
         markLinkDown(adopted)
         adopted.setTaskLabel(label)
-        adopted.present()
+        adopted.present(activate: activate)
         adopted.sendAdopt(taskId: taskId)
         noteFront(stream)
         refreshTitles()
@@ -929,12 +995,12 @@ final class WindowManager {
 
     /// Bring an open window front: out of the Dock, and to its Space when it
     /// lives in one of its own (a full-screen window).
-    private func raise(_ controller: StreamWindowController) {
+    private func raise(_ controller: StreamWindowController, activate: Bool = true) {
         guard let window = controller.window else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         noteFront(controller.stream)
-        BackgroundMode.activateApp()
+        if activate { BackgroundMode.activateApp() }
     }
 
     /// The open phone window, if any (the debug route and the screen state).
@@ -1487,8 +1553,8 @@ final class WindowManager {
             } else {
                 for window in allControllers() { window.pageFrontReplied(reply) }
             }
-        case .appTaskArrived(let stream, let taskId, let pkg, let label):
-            noteTaskArrival(stream: stream, taskId: taskId, pkg: pkg, label: label)
+        case .appTaskArrived(let stream, let taskId, let pkg, let label, let targetStream):
+            noteTaskArrival(stream: stream, taskId: taskId, pkg: pkg, label: label, targetStream: targetStream)
         case .maxWindows(let cap):
             setMaxWindows(cap)
         case .phoneError(let code, _, let stream):

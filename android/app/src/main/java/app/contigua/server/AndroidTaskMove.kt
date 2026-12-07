@@ -126,11 +126,15 @@ internal class AndroidTaskMove(private val ctx: android.content.Context, private
             log("startActivityFromRecents($taskId -> $displayId) refused: ${cause.message ?: cause}")
             return false
         }
-        val landed = runCatching { tasks() }.getOrNull()
+        val landed = runCatching { quietTasks() }.getOrNull()
         val verified = landed != null && landed.any { it.taskId == taskId && it.displayId == displayId }
         log("adopt task=$taskId display=$displayId result=$result fullscreen=$fullscreen verified=$verified")
-        if (!verified) log("adopt: task $taskId did not report display $displayId after the call")
-        return verified
+        if (verified) return true
+        // WIN-89: a task Recents does not hold (excludeFromRecents, or a root
+        // task created on another window's display a moment ago) is not
+        // started from it; the direct root move still takes it.
+        log("adopt: task $taskId did not report display $displayId after the call; trying the root move")
+        return move(taskId, displayId)
     }
 
     /**
@@ -252,8 +256,12 @@ internal class AndroidTaskMove(private val ctx: android.content.Context, private
         val id = intValue(info, "taskId") ?: return null
         val display = intValue(info, "displayId") ?: return null
         val top = componentValue(info, "topActivity")
-        val component = top ?: componentValue(info, "baseActivity")
+        val base = componentValue(info, "baseActivity")
+        val component = top ?: base
         val pkg = component?.packageName ?: ""
+        // WIN-89: the task's own app is its root, never another app's
+        // activity on top of it (a Custom Tab, WIN-84).
+        val basePkg = base?.packageName ?: (readMember(info, "baseIntent") as? Intent)?.component?.packageName
         val home = boolValue(info, "isHomeTask") || homePackages.contains(pkg)
         return SystemTask(
             taskId = id,
@@ -263,6 +271,7 @@ internal class AndroidTaskMove(private val ctx: android.content.Context, private
             isHome = home,
             isSystemUi = pkg == "com.android.systemui",
             topPkg = top?.packageName,
+            basePkg = basePkg,
         )
     }
 

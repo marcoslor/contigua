@@ -34,7 +34,8 @@ class TaskArrivalTest {
     @Test
     fun aCreatedWithNoPackageYetWaitsForThePackageAndThenReports() {
         val machine = watching()
-        assertEquals(emptyList<TaskArrivalAction>(), machine.on(TaskArrivalEvent.Created(42, null, 1_000)))
+        // [WIN-89] the id is probed meanwhile: it may be another app's task.
+        assertEquals(listOf(TaskArrivalAction.ProbeTask(42)), machine.on(TaskArrivalEvent.Created(42, null, 1_000)))
         assertEquals(
             listOf(TaskArrivalAction.Report(1, 42, chrome)),
             machine.on(TaskArrivalEvent.Created(42, chrome, 1_001)),
@@ -58,9 +59,10 @@ class TaskArrivalTest {
     }
 
     @Test
-    fun aTaskOfAPackageWithNoStreamIsNotReported() {
+    fun aTaskOfAPackageWithNoStreamIsNotReportedButProbed() {
         val machine = watching()
-        assertEquals(emptyList<TaskArrivalAction>(), machine.on(TaskArrivalEvent.Created(42, settings, 1_000)))
+        // [WIN-89] not a report: a probe for where it landed.
+        assertEquals(listOf(TaskArrivalAction.ProbeTask(42)), machine.on(TaskArrivalEvent.Created(42, settings, 1_000)))
     }
 
     @Test
@@ -120,14 +122,14 @@ class TaskArrivalTest {
         assertEquals(listOf(TaskArrivalAction.ProbeDisplay(stream = 1, displayId = 100)),
             machine.on(TaskArrivalEvent.Removed(taskId = 7)))
         assertEquals(listOf(TaskArrivalAction.CloseAppExited(stream = 1)),
-            machine.on(TaskArrivalEvent.DisplayEmpty(stream = 1)))
+            machine.on(TaskArrivalEvent.DisplayEmpty(stream = 1, nowMs = 2_000)))
     }
 
     @Test
     fun anEmptyDisplayWithoutAMoveIsARealExit() {
         val machine = watching()
         assertEquals(listOf(TaskArrivalAction.CloseAppExited(stream = 1)),
-            machine.on(TaskArrivalEvent.DisplayEmpty(stream = 1)))
+            machine.on(TaskArrivalEvent.DisplayEmpty(stream = 1, nowMs = 2_000)))
     }
 
     @Test
@@ -135,7 +137,7 @@ class TaskArrivalTest {
         val machine = watching()
         machine.on(TaskArrivalEvent.DisplayChanged(7, 0, 1_000))
         assertEquals(listOf(TaskArrivalAction.CloseMovedToPhone(stream = 1)),
-            machine.on(TaskArrivalEvent.DisplayEmpty(stream = 1)))
+            machine.on(TaskArrivalEvent.DisplayEmpty(stream = 1, nowMs = 2_000)))
     }
 
     @Test
@@ -161,7 +163,7 @@ class TaskArrivalTest {
         assertEquals(listOf(TaskArrivalAction.ProbeDisplay(stream = 1, displayId = 100)),
             machine.on(TaskArrivalEvent.Removed(taskId = 7)))
         assertEquals(listOf(TaskArrivalAction.CloseAppExited(stream = 1)),
-            machine.on(TaskArrivalEvent.DisplayEmpty(stream = 1)))
+            machine.on(TaskArrivalEvent.DisplayEmpty(stream = 1, nowMs = 2_000)))
     }
 
     @Test
@@ -172,7 +174,7 @@ class TaskArrivalTest {
         // by the report path itself, and a later empty display is an exit.
         machine.on(TaskArrivalEvent.StreamTask(stream = 1, taskId = 42))
         assertEquals(listOf(TaskArrivalAction.CloseAppExited(stream = 1)),
-            machine.on(TaskArrivalEvent.DisplayEmpty(stream = 1)))
+            machine.on(TaskArrivalEvent.DisplayEmpty(stream = 1, nowMs = 2_000)))
     }
 
     @Test
@@ -209,8 +211,9 @@ class TaskArrivalTest {
     @Test
     fun anUnresolvedTaskIsDroppedWhenItNeverNamesAPackage() {
         val machine = watching()
-        assertEquals(emptyList<TaskArrivalAction>(), machine.on(TaskArrivalEvent.Created(42, null, 1_000)))
-        assertEquals(emptyList<TaskArrivalAction>(), machine.on(TaskArrivalEvent.Created(43, null, 1_100)))
+        assertEquals(listOf(TaskArrivalAction.ProbeTask(42)), machine.on(TaskArrivalEvent.Created(42, null, 1_000)))
+        assertEquals(listOf(TaskArrivalAction.ProbeTask(43)), machine.on(TaskArrivalEvent.Created(43, null, 1_100)))
         assertEquals(emptyList<TaskArrivalAction>(), machine.on(TaskArrivalEvent.Removed(42)))
+        assertTrue(machine.snapshot.unresolved.keys == setOf(43))
     }
 }

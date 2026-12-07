@@ -3,6 +3,7 @@ package app.contigua.server
 import android.app.ActivityManager
 import android.app.TaskInfo
 import android.content.ComponentName
+import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
@@ -14,10 +15,11 @@ import android.os.Process
  * The AIDL interface is hidden, so a dynamic proxy implements it and a plain
  * [Binder] decodes the callbacks the interface declares. Only the events the
  * product needs are read: `onTaskCreated` (id and optional component),
- * `onTaskDisplayChanged` (id and display), `onTaskRemoved` (id), and for the
- * passive page watch `onTaskMovedToFront` and `onTaskDescriptionChanged` (the
- * task info's id and display, [TaskInfoParcel]) and `onTaskStackChanged` (no
- * arguments). Everything else is acknowledged and ignored.
+ * `onTaskDisplayChanged` (id and display), `onTaskRemoved` (id),
+ * `onTaskMovedToFront` (id, display and root package, WIN-89 / SHARE-26),
+ * `onTaskDescriptionChanged` (the task info's id and display, [TaskInfoParcel])
+ * and `onTaskStackChanged` (no arguments). Everything else is acknowledged and
+ * ignored.
  *
  * Registration needs `MANAGE_ACTIVITY_TASKS`, held by the shell manifest. A
  * refusal is logged as a code and returns false: the session then has no report
@@ -164,8 +166,12 @@ internal class AndroidTaskStackEvents(private val log: (String) -> Unit) : TaskS
                         emit(TaskStackEvent.DisplayChanged(taskId, data.readInt()))
                     }
                     Event.REMOVED -> emit(TaskStackEvent.Removed(data.readInt()))
-                    Event.MOVED_TO_FRONT -> TaskInfoParcel.read(data)?.let { (taskId, displayId) ->
-                        emit(TaskStackEvent.MovedToFront(taskId, displayId))
+                    Event.MOVED_TO_FRONT -> {
+                        if (data.readInt() == 0) return true
+                        val info = ActivityManager.RunningTaskInfo.CREATOR.createFromParcel(data)
+                        if (info.taskId <= 0) return true
+                        val displayId = TaskInfoParcel.displayOf(info)
+                        emit(TaskStackEvent.MovedToFront(info.taskId, displayId, rootPkgOf(info)))
                     }
                     Event.DESCRIPTION_CHANGED -> TaskInfoParcel.read(data)?.let { (taskId, displayId) ->
                         emit(TaskStackEvent.DescriptionChanged(taskId, displayId))
@@ -180,8 +186,39 @@ internal class AndroidTaskStackEvents(private val log: (String) -> Unit) : TaskS
         }
     }
 
-    private companion object {
+    internal companion object {
         const val DESCRIPTOR = "android.app.ITaskStackListener"
+
+        /**
+         * WIN-89: the event of one `onTaskMovedToFront`, or null when the
+         * task names no id or display. The package is the task's root
+         * (`baseActivity`, then `baseIntent`), the top activity's only when
+         * neither is reported.
+         */
+        fun movedToFront(info: Any): TaskStackEvent.MovedToFront? {
+            val taskId = member(info, "taskId") as? Int ?: return null
+            val displayId = member(info, "displayId") as? Int ?: return null
+            return TaskStackEvent.MovedToFront(taskId, displayId, rootPkgOf(info))
+        }
+
+        internal fun rootPkgOf(info: Any): String? =
+            (member(info, "baseActivity") as? ComponentName)?.packageName
+                ?: (member(info, "baseIntent") as? Intent)?.component?.packageName
+                ?: (member(info, "topActivity") as? ComponentName)?.packageName
+
+        /** A public field first, then a getter with the field's name; null when absent. */
+        private fun member(info: Any, name: String): Any? {
+            var cls: Class<*>? = info.javaClass
+            while (cls != null) {
+                val field = runCatching { cls.getDeclaredField(name) }.getOrNull()
+                if (field != null) {
+                    return runCatching { field.isAccessible = true; field.get(info) }.getOrNull()
+                }
+                cls = cls.superclass
+            }
+            val getter = "get${name.replaceFirstChar { it.uppercase() }}"
+            return runCatching { info.javaClass.getMethod(getter).invoke(info) }.getOrNull()
+        }
     }
 }
 
@@ -205,6 +242,6 @@ internal object TaskInfoParcel {
         null
     }
 
-    private fun displayOf(info: TaskInfo): Int =
+    internal fun displayOf(info: TaskInfo): Int =
         runCatching { TaskInfo::class.java.getField("displayId").getInt(info) }.getOrDefault(-1)
 }

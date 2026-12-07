@@ -12,6 +12,7 @@
 // Everything is a pure value over what the phone reported, so the menus, the
 // Deck cell, the Dock shim and the tests all read the same answer.
 
+import CoreGraphics
 import Foundation
 
 // MARK: - The link's phase
@@ -157,6 +158,110 @@ public struct NewWindowItem: Equatable {
         self.enabled = enabled
         self.help = help
         self.blocker = blocker
+    }
+}
+
+// MARK: - A task the phone reports
+
+/// What the Mac does with one `window.task` (WIN-45, WIN-89): the phone says
+/// an app started a task while one of its windows streamed, or another app's
+/// task arrived in that window. Pure: the caller hands in what it sees.
+public enum TaskArrivalDecision: Equatable {
+    /// Nothing: no window, no message.
+    case ignore
+    /// Raise the window that already shows the app; no `window.adopt`.
+    case raise
+    /// WIN-45: one more cascaded window of the same app, and one `window.adopt`.
+    case adoptAnother
+    /// WIN-89: the arriving app's first window (its own remembered frame),
+    /// and one `window.adopt`, even when the app opens one window at a time.
+    case adoptFirst
+    /// At the Mac's cap: no window; the Deck's banner reads the sentence.
+    case atCap(String)
+}
+
+public enum TaskArrivalPolicy {
+    /// The Deck's sentence when another app's task arrives at the cap (WIN-89).
+    public static func crossAppCapSentence(app: String) -> String {
+        "Close a window to open \(app)."
+    }
+
+    /// - Parameters:
+    ///   - taskId: the reported task; 0 or less is no task.
+    ///   - sourcePkg: the app of the window that reported the task (`stream`),
+    ///     nil when that window is gone.
+    ///   - pkg: the task's app.
+    ///   - app: the task's app's name, for the cap's sentence.
+    ///   - targetOpen: nil when the message has no `targetStream`; else
+    ///     whether that window is open on the Mac.
+    ///   - appWindowCount: the open windows of `pkg` on this phone.
+    ///   - newWindow: `pkg`'s New item (WIN-25, WIN-27, WIN-32, WIN-34).
+    ///   - windowCount: every app window on this phone.
+    ///   - cap: the phone's window cap (WIN-32).
+    ///   - link: the link's phase (WIN-34).
+    /// - Returns: what the Mac does with the report.
+    public static func decide(taskId: Int, sourcePkg: String?, pkg: String, app: String,
+                              targetOpen: Bool?, appWindowCount: Int, newWindow: NewWindowItem,
+                              windowCount: Int, cap: Int, link: PhoneLinkPhase) -> TaskArrivalDecision {
+        guard taskId > 0, !pkg.isEmpty else { return .ignore }
+        if let targetOpen {
+            // The phone already put the task in the window that shows its
+            // app: that window comes forward, nothing is adopted.
+            return targetOpen || appWindowCount > 0 ? .raise : .ignore
+        }
+        let sameApp = sourcePkg == pkg || (sourcePkg == nil && appWindowCount > 0)
+        if sameApp {
+            if newWindow.enabled { return .adoptAnother }
+            if newWindow.blocker == .atCap, let sentence = NewWindowBlocker.atCap.sentence(app: app) {
+                return .atCap(sentence)
+            }
+            return .ignore
+        }
+        // Another app's task: its own window, raised when it has one.
+        if appWindowCount > 0 { return .raise }
+        guard link == .up else { return .ignore }
+        if windowCount >= cap { return .atCap(crossAppCapSentence(app: app)) }
+        return .adoptFirst
+    }
+}
+
+/// Where another app's first window opens when it has no remembered frame yet
+/// (WIN-89): on the source window's screen rather than jumping to the main
+/// display, and beside a floating (Keep on Top, WIN-81) source window when room
+/// exists so it is not buried underneath it.
+public enum TaskArrivalPlacement {
+    public static let cascadeOffset: CGFloat = 28
+    public static let sideGap: CGFloat = 16
+
+    public static func frame(size: CGSize, source: CGRect, screen: CGRect,
+                             sourceFloating: Bool) -> CGRect {
+        let width = min(size.width, screen.width)
+        let height = min(size.height, screen.height)
+        let fitted = CGSize(width: width, height: height)
+        let origin: CGPoint
+        if sourceFloating {
+            let rightX = source.maxX + sideGap
+            let leftX = source.minX - sideGap - width
+            let y = min(max(source.maxY - height, screen.minY), screen.maxY - height)
+            if rightX + width <= screen.maxX {
+                origin = CGPoint(x: rightX, y: y)
+            } else if leftX >= screen.minX {
+                origin = CGPoint(x: leftX, y: y)
+            } else {
+                origin = cascadedOrigin(size: fitted, source: source, screen: screen)
+            }
+        } else {
+            origin = cascadedOrigin(size: fitted, source: source, screen: screen)
+        }
+        return CGRect(origin: origin, size: fitted)
+    }
+
+    private static func cascadedOrigin(size: CGSize, source: CGRect, screen: CGRect) -> CGPoint {
+        let rawX = source.minX + cascadeOffset
+        let rawY = source.maxY - cascadeOffset - size.height
+        let x = min(max(rawX, screen.minX), screen.maxX - size.width)
+        let y = min(max(rawY, screen.minY), screen.maxY - size.height)
+        return CGPoint(x: x, y: y)
     }
 }
 

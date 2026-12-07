@@ -876,6 +876,79 @@ PY
     stop_fakephone
     wait_until 5 no_fakephone
 
+    # D: another app's task arrives in Chrome's window (a link that opens
+    # Settings): it opens in that app's own first window, even though the
+    # app opens one window at a time (WIN-89).
+    settings_windows() { window_titles "$APP_PID" | grep -c "Settings"; }
+    : > "$WORK/events.jsonl"
+    rm -f "$banner"
+    FAKE_ARGS="--report-task-after 5 --report-task-pkg com.android.settings --tls-identity $WORK/phone.identity" start_fake || return 1
+    launch --connect "127.0.0.1:$PORT" --debug-control "$ctl" --debug-banner "$banner" --quit-after 180
+    ctl_open --open com.android.chrome || { stop_app; stop_fakephone; return 1; }
+    wait_until 20 window_rx window.open com.android.chrome \
+        || { bad "MULTIWIN cross-app: no window.open"; stop_app; stop_fakephone; return 1; }
+    sleep 1
+    focus_app com.android.chrome "Chrome (FakePhone)" || true
+    adopts_before="$(pw_adopts)"
+    wait_until 30 eval '[ "$(win_events task.report)" -ge 1 ]' \
+        && ok "[WIN-89] the fake phone reported another app's task in Chrome's window" \
+        || bad "[WIN-89] no cross-app window.task reached the Mac"
+    wait_until 20 window_rx window.adopt com.android.settings \
+        && ok "[WIN-89] the arriving app's task sent a window.adopt for that app" \
+        || bad "[WIN-89] the Mac sent no window.adopt for Settings"
+    [ "$(( $(pw_adopts) - adopts_before ))" = "1" ] \
+        && ok "[WIN-89] exactly one adopt for one arriving task" \
+        || bad "[WIN-89] the Mac sent $(( $(pw_adopts) - adopts_before )) adopts for one task"
+    wait_until 20 eval '[ "$(settings_windows)" = "1" ]' \
+        && ok "[WIN-89] Settings opened in a window of its own" \
+        || bad "[WIN-89] no Settings window: $(window_titles "$APP_PID" | tr '\n' '|')"
+    [ "$(chrome_windows)" = "1" ] \
+        && ok "[WIN-89] Chrome's window stayed open and alone" \
+        || bad "[WIN-89] Chrome has $(chrome_windows) windows"
+    [ ! -s "$banner" ] \
+        && ok "[WIN-89] the arrival showed no notice" \
+        || bad "[WIN-89] the banner reads '$(tail -1 "$banner" 2>/dev/null)'"
+    stop_app
+    stop_fakephone
+    wait_until 5 no_fakephone
+
+    # E: the arriving app already has a window: the phone moved the task back
+    # to it (`targetStream`) and the Mac raises that window, adopting nothing.
+    : > "$WORK/events.jsonl"
+    rm -f "$banner"
+    FAKE_ARGS="--report-task-after 10 --report-task-pkg com.android.settings --tls-identity $WORK/phone.identity" start_fake || return 1
+    launch --connect "127.0.0.1:$PORT" --debug-control "$ctl" --debug-banner "$banner" --quit-after 180
+    ctl_open --open com.android.settings || { stop_app; stop_fakephone; return 1; }
+    wait_until 20 window_rx window.open com.android.settings \
+        || { bad "MULTIWIN cross-app raise: no Settings window.open"; stop_app; stop_fakephone; return 1; }
+    sleep 1
+    ctl_open --open com.android.chrome || { stop_app; stop_fakephone; return 1; }
+    wait_until 20 window_rx window.open com.android.chrome \
+        || { bad "MULTIWIN cross-app raise: no Chrome window.open"; stop_app; stop_fakephone; return 1; }
+    sleep 1
+    focus_app com.android.chrome "Chrome (FakePhone)" || true
+    adopts_before="$(pw_adopts)"
+    wait_until 30 events_have '"target":' \
+        && ok "[WIN-89] the fake phone moved the task to the Settings window and said so" \
+        || bad "[WIN-89] no window.task with targetStream reached the Mac"
+    sleep 2
+    [ "$(pw_adopts)" = "$adopts_before" ] \
+        && ok "[WIN-89] a targetStream report sent no window.adopt" \
+        || bad "[WIN-89] a window.adopt left the Mac for a task already in its window"
+    [ "$(settings_windows)" = "1" ] \
+        && ok "[WIN-89] Settings kept its one window" \
+        || bad "[WIN-89] Settings has $(settings_windows) windows"
+    if [ "$VISIBLE" = 1 ]; then
+        wait_until 10 eval 'front_title | grep -q "^Settings"' \
+            && ok "[WIN-89] the Settings window came to the front" \
+            || bad "[WIN-89] the front window is '$(front_title)'"
+    else
+        skip "[WIN-89] the raised window is front" "the key window needs a visible run"
+    fi
+    stop_app
+    stop_fakephone
+    wait_until 5 no_fakephone
+
     # ---- Launch 6: Phone ▸ Continue on Phone (WIN-83, MENU-20) ---------------
     # The key app window's task goes back to the phone's screen with one
     # `task.release`. D: the phone closes the stream `moved_to_phone` and the
