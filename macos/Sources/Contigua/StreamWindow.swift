@@ -517,26 +517,32 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// immersive pill.
     func headerActions() -> [HeaderAction] { [] }
 
-    /// What the bar shows: the agent marker first while an agent holds the
-    /// window (WIN-90), then the window kind's own actions.
+    /// What the bar shows: the agent marker first while an agent owns the
+    /// window (so Keep is reachable for as long as the agent's end would close
+    /// it) or holds it (WIN-90), then the window kind's own actions.
     func barActions() -> [HeaderAction] {
-        guard AgentHold.isHeld(agentHold) else { return headerActions() }
+        guard AgentHold.isHeld(agentHold) || manager.ledger.canKeep(stream) else { return headerActions() }
         return [.agent { [weak self] in self?.showAgentMenu() }] + headerActions()
     }
 
-    /// The agent marker's menu (WIN-90): a line saying an agent uses the
-    /// window, and Keep, live only while an agent owns it.
+    /// The agent marker's menu (WIN-90). On a window an agent owns: what
+    /// happens when the agent is done, and Keep. On the person's window (theirs,
+    /// the app's, or kept): that it stays, and no Keep.
     func agentMenu() -> NSMenu {
         let menu = NSMenu(title: "AI agent")
         menu.autoenablesItems = false
-        let line = NSMenuItem(title: "An AI agent is using this window.", action: nil, keyEquivalent: "")
-        line.isEnabled = false
-        menu.addItem(line)
-        let keep = NSMenuItem(title: "Keep", action: #selector(keepFromAgent(_:)), keyEquivalent: "")
-        keep.target = self
-        keep.isEnabled = manager.ledger.canKeep(stream)
-        keep.toolTip = "Keep this window open when the agent is done."
-        menu.addItem(keep)
+        let owned = manager.ledger.canKeep(stream)
+        for title in [AgentMarker.usingLine, owned ? AgentMarker.closesLine : AgentMarker.yoursLine] {
+            let line = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            line.isEnabled = false
+            menu.addItem(line)
+        }
+        if owned {
+            let keep = NSMenuItem(title: "Keep", action: #selector(keepFromAgent(_:)), keyEquivalent: "")
+            keep.target = self
+            keep.toolTip = "Keep this window open when the agent is done."
+            menu.addItem(keep)
+        }
         return menu
     }
 

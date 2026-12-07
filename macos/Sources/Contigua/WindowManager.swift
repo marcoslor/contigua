@@ -1414,6 +1414,8 @@ final class WindowManager {
         // MCP-51: every new window is recorded once, with whoever is opening.
         ledger.opened(stream, kind: Self.ledgerKind(controller), package: Self.ledgerPackage(controller),
                       by: opener, now: ProcessInfo.processInfo.systemUptime)
+        // WIN-90: an agent's window shows its marker from the start.
+        if ledger.canKeep(stream) { controller.refreshHeaderActions() }
     }
 
     /// The windows ledger (MCP-50…53): who opened each window, why it closed.
@@ -1472,6 +1474,8 @@ final class WindowManager {
     func keep(_ stream: UInt32) {
         guard ledger.canKeep(stream) else { return }
         ledger.keep(stream)
+        // WIN-90: the marker stays only while the agent still holds it.
+        controller(for: stream)?.refreshHeaderActions()
         Log.app.notice("stream \(stream, privacy: .public): kept by the person")  // log-ok: an id only
     }
 

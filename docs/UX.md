@@ -110,10 +110,11 @@ work is disabled, never hidden.
    a 3 s glass pill, **This tab has no page to open.**, and any other failure with **Couldn't read this page.** (Esc takes the
    pill away). A frozen picture or a phone that is away dims Back, the page capsule and +, and they hide with the bar in full
    screen and under a cover.
-   While an AI agent is using the window (its agent hold, MCP-22) an agent marker (`sparkles`, help "An AI agent is using
-   this window") leads the bar, before Back, and goes when the hold ends: a click opens its menu, "An AI agent is using this
-   window." and **Keep**, which takes the window out of the agent's task so it stays open when the agent is done (dimmed on a
-   window the agent does not own). A frozen picture or a phone that is away never dims the marker, and it never blocks
+   While an AI agent owns the window (it opened it, and its end would close it) or is using it (its agent hold, MCP-22) an
+   agent marker (`sparkles`, help "An AI agent is using this window") leads the bar, before Back, and goes when neither holds:
+   a click opens its menu, "An AI agent is using this window." and, on a window the agent owns, "It closes when the agent is
+   done." and **Keep**, which takes the window out of the agent's task so it stays open; any other window says "This window is
+   yours. It stays open when the agent is done." and offers no Keep. A frozen picture or a phone that is away never dims the marker, and it never blocks
    anything: the person's clicks and keys still reach the phone (WIN-90). A window an agent opens or raises comes to the
    front without taking the keyboard (MCP-125). A click on the picture of a window that is not key (another window or app had the keyboard)
    only brings the window forward and gives it the keyboard; it is never a tap on the phone, and the next click is.

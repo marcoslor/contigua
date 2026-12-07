@@ -1,6 +1,7 @@
-// WIN-90: while an agent holds a window (MCP-22), its band shows the agent
-// marker; the marker's menu has Keep, which makes the window the person's
-// (the ledger's opener). The person's input is never blocked.
+// WIN-90: while an agent owns a window or holds it (MCP-22), its band shows
+// the agent marker; on a window an agent owns the marker's menu has Keep, which
+// makes the window the person's (the ledger's opener). The person's input is
+// never blocked.
 
 import AppKit
 import XCTest
@@ -43,13 +44,31 @@ final class AgentMarkerTests: XCTestCase {
         return (menu, index)
     }
 
-    func testWIN90_TheBandShowsTheMarkerDuringTheHoldAndNotAfter() {
+    private func offersKeep(_ controller: StreamWindowController) -> Bool {
+        controller.agentMenu().indexOfItem(withTitle: "Keep") != -1
+    }
+
+    private func menuLines(_ controller: StreamWindowController) -> [String] {
+        controller.agentMenu().items.map(\.title)
+    }
+
+    func testWIN90_AnAgentsWindowShowsTheMarkerFromItsOpenEvenWhenTheAgentIsQuiet() {
         let window = agentsWindow()
-        XCTAssertFalse(showsMarker(window), "[WIN-90] the marker shows before any agent call")
+        XCTAssertTrue(showsMarker(window), "[WIN-90] an agent's window shows no marker before the agent acts")
+        XCTAssertEqual(window.chrome.actionsForTesting.first?.kind, .agent, "[WIN-90] the marker leads the bar")
+        let start = ProcessInfo.processInfo.systemUptime
+        window.agentCalled(at: start)
+        window.tickFrameWatchdog(at: start + AgentHold.holdSeconds)
+        XCTAssertTrue(showsMarker(window),
+                      "[WIN-90] the marker went with the hold while the agent still owns the window (Keep unreachable)")
+    }
+
+    func testWIN90_ThePersonsWindowShowsTheMarkerOnlyDuringTheHold() {
+        let window = fixture.open()
+        XCTAssertFalse(showsMarker(window), "[WIN-90] the person's window shows the marker with no agent")
         let start = ProcessInfo.processInfo.systemUptime
         window.agentCalled(at: start)
         XCTAssertTrue(showsMarker(window), "[WIN-90] the band shows no marker during the agent hold")
-        XCTAssertEqual(window.chrome.actionsForTesting.first?.kind, .agent, "[WIN-90] the marker leads the bar")
         window.tickFrameWatchdog(at: start + AgentHold.holdSeconds - 0.1)
         XCTAssertTrue(showsMarker(window), "[WIN-90] the marker went before the hold ended")
         window.tickFrameWatchdog(at: start + AgentHold.holdSeconds)
@@ -77,17 +96,19 @@ final class AgentMarkerTests: XCTestCase {
         XCTAssertEqual(fixture.manager.ledger.openedBy(window.stream, asker: c1), "person",
                        "[WIN-90] Keep left the window in the agent's task")
         XCTAssertEqual(fixture.manager.ledger.openedBy(window.stream, asker: MCPClientID(2)), "person")
-        let (after, again) = try keepItem(window)
-        XCTAssertFalse(try XCTUnwrap(after.item(at: again)).isEnabled, "[WIN-90] a kept window offers Keep again")
+        XCTAssertFalse(offersKeep(window), "[WIN-90] a kept window offers Keep again")
+        XCTAssertTrue(menuLines(window).contains(AgentMarker.yoursLine), "[WIN-90] a kept window doesn't say it's yours")
         XCTAssertTrue(showsMarker(window), "[WIN-90] Keep ended the hold's marker: the agent may still act")
+        window.tickFrameWatchdog(at: ProcessInfo.processInfo.systemUptime + AgentHold.holdSeconds + 1)
+        XCTAssertFalse(showsMarker(window), "[WIN-90] a kept window kept the marker after the hold ended")
     }
 
     func testWIN90_ThePersonsWindowOffersNoKeep() throws {
         let window = fixture.open()
         window.agentCalled(at: ProcessInfo.processInfo.systemUptime)
         XCTAssertTrue(showsMarker(window), "[WIN-90] an agent using the person's window shows the marker too")
-        let (menu, index) = try keepItem(window)
-        XCTAssertFalse(try XCTUnwrap(menu.item(at: index)).isEnabled, "[WIN-90] the person's window offers Keep")
+        XCTAssertFalse(offersKeep(window), "[WIN-90] the person's window offers Keep")
+        XCTAssertTrue(menuLines(window).contains(AgentMarker.yoursLine), "[WIN-90] the person's window doesn't say it's yours")
     }
 
     func testWIN90_ThePersonsInputIsNeverBlocked() {

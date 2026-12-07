@@ -220,7 +220,7 @@ using the phone with fingers.
   window kind's capsules before it (an app window's Back, the Mirror's four).
   On an app window the "+" capsule rides after Live Text and takes the 7 pt
   right inset, a 6 pt capsule gap after it: Back · Live Text · +
-  (`HeaderBar.isTrailing`). While an agent holds the window (WIN-90) the agent
+  (`HeaderBar.isTrailing`). While an agent owns or holds the window (WIN-90) the agent
   marker leads the row in a capsule of its own, 6 pt before the kind's first
   capsule: one 32×28 pt button with `sparkles` at the bar's 14 pt medium
   weight and the capsule's own symbol colour, like every bar control (no

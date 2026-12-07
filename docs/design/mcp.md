@@ -1027,8 +1027,8 @@ author can update in one pass.
   socket. A stale socket file left by a crash cannot be used by a client: the
   shim reports the setting hint and exits.
 * **Visible while in use.** The menu bar shows an indicator and a Disconnect
-  action; the bar of a window an agent is using shows the agent marker while
-  the agent hold lasts, and its **Keep** makes the window the person's
+  action; the bar of a window an agent owns or is using shows the agent marker
+  (while the agent owns it or the agent hold lasts), and its **Keep** makes the window the person's
   (WIN-90); every call is logged by name, duration, outcome code and window id.
   No arguments, text, labels, URLs, file names or pixels are recorded, so the
   log itself is not a transcript of what the agent did.

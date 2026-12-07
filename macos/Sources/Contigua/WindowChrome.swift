@@ -36,6 +36,16 @@ enum HeaderActionKind: String, CaseIterable {
     case agent
 }
 
+/// The agent marker's menu copy (WIN-90).
+enum AgentMarker {
+    /// First line, always.
+    static let usingLine = "An AI agent is using this window."
+    /// Second line on a window an agent owns, above Keep.
+    static let closesLine = "It closes when the agent is done."
+    /// Second line on the person's window (theirs, the app's or kept): no Keep.
+    static let yoursLine = "This window is yours. It stays open when the agent is done."
+}
+
 /// Actions with the same group share one capsule.
 enum HeaderActionGroup: Hashable {
     case navigation
