@@ -24,6 +24,7 @@ final class SingleWindowActivationTests: XCTestCase {
         // Each test brings its own Deck: a closed AppKit window stays in the
         // window list, and DeckWindow.window answers with the first match.
         for window in NSApp.windows where window.identifier?.rawValue.hasPrefix(DeckWindow.id) == true {
+            window.identifier = nil
             window.close()
         }
     }
@@ -31,7 +32,10 @@ final class SingleWindowActivationTests: XCTestCase {
     override func tearDown() {
         BackgroundMode.onActivateApp = nil
         BackgroundMode.isOn = false
-        for window in windows { window.close() }
+        for window in windows {
+            window.identifier = nil
+            window.close()
+        }
         windows.removeAll()
         pump()
         super.tearDown()
@@ -42,7 +46,7 @@ final class SingleWindowActivationTests: XCTestCase {
     func testTheDeckIsOrderedFrontBeforeTheAppActivates() throws {
         let deck = makeWindow(id: DeckWindow.id, title: "Contigua")
         let stream = makeWindow(id: "app-stream-test", title: "Maps")
-        deck.orderFront(nil)
+        deck.makeKeyAndOrderFront(nil)
         stream.makeKeyAndOrderFront(nil)
         pump()
         XCTAssertLessThan(stream.orderedIndex, deck.orderedIndex,
