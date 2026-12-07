@@ -202,7 +202,9 @@ right-click a Dock icon); a person's click takes the same path.
 The host owns the window (it owns the session and the video layer); the shim stays running as
 the window's Dock and ⌘-Tab identity. Selecting the shim (Dock click or ⌘-Tab) forwards
 `open` and the host brings the window forward, so the shim acts as the switcher for it.
-Contigua itself keeps its own Dock icon. Rejected: rendering the stream inside the shim
+Contigua itself keeps its own Dock icon, whose click always opens or raises the Deck — created
+when closed, unminimised, key — even while an app window, the Phone Mirror or Settings is visible;
+it never raises a stream window in the Deck's place (DECK-10, DECK-18). Rejected: rendering the stream inside the shim
 (a second session or frame forwarding, double the cost) and swapping the host's Dock tile per
 window (`NSApp.applicationIconImage` is per process, not per window).
 
