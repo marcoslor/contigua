@@ -46,6 +46,8 @@ abstract class SessionFixture {
         packageEvents: PackageEvents? = null,
         appsPushTiming: AppsPush.Timing = AppsPush.Timing(),
         displaySecure: DisplaySecureProbe? = null,
+        /** SHARE-26: the page watch's debounce; the tests shorten it. */
+        pageWatchDebounceMs: Long = PageWatch.DEBOUNCE_MS,
     ) {
         platform = FakePlatform()
         serverSocket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
@@ -89,6 +91,7 @@ abstract class SessionFixture {
                 packageEvents = packageEvents,
                 appsPushTiming = appsPushTiming,
                 displaySecure = displaySecure,
+                pageWatchDebounceMs = pageWatchDebounceMs,
             )
             session = sess
             sess.run()

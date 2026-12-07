@@ -1269,6 +1269,11 @@ class EventLog(object):
         `welcome` or `enable`."""
         self._emit({"ev": "page.state", "on": on, "source": source, "ts": time.time()})
 
+    def page_seen(self, stream):
+        """`page.seen` was pushed (SHARE-26, MENU-22): the stream only (None
+        for the phone's own screen), never the URL or the title."""
+        self._emit({"ev": "page.seen", "stream": stream, "ts": time.time()})
+
     def ui_tree(self, stream, nodes):
         """`ui.tree` was read: the stream and how many nodes the answer held,
         never a label (WIN-79)."""
@@ -3488,6 +3493,8 @@ class Session(object):
         # SET-DEV-27: the phone's page-read switch follows every welcome.
         self._send({"t": "page.state", "on": self.phone.page_reading})
         self.phone.events.page_state(self.phone.page_reading, "welcome")
+        # SHARE-26: the page already open is the first one seen.
+        self._push_page_seen(None)
 
     def _label_later(self):
         """--label-after-window: once that many windows of the app are open the
@@ -5301,6 +5308,9 @@ class Session(object):
             # the task, the way the real phone's watcher sends it. The mirror
             # names the phone, not an app, so it gets none (as before).
             self._send(window.title_message())
+        if window.mode == "app" and msg.get("pkg") in self.phone.browser_pkgs():
+            # SHARE-26: a streamed browser window's page, without the switch.
+            self._push_page_seen(stream_id)
         if (mode == "app" and self.phone.args.label_after_window > 0
                 and self.phone.args.label_pkg == msg.get("pkg")):
             mine = [w for w in self.windows.values()
@@ -5567,9 +5577,40 @@ class Session(object):
     # phone's preference) and answers with `page.state`.
     def _on_page_enable(self, msg):
         on = msg.get("on") is True
+        was = self.phone.page_reading
         self.phone.page_reading = on
         self.phone.events.page_state(on, "enable")
         self._send({"t": "page.state", "on": on})
+        if on and not was:
+            # SHARE-26: switching on pushes the open page at once.
+            self._push_page_seen(None)
+
+    # -- page.seen (docs/PROTOCOL.md "Current webpage" item 7, SHARE-26): the
+    # phone's push of a page the person viewed. The fake phone has no browser
+    # and no task listener: with `--page-url` it pushes that page for its own
+    # screen when the page-read switch is on at welcome or turns on, while
+    # unlocked (`--unlocked`) and lit; and for a `--browser-pkg` app window
+    # when it opens. `--page-title` rides along. Never a repeat per target.
+    def _push_page_seen(self, stream):
+        url = getattr(self.phone.args, "page_url", None)
+        if not url:
+            return
+        if stream is None and (not self.phone.page_reading or self.phone.locked
+                               or self.phone.screen_state == "off"):
+            return
+        key = "phone" if stream is None else stream
+        seen = self.__dict__.setdefault("_pages_seen", {})
+        if seen.get(key) == url:
+            return
+        seen[key] = url
+        message = {"t": "page.seen", "url": url}
+        title = getattr(self.phone.args, "page_title", None)
+        if title:
+            message["title"] = title[:120]
+        if stream is not None:
+            message["stream"] = stream
+        self.phone.events.page_seen(stream)
+        self._send(message)
 
     # -- docs/PROTOCOL.md "UI tree" item 12: a locked mirror, a secure display.
     UI_REFUSALS = {
@@ -7256,7 +7297,7 @@ def build_parser():
                             "locked", "screen_off"],
                    help="page.front's failure code when no --page-url is set (default no_page)")
     p.add_argument("--page-title", default=None, metavar="TITLE",
-                   help="with --page-url, the title a Display-0 page.front carries (PANEL-31)")
+                   help="with --page-url, the title a Display-0 page.front and page.seen carry (PANEL-31, SHARE-26)")
     p.add_argument("--page-reading", action="store_true",
                    help="start with the phone's page-read switch on (SET-DEV-27; "
                         "page.state reports it after welcome, page.enable changes it)")

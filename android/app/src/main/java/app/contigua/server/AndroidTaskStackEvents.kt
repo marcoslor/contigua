@@ -1,5 +1,7 @@
 package app.contigua.server
 
+import android.app.ActivityManager
+import android.app.TaskInfo
 import android.content.ComponentName
 import android.os.Binder
 import android.os.IBinder
@@ -7,13 +9,15 @@ import android.os.Parcel
 import android.os.Process
 
 /**
- * `ITaskStackListener` at shell UID (WIN-44, WIN-48, WIN-49).
+ * `ITaskStackListener` at shell UID (WIN-44, WIN-48, WIN-49, SHARE-26).
  *
  * The AIDL interface is hidden, so a dynamic proxy implements it and a plain
- * [Binder] decodes the callbacks the interface declares. Only the three events
- * the product needs are read: `onTaskCreated` (id and optional component),
- * `onTaskDisplayChanged` (id and display) and `onTaskRemoved` (id). Everything
- * else is acknowledged and ignored.
+ * [Binder] decodes the callbacks the interface declares. Only the events the
+ * product needs are read: `onTaskCreated` (id and optional component),
+ * `onTaskDisplayChanged` (id and display), `onTaskRemoved` (id), and for the
+ * passive page watch `onTaskMovedToFront` and `onTaskDescriptionChanged` (the
+ * task info's id and display, [TaskInfoParcel]) and `onTaskStackChanged` (no
+ * arguments). Everything else is acknowledged and ignored.
  *
  * Registration needs `MANAGE_ACTIVITY_TASKS`, held by the shell manifest. A
  * refusal is logged as a code and returns false: the session then has no report
@@ -122,14 +126,17 @@ internal class AndroidTaskStackEvents(private val log: (String) -> Unit) : TaskS
             }
             return IBinder.FIRST_CALL_TRANSACTION + order.indexOf(name)
         }
-        val map = HashMap<Int, Event>(3)
+        val map = HashMap<Int, Event>(6)
         map[code("onTaskCreated")] = Event.CREATED
         map[code("onTaskDisplayChanged")] = Event.DISPLAY_CHANGED
         map[code("onTaskRemoved")] = Event.REMOVED
+        map[code("onTaskMovedToFront")] = Event.MOVED_TO_FRONT
+        map[code("onTaskDescriptionChanged")] = Event.DESCRIPTION_CHANGED
+        map[code("onTaskStackChanged")] = Event.STACK_CHANGED
         return map
     }
 
-    private enum class Event { CREATED, DISPLAY_CHANGED, REMOVED }
+    private enum class Event { CREATED, DISPLAY_CHANGED, REMOVED, MOVED_TO_FRONT, DESCRIPTION_CHANGED, STACK_CHANGED }
 
     private class CallbackBinder(
         private val codes: Map<Int, Event>,
@@ -157,6 +164,13 @@ internal class AndroidTaskStackEvents(private val log: (String) -> Unit) : TaskS
                         emit(TaskStackEvent.DisplayChanged(taskId, data.readInt()))
                     }
                     Event.REMOVED -> emit(TaskStackEvent.Removed(data.readInt()))
+                    Event.MOVED_TO_FRONT -> TaskInfoParcel.read(data)?.let { (taskId, displayId) ->
+                        emit(TaskStackEvent.MovedToFront(taskId, displayId))
+                    }
+                    Event.DESCRIPTION_CHANGED -> TaskInfoParcel.read(data)?.let { (taskId, displayId) ->
+                        emit(TaskStackEvent.DescriptionChanged(taskId, displayId))
+                    }
+                    Event.STACK_CHANGED -> emit(TaskStackEvent.StackChanged)
                 }
             } catch (_: Throwable) {
                 // A parcel this build cannot read is not a reason to break the
@@ -169,4 +183,28 @@ internal class AndroidTaskStackEvents(private val log: (String) -> Unit) : TaskS
     private companion object {
         const val DESCRIPTOR = "android.app.ITaskStackListener"
     }
+}
+
+/**
+ * The `in RunningTaskInfo` of `onTaskMovedToFront` and
+ * `onTaskDescriptionChanged` (SHARE-26): only its task id and display are
+ * kept, never its package, intent or description. A parcel this build cannot
+ * read — another release's or an OEM's layout — is null, never a throw into
+ * the system's callback.
+ */
+internal object TaskInfoParcel {
+    /** (taskId, displayId); displayId is -1 when this phone's task info does not expose it. */
+    fun read(data: Parcel): Pair<Int, Int>? = try {
+        if (data.readInt() == 0) {
+            null
+        } else {
+            val info = ActivityManager.RunningTaskInfo.CREATOR.createFromParcel(data)
+            info.taskId.takeIf { it > 0 }?.let { it to displayOf(info) }
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun displayOf(info: TaskInfo): Int =
+        runCatching { TaskInfo::class.java.getField("displayId").getInt(info) }.getOrDefault(-1)
 }

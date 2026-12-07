@@ -188,8 +188,10 @@ final class PanelPageMachineTests: XCTestCase {
     func testTheFooterSaysWhenAndWhatIsRead() {
         for on in [true, false] {
             let footer = PageSettingState.footerText(isOn: on, connected: true)
-            XCTAssertTrue(footer.contains("only while the menu-bar card is open and the phone is unlocked"),
+            XCTAssertTrue(footer.contains("While this is on and the phone is connected and unlocked"),
                           "[SET-DEV-27]")
+            XCTAssertTrue(footer.contains("Phone ▸ Recent Pages keeps the pages you view in memory"),
+                          "[SET-DEV-27] [MENU-22] the passive pages are named")
             XCTAssertTrue(footer.contains("Private tabs are never read"), "[SET-DEV-27]")
             XCTAssertTrue(footer.contains("nothing is saved"), "[SET-DEV-27]")
         }

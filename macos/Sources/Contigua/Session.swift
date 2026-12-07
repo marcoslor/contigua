@@ -142,6 +142,11 @@ enum SessionEvent {
     /// phone's "read the browser's page" switch, sent after `welcome` and on
     /// every change from either side. The Mac stores it and never echoes it.
     case pageState(on: Bool)
+    /// `page.seen` (docs/PROTOCOL.md "Current webpage" item 7, MENU-22): a page
+    /// the person viewed in a browser on the phone — its own screen while its
+    /// switch is on (no `stream`), or a streamed window (`stream`). Only
+    /// recorded in Recent Pages, never opened, never logged.
+    case pageSeen(url: String, title: String?, stream: UInt32?)
     /// `ui.tree` (docs/PROTOCOL.md "UI tree", WIN-79): the accessibility tree of
     /// the display a stream's window lives on. `seq` echoes the request.
     case uiTree(UITree)
@@ -1790,6 +1795,10 @@ final class Session {
             if let reply = PageFrontReply(message: message) { emit(.pageFront(reply)) }
         case "page.state":
             if let on = message.bool("on") { emit(.pageState(on: on)) }
+        case "page.seen":
+            if let seen = PageSeen(message: message) {
+                emit(.pageSeen(url: seen.url, title: seen.title, stream: seen.stream))
+            }
         case "ui.tree":
             if let tree = UITree(message: message) { emit(.uiTree(tree)) }
         case "ui.settle":

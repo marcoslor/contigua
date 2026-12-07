@@ -44,7 +44,7 @@ The app's own menu items carry SF Symbols, as Apple's apps draw theirs, and the 
 Find Apps · Framed / Compact / Immersive (⌥⌘F cycles) · Hide Controls › (enabled only while the window is Immersive; disabled, never hidden, otherwise) · Show Touches · Live Text · Icon Size › (75 %, 100 %,
 125 %, 150 %, the current one checked; 125 % until the person picks another) · Density › (Default, the other percentages, Larger ⌘+, Smaller ⌘−, Actual Size ⌘0) · the
 system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · Continue on Phone ⇧⌘↩ (the key app window back to the phone's screen; see below) · **Open Page on Mac** ⌥⌘O
-(enabled only while a live browser window is key and the phone is online; disabled with its reason otherwise) · **Recent Pages ›** (the phone's pages the Mac opened this run — Open Page on Mac, the card's page row, Send to Mac links — newest first, at most 8, then Clear Menu; "No Recent Pages" when there are none; memory only, gone when the phone disconnects) · Paste from Phone ⌥⌘V (one read of the phone's clipboard onto this Mac's, disabled while the phone is away; clipboard sharing stays as it is) · Turn Off Phone
+(enabled only while a live browser window is key and the phone is online; disabled with its reason otherwise) · **Recent Pages ›** (the phone's pages this run — those the Mac opened (Open Page on Mac, the card's page row, Send to Mac links) and those viewed in a browser on the phone, which the phone sends while its Browser switch is on and it is unlocked, or from a streamed browser window, and which are only listed, never opened by themselves — newest first, at most 8, then Clear Menu; "No Recent Pages" when there are none; memory only, gone when the phone disconnects) · Paste from Phone ⌥⌘V (one read of the phone's clipboard onto this Mac's, disabled while the phone is away; clipboard sharing stays as it is) · Turn Off Phone
 Screen · Do Not Disturb · Ring Phone / Stop Ringing · Install APK…. **Navigate** holds Back · Home · Recents, **Window** the
 standard items, the system's window group, Next Window ⌘` and Keep on Top ⌥⌘T, and **Help** holds only **Export Diagnostics…** (there is no help book). **File** is
 Add Phone… ⇧⌘N · **New <App> Window** ⌘N · Close ⌘W · Close All ⌥⌘W. The Dock icon's own menu (a right-click on it)
@@ -178,8 +178,9 @@ work is disabled, never hidden.
    nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column), **Browser**
    (**Read the page open in the phone's browser**, off by default: the phone's own switch, mirrored — the phone's Home
    shows the same one — so it changes only while that phone is connected and otherwise says "Connect this phone to
-   change this setting."; its footer says the Mac reads the page's address only while the menu-bar card is open and the
-   phone is unlocked, never a private tab, and saves nothing), **Applications**
+   change this setting."; its footer says that while on, and while the phone is connected and unlocked, the Mac reads the page's
+   address for the menu-bar card and keeps the pages viewed in Phone ▸ Recent Pages in memory until the phone
+   disconnects, never a private tab, and saves nothing), **Applications**
    (**Save all apps as shortcuts**, with the sentence that it gives every app of that phone a real Mac app in
    Applications — Launchpad, Spotlight and other launchers — and that off removes only the ones this switch made),
    **Screen** (**Keep the phone screen off until I turn it on from the Mac**) and **Forget** (**Forget This

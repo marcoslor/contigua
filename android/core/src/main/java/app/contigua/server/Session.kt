@@ -191,6 +191,8 @@ class Session(
     private val packageEvents: PackageEvents? = null,
     /** The push's debounce (DECK-35); the tests shorten it. */
     private val appsPushTiming: AppsPush.Timing = AppsPush.Timing(),
+    /** SHARE-26: how long a burst of task callbacks is gathered before one page read; the tests shorten it. */
+    private val pageWatchDebounceMs: Long = PageWatch.DEBOUNCE_MS,
 ) : VideoSink, AudioSink, LiveSession {
 
     /** What the TLS layer knows about this connection (§1/§4b). */
@@ -299,6 +301,18 @@ class Session(
 
     /** One `page.front` read at a time per session, apart from `ui.*`'s (SHARE-23). */
     private val pageBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * SHARE-26: the passive page watch. Its machine, its timers and its reads
+     * all run on this one thread, so [pageWatchState] needs no lock; the thread
+     * exists only once an event arrives and idles with nothing armed.
+     */
+    private val pageWatchExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "contigua-page-watch").apply { isDaemon = true }
+    }
+    private var pageWatchState = PageWatchState()
+    /** The task listener runs, so the watch takes events (SHARE-26). */
+    @Volatile private var pageWatchOn = false
 
     /**
      * The displays a `ui.settle` of this session watches now: one watch per
@@ -550,7 +564,10 @@ class Session(
     private var watchThread: Thread? = null
 
     /** The protocol's `state` stream: one emission per real change. */
-    private val stateTracker = DeviceStateTracker { state -> sendState(state) }
+    private val stateTracker = DeviceStateTracker { state ->
+        sendState(state)
+        pageWatchDevice(state)
+    }
 
     private fun sendState(state: DeviceState) {
         val message = linkedMapOf<String, Any?>(
@@ -1152,6 +1169,9 @@ class Session(
         runCatching { fsWatcher?.close() }
         stopStreamWatch()
         runCatching { taskEvents?.stop() }
+        // SHARE-26: the watch forgets everything and no timer or read survives.
+        pageWatchOn = false
+        pageWatchExecutor.shutdownNow()
         // DECK-35: the watch stops and a pending push is dropped.
         appsPushOn(AppsPush.Event.Stop)
         appsPushScheduler.shutdownNow()
@@ -2322,14 +2342,45 @@ class Session(
     }
 
     /**
-     * SHARE-25: the page in front on the phone's own screen. The front task
-     * must be a browser before any assist read; the lock and screen are read
-     * again (from memory) after the read, so a phone that locked or went dark
-     * mid-read sends nothing. The optional `title` is the task's own
-     * description, never logged.
+     * SHARE-25: `page.front`'s answer for the phone's own screen, from
+     * [readPhoneScreen]. The optional `title` is never logged.
      */
     private fun readDisplay0Page(seq: Int?, stream: Int?, probe: PageProbe, started: Long) {
-        var code: String? = null
+        val read = try {
+            readPhoneScreen(probe)
+        } finally {
+            pageBusy.set(false)
+        }
+        val took = now() - started
+        val sent = read.url
+        if (sent == null) {
+            val failure = read.code ?: PageCodes.NO_PAGE
+            logPageFront(seq, stream, failure, read.source, took, 0)
+            sendPageFront(seq, null, false, failure)
+        } else {
+            logPageFront(seq, stream, null, read.source, took, sent.length)
+            sendPageFront(seq, sent, read.exact, null, read.title)
+        }
+    }
+
+    /** One read of the phone's own screen: a checked [url], or the failure [code]. */
+    private class PhoneScreenRead(
+        val url: String?,
+        val code: String?,
+        val exact: Boolean = false,
+        val source: String? = null,
+        val title: String? = null,
+    )
+
+    /**
+     * The read behind `page.front` on display 0 (SHARE-25) and the passive
+     * watch's (SHARE-26), once the guard let it through: the front task must
+     * be a browser before any assist read, and the lock and screen are read
+     * again (from memory) after it, so a phone that locked or went dark
+     * mid-read sends nothing. The title is the task's own description.
+     */
+    private fun readPhoneScreen(probe: PageProbe): PhoneScreenRead {
+        var code: String?
         var url: String? = null
         var exact = false
         var source: String? = null
@@ -2381,21 +2432,9 @@ class Session(
             }
         } catch (t: Throwable) {
             if (t is VirtualMachineError) throw t
-            url = null
-            code = PageCodes.NOT_AVAILABLE
-        } finally {
-            pageBusy.set(false)
+            return PhoneScreenRead(null, PageCodes.NOT_AVAILABLE, source = source)
         }
-        val took = now() - started
-        val sent = url
-        if (sent == null) {
-            val failure = code ?: PageCodes.NO_PAGE
-            logPageFront(seq, stream, failure, source, took, 0)
-            sendPageFront(seq, null, false, failure)
-        } else {
-            logPageFront(seq, stream, null, source, took, sent.length)
-            sendPageFront(seq, sent, exact, null, title)
-        }
+        return PhoneScreenRead(url, if (url == null) code ?: PageCodes.NO_PAGE else null, exact, source, title)
     }
 
     /**
@@ -2413,11 +2452,13 @@ class Session(
         val after = pageReading.state
         if (after != before) log("page gate: ${before.name.lowercase()} -> ${after.name.lowercase()} (mac)")
         performPageGate(actions)
+        pageWatch(PageWatchEvent.GateChanged(after.isOn))
     }
 
     /** The phone's switch changed in the app: the live Mac hears `page.state` (SHARE-25). */
     override fun pageReadingChanged(on: Boolean) {
         if (isReady) sendPageState(on)
+        pageWatch(PageWatchEvent.GateChanged(on))
     }
 
     private fun performPageGate(actions: List<PageGateAction>) {
@@ -3027,6 +3068,7 @@ class Session(
             return
         }
         forgetShareTrigger(stream)
+        pageWatch(PageWatchEvent.StreamClosed(stream))
         // ISS-40 round 2: one final line for the stream's whole life, before the
         // display forgets its counters (the CBR freeze is diagnosed from it).
         display.totalsLine(stream)?.let { log(it) }
@@ -4762,6 +4804,10 @@ class Session(
                         }
                         val browserChanged = browser != s.browser
                         s.browser = browser
+                        // SHARE-26: a browser came on top of a streamed app or link window.
+                        if (browserChanged && browser == true && s.content !is WindowContent.Phone && s.content != null) {
+                            pageWatch(PageWatchEvent.Poke(PageTarget.Stream(s.stream)))
+                        }
                         // The app on top, not its label: a browser's tab title is
                         // the throttled case, its package is not (WIN-3, WIN-28),
                         // and nor is a browser coming on top or leaving (WIN-84).
@@ -4880,6 +4926,7 @@ class Session(
     private fun closePhoneClosed(stream: Int, reason: String) {
         val state = synchronized(streams) { streams.remove(stream) } ?: return
         forgetShareTrigger(stream)
+        pageWatch(PageWatchEvent.StreamClosed(stream))
         display.close(stream)
         streamCodecs.remove(stream)
         gate.forget(stream)
@@ -4915,8 +4962,153 @@ class Session(
             is TaskStackEvent.Created -> TaskArrivalEvent.Created(event.taskId, event.pkg, now())
             is TaskStackEvent.DisplayChanged -> TaskArrivalEvent.DisplayChanged(event.taskId, event.displayId, now())
             is TaskStackEvent.Removed -> TaskArrivalEvent.Removed(event.taskId)
+            // SHARE-26: the page watch's own callbacks; the arrival rules never see them.
+            is TaskStackEvent.MovedToFront -> return pokePageWatch(event.taskId, event.displayId)
+            is TaskStackEvent.DescriptionChanged -> return pokePageWatch(event.taskId, event.displayId)
+            TaskStackEvent.StackChanged -> return pageWatch(PageWatchEvent.Poke(PageTarget.Phone))
         }
         dispatchArrival(arrival.on(mapped))
+    }
+
+    // ------------------------------------------------------------------
+    // passive page watch (SHARE-26)
+    // ------------------------------------------------------------------
+
+    /**
+     * A task callback's target: the streamed window whose display or task it
+     * names, else the phone's own screen when it names display 0 or no
+     * display at all (the read then checks what is in front). A task on some
+     * other display is none of ours.
+     */
+    private fun pokePageWatch(taskId: Int, displayId: Int) {
+        if (!pageWatchOn) return
+        val stream = synchronized(streams) {
+            streams.values.firstOrNull { state ->
+                (displayId > PHONE_DISPLAY && state.displayId == displayId) ||
+                    (displayId < 0 && taskId > 0 && state.taskId == taskId)
+            }
+        }
+        val target = when {
+            stream != null && stream.content != WindowContent.Phone && stream.displayId != PHONE_DISPLAY ->
+                PageTarget.Stream(stream.stream)
+            stream != null || displayId <= PHONE_DISPLAY -> PageTarget.Phone
+            else -> return
+        }
+        pageWatch(PageWatchEvent.Poke(target))
+    }
+
+    private fun pageWatchDevice(state: DeviceState) {
+        pageWatch(PageWatchEvent.DeviceChanged(unlocked = !state.locked, screenOn = state.screen == ScreenState.ON))
+    }
+
+    /** Hands [event] to the watch's thread; nothing once the session ended. */
+    private fun pageWatch(event: PageWatchEvent) {
+        if (!pageWatchOn) return
+        runCatching { pageWatchExecutor.execute { stepPageWatch(event) } }
+    }
+
+    /** The watch's thread only. */
+    private fun stepPageWatch(event: PageWatchEvent) {
+        if (!pageWatchOn) return
+        val step = PageWatch.transition(pageWatchState, event, pageWatchDebounceMs)
+        pageWatchState = step.state
+        for (action in step.actions) {
+            when (action) {
+                is PageWatchAction.Arm -> runCatching {
+                    pageWatchExecutor.schedule(
+                        { stepPageWatch(PageWatchEvent.TimerFired(action.target, action.timer)) },
+                        action.delayMs, TimeUnit.MILLISECONDS,
+                    )
+                }
+                is PageWatchAction.Read -> stepPageWatch(PageWatchEvent.ReadDone(action.target, readPassivePage(action.target)))
+                is PageWatchAction.Push -> sendPageSeen(action)
+            }
+        }
+    }
+
+    /**
+     * One passive read. The same guard, task choice, browser test, assist
+     * read and URL check as `page.front` (SHARE-23, SHARE-25), and the same
+     * reader: an explicit `page.front` still running answers [PageReadOutcome.Busy]
+     * and this read waits; this read never holds [pageBusy], so it never makes
+     * the person's own read `busy`.
+     */
+    private fun readPassivePage(target: PageTarget): PageReadOutcome {
+        val probe = pageProbe ?: return PageReadOutcome.Nothing
+        val started = now()
+        val outcome = try {
+            when (target) {
+                PageTarget.Phone -> readPassivePhone(probe)
+                is PageTarget.Stream -> readPassiveStream(target.stream, probe)
+            }
+        } catch (t: Throwable) {
+            if (t is VirtualMachineError) throw t
+            PageReadOutcome.Nothing
+        }
+        if (outcome is PageReadOutcome.Seen) {
+            val stream = (target as? PageTarget.Stream)?.stream ?: -1
+            log("page.watch stream=$stream ok=true ms=${now() - started} len=${outcome.url.length}")
+        }
+        return outcome
+    }
+
+    private fun readPassivePhone(probe: PageProbe): PageReadOutcome {
+        val known = stateTracker.current
+        val decision = PageFrontGuard.decide(
+            stream = null,
+            displayId = null,
+            isMirrorDisplay = false,
+            probeAvailable = taskMove != null,
+            busy = pageBusy.get(),
+            display0Allowed = pageReading.isOn,
+            locked = known?.locked,
+            screenOn = known?.screen?.let { it == ScreenState.ON },
+        )
+        if (decision is PageDecision.Refuse) {
+            return if (decision.code == PageCodes.BUSY) PageReadOutcome.Busy else PageReadOutcome.Nothing
+        }
+        val read = readPhoneScreen(probe)
+        val url = read.url ?: return PageReadOutcome.Nothing
+        return PageReadOutcome.Seen(url, read.title)
+    }
+
+    private fun readPassiveStream(stream: Int, probe: PageProbe): PageReadOutcome {
+        val state = synchronized(streams) { streams[stream] } ?: return PageReadOutcome.Nothing
+        if (state.content == WindowContent.Phone || state.displayId == PHONE_DISPLAY) return PageReadOutcome.Nothing
+        val decision = PageFrontGuard.decide(
+            stream = stream,
+            displayId = state.displayId,
+            isMirrorDisplay = false,
+            probeAvailable = true,
+            busy = pageBusy.get(),
+        )
+        if (decision is PageDecision.Refuse) {
+            return if (decision.code == PageCodes.BUSY) PageReadOutcome.Busy else PageReadOutcome.Nothing
+        }
+        // Only a browser's page, or a browser's Custom Tab on the app's task (#443).
+        val top = runCatching { titleObserver?.topTask(state.displayId) }.getOrNull()
+        val browser = if (top != null) isBrowserTask(top.pkg, top.topPkg) else state.browser == true
+        if (!browser) return PageReadOutcome.Nothing
+        val taskId = state.taskId.takeIf { it > 0 } ?: top?.taskId?.takeIf { it > 0 }
+        val found = probe.readPage(state.displayId, taskId) as? PageProbeResult.Found ?: return PageReadOutcome.Nothing
+        val url = PageUrl.accept(found.url, found.exact) ?: return PageReadOutcome.Nothing
+        val raw = taskId?.let { id -> runCatching { taskPresence?.taskLabel(id) }.getOrNull() } ?: top?.taskLabel
+        return PageReadOutcome.Seen(url, PageTitle.normalize(raw, top?.label))
+    }
+
+    /** `{"t":"page.seen","url":…,"title"?,"stream"?}`; a stream closed meanwhile sends nothing. */
+    private fun sendPageSeen(push: PageWatchAction.Push) {
+        if (!isReady) return
+        val message = LinkedHashMap<String, Any?>()
+        message["t"] = "page.seen"
+        message["url"] = push.url
+        if (push.title != null) message["title"] = push.title
+        val target = push.target
+        if (target is PageTarget.Stream) {
+            if (synchronized(streams) { streams[target.stream] } == null) return
+            message["stream"] = target.stream
+        }
+        sendJson(message)
     }
 
     // ------------------------------------------------------------------
@@ -5021,7 +5213,19 @@ class Session(
         val events = taskEvents ?: return
         val started = runCatching { events.start(::onTaskStackEvent) }.getOrDefault(false)
         // A refusal leaves the phone with no report path and nothing else changed.
-        if (!started) log("task listener: refused (no task reports)")
+        if (!started) {
+            log("task listener: refused (no task reports)")
+            return
+        }
+        // SHARE-26: the passive page watch rides the same callbacks; without
+        // them there is nothing to watch with and no page.seen goes out.
+        pageWatchOn = true
+        val known = stateTracker.current
+        pageWatch(PageWatchEvent.Start(
+            gate = pageReading.isOn,
+            unlocked = known?.locked == false,
+            screenOn = known?.screen == ScreenState.ON,
+        ))
     }
 
     private fun dispatchArrival(actions: List<TaskArrivalAction>) {

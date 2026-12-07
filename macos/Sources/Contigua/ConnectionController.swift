@@ -1588,6 +1588,20 @@ final class ConnectionController {
         recentPages.record(url: valid, title: title, for: id)
     }
 
+    /// `page.seen` (MENU-22, SHARE-26): a page the person viewed in a browser
+    /// on that phone joins that phone's list. Nothing opens and nothing is
+    /// sent; a URL the Mac would not open (`PageFrontURL`) is dropped. The
+    /// menu picks it up through its snapshot (MENU-17). Only the fact is
+    /// logged, never the URL or its title.
+    private func pageSeen(url: String, title: String?, from record: PhoneSession) {
+        guard let valid = PageFrontURL.validate(url) else {
+            Log.app.debug("page.seen kept=false")
+            return
+        }
+        let kept = recentPages.record(url: valid, title: title, for: record.deviceId)
+        Log.app.debug("page.seen kept=\(kept, privacy: .public)")  // log-ok: a bool, never the URL or title
+    }
+
     /// Clear Menu: the phone in use's list.
     func clearRecentPages() {
         guard let id = currentId else { return }
@@ -3498,6 +3512,10 @@ final class ConnectionController {
             return
         case .pathsReconnecting(let on):
             setPathsDown(on, from: record)
+            return
+        case .pageSeen(let url, let title, _):
+            // Per phone, whichever phone is in use (MENU-22).
+            pageSeen(url: url, title: title, from: record)
             return
         default:
             break

@@ -101,6 +101,7 @@
                          "codes": {"field": "code", "set": "pageFront"}},
     "page.enable":      {"direction": "mac_to_phone", "required": ["on"], "optional": []},
     "page.state":       {"direction": "phone_to_mac", "required": ["on"], "optional": []},
+    "page.seen":        {"direction": "phone_to_mac", "required": ["url"], "optional": ["title", "stream"]},
     "nav":              {"direction": "mac_to_phone", "required": ["stream", "action"], "optional": []},
     "text":             {"direction": "mac_to_phone", "required": ["stream", "text"], "optional": []},
     "window.opened":    {"direction": "phone_to_mac", "required": ["stream", "displayId", "w", "h", "taskId"], "optional": ["started"]},
