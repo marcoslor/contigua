@@ -57,21 +57,33 @@ object SecureDump {
      * tree" item 12, MCP-120), from a `dumpsys window windows` excerpt that
      * keeps each window's header, its `mDisplayId=` line, its flag lines and
      * its `isVisible=` word. A window with no visibility word counts as shown.
-     * Null when no window names its display: a format this cannot place is
-     * unreadable, never "not secure".
+     * A window counts as secure only when a flag line was parsed for it.
+     * Null when no window names its display, or when the display has windows
+     * and not one of them carried a flag line this can parse (`fl=0x…` in
+     * `mAttrs`, or a bare `fl=` line): a format this cannot place or check is
+     * unreadable, never "not secure". A display with no window at all is
+     * readable and not secure.
      */
     fun displaySecure(dump: String, displayId: Int): Boolean? {
         var placed = false
         var display = -1
         var secure = false
         var visible = true
+        var flagsRead = false
+        var windows = 0
+        var checked = 0
         var found = false
 
         fun close() {
-            if (display == displayId && secure && visible) found = true
+            if (display == displayId) {
+                windows++
+                if (flagsRead) checked++
+                if (flagsRead && secure && visible) found = true
+            }
             display = -1
             secure = false
             visible = true
+            flagsRead = false
         }
 
         for (line in dump.lineSequence()) {
@@ -83,12 +95,22 @@ object SecureDump {
                 display = it.groupValues[1].toIntOrNull() ?: -1
                 placed = true
             }
-            ATTRS_FLAGS.find(line)?.let { if (hasSecure(it.groupValues[1])) secure = true }
-            FLAGS.find(line)?.let { if (hasSecure(it.groupValues[1])) secure = true }
+            ATTRS_FLAGS.find(line)?.let {
+                flagsRead = true
+                if (hasSecure(it.groupValues[1])) secure = true
+            }
+            FLAGS.find(line)?.let {
+                flagsRead = true
+                if (hasSecure(it.groupValues[1])) secure = true
+            }
             VISIBLE.find(line)?.let { visible = it.groupValues[1] == "true" }
         }
         close()
-        return if (placed) found else null
+        return when {
+            !placed -> null
+            windows > 0 && checked == 0 -> null
+            else -> found
+        }
     }
 
     /** SystemUI's keyguard view manager says the bouncer is up. */

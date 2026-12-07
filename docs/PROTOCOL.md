@@ -1976,7 +1976,9 @@ for it.
       withheld the same way. The phone reads every window on that display at shell UID
       (`dumpsys window windows`: each window's `mDisplayId`, its flags and `isVisible`); when
       it cannot read them it answers `failed` and reads nothing, never a tree it could not
-      check. A secure window that appears after the check is not caught.
+      check. A display that has windows but not one flag line the phone recognizes counts as
+      unreadable; a display with no window at all is readable and not secure. A secure window
+      that appears after the check is not caught.
 
     The reply is the exchange's own failure,
     `{"t":"ui.tree","stream":N,"seq":S,"ok":false,"code":"locked","message":"…"}` (likewise
