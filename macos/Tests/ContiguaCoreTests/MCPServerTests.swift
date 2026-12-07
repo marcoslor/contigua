@@ -294,7 +294,7 @@ final class MCPServerTests: XCTestCase {
     }
 
     @MainActor
-    func testTwoRequestsBeforeEOFAreAnsweredInOrder() async throws {
+    func testTwoRequestsBeforeEOFAreBothAnswered() async throws {
         let socketPath = directory.appendingPathComponent("mcp.sock").path
         let server = MCPSocketServer(path: socketPath) { line, client in
             await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
@@ -305,16 +305,19 @@ final class MCPServerTests: XCTestCase {
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
 
-        // MCP-10: every request read before EOF is answered, in order.
+        // MCP-10: every request read before EOF is answered, each when it
+        // finishes (MCP-123 runs them side by side, so in either order).
         try send(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"# + "\n"
             + #"{"jsonrpc":"2.0","id":2,"method":"ping"}"# + "\n", to: fd)
         shutdown(fd, SHUT_WR)
 
-        for id in [1, 2] {
+        var answered: Set<Int> = []
+        for _ in 0..<2 {
             let reply = try await readLine(from: fd)
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [String: Any])
-            XCTAssertEqual(object["id"] as? Int, id)
+            answered.insert(try XCTUnwrap(object["id"] as? Int))
         }
+        XCTAssertEqual(answered, [1, 2])
         let trailing = try await readLine(from: fd)
         XCTAssertTrue(trailing.isEmpty)
         await waitFor { server.clientCount == 0 }
@@ -392,5 +395,164 @@ final class MCPServerTests: XCTestCase {
             XCTAssertTrue(trailing.isEmpty)
         }
         await waitFor { next.clientCount == 0 }
+    }
+
+    // MARK: MCP-123 (each call on a connection runs on its own)
+
+    /// A server whose `screenshot` call takes `slowMs`; every other call
+    /// answers at once.
+    @MainActor
+    private func slowServer(_ path: String, slowMs: Int) -> MCPSocketServer {
+        MCPSocketServer(path: path) { line, client in
+            await MCPDispatcher.handle(line: line, client: client, perform: { call, _ in
+                if case .screenshot = call {
+                    try? await Task.sleep(for: .milliseconds(slowMs))  // real-time: a slow tool call
+                }
+                return .answer(["ok": true])
+            })
+        }
+    }
+
+    private func slowCall(_ id: Int) -> String {
+        #"{"jsonrpc":"2.0","id":"# + "\(id)" + #","method":"tools/call","params":{"name":"screenshot","arguments":{"window":1}}}"# + "\n"
+    }
+
+    private func quickCall(_ id: Int) -> String {
+        #"{"jsonrpc":"2.0","id":"# + "\(id)" + #","method":"tools/call","params":{"name":"phone_status","arguments":{}}}"# + "\n"
+    }
+
+    private func replyID(_ line: Data) throws -> Int? {
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: line) as? [String: Any], "not JSON: \(line)")
+        return object["id"] as? Int
+    }
+
+    /// [MCP-123] Two `tools/call` lines on one connection: the second answers
+    /// by its own bound while the first is still running.
+    @MainActor
+    func testASecondCallOnOneConnectionDoesNotWaitForTheFirst_MCP123() async throws {
+        let socketPath = directory.appendingPathComponent("mcp.sock").path
+        let server = slowServer(socketPath, slowMs: 1500)
+        try server.start()
+        defer { server.stop() }
+        let fd = try connect(to: socketPath)
+        defer { close(fd) }
+        await waitFor { server.clientCount == 1 }
+
+        let sent = ContinuousClock.now
+        try send(slowCall(1) + quickCall(2), to: fd)
+        let first = try await readLine(from: fd)
+        XCTAssertEqual(try replyID(first), 2, "the second call waited for the first")
+        XCTAssertLessThan(ContinuousClock.now - sent, .milliseconds(1000))
+        let second = try await readLine(from: fd)
+        XCTAssertEqual(try replyID(second), 1)
+    }
+
+    /// [MCP-123] A `ping` behind a slow call answers at once.
+    @MainActor
+    func testPingAnswersDuringASlowCall_MCP123() async throws {
+        let socketPath = directory.appendingPathComponent("mcp.sock").path
+        let server = slowServer(socketPath, slowMs: 1500)
+        try server.start()
+        defer { server.stop() }
+        let fd = try connect(to: socketPath)
+        defer { close(fd) }
+        await waitFor { server.clientCount == 1 }
+
+        try send(slowCall(1), to: fd)
+        try? await Task.sleep(for: .milliseconds(100))  // real-time: the slow call is running
+        let sent = ContinuousClock.now
+        try send(#"{"jsonrpc":"2.0","id":2,"method":"ping"}"# + "\n", to: fd)
+        let pong = try await readLine(from: fd)
+        XCTAssertEqual(try replyID(pong), 2)
+        XCTAssertLessThan(ContinuousClock.now - sent, .milliseconds(500), "the ping waited for the slow call")
+        let reply1 = try await readLine(from: fd)
+        XCTAssertEqual(try replyID(reply1), 1)
+    }
+
+    /// [MCP-123] [MCP-84] `notifications/cancelled` naming a running call ends
+    /// it (the app's hook gets its connection and id) and gets no reply: the
+    /// call's own reply is never written. A cancel naming no running call of
+    /// this connection is ignored.
+    @MainActor
+    func testCancelledEndsTheNamedCallWithNoReply_MCP123() async throws {
+        let socketPath = directory.appendingPathComponent("mcp.sock").path
+        let server = slowServer(socketPath, slowMs: 600)
+        var cancelled: [(MCPClientID, MCPID)] = []
+        server.onCallCancelled = { client, id in cancelled.append((client, id)) }
+        try server.start()
+        defer { server.stop() }
+        let fd = try connect(to: socketPath)
+        defer { close(fd) }
+        await waitFor { server.clientCount == 1 }
+
+        try send(slowCall(7), to: fd)
+        try send(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}"# + "\n", to: fd)
+        try send(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7,"reason":"user"}}"# + "\n",
+                 to: fd)
+        await waitFor { cancelled.count == 1 }
+        XCTAssertEqual(cancelled.first?.1, .number(7))
+        XCTAssertEqual(cancelled.count, 1, "a cancel naming no running call reached the app")
+
+        // Past the slow call's end: the next line is the ping's, not id 7's.
+        try? await Task.sleep(for: .milliseconds(800))  // real-time: the cancelled call has finished by now
+        try send(#"{"jsonrpc":"2.0","id":8,"method":"ping"}"# + "\n", to: fd)
+        let reply2 = try await readLine(from: fd)
+        XCTAssertEqual(try replyID(reply2), 8, "the cancelled call was answered")
+
+        // Nothing is owed: EOF closes at once.
+        shutdown(fd, SHUT_WR)
+        let trailing = try await readLine(from: fd)
+        XCTAssertTrue(trailing.isEmpty, "a reply was written after the cancel: \(trailing)")
+    }
+
+    /// [MCP-123] A cancel that arrives in the same read as the call it names
+    /// ends it before it starts: the call never runs and is never answered.
+    @MainActor
+    func testACancelInTheSameReadAsItsCallRunsNothing_MCP123() async throws {
+        let socketPath = directory.appendingPathComponent("mcp.sock").path
+        var ran = 0
+        let server = MCPSocketServer(path: socketPath) { line, client in
+            ran += 1
+            return await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
+        }
+        var cancelled: [MCPID] = []
+        server.onCallCancelled = { _, id in cancelled.append(id) }
+        try server.start()
+        defer { server.stop() }
+        let fd = try connect(to: socketPath)
+        defer { close(fd) }
+        await waitFor { server.clientCount == 1 }
+
+        try send(slowCall(3)
+                 + #"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}"# + "\n", to: fd)
+        await waitFor { cancelled == [.number(3)] }
+        try send(#"{"jsonrpc":"2.0","id":4,"method":"ping"}"# + "\n", to: fd)
+        let reply = try await readLine(from: fd)
+        XCTAssertEqual(try replyID(reply), 4, "the cancelled call was answered")
+        XCTAssertEqual(ran, 1, "the cancelled call ran (only the ping should have)")
+    }
+
+    /// [MCP-123] [MCP-10] EOF with a slow call and a quick one running side by
+    /// side: both replies are written, each as its call finishes, then the
+    /// connection closes.
+    @MainActor
+    func testEOFWithCallsRunningSideBySideWritesEveryReply_MCP123() async throws {
+        let socketPath = directory.appendingPathComponent("mcp.sock").path
+        let server = slowServer(socketPath, slowMs: 400)
+        try server.start()
+        defer { server.stop() }
+        let fd = try connect(to: socketPath)
+        defer { close(fd) }
+        await waitFor { server.clientCount == 1 }
+
+        try send(slowCall(1) + quickCall(2), to: fd)
+        shutdown(fd, SHUT_WR)
+        let reply3 = try await readLine(from: fd)
+        XCTAssertEqual(try replyID(reply3), 2)
+        let reply4 = try await readLine(from: fd)
+        XCTAssertEqual(try replyID(reply4), 1)
+        let trailing = try await readLine(from: fd)
+        XCTAssertTrue(trailing.isEmpty)
+        await waitFor { server.clientCount == 0 }
     }
 }

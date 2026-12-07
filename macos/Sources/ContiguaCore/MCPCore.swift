@@ -196,6 +196,53 @@ public struct MCPClientID: Hashable, Sendable {
     public init(_ value: Int) { self.value = value }
 }
 
+/// One running `tools/call` (MCP-123): what `notifications/cancelled` ends.
+/// The app counts them; it is never logged.
+public struct MCPCallID: Hashable, Sendable {
+    public let value: Int
+    public init(_ value: Int) { self.value = value }
+}
+
+/// MCP-123: the running calls by the connection and JSON-RPC id they came
+/// with, so a `notifications/cancelled` on that connection finds its call.
+/// Another connection's call with the same id is not that call.
+public struct MCPCallRegistry {
+    private struct Key: Hashable {
+        let client: MCPClientID
+        let id: MCPID
+    }
+
+    private var running: [Key: MCPCallID] = [:]
+    private var next = 0
+
+    public init() {}
+
+    /// A call starts: its own id, for its window turns (MCP-84). A call
+    /// with no JSON-RPC id (a notification) cannot be named, so it is not
+    /// kept; a later call reusing an id is the one a cancel then names.
+    public mutating func begin(client: MCPClientID, id: MCPID?) -> MCPCallID {
+        next += 1
+        let call = MCPCallID(next)
+        if let id { running[Key(client: client, id: id)] = call }
+        return call
+    }
+
+    /// The call answered (or was cancelled): its id names nothing any more.
+    public mutating func end(_ call: MCPCallID) {
+        guard let key = running.first(where: { $0.value == call })?.key else { return }
+        running[key] = nil
+    }
+
+    /// `notifications/cancelled` naming `id` on `client`: the call it ends,
+    /// or nil when none of that connection's calls runs with that id.
+    public mutating func cancel(client: MCPClientID, id: MCPID) -> MCPCallID? {
+        running.removeValue(forKey: Key(client: client, id: id))
+    }
+
+    /// The calls running now (tests).
+    public var count: Int { running.count }
+}
+
 /// The one log line per tool call (MCP-14): name, duration, outcome code and
 /// window id. Nothing else reaches it.
 public enum MCPLogLine {
@@ -1146,7 +1193,7 @@ public enum MCPArguments {
 
 // MARK: - JSON-RPC
 
-public enum MCPID: Equatable {
+public enum MCPID: Hashable, Sendable {
     case string(String)
     case number(Int)
 }
@@ -1213,6 +1260,22 @@ public enum MCPDispatcher {
         default:
             return errorLine(id: id, code: -32601, message: "Method not found: \(request.method)")
         }
+    }
+
+    /// MCP-123: the JSON-RPC id of a request line, nil for a notification or
+    /// a line that is no request.
+    public static func requestID(_ line: Data) -> MCPID? {
+        (try? parse(line))?.id
+    }
+
+    /// MCP-123: the request a `notifications/cancelled` line names
+    /// (`params.requestId`), nil for any other line. A cancel is a
+    /// notification: a line with its own id is not one.
+    public static func cancelledRequest(_ line: Data) -> MCPID? {
+        guard let request = try? parse(line), request.id == nil,
+              request.method == "notifications/cancelled",
+              let raw = request.params["requestId"] else { return nil }
+        return try? id(raw)
     }
 
     private static func toolCall(id: MCPID, params: [String: Any], client: MCPClientID, devTools: Bool,
@@ -1285,14 +1348,7 @@ public enum MCPDispatcher {
         }
         var id: MCPID?
         if let rawId = object["id"], !(rawId is NSNull) {
-            if let string = rawId as? String {
-                id = .string(string)
-            } else if let number = rawId as? NSNumber, !MCPValue.isBool(rawId),
-                      number.doubleValue == number.doubleValue.rounded() {
-                id = .number(number.intValue)
-            } else {
-                throw MCPParseError.request("id must be a string or an integer")
-            }
+            id = try Self.id(rawId)
         }
         var params: [String: Any] = [:]
         if let rawParams = object["params"], !(rawParams is NSNull) {
@@ -1302,6 +1358,16 @@ public enum MCPDispatcher {
             params = dictionary
         }
         return MCPRequest(id: id, method: method, params: params)
+    }
+
+    /// A JSON-RPC id: a string or an integer.
+    private static func id(_ raw: Any) throws -> MCPID {
+        if let string = raw as? String { return .string(string) }
+        if let number = raw as? NSNumber, !MCPValue.isBool(raw),
+           number.doubleValue == number.doubleValue.rounded() {
+            return .number(number.intValue)
+        }
+        throw MCPParseError.request("id must be a string or an integer")
     }
 
     private static func resultLine(id: MCPID, result: [String: Any]) -> Data {

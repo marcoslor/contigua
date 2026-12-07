@@ -33,6 +33,15 @@ extension MCPToolHost {
 
     private var opener: MCPWindowLedger.Opener { client.map { .client($0) } ?? .person }
 
+    /// MCP-33/MCP-40: the longest an app-list refresh waits for the phone.
+    nonisolated static let appsRefreshBound: Duration = .seconds(5)
+
+    /// MCP-123: what is left of the open's bound, counted from when the
+    /// call's line was read; never below zero.
+    var openRemaining: Duration {
+        max(.zero, openBound - (ContinuousClock.now - started))
+    }
+
     /// MCP-40: `open_app` asks the phone's list once more when the Mac's copy
     /// has no match, so an app installed since the session came up (a store
     /// install, a sideload, `adb install`) opens instead of failing
@@ -45,7 +54,8 @@ extension MCPToolHost {
         do {
             app = try Self.chooseApp(query, in: IntentsBridge.apps(for: phone, in: controller))
         } catch let mismatch as MCPToolError where mismatch.code == .notFound || mismatch.code == .notReady {
-            await controller.refreshApps()
+            // MCP-123: the refresh counts inside the open's bound.
+            await controller.refreshApps(timeout: min(MCPToolHost.appsRefreshBound, openRemaining))
             app = try Self.chooseApp(query, in: IntentsBridge.apps(for: phone, in: controller))
         }
         let addWindow = try newWindow && addsWindow(app, phone: phone.id)
@@ -112,7 +122,8 @@ extension MCPToolHost {
                                         did: { MCPActDid(object: [:], snapshot: nil) }, input: { _ in })
         let outcome = await MCPActRunner.run(MCPActMachine(path: .navigate, wait: wait, observe: observe),
                                              window: stream, queue: controller.windowActs,
-                                             deadline: Self.navigateDeadline, env: env, client: client)
+                                             deadline: Self.navigateDeadline, env: env, client: client,
+                                             call: callID)
         switch outcome {
         case .fail(let code):
             throw env.error(for: code)
@@ -155,7 +166,7 @@ extension MCPToolHost {
         let start = ContinuousClock.now
         let env = MCPOpenEnvironment(host: self, stream: stream)
         let outcome = await MCPActRunner.run(MCPActMachine(opening: wait, observe: observe), window: stream,
-                                             queue: nil, deadline: Self.openDeadline, env: env, client: client)
+                                             queue: nil, deadline: openRemaining, env: env, client: client)
         switch outcome {
         case .fail(let code):
             switch code {
@@ -276,7 +287,7 @@ enum MCPOpenAnswer {
             return atCap(maxWindows)
         case "timeout":
             return MCPToolError(.timeout, "Window \(window) did not open in time. Call list_windows.",
-                                ["window": window])
+                                ["window": window, "stage": MCPTimeoutStage.opening.rawValue])
         default:
             return MCPToolError.failed(
                 "The phone could not open window \(window) (\(code)). Call list_windows, then try again.",

@@ -182,7 +182,7 @@ extension MCPToolHost {
         let outcome = await MCPActRunner.run(MCPActMachine(path: path, wait: wait, observe: observe, until: until),
                                              window: UInt32(id), queue: acts,
                                              deadline: deadline, env: env,
-                                             ref: ref != nil, client: client)
+                                             ref: ref != nil, client: client, call: callID)
         switch outcome {
         case .answer(let answer):
             var envelope = MCPActEnvelope.answer(window: id, did: env.didNow ?? did(),
@@ -217,11 +217,13 @@ extension MCPToolHost {
 
     /// The phone's settle of the window's display (MCP-81), as the machine's
     /// result.
+    /// `sent` runs when the settle leaves the window's settle queue (MCP-123).
     func settleResult(_ id: Int, quietMs: Int, timeoutMs: Int,
-                      until: ContinuousClock.Instant) async -> MCPSettleResult {
+                      until: ContinuousClock.Instant,
+                      sent: (@MainActor () -> Void)? = nil) async -> MCPSettleResult {
         do {
             let reply = try await controller.uiSettle(stream: UInt32(id), quietMs: quietMs,
-                                                      timeoutMs: timeoutMs, until: until)
+                                                      timeoutMs: timeoutMs, until: until, sent: sent)
             guard reply.ok else { return .failed(reply.code ?? "failed") }
             return .reply(settled: reply.settled, waitedMs: reply.waitedMs, reason: reply.reason)
         } catch UITreeError.timedOut {
@@ -276,6 +278,11 @@ final class MCPHostActEnvironment: MCPActEnvironment {
     /// into the type that follows as `on.snapshot`.
     private var pressSnapshot: Int?
     private var refusalError: MCPToolError?
+    /// MCP-123: where the runner said the call was when it failed `timeout`.
+    private var timeoutStage: MCPTimeoutStage?
+    /// MCP-123: a `ui.press`, `ui.type` or `ui.scroll` is still in the
+    /// phone's read queue (MCP-9), not yet sent.
+    private var inPhoneQueue = false
 
     private let client: MCPClientID?
 
@@ -346,8 +353,10 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         let snapshot = host.controller.uiTreeLatestSnapshot(stream: stream)
         let reply: UIScrollReply
         do {
+            inPhoneQueue = true
             reply = try await host.controller.uiScroll(stream: stream, k: k, action: scroll,
-                                                       until: .now + MCPToolHost.actDeadline())
+                                                       until: .now + MCPToolHost.actDeadline(),
+                                                       sent: { [weak self] in self?.inPhoneQueue = false })
         } catch UITreeError.timedOut {
             return .scrollFailed("timeout")
         } catch UITreeError.notConnected {
@@ -375,8 +384,10 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         let snapshot = host.controller.uiTreeLatestSnapshot(stream: stream)
         let result: UIPressResult
         do {
+            inPhoneQueue = true
             result = .reply(try await host.controller.uiPress(stream: stream, k: k, holdMs: holdMs, client: client,
-                                                              until: .now + MCPToolHost.actDeadline(gestureMs: holdMs ?? 0)))
+                                                              until: .now + MCPToolHost.actDeadline(gestureMs: holdMs ?? 0),
+                                                              sent: { [weak self] in self?.inPhoneQueue = false }))
         } catch UITreeError.timedOut {
             result = .failed("timeout")
         } catch UITreeError.notConnected {
@@ -421,9 +432,11 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         frameAtInput = frame["seq"] as? Int
         let reply: UITypeReply
         do {
+            inPhoneQueue = true
             reply = try await host.controller.uiType(stream: stream, text: typing.text, clear: typing.clear,
                                                      submit: typing.submit,
-                                                     until: .now + MCPToolHost.actDeadline())
+                                                     until: .now + MCPToolHost.actDeadline(),
+                                                     sent: { [weak self] in self?.inPhoneQueue = false })
         } catch {
             // No answer: the text may have gone in.
             switch error {
@@ -482,6 +495,17 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         await host.observedTree(id, until: until)
     }
 
+    func timedOut(at stage: MCPTimeoutStage) {
+        timeoutStage = stage
+    }
+
+    /// MCP-123: a `timeout`'s stage. A request still in the phone's read
+    /// queue is `queued`, whatever the call was doing; otherwise the
+    /// runner's, else the phone's own `timeout` answer to the input.
+    var stage: MCPTimeoutStage {
+        inPhoneQueue ? .queued : timeoutStage ?? .input
+    }
+
     /// The failure a machine's `fail(code)` throws, with its sentence.
     func error(for code: String) -> MCPToolError {
         if let refusalError, refusalError.code.rawValue == code || code == "stale_ref" && refusalError.code == .staleRef {
@@ -491,7 +515,7 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         switch code {
         case "no_window": return host.noWindow(id)
         case "phone_offline": return .phoneOffline(host.phoneName)
-        case "timeout": return .timeout(host.phoneName)
+        case "timeout": return .timeout(host.phoneName, stage: stage)
         case "not_ready":
             let shown = state ?? "opening"
             return MCPToolError(.notReady,

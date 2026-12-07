@@ -25,6 +25,10 @@ extension MCPToolHost {
             return object
         case .fail(let code):
             if let error = env.error { throw error }
+            // MCP-123: only a settle fails a wait without a read's own error.
+            if code == "timeout" {
+                throw MCPToolError.timeout(phoneName, stage: env.settleSent.value ? .settle : .queued)
+            }
             throw MCPHostActEnvironment(host: self, id: id, ref: nil, did: { MCPActDid.key("none") },
                                         input: { _ in }).error(for: code)
         }
@@ -39,6 +43,8 @@ final class MCPHostWaitEnvironment: MCPWaitEnvironment {
     private let origin = ContinuousClock.now
     /// The read's own failure, with its sentence, when one ended the call.
     private(set) var error: Error?
+    /// Whether the last settle left the window's settle queue (MCP-123).
+    let settleSent = MCPSentFlag()
     /// The window's frame counter, held from the wait's start: a window that
     /// closes during the wait (even during a clock's pause, with no read)
     /// still answers its last frame (MCP-20).
@@ -80,6 +86,8 @@ final class MCPHostWaitEnvironment: MCPWaitEnvironment {
     }
 
     func settle(quietMs: Int, timeoutMs: Int, untilMs: Int) async -> MCPSettleResult {
-        await host.settleResult(id, quietMs: quietMs, timeoutMs: timeoutMs, until: instant(untilMs))
+        settleSent.value = false
+        return await host.settleResult(id, quietMs: quietMs, timeoutMs: timeoutMs, until: instant(untilMs),
+                                       sent: { [settleSent] in settleSent.value = true })
     }
 }

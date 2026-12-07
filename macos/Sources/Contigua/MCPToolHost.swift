@@ -15,15 +15,23 @@ struct MCPToolHost {
     unowned let controller: ConnectionController
     /// The connection the call came on: its window turns (MCP-84).
     var client: MCPClientID?
+    /// The call itself: what `notifications/cancelled` ends (MCP-123).
+    var callID: MCPCallID?
+    /// When the call's line was read: its MCP-8 bound counts from here (MCP-123).
+    var started = ContinuousClock.now
+    /// MCP-8: `open_app`'s and `send_link`'s bound, 20 s (tests shorten it).
+    var openBound: Duration = MCPToolHost.openDeadline
 
     init(controller: ConnectionController, client: MCPClientID? = nil) {
         self.controller = controller
         self.client = client
     }
 
-    func perform(_ call: MCPCall, client: MCPClientID) async -> MCPToolResult {
+    func perform(_ call: MCPCall, client: MCPClientID, id: MCPCallID? = nil) async -> MCPToolResult {
         var host = self
         host.client = client
+        host.callID = id
+        host.started = .now
         // MCP-22: the hold runs from the call's start until 15 s after its end.
         host.hold(call)
         defer { host.hold(call) }

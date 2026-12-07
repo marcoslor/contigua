@@ -1,6 +1,9 @@
 // The app's end of the automation server (docs/design/mcp.md): a UNIX socket in
 // the profile's Application Support folder, newline-delimited requests, at most
 // four clients at once, and a peer-uid check before a client is accepted.
+// Every line runs as soon as it is read, beside the connection's other calls,
+// and its reply is written when it finishes (MCP-123); a
+// `notifications/cancelled` naming a running call drops its reply.
 //
 // The socket and its folder are private: folder 0700, socket 0600, and
 // `getpeereid` must report our own uid. A client that disconnects is dropped;
@@ -17,10 +20,16 @@ public final class MCPSocketServer {
         /// The server's count of accepted connections when this one came in.
         let id: MCPClientID
         var buffer = Data()
-        var pending: [Data] = []
-        var busy = false
+        /// A line running now and its JSON-RPC id (nil for a notification).
+        struct Running {
+            let id: MCPID?
+        }
+        /// The lines running now, by the server's count: a reply is written
+        /// only while its line is here (MCP-123).
+        var running: [Int: Running] = [:]
+        var nextLine = 0
         /// The client closed its write side (read EOF): keep running and replying,
-        /// then close once the queue drains (MCP-10).
+        /// then close once nothing runs (MCP-10).
         var halfClosed = false
 
         init(fd: Int32, source: DispatchSourceRead, id: MCPClientID) {
@@ -50,6 +59,9 @@ public final class MCPSocketServer {
     public var onClientCountChanged: ((Int) -> Void)?
     /// A connection closed: its queued and running calls end (MCP-84).
     public var onClientClosed: ((MCPClientID) -> Void)?
+    /// `notifications/cancelled` named a running call on that connection: it
+    /// ends as a closed connection's calls do, and gets no reply (MCP-123).
+    public var onCallCancelled: ((MCPClientID, MCPID) -> Void)?
 
     public private(set) var clientCount = 0 {
         didSet { if clientCount != oldValue { onClientCountChanged?(clientCount) } }
@@ -233,45 +245,55 @@ public final class MCPSocketServer {
                 refuseOversizedLine(client)
                 return
             }
-            client.pending.append(line)
+            start(line, on: client)
         }
         if client.buffer.count > MCPProtocol.maxLineBytes {
             refuseOversizedLine(client)
-            return
         }
-        drain(client)
     }
 
     private func refuseOversizedLine(_ client: Client) {
         let error = Data(#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Request line is longer than 1 MiB"}}"#.utf8) + Data("\n".utf8)
         send(error, to: client.fd)
-        client.pending.removeAll()
+        client.running.removeAll()
         client.buffer.removeAll()
         drop(client.fd)
     }
 
-    private func drain(_ client: Client) {
-        guard !client.busy else { return }
-        guard !client.pending.isEmpty else {
+    /// MCP-123: run the line now, beside the connection's other calls; its
+    /// bound (MCP-8) starts here. A `notifications/cancelled` naming one of
+    /// this connection's running calls drops that call's reply and tells the
+    /// app, which ends the call as a closed connection's (MCP-84); it is
+    /// never answered, and one naming no running call is ignored.
+    private func start(_ line: Data, on client: Client) {
+        if let cancelled = MCPDispatcher.cancelledRequest(line) {
+            let named = client.running.filter { $0.value.id == cancelled }.keys
+            guard !named.isEmpty else { return }
+            for key in named { client.running[key] = nil }
+            onCallCancelled?(client.id, cancelled)
             finishIfDone(client)
             return
         }
-        let line = client.pending.removeFirst()
-        client.busy = true
+        client.nextLine += 1
+        let key = client.nextLine
+        client.running[key] = Client.Running(id: MCPDispatcher.requestID(line))
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            // Cancelled before it started (the cancel came in the same read):
+            // it never runs, so it sends nothing.
+            guard let self, client.running[key] != nil else { return }
             let reply = await self.handler(line, client.id)
+            // Cancelled, or the connection closed meanwhile: no reply.
+            guard client.running.removeValue(forKey: key) != nil else { return }
             if let reply, self.clients[client.fd] === client {
                 self.send(reply, to: client.fd)
             }
-            client.busy = false
-            self.drain(client)
+            self.finishIfDone(client)
         }
     }
 
     /// A half-closed client with nothing left to run or write is closed (MCP-10).
     private func finishIfDone(_ client: Client) {
-        guard client.halfClosed, !client.busy, client.pending.isEmpty else { return }
+        guard client.halfClosed, client.running.isEmpty else { return }
         drop(client.fd)
     }
 

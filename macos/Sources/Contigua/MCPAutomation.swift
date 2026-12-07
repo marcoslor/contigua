@@ -66,6 +66,11 @@ final class MCPAutomation {
     /// The app side of a tool call; nil while shutting down.
     @ObservationIgnored var hostProvider: (@MainActor () -> MCPToolHost?)?
     @ObservationIgnored var onClientClosed: (@MainActor (MCPClientID) -> Void)?
+    /// `notifications/cancelled` named a running call: it ends as a closed
+    /// connection's calls do (MCP-84, MCP-123).
+    @ObservationIgnored var onCallCancelled: (@MainActor (MCPCallID) -> Void)?
+    /// The running calls, by connection and JSON-RPC id (MCP-123).
+    @ObservationIgnored private var calls = MCPCallRegistry()
 
     /// `forced` is the e2e hook (`--mcp-enable`, test builds only): it turns
     /// the setting on in this profile without asking, then the normal path runs.
@@ -101,6 +106,9 @@ final class MCPAutomation {
         }
         server.onClientClosed = { [weak self] client in
             self?.onClientClosed?(client)
+        }
+        server.onCallCancelled = { [weak self] client, id in
+            self?.cancel(client: client, id: id)
         }
         do {
             try server.start()
@@ -159,10 +167,20 @@ final class MCPAutomation {
 
     // MARK: Dispatch
 
-    private func handle(_ line: Data, client: MCPClientID) async -> Data? {
-        await MCPDispatcher.handle(line: line, client: client, devTools: devTools, perform: { [weak self] call, client in
+    /// `notifications/cancelled` named request `id` on `client` (MCP-123).
+    func cancel(client: MCPClientID, id: MCPID) {
+        guard let call = calls.cancel(client: client, id: id) else { return }
+        onCallCancelled?(call)
+    }
+
+    /// One line, run as soon as it is read (MCP-123): its call's id lets a
+    /// later `notifications/cancelled` find it.
+    func handle(_ line: Data, client: MCPClientID) async -> Data? {
+        let callID = calls.begin(client: client, id: MCPDispatcher.requestID(line))
+        defer { calls.end(callID) }
+        return await MCPDispatcher.handle(line: line, client: client, devTools: devTools, perform: { [weak self] call, client in
             guard let self else { return .failure(Self.shuttingDown) }
-            return await self.perform(call, client: client)
+            return await self.perform(call, client: client, id: callID)
         }, log: { tool, seconds, code, window in
             // Name, duration, outcome code and window only: never arguments,
             // text, URLs, file names, the client's name or pixels (MCP-14).
@@ -174,10 +192,10 @@ final class MCPAutomation {
     private static let shuttingDown = MCPToolError.failed("Contigua is shutting down.")
 
     @MainActor
-    private func perform(_ call: MCPCall, client: MCPClientID) async -> MCPToolResult {
+    private func perform(_ call: MCPCall, client: MCPClientID, id: MCPCallID) async -> MCPToolResult {
         guard let host = hostProvider?() else {
             return .failure(Self.shuttingDown)
         }
-        return await host.perform(call, client: client)
+        return await host.perform(call, client: client, id: id)
     }
 }

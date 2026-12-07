@@ -105,6 +105,10 @@ final class FakeActEnvironment: MCPActEnvironment {
     }
     func stopWatchingOpen() { stoppedWatching = true }
 
+    /// The stages the runner named for this call's `timeout` (MCP-123).
+    var stages: [MCPTimeoutStage] = []
+    func timedOut(at stage: MCPTimeoutStage) { stages.append(stage) }
+
     func release() {
         settleGate?.resume()
         settleGate = nil
@@ -555,5 +559,140 @@ final class WindowActQueueTests: XCTestCase {
         XCTAssertEqual(outcome, .answer(MCPActMachine.Answer(settle: MCPActMachine.Settle(state: "not_ready"),
                                                              state: "opening")))
         XCTAssertTrue(env.stoppedWatching)
+    }
+
+    // MARK: Cancelling one call, and timeout stages (MCP-123)
+
+    /// [MCP-123] [MCP-84] `notifications/cancelled` for a call waiting for the
+    /// window's turn: it leaves without sending, as a closed connection's call
+    /// does, and the same connection's next call still runs.
+    func testACancelledQueuedCallSendsNothing_MCP123() async {
+        let queue = WindowActQueue()
+        let a = FakeActEnvironment(name: "A")
+        a.holdSettle = true
+        let b = FakeActEnvironment(name: "B")
+        let c = FakeActEnvironment(name: "C")
+        let first = Task {
+            await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .none),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: a,
+                                   client: MCPClientID(1), call: MCPCallID(1))
+        }
+        await untilTrue { a.settleGate != nil }
+        let second = Task {
+            await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .none),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: b,
+                                   client: MCPClientID(2), call: MCPCallID(2))
+        }
+        for _ in 0..<20 { await Task.yield() }
+        let third = Task {
+            await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .none),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: c,
+                                   client: MCPClientID(2), call: MCPCallID(3))
+        }
+        for _ in 0..<20 { await Task.yield() }
+        let cancelledAt = ContinuousClock.now
+        queue.cancel(MCPCallID(2))
+        let cancelled = await second.value
+        XCTAssertEqual(cancelled, .fail("cancelled"))
+        XCTAssertLessThan(ContinuousClock.now - cancelledAt, .milliseconds(500), "the cancel waited for the turn")
+        a.release()
+        _ = await first.value
+        _ = await third.value
+        XCTAssertEqual(b.log, [], "a cancelled call sent its input")
+        XCTAssertEqual(c.log, ["C.input", "C.settle"], "the connection's other call did not run")
+    }
+
+    /// [MCP-123] [MCP-84] A cancelled call whose `ui.press` is out ends at
+    /// once with no answer, and holds the window's turn until the phone has
+    /// answered the press, as a closed connection's call does.
+    func testACancelledRunningCallDrainsBeforeTheTurnIsFree_MCP123() async {
+        let queue = WindowActQueue()
+        let order = SharedLog()
+        let a = FakeActEnvironment(name: "A")
+        a.shared = order
+        a.pressMs = 400
+        let b = FakeActEnvironment(name: "B")
+        b.shared = order
+        let pressing = Task {
+            await MCPActRunner.run(MCPActMachine(path: .press, wait: .settle, observe: .none),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: a,
+                                   client: MCPClientID(1), call: MCPCallID(1))
+        }
+        await untilTrue { a.log == ["A.press"] }
+        let next = Task {
+            await MCPActRunner.run(MCPActMachine(path: .input, wait: .none, observe: .none),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: b,
+                                   client: MCPClientID(1), call: MCPCallID(2))
+        }
+        for _ in 0..<20 { await Task.yield() }
+        let cancelledAt = ContinuousClock.now
+        queue.cancel(MCPCallID(1))
+        let outcome = await pressing.value
+        XCTAssertEqual(outcome, .fail("cancelled"))
+        XCTAssertLessThan(ContinuousClock.now - cancelledAt, .milliseconds(200), "the cancel waited for the press")
+        _ = await next.value
+        XCTAssertEqual(order.lines, ["A.press", "A.pressed", "B.input"])
+        XCTAssertEqual(a.log, ["A.press"], "a cancelled call settled")
+    }
+
+    /// [MCP-123] A `timeout` names where its bound ended the call: `queued`
+    /// waiting for the window's turn, `input` with the press out or refused
+    /// by the phone's own `timeout`; an answer names none.
+    func testATimeoutNamesTheStageItEndedIn_MCP123() async {
+        let queue = WindowActQueue()
+        let a = FakeActEnvironment(name: "A")
+        a.holdSettle = true
+        let first = Task {
+            await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .none),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: a)
+        }
+        await untilTrue { a.settleGate != nil }
+        let b = FakeActEnvironment(name: "B")
+        let queued = await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .none),
+                                            window: 3, queue: queue, deadline: .milliseconds(100), env: b)
+        XCTAssertEqual(queued, .fail("timeout"))
+        XCTAssertEqual(b.stages, [.queued])
+        a.release()
+        _ = await first.value
+        XCTAssertEqual(a.stages, [], "an answer named a stage")
+
+        let c = FakeActEnvironment(name: "C")
+        c.pressMs = 400
+        let late = await MCPActRunner.run(MCPActMachine(path: .press, wait: .settle, observe: .none),
+                                          window: 4, queue: WindowActQueue(), deadline: .milliseconds(100), env: c)
+        XCTAssertEqual(late, .fail("timeout"))
+        XCTAssertEqual(c.stages, [.input])
+
+        let d = FakeActEnvironment(name: "D")
+        d.pressEvent = .pressFailed("timeout")
+        let refused = await MCPActRunner.run(MCPActMachine(path: .press, wait: .settle, observe: .none),
+                                             window: 5, queue: WindowActQueue(), deadline: .seconds(5), env: d)
+        XCTAssertEqual(refused, .fail("timeout"))
+        XCTAssertEqual(d.stages, [.input])
+    }
+
+    /// [MCP-123] [MCP-84] `input_probe`'s wait for the window's turn has a
+    /// bound: past it nothing runs and the turn passes on as before.
+    func testAProbeGivesUpAtItsBound_MCP123() async {
+        let queue = WindowActQueue()
+        let a = FakeActEnvironment(name: "A")
+        a.holdSettle = true
+        let first = Task {
+            await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .none),
+                                   window: 3, queue: queue, deadline: .seconds(5), env: a)
+        }
+        await untilTrue { a.settleGate != nil }
+        var probed = false
+        let started = ContinuousClock.now
+        let result = await queue.exclusive(window: 3, client: nil, until: .now + .milliseconds(150)) {
+            probed = true
+        }
+        guard case .timedOut = result else { return XCTFail("the probe ran or left: \(result)") }
+        XCTAssertLessThan(ContinuousClock.now - started, .milliseconds(1000), "the probe waited past its bound")
+        XCTAssertFalse(probed)
+        a.release()
+        _ = await first.value
+        let after = await queue.exclusive(window: 3, client: nil, until: .now + .seconds(1)) { true }
+        guard case .ran(true) = after else { return XCTFail("the turn did not pass on: \(after)") }
     }
 }

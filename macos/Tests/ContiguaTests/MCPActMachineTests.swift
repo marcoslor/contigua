@@ -1222,4 +1222,19 @@ final class MCPActMachineTests: XCTestCase {
         XCTAssertEqual(answer.steps, 2)
         XCTAssertEqual(env.log, ["a.scroll", "a.read", "a.scroll", "a.read"])
     }
+
+    // MARK: Timeout stages (MCP-123)
+
+    /// [MCP-123] A `timeout` names the state the call was in when it failed.
+    func testTheTimeoutStageIsTheStateTheBoundEndedIn_MCP123() {
+        let table: [(M.State, MCPTimeoutStage?)] = [
+            (.queued, .queued), (.opening, .opening), (.sending, .input), (.draining, .input),
+            (.pressing, .input), (.typing, .input), (.navigating, .input), (.scrolling, .input),
+            (.sent, .input), (.settling(1), .settle), (.closing, .settle), (.observing(2), .read),
+            (.done, nil),
+        ]
+        for (state, stage) in table {
+            XCTAssertEqual(M.timeoutStage(state), stage, "\(state)")
+        }
+    }
 }
