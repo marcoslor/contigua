@@ -120,6 +120,19 @@ WINDOW MANAGER WINDOWS (dumpsys window windows)
     }
 
     @Test
+    fun testADisplayWithNoParsedFlagLineIsUnreadable_MCP120() {
+        // #435: a newer Android or an OEM build may print the flags in a form
+        // this parser does not know. The display has windows, but not one flag
+        // line was parsed, so the display was not checked: unreadable, never
+        // "not secure".
+        val text = windows().lineSequence()
+            .filterNot { it.trim().startsWith("fl=") }
+            .joinToString("\n")
+        assertFalse(text.contains("fl="))
+        assertEquals(null, SecureDump.displaySecure(text, 62))
+    }
+
+    @Test
     fun testAnInvisibleSecureWindowIsNot_MCP120() {
         // A stopped activity behind another keeps its window, not shown.
         assertEquals(false, SecureDump.displaySecure(windows(secureVisible = "isVisible=false"), 62))
