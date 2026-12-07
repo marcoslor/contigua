@@ -261,14 +261,15 @@ enum Screenshot {
         // MCP-63: the crop is in display pixels; the frame may be smaller.
         let frameCrop = crop.map { ScreenshotCrop.frameRect(crop: $0, size: size, frame: frameSize) }
         let job = ScreenshotJob(buffer: buffer, crop: crop, frameCrop: frameCrop,
-                                size: size, ocr: ocr, grid: grid)
+                                size: size, ocr: ocr, grid: grid, maxSide: maxSide)
         let rendered = await Task.detached(priority: .userInitiated) { render(job) }.value
         guard let png = rendered.png else {
             // A picture arrived; it is the encode that failed (MCP-61).
             throw MCPToolError.failed("Window \(id)'s picture arrived but could not be made into a PNG. Try again.",
                                       window: id)
         }
-        let image = FrameGrab.scaledSize(sourceWidth: frameSize.0, sourceHeight: frameSize.1, crop: frameCrop)
+        let image = FrameGrab.scaledSize(sourceWidth: frameSize.0, sourceHeight: frameSize.1, crop: frameCrop,
+                                         maxSide: maxSide)
         // MCP-20: the age now, when the answer is made, not at decode.
         var frameObject = FrameClock.object(
             seq: frame.seq,
@@ -294,7 +295,7 @@ enum Screenshot {
     /// The picture, then — in this order — OCR on the clean frame and the grid
     /// over the returned picture, so grid lines never reach a recognized word
     /// (MCP-117). OCR reads the cropped frame at its own resolution (the
-    /// phone's pixels, not the 1280 px PNG) for the most words.
+    /// phone's pixels, not the 1280 or 2560 px PNG) for the most words.
     nonisolated static func render(_ job: ScreenshotJob) -> ScreenshotRender {
         var lines: [MCPScreenshotOCR.Item]?
         if job.ocr,
@@ -302,7 +303,7 @@ enum Screenshot {
             let domain = job.crop ?? [0, 0, job.size.0, job.size.1]
             lines = MCPScreenshotOCR.items(in: decoded, domain: domain, size: job.size)
         }
-        var picture = FrameGrab.image(from: job.buffer, crop: job.frameCrop)
+        var picture = FrameGrab.image(from: job.buffer, crop: job.frameCrop, maxSide: job.maxSide)
         if job.grid, let clean = picture {
             picture = MCPScreenshotGrid.draw(on: clean, domain: job.crop, size: job.size) ?? clean
         }

@@ -19,7 +19,7 @@ enum FrameGrab {
     /// person's window or one handed back, MCP-101): MCP-60's 1280, or 2560
     /// while the window is still in the tall shape (MCP-121).
     static func maxSide(for shape: AgentWindowShape?) -> Int {
-        maxSide
+        shape?.kind == .tall ? tallMaxSide : maxSide
     }
 
     /// The PNG's pixel size for a frame of `sourceWidth`×`sourceHeight`, cropped

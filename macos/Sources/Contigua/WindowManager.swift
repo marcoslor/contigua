@@ -527,8 +527,9 @@ final class WindowManager {
     private func open<T: StreamWindowController>(_ make: (UInt32) -> T) -> T {
         let stream = allocateStream()
         let controller = make(stream)
-        // MCP-100: an agent's new window takes the phone's shape.
-        if openShape == .phone, let shape = agentShape(for: controller, kind: openShape) {
+        // MCP-100, MCP-121: an agent's new window takes the phone's or the
+        // tall shape; `.window` is a person's window and takes none.
+        if openShape != .window, let shape = agentShape(for: controller, kind: openShape) {
             controller.takeAgentShape(shape)
         }
         store(controller, stream: stream)
@@ -607,9 +608,9 @@ final class WindowManager {
             controller.placementOverride = NSRect(x: front.minX + 28, y: front.minY - 28,
                                                   width: front.width, height: front.height)
         }
-        // MCP-100: an agent's added window takes the phone's shape too, at the
-        // cascade's place.
-        if openShape == .phone, let shape = agentShape(for: controller, kind: openShape) {
+        // MCP-100, MCP-121: an agent's added window takes its shape too, at
+        // the cascade's place.
+        if openShape != .window, let shape = agentShape(for: controller, kind: openShape) {
             controller.takeAgentShape(shape)
             if let placed = controller.placementOverride, let frame = controller.window?.frame {
                 controller.placementOverride = NSRect(x: placed.minX, y: placed.maxY - frame.height,

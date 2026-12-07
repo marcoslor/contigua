@@ -294,10 +294,10 @@ public enum MCPTools {
         return schema
     }
 
-    /// MCP-100: `shape` on `open_app` and `send_link`.
+    /// MCP-100, MCP-121: `shape` on `open_app` and `send_link`.
     public static let shape: [String: Any] = [
         "type": "string", "enum": MCPWindowShape.allCases.map(\.rawValue),
-        "description": "phone (the default) opens a new window at the phone's portrait shape and its own dp width, at most 1280 px on the long side; window opens it as a person's window. A raised window keeps the shape it has.",
+        "description": "phone (the default) opens a new window at the phone's portrait shape and its own dp width, at most 1280 px on the long side; tall opens it at the phone's dp width and twice its height, at most 2560 px on the long side, for about twice the rows of a list per read; window opens it as a person's window. A raised window keeps the shape it has.",
     ]
 
     /// MCP-81: `wait` on a tool that acts or reads.
@@ -343,7 +343,7 @@ public enum MCPTools {
                               "description": "List at most this many apps (1 to \(maxAppsLimit); default 20 with query, every app without)."],
                 ], required: [])),
         MCPTool(name: .openApp,
-                description: "Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is \"window\"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it.",
+                description: "Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it.",
                 schema: object([
                     "app": ["type": "string", "minLength": 1, "maxLength": 200,
                             "description": "Package name or app label (or a unique prefix)."],
@@ -355,7 +355,7 @@ public enum MCPTools {
                 description: "Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs.",
                 schema: object([:], required: [])),
         MCPTool(name: .screenshot,
-                description: "A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px. A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. ocr: true reads the picture's text on this Mac and answers every line in ocr with its box and at, a tap point in 0..1 of the window; grid: true draws a labelled 0.1-step grid on the returned picture, in the same 0..1 space tap takes.",
+                description: "A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px (2560 px for a tall window). A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. ocr: true reads the picture's text on this Mac and answers every line in ocr with its box and at, a tap point in 0..1 of the window; grid: true draws a labelled 0.1-step grid on the returned picture, in the same 0..1 space tap takes.",
                 schema: object([
                     "window": window,
                     "ref": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
@@ -480,7 +480,7 @@ public enum MCPTools {
                               "description": "true closes a window the person opened, too."],
                 ], required: ["window"])),
         MCPTool(name: .sendLink,
-                description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is \"window\". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window.",
+                description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window.",
                 schema: object([
                     "url": ["type": "string", "minLength": 1, "maxLength": 8192,
                             "description": "The link to open on the phone."],
@@ -908,7 +908,8 @@ public enum MCPArguments {
         return value
     }
 
-    /// MCP-100: `shape`, `phone` (the default) or `window`; nothing else.
+    /// MCP-100, MCP-121: `shape`, `phone` (the default), `tall` or `window`;
+    /// nothing else.
     private static func shape(_ args: [String: Any]) throws -> MCPWindowShape {
         guard let raw = args["shape"] else { return .phone }
         guard let text = raw as? String, let shape = MCPWindowShape(rawValue: text) else {

@@ -45,14 +45,16 @@ public struct AgentWindowShape: Equatable, Sendable {
                             encoder: EncoderSpec?, visible: CGSize, chrome: CGSize) -> AgentWindowShape? {
         guard kind != .window, screenWidth > 0, screenHeight > 0, screenDpi > 0 else { return nil }
         // A landscape report is turned portrait: the short side is the width.
+        // MCP-121: the tall shape keeps the width and doubles the height.
+        let tall = kind == .tall
         let short = Double(min(screenWidth, screenHeight))
-        let long = Double(max(screenWidth, screenHeight))
+        let long = Double(max(screenWidth, screenHeight)) * (tall ? tallHeightFactor : 1)
         let dpWidth = short * 160 / Double(screenDpi)
         let dpHeight = long * 160 / Double(screenDpi)
 
-        // Pixels: the phone's aspect, its long side at most 1280 (never above
-        // the phone's own), then the encoder's alignment and limits as WIN-5.
-        let scale = min(1, maxLongSide / long)
+        // Pixels: that aspect, its long side at most 1280 (2560 tall; never
+        // scaled up), then the encoder's alignment and limits as WIN-5.
+        let scale = min(1, (tall ? tallMaxLongSide : maxLongSide) / long)
         var width = short * scale
         var height = long * scale
         let wAlign = Double(max(1, encoder?.widthAlign ?? VideoSize.granularity))
