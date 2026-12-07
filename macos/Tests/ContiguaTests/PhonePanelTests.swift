@@ -256,6 +256,19 @@ final class PhonePanelTests: XCTestCase {
                       "the last-seen line is for the away states")
     }
 
+    /// [PANEL-6] With no phone paired the card says where the one next step
+    /// lives — the Deck pairs — and grows no pairing or Settings control of
+    /// its own (those stay in the Deck and in Settings).
+    func testTheZeroPhonePanelPointsAtTheDeckToPair() throws {
+        let source = try source("PhonePanel.swift")
+        XCTAssertTrue(source.contains("Open the Deck to pair a phone."),
+                      "the 0-phone card names the one next step")
+        XCTAssertTrue(source.contains("zeroPhoneHint"),
+                      "the hint sits under the header's words, in the 0-phone state alone")
+        XCTAssertFalse(source.contains("Add Phone"),
+                       "pairing stays in the Deck; the card offers no add-phone control")
+    }
+
     /// The panel's phone pop-up (PANEL-27) is a plain list with the one in use
     /// checked, and its pick runs the app's one Use This Phone route.
     func testTwoPhonesMakeTheNameAPopUpAndSwitchingUsesTheOneRoute() {

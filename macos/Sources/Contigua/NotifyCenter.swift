@@ -840,7 +840,7 @@ final class NotifyCenter {
 
     private var known: [String: Known] = [:]
     private var knownOrder: [String] = []
-    private var requestIds: [String: String] = [:]
+    private(set) var requestIds: [String: String] = [:]
     /// Per id: how many posts presented and how many replaced quietly (NOTIFY-19).
     private var postCounts: [String: (presented: Int, quiet: Int)] = [:]
     private var pending: [String: PendingPost] = [:]
@@ -989,7 +989,8 @@ final class NotifyCenter {
     /// `notify.image` (docs/design/notify.md): the picture that follows a post.
     /// Refused when it breaks the Mac's caps, dropped when the post is already
     /// out (a second banner is worse than a missing thumbnail).
-    func image(id: String, mime: String, width: Int, height: Int, data: Data) {
+    func image(id: String, mime: String, width: Int, height: Int, data: Data,
+              phoneId: String? = nil) {
         let reason = NotifyImageCaps.refusal(mime: mime, width: width, height: height,
                                              decoded: data.count)
         if let reason {
@@ -1176,7 +1177,7 @@ final class NotifyCenter {
     }
 
     /// The poster's app took the notification away: drop the Mac banner too.
-    func remove(id: String) {
+    func remove(id: String, phoneId: String? = nil) {
         // A post still inside its hold is delivered first, so the phone's own
         // post → remove order survives (the banner is then taken away at once).
         if pending[id] != nil { deliver(id: id) }
@@ -1199,7 +1200,7 @@ final class NotifyCenter {
     /// rejoin. A banner, a live row or a post still waiting that the set no
     /// longer holds leaves; the quiet posts before the marker already updated
     /// the rest in place, so nothing here presents a banner.
-    func snapshot(ids: [String]) {
+    func snapshot(ids: [String], phoneId: String? = nil) {
         let keep = Set(ids)
         var going = liveStore.items.map(\.id)
         for id in knownOrder where !going.contains(id) { going.append(id) }
@@ -1228,7 +1229,7 @@ final class NotifyCenter {
     /// window through the same routing the UN delegate uses. False when no such
     /// notification is known (yet).
     @discardableResult
-    func performOpen(id: String) -> Bool {
+    func performOpen(id: String, phoneId: String? = nil) -> Bool {
         guard let known = known[id] else { return false }
         if log != nil { record(NotifyMapping.record(opened: known.click.pkg, id: id)) }
         onOpen?(known.click)
@@ -1238,7 +1239,7 @@ final class NotifyCenter {
     /// `notifyaction` and a real button/reply response. False when the id or the
     /// advertised index is unknown, or the text came on a non-reply action.
     @discardableResult
-    func performAction(id: String, index: Int, text: String?) -> Bool {
+    func performAction(id: String, index: Int, text: String?, phoneId: String? = nil) -> Bool {
         guard let known = known[id] else {
             record(NotifyMapping.record(actionUnknown: id, index: index))
             return false
@@ -1260,7 +1261,7 @@ final class NotifyCenter {
     /// `notifydismiss` and a real banner clear. Ongoing notifications are the
     /// phone's own chrome and are refused here as well.
     @discardableResult
-    func performDismiss(id: String) -> Bool {
+    func performDismiss(id: String, phoneId: String? = nil) -> Bool {
         guard let known = known[id] else { return false }
         if known.ongoing {
             // Handled (and refused): the driver/UI needs no retry.
@@ -1274,7 +1275,7 @@ final class NotifyCenter {
 
     /// `notifycopy` and a real Copy code press: only then is the pasteboard written.
     @discardableResult
-    func performCopy(id: String) -> Bool {
+    func performCopy(id: String, phoneId: String? = nil) -> Bool {
         guard let known = known[id], let code = known.code else { return false }
         let len = copyService.copy(code)
         record(NotifyMapping.record(copied: id, len: len))
@@ -1287,7 +1288,7 @@ final class NotifyCenter {
     /// the pasteboard, and the record carries the id only. False when the id
     /// is unknown or its banner offered no Open link.
     @discardableResult
-    func performOpenLink(id: String) -> Bool {
+    func performOpenLink(id: String, phoneId: String? = nil) -> Bool {
         guard let known = known[id], let link = known.link else { return false }
         record(NotifyMapping.record(openedLink: id))
         openURL(link)
