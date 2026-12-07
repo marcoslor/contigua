@@ -101,3 +101,35 @@ final class AgentMarkerTests: XCTestCase {
         XCTAssertEqual(backs.count, 1, "[WIN-90] the person's Back during the agent hold never reached the phone")
     }
 }
+
+/// MCP-124 through the app's own hook: an MCP connection that ends (EOF,
+/// Disconnect agent, the setting off all land in `onClientClosed`) closes the
+/// window its `open_app` opened, and the phone is told with one `window.close`.
+@MainActor
+final class AgentDisconnectTests: XCTestCase {
+    func testMCP124_AConnectionsEndClosesTheWindowItsOpenAppOpened() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let live = try await fixture.liveWindow()
+        await fixture.sendApps([["pkg": "com.android.settings", "label": "Settings"],
+                                ["pkg": "com.android.deskclock", "label": "Clock"]])
+        let windows = fixture.controller.windows
+        let call = Task { await fixture.call("open_app", ["app": "Clock", "wait": "none", "observe": "none"],
+                                             client: MCPClientID(7)) }
+        let opened = await fixture.wait { windows.openStreams.count == 2 }
+        XCTAssertTrue(opened, "open_app opened no window")
+        let clock = try XCTUnwrap(windows.openStreams.first { $0 != live.stream })
+
+        fixture.controller.mcp.onClientClosed?(MCPClientID(7))
+        _ = await call.value
+
+        XCTAssertEqual(windows.openStreams, [live.stream], "[MCP-124] the agent's window outlived its connection")
+        let closes = await fixture.wait { fixture.sent("window.close").contains { $0.int("stream") == Int(clock) } }
+        XCTAssertTrue(closes, "[MCP-124] the phone was never told to close the agent's window")
+        XCTAssertFalse(fixture.sent("window.close").contains { $0.int("stream") == Int(live.stream) },
+                       "[MCP-124] the person's window was closed too")
+        let record = windows.ledger.closeRecord(clock, asker: MCPClientID(8), now: ProcessInfo.processInfo.systemUptime)
+        XCTAssertEqual(record?.reason, "closed")
+        XCTAssertEqual(record?.closedBy, "another_agent")
+    }
+}

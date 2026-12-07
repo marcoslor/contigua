@@ -790,6 +790,8 @@ final class ConnectionController {
         mcp.onClientClosed = { [weak self] client in
             self?.windowActs.clientGone(client)
             self?.uiTreeBroker.forget(client: client)
+            // MCP-124: the windows the agent opened and still owns go with it.
+            self?.windows.agentGone(client)
         }
         mcp.onCallCancelled = { [weak self] call in
             self?.windowActs.cancel(call)

@@ -1,6 +1,7 @@
 // The windows ledger (docs/design/mcp.md "Windows and who opened them",
-// MCP-50…53, MCP-102): each open window's kind, opener and opening time, and
-// the last 16 closes of the last 10 minutes with their reason and closer.
+// MCP-50…53, MCP-124, WIN-90): each open window's kind, owner and opening
+// time, and the last 16 closes of the last 10 minutes with their reason and
+// closer. Who owns a window moves only through MCPWindowOwnership.
 // Pure: the caller passes the time; `openedBy`/`closedBy` are answered relative
 // to the asking connection.
 
@@ -9,7 +10,8 @@ import Foundation
 public struct MCPWindowLedger {
     public enum Kind: String { case app, link, handoff, mirror }
 
-    /// Who opened a window. A connection keeps its id after it ends (MCP-102).
+    /// Who owns a window: who opened it, until the person's Keep (WIN-90)
+    /// makes an agent's window the person's.
     public enum Opener: Equatable { case client(MCPClientID), person, app }
 
     /// Who closed a window from the Mac.
@@ -80,6 +82,21 @@ public struct MCPWindowLedger {
         open[id]?.opener = MCPWindowOwnership.next(entry.opener, .keep).0
     }
 
+    /// MCP-124: a connection ended. Returns the windows it still owns, in id
+    /// order, for the caller to close as that connection's `close_window`;
+    /// the close is recorded when it happens (`closed`). A kept window, the
+    /// person's, the app's and another connection's are not named.
+    public mutating func clientGone(_ client: MCPClientID) -> [UInt32] {
+        var closing: [UInt32] = []
+        for id in open.keys.sorted() {
+            guard let entry = open[id] else { continue }
+            let (owner, actions) = MCPWindowOwnership.next(entry.opener, .clientGone(client))
+            open[id]?.opener = owner
+            for case .close(by: client) in actions { closing.append(id) }
+        }
+        return closing
+    }
+
     /// WIN-90: whether the window's Keep may act (an agent owns it).
     public func canKeep(_ id: UInt32) -> Bool {
         open[id].map { MCPWindowOwnership.canKeep($0.opener) } ?? false
@@ -93,9 +110,6 @@ public struct MCPWindowLedger {
                             reason: reason, closer: closer, at: now))
         if closes.count > Self.keep { closes.removeFirst(closes.count - Self.keep) }
     }
-
-    /// MCP-102: a connection's end closes nothing and keeps its openers.
-    public mutating func clientGone(_ client: MCPClientID) {}
 
     /// design/mcp.md's mapping table.
     private static func map(_ cause: Cause) -> (String, Closer) {

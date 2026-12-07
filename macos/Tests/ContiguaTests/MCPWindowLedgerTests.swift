@@ -1,5 +1,6 @@
-// MCP-50…53, MCP-102: the windows ledger — who opened each window, relative
-// to the asker, and why and by whom it closed (plan T7).
+// MCP-50…53, MCP-124, WIN-90: the windows ledger — who opened and owns each
+// window, relative to the asker, why and by whom it closed, and which windows
+// close when an agent's connection ends (plan T7).
 
 import XCTest
 @testable import Contigua
@@ -161,14 +162,69 @@ final class MCPWindowLedgerTests: XCTestCase {
         XCTAssertNil(ledger.row(9, asker: c1, now: 1))
     }
 
-    // [MCP-102]
-    func testADisconnectedClientsWindowsStayOpenAndKeepTheirOpener() {
+    // [MCP-124] A connection's end names the windows it opened and still
+    // owns, in id order; a kept window, the person's, the app's and another
+    // connection's stay. The ledger only names them: the close itself is the
+    // window's own (MCP-52's `closed` path), recorded when it happens.
+    func testMCP124_AConnectionsEndNamesTheWindowsItStillOwns() {
         var ledger = MCPWindowLedger()
+        ledger.opened(5, kind: .link, package: nil, by: .client(c1), now: 0)
         ledger.opened(3, kind: .app, package: "com.a", by: .client(c1), now: 0)
-        ledger.clientGone(c1)
-        XCTAssertNil(ledger.closeRecord(3, asker: c2, now: 1))
-        XCTAssertNotNil(ledger.row(3, asker: c2, now: 1))
-        XCTAssertEqual(ledger.openedBy(3, asker: c2), "another_agent")
-        XCTAssertEqual(ledger.openedBy(3, asker: c3), "another_agent")
+        ledger.opened(4, kind: .app, package: "com.b", by: .client(c1), now: 0)
+        ledger.opened(6, kind: .app, package: "com.c", by: .person, now: 0)
+        ledger.opened(7, kind: .app, package: "com.d", by: .app, now: 0)
+        ledger.opened(8, kind: .app, package: "com.e", by: .client(c2), now: 0)
+        ledger.keep(4)
+
+        XCTAssertEqual(ledger.clientGone(c1), [3, 5])
+        XCTAssertEqual(ledger.clientGone(c3), [])
+        XCTAssertEqual(ledger.openedBy(8, asker: c1), "another_agent")
+        XCTAssertNil(ledger.closeRecord(3, asker: c2, now: 1), "the ledger records a close only when it happens")
+        ledger.closed(3, cause: .mac(.client(c1)), now: 2)
+        XCTAssertEqual(ledger.closeRecord(3, asker: c2, now: 3)?.reason, "closed")
+        XCTAssertEqual(ledger.closeRecord(3, asker: c2, now: 3)?.closedBy, "another_agent")
+        XCTAssertEqual(ledger.clientGone(c1), [5], "a closed window is named again")
+    }
+
+    // [MCP-124] Through the window manager: the agent's end closes the window
+    // it opened (`closed`, by that agent, one `window.close`), even one the
+    // person typed in; the window the person kept, the person's own and
+    // another agent's stay open.
+    @MainActor
+    func testMCP124_ADisconnectClosesTheOwnedWindowsAndKeepsTheKeptAndThePersons() throws {
+        let whatsapp = AppInfo(json: ["pkg": "com.whatsapp", "label": "WhatsApp"])!
+        let fixture = MultiWindowFixture(apps: [MultiWindowFixture.chrome, MultiWindowFixture.settings, whatsapp])
+        defer { fixture.closeAll() }
+        let manager = fixture.manager
+        let owned = manager.opening(by: .client(c1)) { manager.openOrRaise(pkg: MultiWindowFixture.chrome.pkg) }
+        owned.noteFirstFrame()  // a window still opening blocks the app's next one (WIN-27)
+        let kept = manager.opening(by: .client(c1)) { manager.openOrRaise(pkg: MultiWindowFixture.settings.pkg) }
+        let persons = manager.openOrRaise(pkg: whatsapp.pkg)
+        let others = try XCTUnwrap(manager.opening(by: .client(c2)) {
+            manager.openAdditional(pkg: MultiWindowFixture.chrome.pkg)
+        })
+        for window in [kept, persons, others] as [StreamWindowController] { window.noteFirstFrame() }
+        // The person keeps one through the marker's menu (WIN-90) ...
+        kept.agentCalled(at: ProcessInfo.processInfo.systemUptime)
+        let menu = kept.agentMenu()
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "Keep"))
+        // ... and only types in the other: their input alone changes no owner.
+        owned.agentCalled(at: ProcessInfo.processInfo.systemUptime)
+        owned.navigateBack(nil)
+        fixture.session.clearSent()
+
+        manager.agentGone(c1)
+
+        XCTAssertEqual(Set(manager.openStreams), [kept.stream, persons.stream, others.stream],
+                       "[MCP-124] the agent's end closed the wrong windows")
+        XCTAssertEqual(fixture.closeRequests.compactMap { $0["stream"] as? Int }, [Int(owned.stream)],
+                       "[MCP-124] one window.close for the owned window, none for the rest")
+        let now = ProcessInfo.processInfo.systemUptime
+        let row = manager.ledger.recentlyClosed(asker: c2, now: now).first
+        XCTAssertEqual(row?["id"] as? Int, Int(owned.stream))
+        XCTAssertEqual(row?["reason"] as? String, "closed", "[MCP-124] the close is MCP-52's closed")
+        XCTAssertEqual(row?["closedBy"] as? String, "another_agent")
+        XCTAssertEqual(manager.ledger.closeRecord(owned.stream, asker: c1, now: now)?.closedBy, "you")
+        XCTAssertEqual(manager.ledger.openedBy(kept.stream, asker: c2), "person")
     }
 }

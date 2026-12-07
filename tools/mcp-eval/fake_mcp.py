@@ -176,12 +176,14 @@ TOOL_DESCRIPTIONS = {
         "front without taking the keyboard from what the person is typing in. The app "
         "opens on whatever screen it last showed. A new window has the phone's shape unless "
         "shape is \"window\"; a window brought to the front keeps its shape, and size "
-        "says what it is. newWindow: true opens a second window of an app that allows it.",
+        "says what it is. newWindow: true opens a second window of an app that allows it. "
+        "A new window is yours: it closes when you disconnect, unless the person keeps it.",
     "send_link":
         "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in "
         "the app the phone picks, and return that window and the screen it shows. It "
         "comes to the front without taking the keyboard from what the person is typing "
-        "in. The window has the phone's shape unless shape is \"window\". Pass window to open "
+        "in. The window has the phone's shape unless shape is \"window\". The new window "
+        "is yours: it closes when you disconnect, unless the person keeps it. Pass window to open "
         "the link inside that open window instead, with no new window (opened: "
         "navigated); shape does not go with window.",
     "send_file":
@@ -195,7 +197,8 @@ TOOL_DESCRIPTIONS = {
     "close_window":
         "Close a window. On the phone this ends the app's screen on that window's own "
         "display; the app is not uninstalled and its data (a browser's tabs, a "
-        "document) stays. A window the person opened needs force: true.",
+        "document) stays. A window the person opened or kept needs force: true. The "
+        "windows you opened close by themselves when you disconnect.",
     "screenshot":
         "A PNG of the window, from a frame the phone sends after this call (never an "
         "older one), longest side at most 1280 px. A window that is not moving answers "

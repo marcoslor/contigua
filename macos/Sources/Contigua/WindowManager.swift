@@ -1475,6 +1475,20 @@ final class WindowManager {
         Log.app.notice("stream \(stream, privacy: .public): kept by the person")  // log-ok: an id only
     }
 
+    /// MCP-124: an MCP connection ended. Every window it opened and still owns
+    /// closes as its `close_window` would (MCP-52's `closed`, by that
+    /// connection; one `window.close`); the rest stay open.
+    func agentGone(_ client: MCPClientID) {
+        let closing = ledger.clientGone(client)
+        guard !closing.isEmpty else { return }
+        Log.app.notice("mcp client gone: closing \(closing.count, privacy: .public) window(s)")  // log-ok: a count only
+        for stream in closing {
+            guard let controller = controller(for: stream) else { continue }
+            controller.closedBy = client
+            controller.window?.close()
+        }
+    }
+
     /// A link or handoff window learned the app its display shows (`window.title`):
     /// the ledger keeps it for the window's close record (MCP-52).
     func noteAdoptedPackage(_ pkg: String, stream: UInt32) {
