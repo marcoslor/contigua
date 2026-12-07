@@ -296,6 +296,57 @@ final class NotifyMacTests: XCTestCase {
         XCTAssertFalse(lines.joined().contains("step 4"), "no text reaches the record")
     }
 
+    // MARK: NOTIFY-25: two phones, one notification id
+
+    /// [NOTIFY-25] Two phones can post the same Android notification id. Each
+    /// keeps its own banner, request identifier and click; one phone's removal
+    /// or snapshot leaves the other's banner standing.
+    @MainActor
+    func testTwoPhonesPostingTheSameNotificationIdKeepTheirOwnBanners_NOTIFY25() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notify-two-phones-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let center = NotifyCenter()
+        center.log = url
+        center.hold = 0
+        var opened: [String] = []
+        center.onOpen = { opened.append($0.phoneId) }
+
+        center.post(PhoneNotification(id: "k1", pkg: "com.whatsapp", when: nil,
+                                      title: "Chat", text: "One", alert: true),
+                    phoneId: "phone-1", phoneName: "Nicky", phonesPaired: 2, labelFor: { _ in nil })
+        center.post(PhoneNotification(id: "k1", pkg: "com.signal", when: nil,
+                                      title: "Chat", text: "Two", alert: true),
+                    phoneId: "phone-2", phoneName: "Ana", phonesPaired: 2, labelFor: { _ in nil })
+
+        XCTAssertEqual(center.requestIds.count, 2,
+                       "one request identifier per phone, not one shared by the id")
+
+        // Each phone's banner keeps its own click.
+        XCTAssertTrue(center.performOpen(id: "k1", phoneId: "phone-1"))
+        XCTAssertTrue(center.performOpen(id: "k1", phoneId: "phone-2"))
+        XCTAssertEqual(opened, ["phone-1", "phone-2"])
+
+        // One phone's withdrawal leaves the other phone's banner alone.
+        center.remove(id: "k1", phoneId: "phone-1")
+        XCTAssertEqual(center.requestIds.count, 1, "only phone-1's banner went")
+        XCTAssertFalse(center.performOpen(id: "k1", phoneId: "phone-1"),
+                       "phone-1's banner is gone")
+        XCTAssertTrue(center.performOpen(id: "k1", phoneId: "phone-2"),
+                      "phone-2's banner and click stay")
+
+        // A snapshot reconciles only the phone that sent it.
+        center.snapshot(ids: [], phoneId: "phone-2")
+        XCTAssertTrue(center.requestIds.isEmpty, "phone-2's banner went with its set")
+
+        let lines = try String(contentsOf: url, encoding: .utf8)
+            .split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.filter { $0.hasPrefix("notify post id=k1 ") }.count, 2,
+                       "each phone's post reached a banner of its own")
+        XCTAssertFalse(lines.joined().contains("One") || lines.joined().contains("Two"),
+                       "no text reaches the record")
+    }
+
     // MARK: click setting (ROADMAP D2)
 
     func testClickSettingDefaultsToOpenOnMacAndIsStoredPerPhone() {

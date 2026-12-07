@@ -131,7 +131,8 @@ work is disabled, never hidden.
    every app at once (**Save all apps as shortcuts**).
 3. **Menu bar panel**: a click on the status item opens a Control Center-style card — the phone's symbol, its
    name (with two or more phones the name is a checkmark pop-up and the card keeps its width), the link as a dot plus
-   words, a lock while it is locked and the battery; away from the phone, the last-seen line. Below: one full-width
+   words, a lock while it is locked and the battery; away from the phone, the last-seen line; with no phone paired,
+   "Open the Deck to pair a phone." (pairing stays in the Deck, phone settings in Settings). Below: one full-width
    **Sound** module (speaker, "Sound", the phone's %, the volume slider, and "Plays on this Mac" while a phone window plays its sound here), the 2×2 modules **Focus** (Do Not Disturb /
    Off), **Ringer**, **Ring Phone** / **Stop Ringing** (Plays a sound / Ringing), **Turn Off Screen** (Screen on /
    Screen off), **Now playing** with the chosen app when several apps play, one **Live** row per notification (app · state · age, a

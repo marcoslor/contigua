@@ -137,6 +137,15 @@ struct PhoneControlsState: Equatable {
     /// The handoff row carries the page as its first action (PANEL-31).
     var showsFrontPage: Bool { showsHandoff && frontPage != nil }
 
+    /// [PANEL-6] With no phone at all the card says where the one next step
+    /// lives: pairing belongs to the Deck, so the card points there and grows
+    /// no pairing control and no Settings page of its own.
+    var zeroPhoneHint: String? {
+        connection == .idle ? Self.openDeckHint : nil
+    }
+
+    static let openDeckHint = "Open the Deck to pair a phone."
+
     /// The Ringer menu's rows in one place: the mode, its word and whether it is
     /// the phone's current mode (the menu's checkmark).
     struct RingerMenuRow: Identifiable, Equatable {
@@ -863,6 +872,11 @@ struct PhonePanelView: View {
             VStack(alignment: .leading, spacing: 2) {
                 nameLine
                 statusLine
+                if let hint = state.zeroPhoneHint {
+                    Text(hint)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 if !state.connection.isOnline, let lastSeen = state.lastSeen {
                     Text(LastSeen.line(lastSeen))
                         .font(.caption2)
