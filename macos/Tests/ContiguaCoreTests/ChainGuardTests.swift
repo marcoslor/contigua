@@ -1,7 +1,7 @@
 import XCTest
 @testable import ContiguaCore
 
-/// WIN-61: after any break the feed holds every delta until a keyframe, asks
+/// WIN-87: after any break the feed holds every delta until a keyframe, asks
 /// the phone once and again 500 ms later, and logs the break and the restore.
 final class ChainGuardTests: XCTestCase {
     private func awaiting(_ reason: ChainGuard.Reason, since: TimeInterval,

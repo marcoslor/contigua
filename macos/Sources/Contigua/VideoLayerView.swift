@@ -115,11 +115,11 @@ final class VideoLayerView: NSView {
     /// A frame did not reach the layer, and why. `beforeConfig` also covers a
     /// payload with no access unit; the line only carries the count.
     var onFrameDiscarded: ((StatsDiscardReason) -> Void)?
-    /// A delta reached the layer while the chain was known broken (WIN-61):
+    /// A delta reached the layer while the chain was known broken (WIN-87):
     /// the gate makes this impossible, and the stats line prints it as
     /// `chain_fed` so a field log would show a gate bug.
     var onChainFed: (() -> Void)?
-    /// WIN-61's feed state: `flowing`, or waiting for a keyframe after a
+    /// WIN-87's feed state: `flowing`, or waiting for a keyframe after a
     /// break. Main-thread state, like every layer call.
     private var chain = ChainGuard()
     /// The one follow-up keyframe request; cancelled by a restore or a close.

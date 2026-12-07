@@ -151,5 +151,84 @@ class SpecCountTests(unittest.TestCase):
             self.assertEqual(check_docs.run(self.tree.root, True), 1)
 
 
+class RowIdTests(unittest.TestCase):
+    """A spec row ID names exactly one requirement (issue #434)."""
+
+    def setUp(self):
+        self.tree = Tree()
+
+    def tearDown(self):
+        self.tree.close()
+
+    def test_two_rows_with_one_id_in_a_spec_fail(self):
+        self.tree.write(
+            "docs/specs/app-windows.md",
+            "| ID | Requirement | Proof |\n"
+            "|---|---|---|\n"
+            "| WIN-61 | the band the chrome owns | proof |\n"
+            "| WIN-87 | the encoder bench switches | proof |\n"
+            "| WIN-61 | the reference chain | proof |\n",
+        )
+        errors = check_docs.check_row_ids(self.tree.root)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("app-windows.md:5", errors[0])
+        self.assertIn("WIN-61", errors[0])
+        self.assertIn("line 3", errors[0])
+
+    def test_distinct_ids_pass(self):
+        self.tree.write(
+            "docs/specs/a.md",
+            "| ID | Requirement | Proof |\n"
+            "|---|---|---|\n"
+            "| WIN-1 | one | proof |\n"
+            "| WIN-2 | two | proof |\n",
+        )
+        self.assertEqual(check_docs.check_row_ids(self.tree.root), [])
+
+    def test_a_second_row_on_one_line_is_seen(self):
+        self.tree.write(
+            "docs/specs/a.md",
+            "| DECK-3 | one | proof || DECK-4 | two | proof |\n"
+            "| DECK-4 | three | proof |\n",
+        )
+        errors = check_docs.check_row_ids(self.tree.root)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("DECK-4", errors[0])
+
+    def test_an_id_defined_by_two_specs_fails(self):
+        self.tree.write("docs/specs/a.md", "| WIN-1 | one | proof |\n")
+        self.tree.write("docs/specs/b.md", "| WIN-1 | two | proof |\n")
+        errors = check_docs.check_row_ids(self.tree.root)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("a.md:1", errors[0])
+        self.assertIn("b.md:1", errors[0])
+
+    def test_a_convention_row_may_repeat_across_specs(self):
+        self.tree.write(
+            "docs/specs/a.md",
+            "| CONV-MAC-01 | applies: WIN-1 |\n| CONV-MAC-02 | WIN-2 |\n",
+        )
+        self.tree.write(
+            "docs/specs/b.md",
+            "| CONV-MAC-01 | applies: WIN-1 |\n| CONV-MAC-02 | WIN-2 |\n",
+        )
+        self.assertEqual(check_docs.check_row_ids(self.tree.root), [])
+
+    def test_meta_docs_are_not_requirement_rows(self):
+        self.tree.write("docs/specs/TEMPLATE.md", "| WIN-1 | <requirement> | <proof> |\n")
+        self.tree.write("docs/specs/README.md", "| WIN-1 | an example row |\n")
+        self.tree.write("docs/specs/a.md", "| WIN-1 | one | proof |\n")
+        self.assertEqual(check_docs.check_row_ids(self.tree.root), [])
+
+    def test_run_fails_on_a_duplicate_row_id(self):
+        self.tree.write(
+            "docs/specs/a.md",
+            "| WIN-61 | one | proof |\n"
+            "| WIN-61 | two | proof |\n",
+        )
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(check_docs.run(self.tree.root, False), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

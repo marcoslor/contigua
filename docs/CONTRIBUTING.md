@@ -32,6 +32,8 @@ K2 has two test targets. `ContiguaCoreTests` covers the pure `ContiguaCore` libr
 
 The tier 2 and 3 checks live in `macos/scripts/e2e/<surface>.sh` (`check_<name>`), on the harness in `macos/scripts/e2e/lib.sh`; `check-e2e.sh` is only the entrypoint and `e2e-checks.sh` the list of names. `bash macos/scripts/test_e2e_structure.sh` proves that layout without a build.
 
+`scripts/check-docs.py` (Tier 0, in CI's `tools` job; proved by `python3 -m unittest scripts/test_check_docs.py`) refuses a relative link that does not resolve, a design doc without its status banner, and one row ID naming more than one requirement row — twice in one spec or in two specs (`CONV-*` rows repeat by design, since every surface spec answers each convention).
+
 E2E runs one check at a time; `all` is a rare final gate. On a developer's Mac, e2e runs quiet: never `PD_E2E_VISIBLE=1` or the real pointer.
 
 Tier 0 is `scripts/check-rules.sh`, proved by `scripts/test-check-rules.sh`. `scripts/test_supply_chain.py` proves `mise.toml` and 40-hex SHA workflow pins; `just tools-test` and CI run it. Besides the Swift, privacy, key and shortcut rules it checks, on the lines a change adds:

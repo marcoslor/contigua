@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * WIN-61's display-rate decision: 0/junk is off, a positive value clamps to
+ * WIN-87's display-rate decision: 0/junk is off, a positive value clamps to
  * 60–120 Hz, and a builder without `setRequestedRefreshRate` gets null plus the
  * closed fallback token. Pure Kotlin, so the reflection below is injected.
  */

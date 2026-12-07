@@ -10,7 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * WIN-61's encoder format: the default is the pre-switch format key for key,
+ * WIN-87's encoder format: the default is the pre-switch format key for key,
  * an explicit fps reaches both the frame-rate and operating-rate keys, and low
  * latency is set only when the codec supports it.
  */

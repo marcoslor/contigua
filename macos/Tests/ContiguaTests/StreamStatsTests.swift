@@ -236,7 +236,7 @@ final class StreamStatsTests: XCTestCase {
         XCTAssertEqual(window.snapshot(now: 3.0).macDrop, 0, "older than the window")
     }
 
-    /// WIN-61: the line splits the drops, so a flush is never read as
+    /// WIN-87: the line splits the drops, so a flush is never read as
     /// `not_ready`, and counts the deltas that slipped through a broken chain
     /// (`chain_fed`, zero after the gate).
     func testTheLineSplitsMacDropsAndCountsChainFed() {

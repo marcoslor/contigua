@@ -1,7 +1,7 @@
 package app.contigua.server
 
 /**
- * WIN-61's display-refresh decision. `vd_rate` is off at 0 (or junk) and
+ * WIN-87's display-refresh decision. `vd_rate` is off at 0 (or junk) and
  * otherwise asks for 60–120 Hz through `VirtualDisplayConfig.Builder`'s
  * `setRequestedRefreshRate`; the method's presence is injected so this stays
  * pure Kotlin and the JVM tests pin the missing-method fallback. The classic
