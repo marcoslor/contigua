@@ -99,20 +99,13 @@ class ShareTrampoline : Activity() {
         uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
         send.clipData = clip
 
-        if (target != null) {
-            val aimed = Intent(send).setPackage(target)
-            val resolves = aimed.resolveActivity(packageManager) != null
-            Log.i(TAG, "share: target $target resolves=$resolves")  // log-ok: checked package
-            if (resolves) {
-                val started = runCatching { startActivity(aimed) }
-                    .onFailure { Log.i(TAG, "share: ${target} did not start: ${it.javaClass.simpleName}") }  // log-ok: checked package, exception class
-                    .isSuccess
-                if (started) {
-                    Log.i(TAG, "share offered for ${uris.size} file(s) to $target ($type)")  // log-ok: checked package and MIME
-                    return
-                }
-            }
-        }
+        if (target != null && ShareTarget.offer(
+                send, target, uris.size, type,
+                resolves = { it.resolveActivity(packageManager) != null },
+                start = { startActivity(it) },
+                log = ::log,
+            )
+        ) return
         send.setPackage(null)
         Log.i(TAG, "share: chooser for ${uris.size} file(s)")  // log-ok: a count
         val started = runCatching { startActivity(Intent.createChooser(send, label)) }

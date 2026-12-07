@@ -5343,7 +5343,7 @@ class Session(
     private fun launchOn(displayId: Int, pkg: String, activity: String?, newInstance: Boolean): Boolean {
         if (displayId < 0) return false
         val ok = runCatching { launcher.launch(displayId, pkg, activity, newInstance) }.getOrDefault(false)
-        if (!ok) log("launch $pkg failed on display $displayId")
+        if (!ok) log("launch failed on display $displayId")
         return ok
     }
 
