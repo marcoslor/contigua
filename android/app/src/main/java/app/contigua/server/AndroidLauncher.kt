@@ -50,7 +50,7 @@ internal class AndroidLauncher(
     override fun launch(displayId: Int, pkg: String, activity: String?, newInstance: Boolean): Boolean {
         if (displayId < 0) return false
         val component = resolveComponent(pkg, activity) ?: run {
-            log("no launcher activity for $pkg")
+            log("no launcher activity")
             return false
         }
         val flags = LaunchFlags.of(newInstance)
@@ -142,7 +142,8 @@ internal class AndroidLauncher(
             synchronized(iconCache) { iconCache[key] = png }
             png
         } catch (e: Throwable) {
-            log("icon $pkg failed: ${e.message}")
+            // The message names the package: log the exception's class (R-PRIV-1).
+            log("icon failed: ${e.javaClass.simpleName}")
             null
         }
     }
@@ -163,7 +164,7 @@ internal class AndroidLauncher(
                 mono = renderLayer(drawable.monochrome, size),
             )
         } catch (e: Throwable) {
-            log("layers $pkg failed: ${e.message}")
+            log("layers failed: ${e.javaClass.simpleName}")
             null
         }
         synchronized(layersCache) { layersCache[key] = layers }

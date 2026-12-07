@@ -24,7 +24,7 @@ internal object ListenerGrant {
             if (granted) break
             pause(POLL_MS)
         }
-        log("notify: listener grant=$granted component=$component")
+        log("notify: listener grant=$granted")
         return granted
     }
 

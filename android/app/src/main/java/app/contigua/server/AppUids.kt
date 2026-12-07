@@ -19,7 +19,7 @@ internal class AppUids(ctx: Context, private val log: (String) -> Unit) {
         val direct = runCatching { pm.getPackageUid(pkg, 0) }.getOrNull()
         if (direct != null) return direct
         val listed = fromPm(pkg)
-        if (listed == null) log("audio: no uid for $pkg")
+        if (listed == null) log("audio: no uid")
         return listed
     }
 

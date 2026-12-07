@@ -148,7 +148,7 @@ class ApkInstaller(
         synchronized(lock) { if (this.job === job) this.job = null }
         if (!ok) job.failed = true
         if (ok) {
-            log("apk ${job.id} installed ${app?.pkg}")
+            log("apk ${job.id} installed found=${app != null}")
             send(mapOf("t" to "apk.result", "id" to job.id, "ok" to true,
                 "pkg" to app?.pkg, "label" to app?.label, "version" to app?.version))
         } else {

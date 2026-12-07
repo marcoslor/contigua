@@ -329,12 +329,15 @@ internal class AndroidTaskMove(private val ctx: android.content.Context, private
     }
 }
 
-/** The task list's log lines (R-PRIV-1, WIN-83). */
+/**
+ * The task list's log lines: counts, task ids, display ids and closed flags,
+ * never a package (R-PRIV-1, WIN-83).
+ */
 internal object TaskMoveLog {
     /** The once-per-resolve line for the packages that answer CATEGORY_HOME. */
-    fun home(homes: Set<String>): String = "home packages: $homes"
+    fun home(homes: Set<String>): String = "home packages: ${homes.size}"
 
     /** The verbose read's whole list. */
     fun pool(tasks: List<SystemTask>): String =
-        "picked pool: ${tasks.joinToString { "${it.pkg}#" + it.taskId + "@d" + it.displayId + (if (it.isHome) "(home)" else "") + (if (it.isSystemUi) "(sysui)" else "") }}"
+        "picked pool: ${tasks.size}: ${tasks.joinToString { "#" + it.taskId + "@d" + it.displayId + (if (it.isHome) "(home)" else "") + (if (it.isSystemUi) "(sysui)" else "") }}"
 }
