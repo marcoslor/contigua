@@ -29,6 +29,24 @@ public enum MCPErrorCode: String, CaseIterable {
     case failed
 }
 
+/// MCP-123: where a call was when its bound (MCP-8) passed, on every
+/// `timeout` error as `stage` (design/mcp.md "Errors"). A closed set.
+public enum MCPTimeoutStage: String, CaseIterable, Sendable {
+    /// Waiting for the window's turn (MCP-84) or the phone's read queue (MCP-9).
+    case queued
+    /// Waiting for the phone to open the window (MCP-41).
+    case opening
+    /// Waiting for the phone's `ui.settle` (MCP-81).
+    case settle
+    /// Waiting for the phone's `ui.tree` (MCP-70).
+    case read
+    /// Sending the input, or waiting for the phone's answer to it (`ui.press`,
+    /// `ui.type`, `ui.scroll`, `link.navigate`).
+    case input
+    /// Waiting for the phone's `drop.result` (MCP-44).
+    case drop
+}
+
 public struct MCPToolError: Error {
     public let code: MCPErrorCode
     public let message: String
@@ -126,9 +144,11 @@ extension MCPToolError {
         return MCPToolError(.noFrame, sentence, ["window": id, "state": state])
     }
 
-    public static func timeout(_ phone: String?) -> MCPToolError {
+    /// MCP-123: `stage` says where the call was when its bound passed.
+    public static func timeout(_ phone: String?, stage: MCPTimeoutStage) -> MCPToolError {
         MCPToolError(.timeout,
-                     "\(phone ?? "The phone") did not answer in time. Try again; if it keeps failing, check phone_status.")
+                     "\(phone ?? "The phone") did not answer in time. Try again; if it keeps failing, check phone_status.",
+                     ["stage": stage.rawValue])
     }
 
     /// MCP-119 (#411): the phone refused the Phone Mirror's read, press or
@@ -183,7 +203,7 @@ extension MCPToolError {
         case let failure as UITreeError:
             switch failure {
             case .notConnected: return phoneOffline(phone)
-            case .timedOut: return timeout(phone)
+            case .timedOut: return timeout(phone, stage: .read)
             }
         default:
             return failed("Contigua could not do that. Try again; if it keeps failing, check phone_status.")

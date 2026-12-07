@@ -782,6 +782,9 @@ final class ConnectionController {
             self?.windowActs.clientGone(client)
             self?.uiTreeBroker.forget(client: client)
         }
+        mcp.onCallCancelled = { [weak self] call in
+            self?.windowActs.cancel(call)
+        }
         // A phone-side change has to reach the Finder UI even when no extension
         // process is running, and a replicated extension may only be signalled
         // through its working set (NSFileProviderManager.h, design "S5 round 3").
@@ -1550,12 +1553,15 @@ final class ConnectionController {
     /// phone's answer arrives as `.uiTree`. A closed session fails at once and
     /// a silent phone at the deadline, so a tool call never hangs.
     /// `offscreen` asks for the off-screen nodes too: `find` only (MCP-106).
+    /// `sent` runs when the request leaves the queue for the phone (MCP-123).
     func uiTree(stream: UInt32, timeout: TimeInterval = UITreeBroker.deadline,
-                until: ContinuousClock.Instant? = nil, offscreen: Bool = false) async throws -> UITree {
+                until: ContinuousClock.Instant? = nil, offscreen: Bool = false,
+                sent: (@MainActor () -> Void)? = nil) async throws -> UITree {
         guard link.isOnline, let session else { throw UITreeError.notConnected }
         let bound = until ?? .now + .milliseconds(Int(timeout * 1000))
         return try await phoneReads.run(until: bound) { [uiTreeBroker] in
-            try await uiTreeBroker.read(stream: stream, timeout: timeout) { seq in
+            sent?()
+            return try await uiTreeBroker.read(stream: stream, timeout: timeout) { seq in
                 session.requestUITree(stream: stream, seq: seq, offscreen: offscreen)
             }
         }
@@ -1568,10 +1574,11 @@ final class ConnectionController {
     /// phone's 2.5 s and 3 s, holding the window's queue; a closed session
     /// fails at once.
     func uiSettle(stream: UInt32, quietMs: Int, timeoutMs: Int,
-                  until: ContinuousClock.Instant) async throws -> UISettleReply {
+                  until: ContinuousClock.Instant, sent: (@MainActor () -> Void)? = nil) async throws -> UISettleReply {
         guard link.isOnline, let session else { throw UITreeError.notConnected }
         return try await phoneSettles.run(stream: stream, until: until) { [uiSettleBroker] in
-            try await uiSettleBroker.settle(stream: stream, quietMs: quietMs, timeoutMs: timeoutMs) { seq in
+            sent?()
+            return try await uiSettleBroker.settle(stream: stream, quietMs: quietMs, timeoutMs: timeoutMs) { seq in
                 session.requestUISettle(stream: stream, seq: seq, quietMs: quietMs, timeoutMs: timeoutMs)
             }
         }
@@ -1580,11 +1587,12 @@ final class ConnectionController {
     /// `ui.press` for a window's display (MCP-86), in the phone's read queue
     /// (MCP-9). `expect` is [client]'s last answered label for `k`.
     func uiPress(stream: UInt32, k: Int, holdMs: Int?, client: MCPClientID?,
-                 until: ContinuousClock.Instant) async throws -> UIPressReply {
+                 until: ContinuousClock.Instant, sent: (@MainActor () -> Void)? = nil) async throws -> UIPressReply {
         guard link.isOnline, let session else { throw UITreeError.notConnected }
         let expect = uiTreeExpect(client: client, stream: stream, k: k)
         return try await phoneReads.run(until: until) { [uiPressBroker] in
-            try await uiPressBroker.press(holdMs: holdMs ?? 0) { seq in
+            sent?()
+            return try await uiPressBroker.press(holdMs: holdMs ?? 0) { seq in
                 session.requestUIPress(stream: stream, seq: seq, k: k, holdMs: holdMs, expect: expect)
             }
         }
@@ -1593,10 +1601,11 @@ final class ConnectionController {
     /// `ui.scroll` for a window's display (MCP-118), in the phone's read queue
     /// (MCP-9): `forward`, `backward` or `show` on the node keyed `k`.
     func uiScroll(stream: UInt32, k: Int, action: String,
-                  until: ContinuousClock.Instant) async throws -> UIScrollReply {
+                  until: ContinuousClock.Instant, sent: (@MainActor () -> Void)? = nil) async throws -> UIScrollReply {
         guard link.isOnline, let session else { throw UITreeError.notConnected }
         return try await phoneReads.run(until: until) { [uiScrollBroker] in
-            try await uiScrollBroker.scroll { seq in
+            sent?()
+            return try await uiScrollBroker.scroll { seq in
                 session.requestUIScroll(stream: stream, seq: seq, k: k, action: action)
             }
         }
@@ -1608,11 +1617,12 @@ final class ConnectionController {
     /// sent, the caller waits for the phone's answer or the text's own bound
     /// (`UITypeBroker.bound`), since the phone may still be typing (MCP-84).
     func uiType(stream: UInt32, text: String, clear: Bool, submit: Bool,
-                until: ContinuousClock.Instant) async throws -> UITypeReply {
+                until: ContinuousClock.Instant, sent: (@MainActor () -> Void)? = nil) async throws -> UITypeReply {
         guard link.isOnline, let session else { throw UITreeError.notConnected }
         let codePoints = text.unicodeScalars.count
         return try await phoneReads.run(queuedUntil: until) { [uiTypeBroker] in
-            try await uiTypeBroker.type(stream: stream, codePoints: codePoints) { seq in
+            sent?()
+            return try await uiTypeBroker.type(stream: stream, codePoints: codePoints) { seq in
                 session.requestUIType(stream: stream, seq: seq, text: text, clear: clear, submit: submit)
             }
         }

@@ -47,7 +47,7 @@ reads only them (MCP-11, MCP-12):
 
 On stdin EOF the shim half-closes its write side and keeps relaying until the
 app closes; the app, seeing EOF, finishes the requests it has read, writes
-every reply, then closes (MCP-10). So
+every reply still owed, then closes (MCP-10). So
 `printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | contigua-mcp`
 prints the `initialize` reply and exits 0.
 
@@ -82,6 +82,29 @@ One request or notification per line; a line longer than 1 MiB is refused.
 notifications (no `id`) get no reply. The implementation is hand-written in a
 pure `MCPCore` (parse, dispatch, schemas, argument validation) with unit tests;
 no third-party MCP SDK is used. Up to four clients may be connected at once.
+
+**One connection, many calls (MCP-123).** Clients send parallel `tools/call`s
+on one connection. Each line runs as soon as it is read, beside the
+connection's other calls, and its bound (MCP-8) counts from that read; its
+reply is written, one whole line, when it finishes, so replies come in the
+order calls finish and a client matches them by `id`. `ping` answers at once,
+even behind a slow call. What must be serial still is: the phone's
+instantaneous requests and each window's settles queue across every
+connection (MCP-9), and input on one window takes the window's turn (MCP-84).
+Before this, a connection ran one call at a time and each bound started only
+when its line was dequeued, so three parallel opens reached 60 s from the
+client's side.
+
+**Cancelling (MCP-123).** `notifications/cancelled` with `params.requestId`
+naming a call still running on the same connection ends it the way a closed
+connection ends its calls (MCP-84): waiting for a window's turn, it leaves the
+queue and sends nothing; with a `ui.press`, `ui.type`, `ui.scroll` or
+`link.navigate` out, it holds the window's turn until the phone answers, so
+the next call never lands inside it; any other call (a read, a `wait`, an
+open, a screenshot) runs on. The cancel gets no reply, and neither does the
+call it names. A cancel naming no running call of that connection (already
+answered, unknown, or another connection's) is ignored. Neither the cancel nor
+its `reason` is logged.
 
 `initialize` answers with protocol version `2025-06-18`, `tools: {}` and
 `serverInfo` naming Contigua. JSON-RPC errors are only for protocol faults:
@@ -148,8 +171,20 @@ that names the next step. Extra fields depend on the code:
 | `bad_file` | the path is missing, unreadable, not a regular file or over the cap | That file can't be sent: it must be an absolute path to a readable regular file of at most <cap>. | — |
 | `no_frame` | no keyframe arrived within 2 s, and the phone did not say the window is still with a frame to show | Window <id> is <state word>: no new picture arrived in 2 s. Use ui_tree, or try again. — or, for an `opening` window: Window <id> is opening: no picture yet. Try again in a few seconds. | `window`, `state` |
 | `not_supported` | this phone, the focused field or the element cannot do it (no tree, no foreground read, a field that takes no set text, a `swipe` page on what is no list, a `toRef` the app cannot bring on screen) | <phone> can't <read this window's accessibility tree \| …>. — or, for a `swipe` page: <ref> on window <id> is no list that scrolls. Use mode: "page" with the ref of a row marked scroll in ui_tree, or swipe without mode. — or, for `toRef`: <ref> on window <id> can't be brought on screen by toRef. Swipe its list with direction instead. — or, for `type_text`: The focused field on window <id> can't take this text: type only letters, digits and symbols a keyboard has, or pass clear: true to replace what is there. — and when the call already passed `clear: true`, never suggesting it again: The focused field on window <id> can't take non-keyboard characters: type only plain letters, digits and symbols a keyboard has (no accents or emoji). | `window` for a field |
-| `timeout` | the phone did not answer within the call's bound | <phone> did not answer in time. Try again; if it keeps failing, check phone_status. | — |
+| `timeout` | the phone did not answer within the call's bound | <phone> did not answer in time. Try again; if it keeps failing, check phone_status. — or, for an open the phone itself timed out: Window <id> did not open in time. Call list_windows. | `stage` (always, below); `window` for an open |
 | `failed` | anything else, and `close_window` on the person's window without `force` | The phone's or the app's own sentence. — or: Window <id> was opened by the person. Pass force: true to close it anyway. | `window` when one is named |
+
+A `timeout` says where the call was when its bound passed, as `stage`
+(MCP-123), so a client can tell a queue from a silent phone:
+
+| `stage` | the bound passed while the call… |
+|---|---|
+| `queued` | waited for its window's turn (MCP-84), or for its request's turn in the phone's read queue or the window's settle queue (MCP-9); nothing of it was sent |
+| `opening` | waited for the phone to open its window, and the phone answered `timeout` (MCP-41) |
+| `settle` | waited for the phone's `ui.settle` (`wait` with `settle: true`) |
+| `read` | waited for the phone's `ui.tree` |
+| `input` | was sending its input, or waited for the phone's answer to `ui.press`, `ui.type`, `ui.scroll` or `link.navigate` |
+| `drop` | waited for `drop.result`; reserved: `send_file` answers `state: "sending"` at its bound instead (MCP-44) |
 
 The query, the reason and the phone's name in a sentence are on-screen or
 user content: they live in the tool result only, never in a log line (MCP-14).
@@ -529,7 +564,8 @@ phone for its list once more and waits at most 5 s for the reply, sharing one
 list when the phone is offline or silent. `open_app` resolves the app from the
 list it has, so a known app opens with no round trip; only a miss (`not_found`,
 or `not_ready` with no list at all) asks the phone once and tries the refreshed
-list once more before it answers.
+list once more before it answers. That refresh (at most 5 s) counts inside the
+open's 20 s bound, which the open then finishes in (MCP-123).
 
 ## Freshness
 
@@ -620,8 +656,9 @@ A screen that never stops (a running stopwatch) answers `still_changing` at
 The Mac's side is one pure machine per call, `MCPActMachine` (spec "One act
 call"): queue on the window → press or send → settle → read → answer, with the
 window closing, the link dropping, the deadline and the client leaving as
-events from every state. Input calls on one window run one at a time across
-clients (MCP-84). `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` go to the
+events from every state; its `timeout` names the state it was in as `stage`
+(MCP-123). Input calls on one window run one at a time across clients
+(MCP-84), while one connection's calls run side by side (MCP-123). `ui.tree`, `ui.press`, `ui.type` and `ui.scroll` go to the
 phone one at a time per phone, and `ui.settle` one at a time per window (MCP-9): a settle
 only waits, so it never holds the phone's queue, and windows settle side by
 side while another reads or acts (MCP-115). Two agents never see the phone's
@@ -896,7 +933,10 @@ input-to-photon (add at most one refresh period, 16.7 ms at 60 Hz). Baselines
 are read from BGRA, biplanar 4:2:0 and the display layer's lossless-compressed
 4:2:0 (rendered once through CoreImage); video-range luma is widened to full
 range before comparing. The decoder lives only for the probe. It is read-only
-measurement, not an input route of its own.
+measurement, not an input route of its own. The probe holds the window's turn
+like an input call (MCP-84) and waits at most 5 s for it, counted from the
+call's read; past that it fails `timeout` with `stage: "queued"` and taps
+nothing (MCP-123).
 
 ## What breaks for existing clients
 

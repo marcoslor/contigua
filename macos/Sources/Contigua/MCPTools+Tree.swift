@@ -88,7 +88,15 @@ extension MCPToolHost {
     private func readTree(_ id: Int, until: ContinuousClock.Instant?,
                           offscreen: Bool) async throws -> (UITree, [String: Any]) {
         _ = try requireWindow(id)
-        let tree = try await controller.uiTree(stream: UInt32(id), until: until, offscreen: offscreen)
+        let sent = MCPSentFlag()
+        let tree: UITree
+        do {
+            tree = try await controller.uiTree(stream: UInt32(id), until: until, offscreen: offscreen,
+                                               sent: { sent.value = true })
+        } catch UITreeError.timedOut {
+            // MCP-123: still in the phone's read queue (MCP-9), or sent and unanswered.
+            throw MCPToolError.timeout(phoneName, stage: sent.value ? .read : .queued)
+        }
         guard tree.ok else {
             throw MCPToolError.uiTreeFailed(code: tree.code, message: tree.message,
                                             window: id, phone: phoneName)
@@ -100,4 +108,11 @@ extension MCPToolHost {
         }
         return (tree, answer)
     }
+}
+
+/// MCP-123: whether a phone request has left its queue for the phone, so its
+/// `timeout` can say `queued` or its own stage.
+@MainActor
+final class MCPSentFlag {
+    var value = false
 }

@@ -307,6 +307,19 @@ public struct MCPActMachine: Equatable {
         state = .sent
     }
 
+    /// MCP-123: the `stage` of a `timeout` the call fails with in `state`;
+    /// nil for Done, which fails nothing.
+    public static func timeoutStage(_ state: State) -> MCPTimeoutStage? {
+        switch state {
+        case .queued: return .queued
+        case .opening: return .opening
+        case .sending, .draining, .pressing, .typing, .navigating, .scrolling, .sent: return .input
+        case .settling, .closing: return .settle
+        case .observing: return .read
+        case .done: return nil
+        }
+    }
+
     public static func step(_ machine: MCPActMachine, _ event: Event) -> (MCPActMachine, [Action]) {
         var m = machine
         var actions = m.handle(event)

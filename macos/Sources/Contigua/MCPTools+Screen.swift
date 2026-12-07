@@ -61,14 +61,23 @@ extension MCPToolHost {
     /// input-to-photon.
     func inputProbe(window id: Int, x: Double, y: Double,
                             width: Double?, height: Double?) async throws -> [String: Any] {
-        // MCP-84: the probe's tap holds the window's turn like an input call.
+        // MCP-84: the probe's tap holds the window's turn like an input call;
+        // MCP-123: the turn must come within its bound, counted from the read.
         let client = self.client
         let acts = controller.windowActs
-        guard let body = try await acts.exclusive(window: UInt32(id), client: client, {
+        switch try await acts.exclusive(window: UInt32(id), client: client, call: callID,
+                                        until: started + Self.probeTurnBound, {
             try await probe(window: id, x: x, y: y, width: width, height: height)
-        }) else { throw MCPToolError.failed("The connection closed.", window: id) }
-        return body
+        }) {
+        case .ran(let body): return body
+        case .gone: throw MCPToolError.failed("The connection closed.", window: id)
+        case .timedOut: throw MCPToolError.timeout(phoneName, stage: .queued)
+        }
     }
+
+    /// MCP-123: `input_probe` waits at most this long for the window's turn
+    /// (MCP-8's 5 s for an input with no gesture); the probe's own 2 s follow.
+    nonisolated static let probeTurnBound: Duration = .seconds(5)
 
     private func probe(window id: Int, x: Double, y: Double,
                        width: Double?, height: Double?) async throws -> [String: Any] {

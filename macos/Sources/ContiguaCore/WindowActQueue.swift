@@ -9,14 +9,20 @@ import Foundation
 
 @MainActor
 public final class WindowActQueue {
+    /// How a wait for the window's turn ended.
+    private enum Turn { case holds, gone, timedOut }
+
     private struct Waiter {
         let id: Int
         let client: MCPClientID?
-        let cont: CheckedContinuation<Bool, Never>
+        /// The call waiting (MCP-123): `cancel` takes it out of the queue.
+        let call: MCPCallID?
+        let cont: CheckedContinuation<Turn, Never>
     }
 
     private struct Holder {
         let client: MCPClientID?
+        let call: MCPCallID?
         var listener: ((MCPActMachine.Event) -> Void)?
     }
 
@@ -24,18 +30,43 @@ public final class WindowActQueue {
     private var waiting: [UInt32: [Waiter]] = [:]
     private var nextWaiter = 0
 
-    /// Wait for the window's turn. False: the client left while it queued,
-    /// and the call must send nothing (MCP-84).
-    public func enter(window: UInt32, client: MCPClientID? = nil) async -> Bool {
+    /// Wait for the window's turn. False: the client left, or cancelled the
+    /// call, while it queued, and the call must send nothing (MCP-84, MCP-123).
+    public func enter(window: UInt32, client: MCPClientID? = nil, call: MCPCallID? = nil) async -> Bool {
+        await wait(window: window, client: client, call: call, until: nil) == .holds
+    }
+
+    /// The turn, or `gone`, or with `until` set `timedOut` once it passes
+    /// with the call still queued: it then leaves the queue.
+    private func wait(window: UInt32, client: MCPClientID?, call: MCPCallID?,
+                      until: ContinuousClock.Instant?) async -> Turn {
         guard holders[window] != nil else {
-            holders[window] = Holder(client: client)
-            return true
+            holders[window] = Holder(client: client, call: call)
+            return .holds
         }
         nextWaiter += 1
         let id = nextWaiter
-        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-            waiting[window, default: []].append(Waiter(id: id, client: client, cont: cont))
+        let timer = until.map { until in
+            Task { [weak self] in
+                try? await Task.sleep(until: until, clock: .continuous)
+                guard !Task.isCancelled else { return }
+                self?.remove(window: window, where: { $0.id == id }, with: .timedOut)
+            }
         }
+        defer { timer?.cancel() }
+        return await withCheckedContinuation { (cont: CheckedContinuation<Turn, Never>) in
+            waiting[window, default: []].append(Waiter(id: id, client: client, call: call, cont: cont))
+        }
+    }
+
+    /// Take the waiters `matching` out of `window`'s queue, answering `turn`.
+    private func remove(window: UInt32, where matching: (Waiter) -> Bool, with turn: Turn) {
+        guard let queue = waiting[window] else { return }
+        let gone = queue.filter(matching)
+        guard !gone.isEmpty else { return }
+        let kept = queue.filter { !matching($0) }
+        waiting[window] = kept.isEmpty ? nil : kept
+        for waiter in gone { waiter.cont.resume(returning: turn) }
     }
 
     /// The holder of the window's turn hears other input, the window's close
@@ -48,8 +79,8 @@ public final class WindowActQueue {
         if var queue = waiting[window], !queue.isEmpty {
             let next = queue.removeFirst()
             waiting[window] = queue.isEmpty ? nil : queue
-            holders[window] = Holder(client: next.client)
-            next.cont.resume(returning: true)
+            holders[window] = Holder(client: next.client, call: next.call)
+            next.cont.resume(returning: .holds)
         } else {
             holders[window] = nil
         }
@@ -60,6 +91,28 @@ public final class WindowActQueue {
         guard await enter(window: window, client: client) else { return nil }
         defer { leave(window: window) }
         return try await body()
+    }
+
+    /// What a bounded wait for the window's turn gave (input_probe, MCP-123).
+    public enum Exclusive<T> {
+        case ran(T)
+        /// The client left, or cancelled the call, while it queued (MCP-84).
+        case gone
+        /// `until` passed while it queued: nothing ran (MCP-8).
+        case timedOut
+    }
+
+    /// Run `body` holding the window's turn, if the turn comes by `until`.
+    public func exclusive<T>(window: UInt32, client: MCPClientID?, call: MCPCallID? = nil,
+                             until: ContinuousClock.Instant,
+                             _ body: () async throws -> T) async rethrows -> Exclusive<T> {
+        switch await wait(window: window, client: client, call: call, until: until) {
+        case .gone: return .gone
+        case .timedOut: return .timedOut
+        case .holds: break
+        }
+        defer { leave(window: window) }
+        return .ran(try await body())
     }
 
     /// Input from the person reached the window: the call holding its turn
@@ -89,14 +142,22 @@ public final class WindowActQueue {
     /// A connection closed: its queued calls leave without sending, and its
     /// running ones end with no answer (MCP-84).
     public func clientGone(_ client: MCPClientID) {
-        for (window, queue) in waiting {
-            let gone = queue.filter { $0.client == client }
-            guard !gone.isEmpty else { continue }
-            let kept = queue.filter { $0.client != client }
-            waiting[window] = kept.isEmpty ? nil : kept
-            for waiter in gone { waiter.cont.resume(returning: false) }
+        for window in Array(waiting.keys) {
+            remove(window: window, where: { $0.client == client }, with: .gone)
         }
         for holder in holders.values where holder.client == client {
+            holder.listener?(.clientGone)
+        }
+    }
+
+    /// `notifications/cancelled` named `call` (MCP-123): it ends as a closed
+    /// connection's calls do (MCP-84). Queued, it leaves without sending;
+    /// holding a turn, it ends with no answer and drains any input still out.
+    public func cancel(_ call: MCPCallID) {
+        for window in Array(waiting.keys) {
+            remove(window: window, where: { $0.call == call }, with: .gone)
+        }
+        for holder in holders.values where holder.call == call {
             holder.listener?(.clientGone)
         }
     }
@@ -166,6 +227,8 @@ public protocol MCPActEnvironment: AnyObject {
     /// `openFailed` and `windowClosed` as they happen.
     func watchOpen(_ feed: @escaping @MainActor (MCPActMachine.Event) -> Void)
     func stopWatchingOpen()
+    /// The call is failing `timeout` (MCP-123): where it was when it did.
+    func timedOut(at stage: MCPTimeoutStage)
 }
 
 extension MCPActEnvironment {
@@ -174,6 +237,7 @@ extension MCPActEnvironment {
     public func sendScroll() async -> MCPActMachine.Event { .scrollFailed("failed") }
     public func watchOpen(_ feed: @escaping @MainActor (MCPActMachine.Event) -> Void) {}
     public func stopWatchingOpen() {}
+    public func timedOut(at stage: MCPTimeoutStage) {}
 }
 
 @MainActor
@@ -186,6 +250,7 @@ public final class MCPActRunner {
     private var holdsTurn = false
     private var deadlineTask: Task<Void, Never>?
     private let client: MCPClientID?
+    private let call: MCPCallID?
     private var deadlineAt = ContinuousClock.now
     /// When `sendSettle` went out: the deadline's `waitedMs` counts from it (MCP-8).
     private var settleSentAt: ContinuousClock.Instant?
@@ -194,20 +259,21 @@ public final class MCPActRunner {
     private var openBoundTask: Task<Void, Never>?
 
     private init(_ machine: MCPActMachine, env: MCPActEnvironment, window: UInt32, queue: WindowActQueue?,
-                 client: MCPClientID?) {
+                 client: MCPClientID?, call: MCPCallID?) {
         self.machine = machine
         self.env = env
         self.window = window
         self.queue = queue
         self.client = client
+        self.call = call
     }
 
     /// Run one call to its answer, within `deadline` from now (MCP-8). `ref`
     /// marks S1's ref tap, which the window's latest tree may refuse.
     public static func run(_ machine: MCPActMachine, window: UInt32, queue: WindowActQueue?,
                     deadline: Duration, env: MCPActEnvironment, ref: Bool = false,
-                    client: MCPClientID? = nil) async -> MCPActOutcome {
-        let runner = MCPActRunner(machine, env: env, window: window, queue: queue, client: client)
+                    client: MCPClientID? = nil, call: MCPCallID? = nil) async -> MCPActOutcome {
+        let runner = MCPActRunner(machine, env: env, window: window, queue: queue, client: client, call: call)
         return await runner.run(deadline: deadline, ref: ref)
     }
 
@@ -234,8 +300,8 @@ public final class MCPActRunner {
         switch machine.state {
         case .queued:
             if let queue {
-                guard await queue.enter(window: window, client: client) else {
-                    _ = feed(.clientGone)  // the client left while the call queued: nothing is sent
+                guard await queue.enter(window: window, client: client, call: call) else {
+                    _ = feed(.clientGone)  // the client left (or cancelled) while the call queued: nothing is sent
                     return
                 }
                 holdsTurn = true
@@ -314,6 +380,10 @@ public final class MCPActRunner {
     public func feed(_ event: MCPActMachine.Event) -> [MCPActMachine.Action] {
         let (next, actions) = MCPActMachine.step(machine, event)
         let wasOpening = machine.state == .opening
+        // MCP-123: a `timeout` says where the call was when it failed.
+        if actions.contains(.fail("timeout")), let stage = MCPActMachine.timeoutStage(machine.state) {
+            env.timedOut(at: stage)
+        }
         machine = next
         if wasOpening, machine.state != .opening {
             return leftOpening(actions, after: event)

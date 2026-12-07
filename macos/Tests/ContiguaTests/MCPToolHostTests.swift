@@ -1441,6 +1441,140 @@ final class MCPToolHostTests: XCTestCase {
         ((answer["structuredContent"] as? [String: Any])?["settle"] as? [String: Any])?["state"] as? String
     }
 
+    // MARK: Calls on one connection, cancels and timeout stages (MCP-123)
+
+    /// [MCP-123] [MCP-40] `open_app`'s list refresh counts inside its bound:
+    /// a refresh the phone answers 1.5 s late leaves the open the rest of the
+    /// bound (here 3 s, shortened from 20 s), not a whole bound of its own.
+    @MainActor
+    func testAnOpenAppRefreshCountsInsideItsBound_MCP123() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        _ = try await fixture.liveWindow()
+        let settings: [String: Any] = ["pkg": "com.android.settings", "label": "Settings"]
+        await fixture.sendApps([settings])
+        fixture.phoneApps = [settings, ["pkg": "com.example.newapp", "label": "New App"]]
+        fixture.hold("apps.list")
+        var host = MCPToolHost(controller: fixture.controller)
+        host.openBound = .seconds(3)
+        let started = ContinuousClock.now
+        let opening = Task {
+            await fixture.call("open_app", ["app": "New App", "wait": "settle", "observe": "none"], host: host)
+        }
+        let asked = await fixture.wait { !fixture.sent("apps.list").isEmpty }
+        XCTAssertTrue(asked, "the miss never asked the phone: \(fixture.sentTypes())")
+        try await Task.sleep(until: started + .milliseconds(1500), clock: .continuous)  // real-time: the phone answers the list late
+        fixture.release("apps.list")
+        let (answer, _) = await opening.value
+        let elapsed = ContinuousClock.now - started
+        XCTAssertEqual(answer["isError"] as? Bool, false, "\(answer)")
+        let structured = try XCTUnwrap(answer["structuredContent"] as? [String: Any])
+        XCTAssertEqual(structured["package"] as? String, "com.example.newapp")
+        XCTAssertLessThan(elapsed, .milliseconds(3500), "the refresh's 1.5 s did not count inside the 3 s bound")
+    }
+
+    /// [MCP-123] [MCP-9] A `timeout` names its stage through the real phone
+    /// queue: a `type_text` whose `ui.type` the phone holds is `input`, and a
+    /// `ui_tree` that never got its turn behind it is `queued`, with no
+    /// `ui.tree` sent.
+    @MainActor
+    func testATypeTimeoutIsInputAndAReadBehindItIsQueued_MCP123() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        fixture.hold("ui.type")
+        let typed = Task {
+            await fixture.call("type_text", ["window": id, "text": String(repeating: "a", count: 300),
+                                             "wait": "none", "observe": "none"])
+        }
+        let asked = await fixture.wait { !fixture.sent("ui.type").isEmpty }
+        XCTAssertTrue(asked, "no ui.type went out: \(fixture.sentTypes())")
+        let read = Task {
+            await fixture.call("ui_tree", ["window": id], client: MCPClientID(2), clearSent: false)
+        }
+        let (typeAnswer, _) = await typed.value
+        let (readAnswer, _) = await read.value
+        fixture.release("ui.type")
+        XCTAssertEqual(error(typeAnswer)?["code"] as? String, "timeout", "\(typeAnswer)")
+        XCTAssertEqual(error(typeAnswer)?["stage"] as? String, "input", "\(typeAnswer)")
+        XCTAssertEqual(error(readAnswer)?["code"] as? String, "timeout", "\(readAnswer)")
+        XCTAssertEqual(error(readAnswer)?["stage"] as? String, "queued", "\(readAnswer)")
+        XCTAssertEqual(fixture.sent("ui.tree").count, 0, "the queued read was sent")
+    }
+
+    /// [MCP-123] A `ui_tree` the phone never answers is a `timeout` at the
+    /// `read` stage.
+    @MainActor
+    func testAReadThePhoneNeverAnswersIsTheReadStage_MCP123() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        fixture.hold("ui.tree")
+        let (answer, _) = await fixture.call("ui_tree", ["window": id])
+        fixture.release("ui.tree")
+        XCTAssertEqual(error(answer)?["code"] as? String, "timeout", "\(answer)")
+        XCTAssertEqual(error(answer)?["stage"] as? String, "read", "\(answer)")
+    }
+
+    /// [MCP-123] A `wait` with `settle: true` whose `ui.settle` the phone
+    /// never answers is a `timeout` at the `settle` stage, by its bound
+    /// (`timeoutMs` + 3 s).
+    @MainActor
+    func testASettleThePhoneNeverAnswersIsTheSettleStage_MCP123() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        fixture.hold("ui.settle")
+        let started = ContinuousClock.now
+        let (answer, _) = await fixture.call("wait", ["window": id, "settle": true, "timeoutMs": 200])
+        fixture.release("ui.settle")
+        XCTAssertLessThan(ContinuousClock.now - started, .milliseconds(3700), "the wait ran past its bound")
+        XCTAssertEqual(error(answer)?["code"] as? String, "timeout", "\(answer)")
+        XCTAssertEqual(error(answer)?["stage"] as? String, "settle", "\(answer)")
+    }
+
+    /// [MCP-123] [MCP-41] The phone failing a window's open with `timeout`
+    /// is the `opening` stage.
+    func testAnOpenThePhoneTimedOutIsTheOpeningStage_MCP123() {
+        let failure = MCPOpenAnswer.failure(code: "timeout", window: 4, maxWindows: 4).object["error"]
+            as? [String: Any]
+        XCTAssertEqual(failure?["code"] as? String, "timeout")
+        XCTAssertEqual(failure?["stage"] as? String, "opening")
+        XCTAssertEqual(failure?["window"] as? Int, 4)
+    }
+
+    /// [MCP-123] [MCP-84] Through the app's dispatch: `notifications/cancelled`
+    /// naming a tap waiting for its window's turn ends it at once, and it
+    /// sends no TOUCH.
+    @MainActor
+    func testACancelledTapWaitingForItsTurnSendsNothing_MCP123() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        let mcp = fixture.controller.mcp
+        func tap(_ request: Int) -> Data {
+            Data((#"{"jsonrpc":"2.0","id":"# + "\(request)"
+                  + #","method":"tools/call","params":{"name":"tap","arguments":{"window":"# + "\(id)"
+                  + #","x":0.5,"y":0.5,"wait":"settle","observe":"none"}}}"#).utf8)
+        }
+        fixture.hold("ui.settle")
+        let first = Task { await mcp.handle(tap(1), client: MCPClientID(1)) }
+        let settling = await fixture.wait { !fixture.sent("ui.settle").isEmpty }
+        XCTAssertTrue(settling, "the first tap never settled: \(fixture.sentTypes())")
+        let touched = await fixture.wait { fixture.touches == 2 }
+        XCTAssertTrue(touched, "touches: \(fixture.touches)")
+        let second = Task { await mcp.handle(tap(2), client: MCPClientID(2)) }
+        try await Task.sleep(for: .milliseconds(200))  // real-time: the second tap reaches the window's queue
+        let cancelledAt = ContinuousClock.now
+        mcp.cancel(client: MCPClientID(2), id: .number(2))
+        _ = await second.value
+        XCTAssertLessThan(ContinuousClock.now - cancelledAt, .milliseconds(1000), "the cancel did not end the tap")
+        fixture.release("ui.settle")
+        _ = await first.value
+        try await Task.sleep(for: .milliseconds(200))  // real-time: any late TOUCH would reach the fake phone
+        XCTAssertEqual(fixture.touches, 2, "the cancelled tap sent its TOUCH")
+    }
+
     /// A second live app window beside the fixture's first.
     @MainActor
     private func secondWindow(_ fixture: TypeTextFixture) -> Int {
@@ -1755,9 +1889,9 @@ final class TypeTextFixture {
     /// One `tools/call` through the dispatcher and the host: the JSON-RPC
     /// `result`, and the log lines the dispatcher's hook formatted.
     func call(_ name: String, _ arguments: [String: Any], client: MCPClientID = MCPClientID(1),
-              clearSent: Bool = true) async -> ([String: Any], [String]) {
+              clearSent: Bool = true, host: MCPToolHost? = nil) async -> ([String: Any], [String]) {
         if clearSent { lock.withLock { received.removeAll() } }
-        let host = MCPToolHost(controller: controller)
+        let host = host ?? MCPToolHost(controller: controller)
         let lines = LogLines()
         let request: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                       "params": ["name": name, "arguments": arguments]]
