@@ -1,4 +1,4 @@
-// WIN-61's reference-chain state machine. A decoder can start only on a
+// WIN-87's reference-chain state machine. A decoder can start only on a
 // keyframe: after a flush, a config change or a discarded frame, every delta
 // refers to pictures the decoder no longer has. The states and the transition
 // are pure; the view performs the returned actions.

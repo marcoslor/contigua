@@ -12,6 +12,8 @@ It checks:
     (external URLs and #fragments are ignored);
   * every docs/design/*.md has a `> **Status:` banner directly below its
     `# Title`, and no non-archived design doc claims "no code was written";
+  * no two rows of a spec share an ID, and no ID is a row in two spec files,
+    so a citation names one requirement (CONVENTIONS' rows repeat by design);
   * reports [NEEDS CLARIFICATION] and untested counts across docs/specs/*.md
     (informational unless --fail-on-clarifications is passed).
 """
@@ -22,7 +24,7 @@ import argparse
 import re
 import sys
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
@@ -117,14 +119,55 @@ def check_design_status(root: Path) -> List[str]:
 
 
 SPEC_META_DOCS = {"README.md", "CONVENTIONS.md", "TEMPLATE.md"}
+SPEC_ID = r"[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-\d+"
+# A requirement row starts a table line with its ID in the first cell:
+# `| WIN-61 |`, and a packed second row starts with `|| DECK-4 |`. A cell that
+# merely holds an ID later on the line (a convention's answer) is not a row.
+SPEC_ROW = re.compile(r"(?:^|\|)\|\s*`?(" + SPEC_ID + r")`?\s*(?=\|)")
+# Every surface spec answers each convention with a row of its own, so these
+# IDs repeat across spec files by design.
+SHARED_ROW_PREFIXES = ("CONV-",)
+
+
+def spec_files(root: Path) -> List[Path]:
+    """The surface specs: docs/specs/*.md without the meta docs."""
+    return [
+        p for p in sorted((root / "docs" / "specs").glob("*.md"))
+        if p.name not in SPEC_META_DOCS
+    ]
+
+
+def check_row_ids(root: Path) -> List[str]:
+    """One row ID names one requirement: no duplicate within or across specs."""
+    places: Dict[str, List[Tuple[str, int]]] = {}
+    for spec in spec_files(root):
+        name = str(spec.relative_to(root))
+        for number, line in enumerate(spec.read_text(encoding="utf-8").splitlines(), 1):
+            for match in SPEC_ROW.finditer(line):
+                places.setdefault(match.group(1), []).append((name, number))
+    errors: List[str] = []
+    for row_id in sorted(places):
+        first_name, first_line = places[row_id][0]
+        for name, number in places[row_id][1:]:
+            if name != first_name:
+                if not row_id.startswith(SHARED_ROW_PREFIXES):
+                    errors.append(
+                        "{}:{}: row ID {} is also a row in {}:{}".format(
+                            name, number, row_id, first_name, first_line
+                        )
+                    )
+            else:
+                errors.append(
+                    "{}:{}: duplicate row ID {} (also at line {})".format(
+                        name, number, row_id, first_line
+                    )
+                )
+    return errors
 
 
 def spec_counts(root: Path) -> Tuple[int, int, int]:
     """(surface spec files, [NEEDS CLARIFICATION] occurrences, untested occurrences)."""
-    specs = [
-        p for p in sorted((root / "docs" / "specs").glob("*.md"))
-        if p.name not in SPEC_META_DOCS
-    ]
+    specs = spec_files(root)
     clarifications = 0
     untested = 0
     for spec in specs:
@@ -137,6 +180,7 @@ def spec_counts(root: Path) -> Tuple[int, int, int]:
 def run(root: Path, fail_on_clarifications: bool) -> int:
     link_errors = check_links(root)
     status_errors = check_design_status(root)
+    row_errors = check_row_ids(root)
     spec_total, clarifications, untested = spec_counts(root)
     designs = len(list((root / "docs" / "design").glob("*.md")))
     banners = designs - sum(
@@ -148,14 +192,15 @@ def run(root: Path, fail_on_clarifications: bool) -> int:
     print("design status: {}/{} banners, {} other status errors".format(
         banners, designs, len(status_errors) - (designs - banners)
     ))
+    print("spec rows: {} duplicate IDs".format(len(row_errors)))
     print("specs: {} [NEEDS CLARIFICATION], {} untested".format(
         clarifications, untested
     ))
 
-    for error in link_errors + status_errors:
+    for error in link_errors + status_errors + row_errors:
         print("FAIL: " + error)
 
-    failed = bool(link_errors or status_errors)
+    failed = bool(link_errors or status_errors or row_errors)
     if fail_on_clarifications and clarifications:
         print("FAIL: {} [NEEDS CLARIFICATION] (--fail-on-clarifications)".format(clarifications))
         failed = True

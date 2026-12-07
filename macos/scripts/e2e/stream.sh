@@ -828,7 +828,7 @@ PY
     stop_fakephone
 }
 
-# --- C18: chain (WIN-61) ----------------------------------------------------
+# --- C18: chain (WIN-87) ----------------------------------------------------
 
 # check_chain — the reference chain across config changes and resize storms.
 # The fake phone re-sends its VIDEO_CONFIG every 4 s WITHOUT restarting the
@@ -846,7 +846,7 @@ check_chain() {
     start_fake || return 1
     launch --connect "127.0.0.1:$PORT" --open-phone --float-windows
     if ! wait_until 30 events_have '"ev":"video","stream":1,"config":true'; then
-        bad "[WIN-61] CHAIN the phone mirror never showed its first frame"
+        bad "[WIN-87] CHAIN the phone mirror never showed its first frame"
         stop_app; stop_fakephone; return 1
     fi
     sleep 35
@@ -890,7 +890,7 @@ PY
     launch --connect "127.0.0.1:$PORT" --open-phone --float-windows \
         --debug-chrome-state "$WORK/chrome.txt" --debug-control "$WORK-control"
     if ! wait_until 30 chrome_has "loading=0"; then
-        bad "[WIN-61] CHAIN the phone mirror never showed its first frame (state: $(chrome_state))"
+        bad "[WIN-87] CHAIN the phone mirror never showed its first frame (state: $(chrome_state))"
         stop_app; stop_fakephone; return 1
     fi
     # 60 s: a resize every 2-4 s through the window's own windowWillResize
@@ -899,7 +899,7 @@ PY
     while [ "$(now_ms)" -lt "$deadline" ]; do
         w=$((480 + (step % 5) * 28))
         h=$((860 + (step % 4) * 40))
-        control resize-step "$w" "$h" || bad "[WIN-61] CHAIN resize-step $w $h: $CONTROL_REPLY"
+        control resize-step "$w" "$h" || bad "[WIN-87] CHAIN resize-step $w $h: $CONTROL_REPLY"
         step=$((step + 1))
         if [ $((step % 3)) -eq 0 ]; then sleep 4; else sleep 2; fi
     done
@@ -932,20 +932,20 @@ PY
         < "$WORK/chain-summary.txt"
     say "CHAIN breaks=$breaks restored=$restores longest_ms=$longest chain_fed_max=$fed_max lines=$stat_lines failures=$layer_failures reasons=$reason_tokens"
     [ "$breaks" -ge 10 ] \
-        && ok "[WIN-61] CHAIN the storm broke the chain $breaks times (reasons: $reason_tokens)" \
-        || bad "[WIN-61] CHAIN only $breaks chain breaks in 60 s of config and resize storms"
+        && ok "[WIN-87] CHAIN the storm broke the chain $breaks times (reasons: $reason_tokens)" \
+        || bad "[WIN-87] CHAIN only $breaks chain breaks in 60 s of config and resize storms"
     [ "$restores" -ge 1 ] && [ "$longest" -le 600 ] \
-        && ok "[WIN-61] CHAIN every restore (${restores} of them) came within ${longest} ms" \
-        || bad "[WIN-61] CHAIN restore took ${longest} ms over ${restores} restores (limit 600)"
+        && ok "[WIN-87] CHAIN every restore (${restores} of them) came within ${longest} ms" \
+        || bad "[WIN-87] CHAIN restore took ${longest} ms over ${restores} restores (limit 600)"
     [ "$fed_max" = "0" ] && [ "$stat_lines" -ge 3 ] \
-        && ok "[WIN-61] CHAIN no delta reached the layer while awaiting a key (chain_fed=0 on $stat_lines lines)" \
-        || bad "[WIN-61] CHAIN chain_fed reached $fed_max: deltas were fed after a break (${stat_lines} lines)"
+        && ok "[WIN-87] CHAIN no delta reached the layer while awaiting a key (chain_fed=0 on $stat_lines lines)" \
+        || bad "[WIN-87] CHAIN chain_fed reached $fed_max: deltas were fed after a break (${stat_lines} lines)"
     [ "$layer_failures" = "0" ] \
-        && ok "[WIN-61] CHAIN no display layer failed" \
-        || bad "[WIN-61] CHAIN $layer_failures display layer failures"
+        && ok "[WIN-87] CHAIN no display layer failed" \
+        || bad "[WIN-87] CHAIN $layer_failures display layer failures"
     case ",$reason_tokens," in
-        *,config,*) ok "[WIN-61] CHAIN the reason tokens are closed ($reason_tokens)" ;;
-        *) bad "[WIN-61] CHAIN no config break was logged (reasons: $reason_tokens)" ;;
+        *,config,*) ok "[WIN-87] CHAIN the reason tokens are closed ($reason_tokens)" ;;
+        *) bad "[WIN-87] CHAIN no config break was logged (reasons: $reason_tokens)" ;;
     esac
 }
 

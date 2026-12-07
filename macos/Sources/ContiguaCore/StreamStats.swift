@@ -329,7 +329,7 @@ public enum StatsDiscardReason: String, CaseIterable {
     /// waiting frame is handed over in order, so the chain stays intact.
     case paced
     /// The delta was held because the chain was broken: no decoder got it
-    /// until a keyframe (WIN-61).
+    /// until a keyframe (WIN-87).
     case awaitingKey = "awaiting_key"
     /// R6: the chunk assembler threw an incomplete access unit away. The feed
     /// breaks (WIN-62's `incomplete`) and holds deltas until a keyframe.
@@ -561,7 +561,7 @@ public struct StreamStatsWindow {
     }
 
     /// A delta reached the layer while the chain was known broken. The gate
-    /// keeps this at zero (WIN-61); the field is the field-log proof.
+    /// keeps this at zero (WIN-87); the field is the field-log proof.
     public mutating func noteChainFed(now: TimeInterval) {
         chainFedCount += 1
         prune(now)
@@ -862,7 +862,7 @@ public struct StreamStatsSnapshot {
     public var hitchMs = 0.0
     public var lateP99Ms: Double?
     public var macDrop = 0
-    /// The same discards split by the path that made them (WIN-61).
+    /// The same discards split by the path that made them (WIN-87).
     public var macDrops: [StatsDiscardReason: Int] = [:]
     /// Deltas fed while the chain was broken; the gate keeps it at 0.
     public var chainFed = 0

@@ -304,7 +304,7 @@ and P2's `low_latency` asks a supporting encoder for `"low-latency"`
 (default off). They are read once per configure (the display rate once per
 display creation) and logged in the one strategy line as `fps=120
 vd_rate=120 low_latency=on`; a request the build or codec refuses keeps today's
-behaviour and prints its `unsupported` token. WIN-61 is their spec row. No
+behaviour and prints its `unsupported` token. WIN-87 is their spec row. No
 wire field changes: the encoder's frame rate is not in `VIDEO_CONFIG` or
 `VIDEO_FRAME`, and `window.quality.maxFps` keeps its old meaning.
 
@@ -374,7 +374,7 @@ video queue: most of it is input delivery, the app's own reaction and the
 first changed draw, all upstream of the capture timestamp the stats line
 starts from.
 
-P2 changes no stream code: the fallback WIN-61 already specifies is what the
+P2 changes no stream code: the fallback WIN-87 already specifies is what the
 phone does, and neither knob moves the interactive number. They stay bench
 switches with today's defaults.
 

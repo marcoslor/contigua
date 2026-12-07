@@ -43,7 +43,7 @@ internal class RefreshFloor(private val acquire: (hz: Int) -> (() -> Unit)?) {
     }
 
     companion object {
-        /** The window display's own rate (WIN-61's default). */
+        /** The window display's own rate (WIN-87's default). */
         const val HZ = 60
     }
 }
