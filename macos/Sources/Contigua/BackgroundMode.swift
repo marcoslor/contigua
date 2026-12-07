@@ -18,11 +18,26 @@ enum BackgroundMode {
         BackgroundKeyWindow.install()
     }
 
+    /// How activation happens. nil performs the real one; a test records it, so
+    /// it can see the window order at the exact moment of activation and a test
+    /// run never brings another app forward.
+    @MainActor static var onActivateApp: (() -> Void)?
+
     /// Brings the app forward, except in background mode: there the person's
     /// frontmost app keeps the focus and windows are ordered without it.
+    ///
+    /// macOS 14 activation is single-window: it raises the window the app just
+    /// ordered front, not every window of ours that was open. So a caller
+    /// orders its target window front first, then calls this (DECK-10, WIN-2).
     static func activateApp() {
         guard !isOn else { return }
-        NSApp.activate(ignoringOtherApps: true)
+        MainActor.assumeIsolated {
+            guard let onActivateApp else {
+                NSApp.activate()
+                return
+            }
+            onActivateApp()
+        }
     }
 }
 

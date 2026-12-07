@@ -132,7 +132,14 @@ final class ShimDelegate: NSObject, NSApplicationDelegate {
         switch action {
         case .post(let message):
             switch message {
-            case .open: post(DockMessage.open)
+            case .open:
+                // DOCK-10: the host, not this shim, owns the window. Give the
+                // running host the activation before asking, so its one window
+                // comes forward and this shim never takes the front for it.
+                // `ready` (the automatic launch) raises nothing, so it yields
+                // nothing.
+                yieldActivationToHost()
+                post(DockMessage.open)
             case .ready: post(DockMessage.ready)
             case .quit: post(DockMessage.quit)
             }
@@ -150,6 +157,15 @@ final class ShimDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// macOS 14 cooperative activation (DOCK-10): this shim is another app to
+    /// the host, so the host may activate only what this shim has yielded to
+    /// it. With no host running there is nothing to yield to; the launch below
+    /// yields to the one it starts.
+    private func yieldActivationToHost() {
+        guard let host = runningHost() else { return }
+        NSApp.yieldActivation(to: host)
+    }
+
     private func startRetry() {
         retry?.invalidate()
         retry = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -162,6 +178,7 @@ final class ShimDelegate: NSObject, NSApplicationDelegate {
         // From here the host exists (or is about to): its exit is ours to see.
         hostSeen = true
         if let running = runningHost() {
+            NSApp.yieldActivation(to: running)
             watchHost(pid: running.processIdentifier)
             return
         }
@@ -170,7 +187,12 @@ final class ShimDelegate: NSObject, NSApplicationDelegate {
         configuration.activates = false
         NSWorkspace.shared.openApplication(at: hostURL, configuration: configuration) { [weak self] app, _ in
             guard let self, let app else { return }
-            DispatchQueue.main.async { self.watchHost(pid: app.processIdentifier) }
+            DispatchQueue.main.async {
+                // The host was started for this shim, so it is a second app to
+                // it: yield the front before its window asks for activation.
+                MainActor.assumeIsolated { NSApp.yieldActivation(to: app) }
+                self.watchHost(pid: app.processIdentifier)
+            }
         }
     }
 
@@ -243,6 +265,9 @@ final class ShimDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func postPick(_ row: AppWindowMenuRow) {
+        // A picked row asks the host to open or raise a window: the same
+        // cooperative activation as an open post (DOCK-10).
+        yieldActivationToHost()
         center.postNotificationName(DockMessage.pick, object: profile,
                                     userInfo: [DockMessage.deviceIdKey: deviceId,
                                                DockMessage.pkgKey: pkg,
@@ -318,7 +343,7 @@ final class ShimDelegate: NSObject, NSApplicationDelegate {
         let screen = NSScreen.main?.visibleFrame
             ?? NSScreen.screens.first?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         // Activation lands on the next run-loop pass, and an activation event
         // processed inside the menu's own tracking loop closes the menu at once:
         // rounds 3-5 found the `-show` menu gone before every capture while the

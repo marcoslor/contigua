@@ -279,8 +279,10 @@ final class VideoLayerView: NSView {
         guard event.type == .leftMouseDown else { return true }
         let actions = firstClick.handle(.click(at: event.timestamp))
         if actions.contains(.activate), let window {
-            BackgroundMode.activateApp()
+            // Front first, then activate: single-window activation raises this
+            // window, not the app's previously key one (WIN-2).
             window.makeKeyAndOrderFront(nil)
+            BackgroundMode.activateApp()
         }
         return actions.contains(.touch)
     }

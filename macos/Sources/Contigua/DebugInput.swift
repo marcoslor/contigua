@@ -1097,8 +1097,10 @@ final class DebugInputDriver {
     /// first. In background mode the app is not activated for it.
     private func focus(_ window: NSWindow) {
         guard !window.isKeyWindow else { return }
-        BackgroundMode.activateApp()
         window.makeKeyAndOrderFront(nil)
+        // Front first, then activate, so single-window activation raises this
+        // window (WIN-2).
+        BackgroundMode.activateApp()
     }
 
     /// `DX TOP`: DX pt right of the window's centre, TOP pt below its top edge,

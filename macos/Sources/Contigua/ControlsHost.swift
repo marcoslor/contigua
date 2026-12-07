@@ -166,7 +166,8 @@ final class ControlsHost {
             guard controller.setPhoneRinger(mode) else { return .notConnected }
             return .ok
         case .open:
-            NSApp.activate(ignoringOtherApps: true)
+            // DeckWindow.show() orders the Deck front and then activates the
+            // app, so single-window activation raises the Deck (DECK-10).
             DeckWindow.show()
             return .ok
         }

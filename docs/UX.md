@@ -57,7 +57,8 @@ work is disabled, never hidden.
 1. **Deck** (the only main window; closing it hides it, and the Dock icon and ⌘K bring it back:
    Contigua's own Dock icon always raises the Deck — created when it was closed, unminimised and key —
    even while an app window, the Phone Mirror or Settings is open, where an app's own Dock icon raises that
-   app's window; ⌘F focuses the search field and selects its text). What it shows is chosen by what this Mac remembers:
+   app's window; the window comes front first and the app is activated after it, so raising one window never
+   lifts the app's other windows; ⌘F focuses the search field and selects its text). What it shows is chosen by what this Mac remembers:
    - **Welcome** (first run only): glass card over a soft gradient. App icon, "Contigua", "Your Android apps, on your
      Mac.", three compact steps (*Install Contigua on your phone* · *Start Shizuku* with "How?" · *Be on the same
      Wi-Fi*), primary **Find my phone**.
@@ -127,7 +128,8 @@ work is disabled, never hidden.
    then "Phone offline" after 15 s — and stays open.
    While an app window is open, its app appears in the Dock and ⌘-Tab as "App (Nickname)" (a link window as the app that
    displays the link; the phone mirror as nothing). Its Dock icon and ⌘-Tab entry raise that app's window;
-   Contigua's own Dock icon keeps opening the Deck. It arrives on its own, ends when the window closes, and **Options → Keep in Dock**
+   Contigua's own Dock icon keeps opening the Deck. The shortcut first gives Contigua the activation and only then
+   asks it to raise the window, so the window comes forward without the app's other windows coming with it. It arrives on its own, ends when the window closes, and **Options → Keep in Dock**
    makes it permanent ("Add to Dock" in the app's context menu does the same by hand; Settings → General switches it off).
    The same menu's **Add to Applications** puts that one app in Applications as a real Mac app — Launchpad, Spotlight
    and other launchers list it — and **Remove from Applications** takes only that shortcut away; the phone's page can do it for
