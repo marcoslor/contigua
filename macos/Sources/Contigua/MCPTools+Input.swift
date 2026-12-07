@@ -233,15 +233,12 @@ extension MCPToolHost {
         }
     }
 
-    /// The `ui_tree` answer read after the settle (MCP-82), stamped with the
-    /// window's state and frame, as JSON text; or the failure's code.
+    /// The `ui_tree` answer read after the settle (MCP-82), as JSON text; or
+    /// the failure's code. `state` and `frame` stay on the outer act/open/wait
+    /// envelope (`observedTree` in MCPCore.swift does not declare them here).
     func observedTree(_ id: Int, until: ContinuousClock.Instant? = nil) async -> MCPTreeResult {
         do {
-            var answer = try await uiTree(id, until: until)
-            if let window = controller.windows.controller(for: UInt32(id)) {
-                answer = MCPFreshness.stamp(answer, state: stateToken(for: window),
-                                            frame: frameObject(for: window))
-            }
+            let answer = try await uiTree(id, until: until)
             return .ok(MCPJSON.string(answer))
         } catch {
             return .failed(MCPToolError.mapping(error, phone: phoneName).code.rawValue)
