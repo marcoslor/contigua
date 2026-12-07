@@ -69,7 +69,9 @@ the only thing an agent sees.
 
 While at least one client is connected, the menu bar extra shows a small
 indicator and the menu has "Disconnect agent", which closes every client. The
-toggle also stops the server immediately. The app logs one line per tool call:
+toggle also stops the server immediately. Any end of a connection (EOF,
+Disconnect agent, the setting off) closes the windows that connection opened
+and still owns (MCP-124). The app logs one line per tool call:
 tool name, duration, outcome code and window id only (MCP-14). Arguments, typed
 text, labels, packages, URLs, file names, titles and pixels are never logged,
 and neither is the client's `clientInfo` name.
@@ -244,11 +246,11 @@ already open (MCP-114, "A link inside an open window" below); `window` with
 |---|---|---|
 | `phone_status` | — | The phone in use: connected or not, its name, battery, screen and lock state, the app in front on the phone's own screen, and how many windows are open. App windows take input whether or not the phone is locked. |
 | `list_apps` | `query`?, `limit`? (1–500, default 20 with `query`) | Apps on the phone that can be opened, as label and package. query keeps only the apps whose label or package contains it, ignoring case and accents, those whose label starts with it first; total says how many matched, and at most limit (default 20) are listed. |
-| `open_app` | `app`, `newWindow`?, `shape`? (`"phone"`/`"tall"`/`"window"`), `wait`?, `observe`? | Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. |
-| `send_link` | `url`, `window`? or `shape`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window. |
+| `open_app` | `app`, `newWindow`?, `shape`? (`"phone"`/`"tall"`/`"window"`), `wait`?, `observe`? | Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. A new window is yours: it closes when you disconnect, unless the person keeps it. |
+| `send_link` | `url`, `window`? or `shape`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window". The new window is yours: it closes when you disconnect, unless the person keeps it. Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window. |
 | `send_file` | `path` | Copy one file from this Mac to the phone's Download/Contigua folder and wait until the phone has it. Nothing on the phone is replaced or removed. |
 | `list_windows` | — | Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs. |
-| `close_window` | `window`, `force`? | Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened needs force: true. |
+| `close_window` | `window`, `force`? | Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened or kept needs force: true. The windows you opened close by themselves when you disconnect. |
 | `screenshot` | `window`, `ref`?, `wait`?, `ocr`?, `grid`? | A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px (2560 px for a tall window). A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. ocr: true reads the picture's text on this Mac and answers every line in ocr with its box and at, a tap point in 0..1 of the window; grid: true draws a labelled 0.1-step grid on the returned picture, in the same 0..1 space tap takes. |
 | `ui_tree` | `window`, `wait`? (default `"none"`), `format`? (`"tree"`/`"text"`), `find`?, `root`? | What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A node only partly on screen says clipped: true. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. root keeps only that element's subtree: it and every node under it, in reading order. format: "text" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window. |
 | `wait` | `window`, one of `ms` (1–30000), `text` (+ `gone`?), `id` (+ `gone`?), `any` (1–16 of `{text?}` or `{id?}`, each (+ `gone`?)), or `settle: true`; `timeoutMs`? (≤ 30000, default 10000), `observe`? | Wait on a window: for ms milliseconds, until text or a view id appears on it (with gone: true, until it disappears), until any of several conditions (any) is met, or with settle: true until it stops changing and nothing on it is loading, at most timeoutMs; if timeoutMs ends first, reason says whether it was still loading. Use this instead of sleeping or re-reading the tree as a clock. |
@@ -325,6 +327,14 @@ window answers the size its stream already has (MCP-50, MCP-100, MCP-101). An
 open with no first frame at the 10 s bound answers `state: "opening"`,
 `settle: {"state": "not_ready"}` and that `size` — the window exists; call
 `wait` or `ui_tree` on it.
+
+An open or a raise never takes the Mac's keyboard (MCP-125): the window comes
+in front of every other window (`orderFrontRegardless()`), but it is not made
+key and Contigua is not activated, so a terminal or a chat the person is typing
+in keeps the keys. A minimised window comes back the same way. The agent needs
+no keyboard focus: `type_text` and `press_key` go straight to the window's
+display. Every way a person opens a window (the Deck, Find Apps, the Dock, a
+link) still raises it, makes it key and activates Contigua (WIN-2).
 
 #### A link inside an open window (MCP-114)
 
@@ -518,8 +528,16 @@ each its own turn in the window's settle queue. With none of `ms`, `text`, `id`,
     "closedBy": "another_agent", "closedAgoMs": 5100}]}
 ```
 
-A window stays open when the client that opened it disconnects, and keeps its
-opener (MCP-102). `kind`: `app`, `link`, `handoff`, `mirror`. `openedBy`: `you`, `another_agent`,
+A window an agent opens belongs to that agent's task (MCP-124): when its
+connection ends (EOF, Disconnect agent, the setting off) the Mac closes it as
+`close_window` would, so every other connection reads it in `recentlyClosed`
+as `closed` by `another_agent`, and the phone ends that display's task and
+removes nothing. A window the person took with **Keep** (WIN-90), a window the
+person or the app opened, and another connection's window stay open. The
+person's input alone changes no owner: a window the person typed in but did not
+keep still closes, and an agent may close it earlier with `close_window`. A
+window handed over to the person at that moment (#459) will stay open too; it
+is not built yet. `kind`: `app`, `link`, `handoff`, `mirror`. `openedBy`: `you`, `another_agent`,
 `person`, `app`. `label` is the app's own label — null for the Phone Mirror and
 an app the phone has not named yet; `title` is the phone's task title, null
 before one arrives. `reason`: `closed`, `app_exited`, `moved_to_phone`,
@@ -677,7 +695,10 @@ The Mac keeps a ledger per window (MCP-50…53): its kind, its opener and when,
 its state, and — after it closes — why and by whom, for the last 16 closes or
 10 minutes. `openedBy` and `closedBy` are relative to the asking connection
 (`you` vs `another_agent`), so two agents sharing the phone each see their own
-windows as `you` without comparing ids. A window id that is gone answers
+windows as `you` without comparing ids. A window an agent opened belongs to
+that agent's task until the person chooses **Keep** in the window's agent
+marker (WIN-90); from then on it answers `openedBy: "person"` to every
+connection. Who owns a window is one pure machine (`MCPWindowOwnership`). A window id that is gone answers
 `no_window` with its close record, so "the app exited", "the person closed it",
 "another agent closed it" and "the phone switched" are four different answers
 instead of one sentence.
@@ -1006,7 +1027,9 @@ author can update in one pass.
   socket. A stale socket file left by a crash cannot be used by a client: the
   shim reports the setting hint and exits.
 * **Visible while in use.** The menu bar shows an indicator and a Disconnect
-  action; every call is logged by name, duration, outcome code and window id.
+  action; the bar of a window an agent owns or is using shows the agent marker
+  (while the agent owns it or the agent hold lasts), and its **Keep** makes the window the person's
+  (WIN-90); every call is logged by name, duration, outcome code and window id.
   No arguments, text, labels, URLs, file names or pixels are recorded, so the
   log itself is not a transcript of what the agent did.
 * **What an agent can do.** Read the app list and phone state, including the

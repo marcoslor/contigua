@@ -343,7 +343,7 @@ public enum MCPTools {
                               "description": "List at most this many apps (1 to \(maxAppsLimit); default 20 with query, every app without)."],
                 ], required: [])),
         MCPTool(name: .openApp,
-                description: "Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it.",
+                description: "Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. A new window is yours: it closes when you disconnect, unless the person keeps it.",
                 schema: object([
                     "app": ["type": "string", "minLength": 1, "maxLength": 200,
                             "description": "Package name or app label (or a unique prefix)."],
@@ -473,14 +473,14 @@ public enum MCPTools {
                           "description": "Watched height, 0.05 to 1 of the picture (default: the whole picture)."],
                 ], required: ["window", "x", "y"])),
         MCPTool(name: .closeWindow,
-                description: "Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened needs force: true.",
+                description: "Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened or kept needs force: true. The windows you opened close by themselves when you disconnect.",
                 schema: object([
                     "window": window,
                     "force": ["type": "boolean",
                               "description": "true closes a window the person opened, too."],
                 ], required: ["window"])),
         MCPTool(name: .sendLink,
-                description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. The window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\". Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window.",
+                description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\". The new window is yours: it closes when you disconnect, unless the person keeps it. Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window.",
                 schema: object([
                     "url": ["type": "string", "minLength": 1, "maxLength": 8192,
                             "description": "The link to open on the phone."],

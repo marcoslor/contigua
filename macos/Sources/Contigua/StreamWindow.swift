@@ -317,7 +317,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         chrome.onBarPress = { [weak self] in self?.barPresses += 1; self?.writeChromeState() }
         chrome.onLiveTextToggle = { [weak self] in self?.toggleLiveText() }
         chrome.liveTextDragProvider = { [weak self] in self?.liveText.dragFileURL() }
-        chrome.setActions(headerActions())
+        chrome.setActions(barActions())
         refreshBarTitle()
         // The drop target and its hint ride over the picture (SHARE-11); z
         // above the stream, below the chrome's own controls.
@@ -517,6 +517,46 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// immersive pill.
     func headerActions() -> [HeaderAction] { [] }
 
+    /// What the bar shows: the agent marker first while an agent owns the
+    /// window (so Keep is reachable for as long as the agent's end would close
+    /// it) or holds it (WIN-90), then the window kind's own actions.
+    func barActions() -> [HeaderAction] {
+        guard AgentHold.isHeld(agentHold) || manager.ledger.canKeep(stream) else { return headerActions() }
+        return [.agent { [weak self] in self?.showAgentMenu() }] + headerActions()
+    }
+
+    /// The agent marker's menu (WIN-90). On a window an agent owns: what
+    /// happens when the agent is done, and Keep. On the person's window (theirs,
+    /// the app's, or kept): that it stays, and no Keep.
+    func agentMenu() -> NSMenu {
+        let menu = NSMenu(title: "AI agent")
+        menu.autoenablesItems = false
+        let owned = manager.ledger.canKeep(stream)
+        for title in [AgentMarker.usingLine, owned ? AgentMarker.closesLine : AgentMarker.yoursLine] {
+            let line = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            line.isEnabled = false
+            menu.addItem(line)
+        }
+        if owned {
+            let keep = NSMenuItem(title: "Keep", action: #selector(keepFromAgent(_:)), keyEquivalent: "")
+            keep.target = self
+            keep.toolTip = "Keep this window open when the agent is done."
+            menu.addItem(keep)
+        }
+        return menu
+    }
+
+    /// A click on the marker: its menu, under the marker.
+    private func showAgentMenu() {
+        guard let button = chrome.headerButton(for: .agent) else { return }
+        agentMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: button)
+    }
+
+    /// WIN-90: the person takes the window out of the agent's task.
+    @objc func keepFromAgent(_ sender: Any?) {
+        manager.keep(stream)
+    }
+
     /// One-click Back beside Live Text (WIN-22): the same action as ⌘[ and
     /// Navigate ▸ Back, so the same policy freezes it (frozen or offline).
     func backAction() -> HeaderAction {
@@ -528,7 +568,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// follows the app list and its request, WIN-84); the bar rebuilds only on
     /// a change, and the window's minimum follows a bar that grew or shrank.
     func refreshHeaderActions() {
-        let actions = headerActions()
+        let actions = barActions()
         guard HeaderBar.ordered(actions).map(\.signature) != chrome.actionSignatures else { return }
         let countChanged = actions.count != chrome.actionSignatures.count
         chrome.setActions(actions)
@@ -543,7 +583,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// widened to fit the bar's controls beside the lights (WIN-22).
     func minimumWindowSize() -> NSSize {
         HeaderBar.minimumWindowSize(floor: style.windowSize(stream: NSSize(width: 320, height: 240)),
-                                    actions: headerActions())
+                                    actions: barActions())
     }
 
     /// What the bars name (Compact, Framed, full screen): an app window's app, the Mirror's phone, or
@@ -1272,7 +1312,10 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                 window.setFrameTopLeftPoint(manager.nextCascadeOrigin(for: window))
             }
         }
-        window?.makeKeyAndOrderFront(nil)
+        // WIN-2: a person's open makes the window key and activates; an
+        // agent's (MCP-125) only orders it in front.
+        let front = WindowFront.steps(asker: manager.frontAsker, miniaturized: false, activate: activate)
+        manager.bringFront(self, steps: front.filter { $0 != .activateApp })
         if let forced = ProcessInfo.processInfo.environment["PD_APPEARANCE"], let window {
             // Debug-only (bisect/screenshot runs): force the window's look.
             window.appearance = NSAppearance(named: forced == "light" ? .aqua : .darkAqua)
@@ -1282,7 +1325,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         configureDwell()
         if manager.floatWindows { window?.orderFrontRegardless() }
         window?.makeFirstResponder(videoView)
-        if activate { BackgroundMode.activateApp() }
+        if front.contains(.activateApp) { manager.bringFront(self, steps: [.activateApp]) }
         // M2 with the switch on: what the display reports and what the cap did,
         // once per window. Numbers only (R-PRIV-1).
         if strategy.pixels == .panel, let screen = window?.screen,
@@ -1702,7 +1745,10 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     private func runHold(_ event: AgentHold.Event) {
         let (next, actions) = AgentHold.next(agentHold, event)
+        let wasHeld = AgentHold.isHeld(agentHold)
         agentHold = next
+        // The bar's agent marker follows the hold (WIN-90).
+        if wasHeld != AgentHold.isHeld(next), !hasClosed { refreshHeaderActions() }
         for action in actions {
             switch action {
             case .reevaluatePause: reevaluatePause()

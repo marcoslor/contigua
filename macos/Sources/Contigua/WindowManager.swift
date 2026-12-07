@@ -997,11 +997,49 @@ final class WindowManager {
     /// lives in one of its own (a full-screen window).
     private func raise(_ controller: StreamWindowController, activate: Bool = true) {
         guard let window = controller.window else { return }
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        window.makeKeyAndOrderFront(nil)
+        bringFront(controller, steps: WindowFront.steps(asker: frontAsker, miniaturized: window.isMiniaturized,
+                                                        activate: activate))
         noteFront(controller.stream)
-        if activate { BackgroundMode.activateApp() }
         onRaise?(controller.stream)
+    }
+
+    // MARK: Bringing a window front (WIN-2, MCP-125)
+
+    /// Who is bringing a window front: an MCP connection's open or raise (run
+    /// inside `opening(by: .client)`) is an agent's, every other path the
+    /// person's (MCP-125).
+    var frontAsker: WindowFront.Asker {
+        if case .client = opener { return .agent }
+        return .person
+    }
+
+    /// Fired for each step a window takes to the front (WIN-2, MCP-125); the
+    /// tests read it, since a test process can never be the active app.
+    var onFrontStep: ((UInt32, WindowFront.Step) -> Void)?
+
+    /// Runs `steps` (WindowFront) on the controller's window, in order.
+    func bringFront(_ controller: StreamWindowController, steps: [WindowFront.Step]) {
+        guard let window = controller.window else { return }
+        let previousKey = NSApp.keyWindow
+        for step in steps {
+            onFrontStep?(controller.stream, step)
+            switch step {
+            case .deminiaturize:
+                window.deminiaturize(nil)
+            case .makeKeyAndOrderFront:
+                window.makeKeyAndOrderFront(nil)
+            case .orderFrontRegardless:
+                window.orderFrontRegardless()
+            case .keepKey:
+                // A deminiaturise may hand the window the keyboard: give it
+                // back to the window that had it (MCP-125).
+                if let previousKey, previousKey !== window, previousKey.isVisible, NSApp.keyWindow !== previousKey {
+                    previousKey.makeKey()
+                }
+            case .activateApp:
+                BackgroundMode.activateApp()
+            }
+        }
     }
 
     // MARK: Closing a key window (WIN-88)
@@ -1376,6 +1414,8 @@ final class WindowManager {
         // MCP-51: every new window is recorded once, with whoever is opening.
         ledger.opened(stream, kind: Self.ledgerKind(controller), package: Self.ledgerPackage(controller),
                       by: opener, now: ProcessInfo.processInfo.systemUptime)
+        // WIN-90: an agent's window shows its marker from the start.
+        if ledger.canKeep(stream) { controller.refreshHeaderActions() }
     }
 
     /// The windows ledger (MCP-50…53): who opened each window, why it closed.
@@ -1427,6 +1467,30 @@ final class WindowManager {
     private func recordClose(_ stream: UInt32, cause: MCPWindowLedger.Cause, package: String?) {
         if let package, !package.isEmpty { ledger.setPackage(package, for: stream) }
         ledger.closed(stream, cause: cause, now: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// WIN-90: the person's Keep in the window's agent marker. The window is
+    /// the person's from now on: the agent's end leaves it open (MCP-124).
+    func keep(_ stream: UInt32) {
+        guard ledger.canKeep(stream) else { return }
+        ledger.keep(stream)
+        // WIN-90: the marker stays only while the agent still holds it.
+        controller(for: stream)?.refreshHeaderActions()
+        Log.app.notice("stream \(stream, privacy: .public): kept by the person")  // log-ok: an id only
+    }
+
+    /// MCP-124: an MCP connection ended. Every window it opened and still owns
+    /// closes as its `close_window` would (MCP-52's `closed`, by that
+    /// connection; one `window.close`); the rest stay open.
+    func agentGone(_ client: MCPClientID) {
+        let closing = ledger.clientGone(client)
+        guard !closing.isEmpty else { return }
+        Log.app.notice("mcp client gone: closing \(closing.count, privacy: .public) window(s)")  // log-ok: a count only
+        for stream in closing {
+            guard let controller = controller(for: stream) else { continue }
+            controller.closedBy = client
+            controller.window?.close()
+        }
     }
 
     /// A link or handoff window learned the app its display shows (`window.title`):

@@ -112,11 +112,16 @@ final class HeaderBarModelTests: XCTestCase {
 }
 
 final class HeaderActionPolicyTests: XCTestCase {
+    /// The Mac's own controls: Live Text's button and the agent marker
+    /// (WIN-90) act on the Mac alone, so nothing on the phone's side dims them.
+    private let macOwn: Set<HeaderActionKind> = [.liveText, .agent]
+
     func testLiveTextFreezesEveryKindButItsOwn() {
-        for kind in HeaderActionKind.allCases where kind != .liveText {
+        for kind in HeaderActionKind.allCases where !macOwn.contains(kind) {
             XCTAssertFalse(HeaderActionPolicy.isEnabled(kind, frozen: true), "\(kind) must be frozen")
         }
         XCTAssertTrue(HeaderActionPolicy.isEnabled(.liveText, frozen: true))
+        XCTAssertTrue(HeaderActionPolicy.isEnabled(.agent, frozen: true), "[WIN-90] a frozen picture dimmed the agent marker")
     }
 
     func testOutsideTheModeEverythingIsEnabled() {
@@ -130,12 +135,14 @@ final class HeaderActionPolicyTests: XCTestCase {
     /// A link that is down disables every phone-side control, Live Text
     /// included in nothing: its own button stays live (M3, item 8).
     func testADownLinkDisablesEveryPhoneControlButLiveText() {
-        for kind in HeaderActionKind.allCases where kind != .liveText {
+        for kind in HeaderActionKind.allCases where !macOwn.contains(kind) {
             XCTAssertFalse(HeaderActionPolicy.isEnabled(kind, frozen: false, offline: true),
                            "\(kind) must be dimmed while the link is down")
             XCTAssertFalse(HeaderActionPolicy.isEnabled(kind, frozen: true, offline: true), "\(kind)")
         }
         XCTAssertTrue(HeaderActionPolicy.isEnabled(.liveText, frozen: false, offline: true))
+        XCTAssertTrue(HeaderActionPolicy.isEnabled(.agent, frozen: true, offline: true),
+                      "[WIN-90] a down link dimmed the agent marker")
         XCTAssertFalse(HeaderActionPolicy.allowsPhoneShortcut(frozen: false, offline: true))
     }
 
