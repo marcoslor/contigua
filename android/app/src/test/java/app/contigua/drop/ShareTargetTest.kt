@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 /**
  * SHARE-17's aimed share: the send goes to the window's package when it
@@ -14,6 +15,7 @@ import org.junit.runner.RunWith
  * never the target package (R-PRIV-1, #419).
  */
 @RunWith(AndroidJUnit4::class)
+@Config(sdk = [35])
 class ShareTargetTest {
 
     private val target = "com.test.logtarget"

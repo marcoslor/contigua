@@ -8,12 +8,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 /**
  * R-PRIV-1: a package the audio follow rules cannot map to a UID is logged as
  * a miss, never by name (#419).
  */
 @RunWith(AndroidJUnit4::class)
+@Config(sdk = [35])
 class AppUidsLogTest {
 
     private val ctx: Context = ApplicationProvider.getApplicationContext()

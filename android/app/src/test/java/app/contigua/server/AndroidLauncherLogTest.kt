@@ -6,6 +6,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -70,18 +74,27 @@ class AndroidLauncherLogTest {
 
     @Test
     fun aFailedIconLogsTheErrorClassAndNeverThePackageName() {
+        Shadows.shadowOf(ctx.packageManager).setApplicationIcon(absentPkg, throwingDrawable(absentPkg))
         assertNull(launcher.iconPng(absentPkg, null))
 
         assertNoPackage(absentPkg)
-        assertEquals(listOf("icon failed: NameNotFoundException"), logs)
+        assertEquals(listOf("icon failed: IllegalStateException"), logs)
     }
 
     @Test
     fun failedIconLayersLogTheErrorClassAndNeverThePackageName() {
+        val broken = throwingDrawable(absentPkg)
+        Shadows.shadowOf(ctx.packageManager).setApplicationIcon(absentPkg, AdaptiveIconDrawable(broken, broken))
         assertNull(launcher.iconLayers(absentPkg, null))
 
         assertNoPackage(absentPkg)
-        assertEquals(listOf("layers failed: NameNotFoundException"), logs)
+        assertEquals(listOf("layers failed: IllegalStateException"), logs)
+    }
+
+    private fun throwingDrawable(pkg: String): Drawable = object : ColorDrawable() {
+        override fun draw(canvas: Canvas) {
+            throw IllegalStateException("icon broken for $pkg")
+        }
     }
 
     private fun assertNoPackage(pkg: String) {
