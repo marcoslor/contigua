@@ -70,6 +70,16 @@ final class WindowManager {
     /// the e2e); a test replaces it so nothing launches.
     var openPage: (URL) -> Void = { _ = NSWorkspace.shared.open($0) }
 
+    /// A browser window's page went to the Mac's browser: the controller adds
+    /// it to the phone's Recent Pages (MENU-22). Memory only.
+    var onPhonePageOpened: ((URL) -> Void)?
+
+    /// Open Page on Mac's one route: the opener, then Recent Pages.
+    func openPhonePage(_ url: URL) {
+        openPage(url)
+        onPhonePageOpened?(url)
+    }
+
     /// `page.front` seqs: one counter for every window, so a reply finds the
     /// one window whose request it answers.
     private var pageFrontSeq = 0

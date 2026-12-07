@@ -2632,8 +2632,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                     self.stepPage(.timeout(seq: seq))
                 }
             case .openURL(let url):
-                // The page goes to the Mac's browser; only the fact is logged.
-                manager.openPage(url)
+                // The page goes to the Mac's browser and the phone's Recent
+                // Pages (MENU-22); only the fact is logged.
+                manager.openPhonePage(url)
             case .showNotice(let notice):
                 showPageNotice(notice.text)
             case .clearBusy:

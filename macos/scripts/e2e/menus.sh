@@ -25,7 +25,7 @@
 menu_dump_ok() {
     python3 - "$1" <<'PY'
 import json, re, sys
-APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Open Page on Mac", "Paste from Phone", "Show Touches",
+APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Open Page on Mac", "Recent Pages", "Paste from Phone", "Show Touches",
              "Live Text", "Framed", "Compact", "Immersive", "Hide Controls", "Density",
              "Turn Off Phone Screen", "Do Not Disturb", "Ring Phone", "Install APK…",
              "Back", "Home", "Recents", "Keep on Top", "Export Diagnostics…"]
@@ -48,7 +48,7 @@ if titles != ["Contigua", "File", "Edit", "View", "Phone", "Navigate", "Window",
 WANT = {
     "View": ["Find Apps", "—", "Framed", "Compact", "Immersive", "—", "Hide Controls", "—",
              "Show Touches", "Live Text", "—", "Icon Size", "—", "Density"],
-    "Phone": ["Phone Mirror", "Open … on Mac", "Continue on Phone", "Open Page on Mac", "Paste from Phone", "—", "Turn Off Phone Screen",
+    "Phone": ["Phone Mirror", "Open … on Mac", "Continue on Phone", "Open Page on Mac", "Recent Pages", "Paste from Phone", "—", "Turn Off Phone Screen",
               "Do Not Disturb", "Ring Phone", "—", "Install APK…"],
     "Navigate": ["Back", "Home", "Recents"],
     # File's New item names the key window's app ("New Chrome Window") and
@@ -941,7 +941,7 @@ def walk(items):
 root = json.load(open(sys.argv[1]))
 items = list(walk(root["items"]))
 missing = []
-for title in ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Open Page on Mac", "Paste from Phone",
+for title in ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Open Page on Mac", "Recent Pages", "Paste from Phone",
               "Show Touches", "Live Text", "Icon Size", "Density", "Larger", "Smaller", "Actual Size", "Back",
               "Home", "Recents"]:
     found = next((i for i in items if i["title"] == title), None)

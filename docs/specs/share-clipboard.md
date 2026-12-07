@@ -251,7 +251,7 @@ The handoff window is a third, small machine (`HandoffWindowController`): Openin
 - Dragging a file out of a phone window (design only).
 - V1–V3's code is not part of the file-copy fix: this round is the spec draft only.
 - Retrying a paste by itself, or a paste queue: a second ⌘V while one is in flight is ignored.
-- A share history, a queue for a phone that is away, or resending a failed share by itself.
+- A saved or cross-session share history, a queue for a phone that is away, or resending a failed share by itself. (The links the Mac opened this run show in Phone ▸ Recent Pages, memory only: menus.md MENU-22.)
 - Choosing a phone per clipboard message, or syncing several phones.
 - Opening any non-web scheme on the Mac from a shared text.
 - A second Mac connected to the same phone (the phone serves one session).
