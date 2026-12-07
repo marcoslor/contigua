@@ -635,13 +635,18 @@ enum DeckWindow {
         show()
     }
 
-    /// Unminimise the Deck and raise it, bringing the app forward with it.
+    /// Unminimise the Deck, raise it, then bring the app forward: single-window
+    /// activation raises the window that was just ordered front, so the order
+    /// is the Deck's even when a stream window was key (DECK-10, DECK-18).
     @MainActor
     static func show() {
-        BackgroundMode.activateApp()
-        guard let window else { return }
+        guard let window else {
+            BackgroundMode.activateApp()
+            return
+        }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        BackgroundMode.activateApp()
     }
 }
 

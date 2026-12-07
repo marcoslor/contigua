@@ -2115,10 +2115,12 @@ final class ConnectionController {
     }
 
     private func focusWindow(stream: UInt32) {
-        BackgroundMode.activateApp()
         guard let window = windows.controller(for: stream)?.window else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
+        // Front first, then activate: single-window activation raises this
+        // window, never the one the app last had key (WIN-2, DOCK-10).
         window.makeKeyAndOrderFront(nil)
+        BackgroundMode.activateApp()
     }
 
     private func openPendingDock(readyPhone id: String) {
@@ -4705,8 +4707,10 @@ final class ConnectionController {
             // click that activates a background app is used up activating it.
             // An automatic Dock shim can hold the front after a window launch.
             // Background mode keeps the person's front app (no activation).
-            BackgroundMode.activateApp()
+            // The Deck is ordered front before the app activates, so the
+            // activation raises the Deck (DECK-10).
             deck.makeKeyAndOrderFront(nil)
+            BackgroundMode.activateApp()
             if what == "search" {
                 DeckSearch.focusAndSelect(in: deck) { requestSearchFocus() }
             } else {
