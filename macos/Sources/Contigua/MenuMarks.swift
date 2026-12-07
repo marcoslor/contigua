@@ -340,6 +340,20 @@ extension MenuMarks {
             edits.append(.enable([MenuModel.openPageTitle], item.enabled))
             edits.append(.help([MenuModel.openPageTitle], item.help))
         }
+        // Recent Pages (MENU-22): "No Recent Pages" is never a target, and
+        // Clear Menu works only with a page above it (MENU-S4).
+        if let recent = items.first(where: { !$0.isSeparator && $0.title == RecentPages.menuTitle }) {
+            let pages = recent.children.filter {
+                !$0.isSeparator && $0.title != RecentPages.emptyTitle && $0.title != RecentPages.clearTitle
+            }
+            for child in recent.children where !child.isSeparator {
+                if child.title == RecentPages.emptyTitle {
+                    edits.append(.enable([RecentPages.menuTitle, child.title], false))
+                } else if child.title == RecentPages.clearTitle {
+                    edits.append(.enable([RecentPages.menuTitle, child.title], !pages.isEmpty))
+                }
+            }
+        }
         // The item's title, enablement and reason follow the foreground reply,
         // which SwiftUI built once at launch (PANEL-28).
         edits.append(.handoff(title: phone.continueTitle, enabled: phone.continueEnabled,

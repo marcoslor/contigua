@@ -429,6 +429,34 @@ struct AppCommands: Commands {
             .help(menu.openPage.help)
             .accessibilityHint(menu.openPage.enabled ? "" : menu.openPage.help)
             .disabled(!menu.openPage.enabled)
+            // The pages from this phone the Mac opened this run (MENU-22):
+            // memory only, the phone in use's, opened in the Mac's browser
+            // with nothing sent to the phone. The rows come from the snapshot,
+            // so a new page rebuilds the bar once, never while it tracks.
+            Menu {
+                ForEach(Array(MenuModel.recentRows(menu.recentPages).enumerated()), id: \.offset) { _, row in
+                    switch row {
+                    case .page(let item):
+                        Button {
+                            controller.openRecentPage(item.url)
+                        } label: {
+                            Label(item.title, systemImage: MenuModel.recentPageSymbol)
+                        }
+                    case .empty:
+                        Button(RecentPages.emptyTitle) {}
+                            .disabled(true)
+                    case .separator:
+                        Divider()
+                    case .clear(let enabled):
+                        Button(RecentPages.clearTitle) {
+                            controller.clearRecentPages()
+                        }
+                        .disabled(!enabled)
+                    }
+                }
+            } label: {
+                Label(RecentPages.menuTitle, systemImage: MenuModel.recentPagesSymbol)
+            }
             // One read of the phone's clipboard onto this Mac's (SHARE-21);
             // the background sync switch stays as it is.
             Button {

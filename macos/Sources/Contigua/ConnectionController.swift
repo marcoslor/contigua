@@ -275,8 +275,15 @@ final class ConnectionController {
     @ObservationIgnored private lazy var shareInbox: ShareInbox = {
         let directory = options.shareDirectory.map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? ShareInbox.defaultDirectory
-        return ShareInbox(directory: directory, actions: shareActions)
+        let inbox = ShareInbox(directory: directory, actions: shareActions)
+        // A Send to Mac link the inbox opened joins that phone's Recent Pages
+        // (MENU-22, SHARE-4).
+        inbox.onLinkOpened = { [weak self] url, phoneId in self?.recordRecentPage(url, for: phoneId) }
+        return inbox
     }()
+    /// Phone ▸ Recent Pages (MENU-22): the pages from each phone this Mac
+    /// opened in its browser this run. Memory only, never logged.
+    @ObservationIgnored private(set) var recentPages = RecentPages()
     /// R1: one derivation for the Deck, the menu-bar panel and Settings.
     var presentation: LinkPresentation {
         LinkPresentation(link: link, naming: { self.displayName(for: $0) },
@@ -696,6 +703,8 @@ final class ConnectionController {
                 self?.windowSetChanged()
             }
         }
+        // A page a browser window opened joins the phone's Recent Pages (MENU-22).
+        windows.onPhonePageOpened = { [weak self] url in self?.recordRecentPage(url) }
         windows.onDensityOverridesChanged = { [weak self] in
             MainActor.assumeIsolated { self?.refreshDensityOverrides() }
         }
@@ -1217,6 +1226,7 @@ final class ConnectionController {
     func forget(_ phone: RememberedPhone) {
         let wasActive = book.currentId == phone.id || remembered.active?.id == phone.id
         pins.forget(deviceId: phone.id)
+        recentPages.clear(for: phone.id)
         syncIdentityPinMirrorAfterForget(deviceId: phone.id)
         cache.forget(deviceId: phone.id)
         remembered.forget(id: phone.id)
@@ -1544,6 +1554,41 @@ final class ConnectionController {
         guard let page = frontPage, let url = PageFrontURL.validate(page.url.absoluteString) else { return }
         Log.app.notice("panel.page open")
         windows.openPage(url)
+        recordRecentPage(url, title: page.title)
+    }
+
+    // MARK: Recent Pages (MENU-22)
+
+    /// Records a page this Mac opened from `phoneId` (the phone in use when
+    /// nil). Memory only; nothing is logged.
+    func recordRecentPage(_ url: URL, title: String? = nil, for phoneId: String? = nil) {
+        guard let id = phoneId ?? currentId else { return }
+        recentPages.record(url: url, title: title, for: id)
+    }
+
+    /// The submenu's items: the phone in use's pages while it is online,
+    /// nothing otherwise.
+    var recentPageItems: [RecentPageItem] {
+        guard link.isOnline, let id = currentId else { return [] }
+        return recentPages.items(for: id)
+    }
+
+    /// A Recent Pages pick: the page goes to the Mac's browser through the
+    /// same opener as Open Page on Mac and moves to the top. Nothing reaches
+    /// the phone.
+    func openRecentPage(_ url: URL) {
+        guard let id = currentId, recentPages.entries(for: id).contains(where: { $0.url == url }),
+              let valid = PageFrontURL.validate(url.absoluteString) else { return }
+        Log.app.notice("recent.page open")
+        windows.openPage(valid)
+        let title = recentPages.entries(for: id).first { $0.url == url }?.title
+        recentPages.record(url: valid, title: title, for: id)
+    }
+
+    /// Clear Menu: the phone in use's list.
+    func clearRecentPages() {
+        guard let id = currentId else { return }
+        recentPages.clear(for: id)
     }
 
     // MARK: The accessibility tree (WIN-79)
@@ -3183,6 +3228,7 @@ final class ConnectionController {
     private func closeSession(deviceId: String) {
         guard let record = book.record(for: deviceId) else { return }
         stopAttempts(deviceId: deviceId)
+        recentPages.clear(for: deviceId)
         if deviceId == book.currentId { stopClipboardSync() }
         record.session?.close()
         record.session = nil
@@ -3452,6 +3498,11 @@ final class ConnectionController {
             return
         default:
             break
+        }
+        // A phone whose session ended loses its Recent Pages (MENU-22).
+        switch event {
+        case .state(.closed, _), .state(.failed, _): recentPages.clear(for: record.deviceId)
+        default: break
         }
         guard record.deviceId == book.currentId else { return }
         handleCurrent(event)

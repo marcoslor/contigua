@@ -89,6 +89,10 @@ struct MenuSnapshot: Equatable {
     /// Phone ▸ Continue on Phone: the key window is a live app, link or
     /// handoff window on an online phone (WIN-83, MENU-20).
     var continueOnPhoneEnabled = false
+    /// Phone ▸ Recent Pages: the phone in use's items while it is online,
+    /// titles and URLs only, so a new page rebuilds the bar once and nothing
+    /// else does (MENU-22, MENU-17).
+    var recentPages: [RecentPageItem] = []
     var phone = Phone()
 
     init() {}
@@ -215,6 +219,7 @@ final class MenuBarModel {
         let windows = controller.windows
         snapshot.newWindow = windows.keyNewWindowItem
         snapshot.nextWindowEnabled = windows.canCycleWindows
+        snapshot.recentPages = controller.recentPageItems
         return snapshot
     }
 

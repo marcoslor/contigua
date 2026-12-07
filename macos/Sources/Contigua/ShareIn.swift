@@ -349,6 +349,11 @@ final class ShareInbox {
     /// Monotonic in production; tests inject a value.
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
+    /// A link this inbox opened in the browser, with the phone it came from:
+    /// the controller adds it to Recent Pages (MENU-22). A held-back link is
+    /// not opened, so it is not added.
+    var onLinkOpened: ((URL, String) -> Void)?
+
     private var openLimiter = ShareOpenLimiter()
     /// The transfer in flight and whether it is an image (SHARE-5) or any other file (SHARE-22).
     private var incoming: (id: UInt32, isImage: Bool)?
@@ -373,6 +378,7 @@ final class ShareInbox {
             }
             Log.app.notice("share: link from phone")
             actions.open(url)
+            onLinkOpened?(url, phoneId)
         case .text(let text):
             let bytes = text.utf8.count
             Log.app.notice("share: text from phone (\(bytes, privacy: .public) bytes)")

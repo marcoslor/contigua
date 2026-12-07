@@ -69,4 +69,23 @@ enum MenuModel {
         if frozen { return OpenPageItem(enabled: false, help: openPageFrozen) }
         return OpenPageItem(enabled: true, help: openPageHelp)
     }
+
+    /// Phone ▸ Recent Pages ›, right after Open Page on Mac (MENU-22).
+    enum RecentRow: Equatable {
+        case page(RecentPageItem)
+        case empty
+        case separator
+        case clear(enabled: Bool)
+    }
+
+    static let recentPagesSymbol = "clock.arrow.circlepath"
+    static let recentPageSymbol = "globe"
+
+    /// The submenu, top to bottom: the pages (or the disabled "No Recent
+    /// Pages"), a separator, then Clear Menu, disabled with nothing to clear.
+    /// Never a leading, trailing or doubled separator (MENU-11).
+    static func recentRows(_ items: [RecentPageItem]) -> [RecentRow] {
+        let head: [RecentRow] = items.isEmpty ? [.empty] : items.map { .page($0) }
+        return head + [.separator, .clear(enabled: !items.isEmpty)]
+    }
 }
