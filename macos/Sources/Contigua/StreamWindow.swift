@@ -161,6 +161,10 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     @ObservationIgnored let frameClock = FrameClockStore()
     /// The agent hold (MCP-22): unpaused while an agent uses the window.
     @ObservationIgnored private(set) var agentHold = AgentHold.State.released
+    /// On screen, or opened hidden by an agent and not shown yet (MCP-127).
+    @ObservationIgnored var agentVisibility = AgentWindowVisibility.State.shown
+    /// MCP-127: an agent's hidden window, never ordered on screen until Show.
+    var isAgentHidden: Bool { agentVisibility == .hidden }
     /// The window has started closing (MCP-21's `closed`).
     @ObservationIgnored private(set) var hasClosed = false
     /// This window's stats window (ISS-40): frames in, frames shown, freezes,
@@ -1330,9 +1334,14 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                 window.setFrameTopLeftPoint(manager.nextCascadeOrigin(for: window))
             }
         }
+        // MCP-127: an agent's hidden open is never ordered on screen; the
+        // agent hold keeps it live through the call that opens it.
+        agentVisibility = AgentWindowVisibility.opened(hidden: manager.openHidden, asker: manager.frontAsker)
+        if isAgentHidden { agentCalled() }
         // WIN-2: a person's open makes the window key and activates; an
         // agent's (MCP-125) only orders it in front.
-        let front = WindowFront.steps(asker: manager.frontAsker, miniaturized: false, activate: activate)
+        let front = isAgentHidden ? []
+            : WindowFront.steps(asker: manager.frontAsker, miniaturized: false, activate: activate)
         manager.bringFront(self, steps: front.filter { $0 != .activateApp })
         if let forced = ProcessInfo.processInfo.environment["PD_APPEARANCE"], let window {
             // Debug-only (bisect/screenshot runs): force the window's look.
@@ -1341,7 +1350,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         captureStandardLights()
         chrome.placeTrafficLights()
         configureDwell()
-        if manager.floatWindows { window?.orderFrontRegardless() }
+        if manager.floatWindows, !isAgentHidden { window?.orderFrontRegardless() }
         window?.makeFirstResponder(videoView)
         if front.contains(.activateApp) { manager.bringFront(self, steps: [.activateApp]) }
         // M2 with the switch on: what the display reports and what the cap did,
@@ -1730,7 +1739,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                                        main: window.isMainWindow,
                                        occludedVisible: window.occlusionState.contains(.visible),
                                        menuTracking: MenuTracking.isTracking,
-                                       agentHold: AgentHold.isHeld(agentHold))
+                                       agentHold: AgentHold.isHeld(agentHold),
+                                       hidden: isAgentHidden)
     }
 
     func setPaused(_ paused: Bool) {

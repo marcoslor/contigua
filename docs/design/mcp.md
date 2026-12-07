@@ -241,14 +241,15 @@ window), `"tall"` (MCP-121) or `"window"` (MCP-100, "A window an agent opens"
 below). `send_link`
 takes `window` instead when the link should open inside a window that is
 already open (MCP-114, "A link inside an open window" below); `window` with
-`shape` is `-32602`.
+`shape` or `hidden` is `-32602`. Both take `hidden: true` for a window that
+streams but is not put on screen (MCP-127, "A hidden window" below).
 
 | tool | arguments | description |
 |---|---|---|
 | `phone_status` | — | The phone in use: connected or not, its name, battery, screen and lock state, the app in front on the phone's own screen, and how many windows are open. App windows take input whether or not the phone is locked. |
 | `list_apps` | `query`?, `limit`? (1–500, default 20 with `query`) | Apps on the phone that can be opened, as label and package. query keeps only the apps whose label or package contains it, ignoring case and accents, those whose label starts with it first; total says how many matched, and at most limit (default 20) are listed. |
-| `open_app` | `app`, `newWindow`?, `shape`? (`"phone"`/`"tall"`/`"window"`), `wait`?, `observe`? | Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. A new window is yours: it closes when you disconnect, unless the person keeps it. |
-| `send_link` | `url`, `window`? or `shape`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window". The new window is yours: it closes when you disconnect, unless the person keeps it. Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window. |
+| `open_app` | `app`, `newWindow`?, `shape`? (`"phone"`/`"tall"`/`"window"`), `hidden`?, `wait`?, `observe`? | Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. hidden: true keeps a new window off screen for background work (it streams while you use it and pauses between calls; the person can show it from the Deck). A new window is yours: it closes when you disconnect, unless the person keeps it. |
+| `send_link` | `url`, `window`? or `shape`? and `hidden`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window". hidden: true keeps it off screen for background work (it streams while you use it and pauses between calls; the person can show it from the Deck). The new window is yours: it closes when you disconnect, unless the person keeps it. Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape and hidden do not go with window. |
 | `ask_person` | `window`, `reason` (one line, 1–120 code points) | Hand a window to the person for a step only they should do, such as logging in or entering a card number or a code. The window comes to the front with the keyboard, and its bar shows "Your turn" with your reason in quotes and a Done button. Until they press Done the window is theirs: every other call on it, reads and close_window included, fails person_has_it, and you cannot end the hand-over. answer is done when they press Done, closed when the window closed, or still_waiting after about 50 s: call ask_person again on the window to keep waiting. If you disconnect meanwhile, the window stays open and becomes the person's. |
 | `send_file` | `path` | Copy one file from this Mac to the phone's Download/Contigua folder and wait until the phone has it. Nothing on the phone is replaced or removed. |
 | `list_windows` | — | Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs. |
@@ -339,6 +340,35 @@ display. Every way a person opens a window (the Deck, Find Apps, the Dock, a
 link) still raises it, makes it key and activates Contigua (WIN-2). The one
 agent call that does take the keyboard is `ask_person` (MCP-126): it hands the
 window to the person, who is meant to type now.
+
+#### A hidden window (MCP-127)
+
+`hidden: true` on a new window is for background work, such as checking a
+delivery status: the window opens and streams (the phone gets its
+`window.open` or `link.open` as without the flag) but is never put on screen,
+never key, and goes to the back of the window order. The person reaches it
+from the Deck's **Agents** section (DECK-36), whose **Show** brings it on
+screen as an agent's raise would (MCP-125) and whose **Keep** shows it first,
+then makes it theirs. The default stays shown: the person expects to see
+what acts on their phone, and the agent reads the screen through `ui_tree`
+and `screenshot` either way.
+
+A hidden window counts as fully covered for WIN-18, so it pauses between
+calls. The agent hold (MCP-22) keeps it live from each call's start until 15 s
+after its end, the call that opens it included, so a run of calls never
+pauses in the middle. The cost of the pause is close to nothing: `ui_tree` and
+the settle read the phone's accessibility tree and use no frames, a
+`screenshot` asks for a fresh keyframe anyway (MCP-60), and the first call
+after 15 s of quiet adds one `window.resume`. It saves the phone's encoder,
+the Wi-Fi and the Mac's decoder for a picture nobody sees.
+
+`hidden` on a raise of a window already on screen changes nothing, and
+`hidden: true` on a raise of a hidden window leaves it hidden. Whether a raise
+without `hidden`, or the person's own raise of the app (a Deck tile, the Dock,
+the Window menu), should also leave it hidden is an open question
+([NEEDS CLARIFICATION] in MCP-127); for now both bring it on screen their own
+way. Whether a window is on screen is one pure machine
+(`AgentWindowVisibility`).
 
 #### A link inside an open window (MCP-114)
 
@@ -612,7 +642,7 @@ minutes while `ui_tree`, which reads the phone directly, stayed current. Two
 changes close it:
 
 - **The agent hold (MCP-22).** A window an agent called a tool on in the last
-  15 s does not pause, whether it is covered or minimised. The person sees nothing change; the phone keeps encoding
+  15 s does not pause, whether it is covered, minimised or hidden (MCP-127). The person sees nothing change; the phone keeps encoding
   that one window while it is being driven.
 - **A screenshot is a frame from after the call (MCP-60).** The Mac asks for a
   keyframe and decodes the first one that arrives with the window's snapshot
@@ -704,8 +734,9 @@ its state, and — after it closes — why and by whom, for the last 16 closes o
 (`you` vs `another_agent`), so two agents sharing the phone each see their own
 windows as `you` without comparing ids. A window an agent opened belongs to
 that agent's task until the person chooses **Keep** in the window's agent
-marker (WIN-90); from then on it answers `openedBy: "person"` to every
-connection. Who owns a window is one pure machine (`MCPWindowOwnership`). A window id that is gone answers
+marker (WIN-90) or in the Deck's Agents section, which lists every window an
+agent owns, hidden ones included, with Show, Keep and Close (DECK-36); from
+then on it answers `openedBy: "person"` to every connection. Who owns a window is one pure machine (`MCPWindowOwnership`). A window id that is gone answers
 `no_window` with its close record, so "the app exited", "the person closed it",
 "another agent closed it" and "the phone switched" are four different answers
 instead of one sentence.
@@ -1078,7 +1109,8 @@ author can update in one pass.
   action; the bar of a window an agent owns or is using shows the agent marker
   (while the agent owns it or the agent hold lasts), and its **Keep** makes the window the person's
   (WIN-90); a hand-over (`ask_person`, MCP-126) shows "Your turn" with the agent's quoted reason
-  and Done in the window, and a ring in the menu bar while it waits; every call is logged by name, duration, outcome code and window id.
+  and Done in the window, and a ring in the menu bar while it waits; the Deck lists every window an agent owns, a hidden one included, with
+  Show, Keep and Close (DECK-36); every call is logged by name, duration, outcome code and window id.
   No arguments, text, labels, URLs, file names or pixels are recorded, so the
   log itself is not a transcript of what the agent did.
 * **What an agent can do.** Read the app list and phone state, including the

@@ -48,7 +48,8 @@ extension MCPToolHost {
     /// `not_found` (or `not_ready` while no list has arrived at all). A cache
     /// hit answers from the Mac's own list with no round trip; the refreshed
     /// list is tried once, never in a loop.
-    func openApp(_ query: String, newWindow: Bool, shape: MCPWindowShape = .phone, wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
+    func openApp(_ query: String, newWindow: Bool, shape: MCPWindowShape = .phone, hidden: Bool = false,
+                 wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
         let phone = try onlinePhone()
         let app: AppInfo
         do {
@@ -63,7 +64,7 @@ extension MCPToolHost {
         // MCP-51: a window this call creates is this connection's. The answer
         // is the window the open made or raised (MCP-41), never another of
         // the app's windows.
-        let window = controller.windows.opening(by: opener, shape: shape) {
+        let window = controller.windows.opening(by: opener, shape: shape, hidden: hidden) {
             controller.intentsOpenApp(app.pkg, on: phone.id, newWindow: addWindow)
         }
         guard let stream = window?.stream else {
@@ -73,6 +74,9 @@ extension MCPToolHost {
         if before.contains(stream), controller.windows.personHas(stream) {
             throw MCPToolError.personHasIt(window: Int(stream))
         }
+        // MCP-127: a hidden window is held live for this call and 15 s after.
+        holdIfHidden(stream)
+        defer { holdIfHidden(stream) }
         return try await opened(stream, kind: .app, opened: before.contains(stream) ? .raised : .new,
                                 wait: wait, observe: observe)
     }
@@ -104,12 +108,23 @@ extension MCPToolHost {
 
     /// MCP-43: the link opens in a new window on the live link path; the
     /// answer is that window.
-    func sendLink(_ url: String, shape: MCPWindowShape = .phone, wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
+    func sendLink(_ url: String, shape: MCPWindowShape = .phone, hidden: Bool = false,
+                  wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
         _ = try onlinePhone()
-        let stream = try controller.windows.opening(by: opener, shape: shape) {
+        let stream = try controller.windows.opening(by: opener, shape: shape, hidden: hidden) {
             try IntentsBridge.openLinkWindow(url, controller: controller)
         }
+        holdIfHidden(stream)
+        defer { holdIfHidden(stream) }
         return try await opened(stream, kind: .link, opened: .new, wait: wait, observe: observe)
+    }
+
+    /// MCP-127, MCP-22: an open names no window when it starts, so the hold a
+    /// call gives the window it names is given here: a hidden window counts
+    /// as fully covered and would pause without it.
+    private func holdIfHidden(_ stream: UInt32) {
+        guard let window = controller.windows.controller(for: stream), window.isAgentHidden else { return }
+        window.agentCalled()
     }
 
     /// MCP-114: the link opens inside window `id`, on the display it already

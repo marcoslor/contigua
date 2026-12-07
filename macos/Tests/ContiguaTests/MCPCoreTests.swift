@@ -1006,6 +1006,25 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertEqual((schema["reason"] as? [String: Any])?["maxLength"] as? Int, 120)
     }
 
+    func testHiddenParsesOnOpenAppAndSendLink_MCP127() throws {
+        XCTAssertEqual(try MCPArguments.call("open_app", ["app": "Clock", "hidden": true]),
+                       .openApp("Clock", newWindow: false, hidden: true), "[MCP-127]")
+        XCTAssertEqual(try MCPArguments.call("open_app", ["app": "Clock"]),
+                       .openApp("Clock", newWindow: false, hidden: false), "[MCP-127] hidden defaults to false")
+        XCTAssertEqual(try MCPArguments.call("send_link", ["url": "https://example.com", "hidden": true]),
+                       .sendLink("https://example.com", hidden: true), "[MCP-127]")
+        XCTAssertThrowsError(try MCPArguments.call("send_link", ["url": "https://example.com", "window": 4,
+                                                                 "hidden": true]),
+                             "[MCP-127] hidden with window runs")
+        XCTAssertThrowsError(try MCPArguments.call("open_app", ["app": "Clock", "hidden": "yes"]),
+                             "[MCP-127] a hidden that is not a boolean runs")
+        for name in ["open_app", "send_link"] {
+            let properties = (MCPTools.tool(name)?.schema["properties"] as? [String: Any]) ?? [:]
+            XCTAssertEqual((properties["hidden"] as? [String: Any])?["type"] as? String, "boolean",
+                           "[MCP-127] \(name)'s schema has no hidden")
+        }
+    }
+
     /// [MCP-114] `send_link` takes an optional `window`, a window id like any
     /// other, and never with `shape` (`-32602`): the window keeps its own
     /// shape. The call names its window for the log line and the hold

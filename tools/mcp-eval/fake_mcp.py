@@ -86,6 +86,7 @@ TOOL_SPECS = {
         ("app", "string", True, None),
         ("newWindow", "boolean", False, None),
         ("shape", "string", False, "shape"),
+        ("hidden", "boolean", False, None),
         ("wait", "string", False, None),
         ("observe", "string", False, None),
     ],
@@ -93,6 +94,7 @@ TOOL_SPECS = {
         ("url", "string", True, None),
         ("window", "integer", False, None),
         ("shape", "string", False, "shape"),
+        ("hidden", "boolean", False, None),
         ("wait", "string", False, None),
         ("observe", "string", False, None),
     ],
@@ -181,15 +183,19 @@ TOOL_DESCRIPTIONS = {
         "opens on whatever screen it last showed. A new window has the phone's shape unless "
         "shape is \"window\"; a window brought to the front keeps its shape, and size "
         "says what it is. newWindow: true opens a second window of an app that allows it. "
+        "hidden: true keeps a new window off screen for background work (it streams while "
+        "you use it and pauses between calls; the person can show it from the Deck). "
         "A new window is yours: it closes when you disconnect, unless the person keeps it.",
     "send_link":
         "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in "
         "the app the phone picks, and return that window and the screen it shows. It "
         "comes to the front without taking the keyboard from what the person is typing "
-        "in. The window has the phone's shape unless shape is \"window\". The new window "
+        "in. The window has the phone's shape unless shape is \"window\". hidden: true "
+        "keeps it off screen for background work (it streams while you use it and pauses "
+        "between calls; the person can show it from the Deck). The new window "
         "is yours: it closes when you disconnect, unless the person keeps it. Pass window to open "
         "the link inside that open window instead, with no new window (opened: "
-        "navigated); shape does not go with window.",
+        "navigated); shape and hidden do not go with window.",
     "send_file":
         "Copy one file from this Mac to the phone's Download/Contigua folder and wait "
         "until the phone has it. Nothing on the phone is replaced or removed.",
@@ -430,6 +436,8 @@ def _range_checks(name, arguments):
             raise RPCError(-32602, "reason must be one line: no line breaks")
     if name == "send_link" and "window" in arguments and "shape" in arguments:
         raise RPCError(-32602, "shape cannot go with window")
+    if name == "send_link" and "window" in arguments and "hidden" in arguments:
+        raise RPCError(-32602, "hidden cannot go with window")
     if name in ("open_app", "send_link") and "shape" in arguments:
         if arguments["shape"] not in ("phone", "window"):
             raise RPCError(-32602, "shape must be phone or window")

@@ -207,7 +207,7 @@ class FakeWireTest(unittest.TestCase):
 
     def test_send_link_with_a_window_navigates_it(self):
         """MCP-114: the link opens inside the named window, none is added;
-        window with shape is an argument error."""
+        window with shape or hidden (MCP-127) is an argument error."""
         window = _open(self.client, "Settings")["window"]
         before = len(self.client.call("list_windows").answer["windows"])
         answer = self.client.call("send_link", {"url": "https://example.com/a",
@@ -221,6 +221,12 @@ class FakeWireTest(unittest.TestCase):
                                                             "window": window,
                                                             "shape": "window"}}})
         self.assertEqual(both["error"]["code"], -32602)
+        hidden = self.server.handle({"jsonrpc": "2.0", "id": 13, "method": "tools/call",
+                                     "params": {"name": "send_link",
+                                                "arguments": {"url": "https://example.com",
+                                                              "window": window,
+                                                              "hidden": True}}})
+        self.assertEqual(hidden["error"]["code"], -32602, "MCP-127: hidden goes with no window")
         self.assertEqual(self.client.call("send_link", {"url": "https://example.com",
                                                         "window": 99}).code, "no_window")
 

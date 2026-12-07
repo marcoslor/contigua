@@ -13,12 +13,15 @@ struct DeckAgentRow: Identifiable, Equatable {
     /// Where the window is, in the row's second line.
     enum State: Equatable {
         case onScreen
+        /// An agent opened it with `hidden: true` and nobody showed it (MCP-127).
+        case hidden
         // #459 seam: a hand-over waiting for the person will be one more
         // state here ("Waiting for you"), with its own action. Not built.
 
         var text: String {
             switch self {
             case .onScreen: return "On screen"
+            case .hidden: return "Hidden"
             }
         }
     }
@@ -70,12 +73,15 @@ enum DeckAgents {
         let owned: Bool
         let label: String
         let package: String?
+        /// Off screen until Show (MCP-127).
+        var hidden = false
     }
 
     /// The windows agents own, in the order they opened (their stream ids).
     static func rows(_ windows: [Window]) -> [DeckAgentRow] {
         windows.filter(\.owned).sorted { $0.stream < $1.stream }.map {
-            DeckAgentRow(stream: $0.stream, label: $0.label, package: $0.package, state: .onScreen)
+            DeckAgentRow(stream: $0.stream, label: $0.label, package: $0.package,
+                         state: $0.hidden ? .hidden : .onScreen)
         }
     }
 }

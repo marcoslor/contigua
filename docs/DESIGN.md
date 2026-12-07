@@ -96,7 +96,8 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
   header ("Agents", the sections' 11 pt semibold `.secondary`, 6 pt to the rows) at the 16 pt inset the banner uses,
   10 pt under the toolbar or banner, then the rows in `GlassEffectContainer(spacing: 8)`: HStack(spacing 12) the
   app's icon 22 pt (5 pt continuous corners; `sparkles` `.secondary` with none) · the name `.body` (one line, middle
-  truncation) over where it is (`.subheadline .secondary`) · Spacer · **Show**, **Keep**, **Close**, each
+  truncation) over where it is (`.subheadline .secondary`: "On screen", or "Hidden" for a window an agent opened with
+  `hidden: true`, MCP-127) · Spacer · **Show**, **Keep**, **Close**, each
   `.glass .controlSize(.small)` with a help tag. Row padding 12 × 8, ≥ 44 pt,
   `.glassEffect(.regular, in: .rect(cornerRadius: 14))`. No accent, badge or animation of its own; it appears and goes
   with the Deck's row transition. VoiceOver reads a row as one element ("Chrome, On screen", hint "Opened by an AI
