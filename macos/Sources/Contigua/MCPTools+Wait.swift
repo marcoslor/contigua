@@ -69,11 +69,9 @@ final class MCPHostWaitEnvironment: MCPWaitEnvironment {
 
     func readTree(untilMs: Int) async -> MCPWaitRead {
         do {
-            var answer = try await host.uiTree(id, until: instant(untilMs))
-            if let window = host.controller.windows.controller(for: UInt32(id)) {
-                answer = MCPFreshness.stamp(answer, state: host.stateToken(for: window),
-                                            frame: host.frameObject(for: window))
-            }
+            // MCP-82: the read is `ui_tree`'s own answer object. `state` and
+            // `frame` sit on the outer wait envelope only.
+            let answer = try await host.uiTree(id, until: instant(untilMs))
             return .tree(answer)
         } catch {
             self.error = MCPToolError.mapping(error, phone: host.phoneName)

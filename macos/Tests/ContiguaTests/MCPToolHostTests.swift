@@ -206,6 +206,39 @@ final class MCPToolHostTests: XCTestCase {
         XCTAssertEqual(refreshed, FrontRead.none)
     }
 
+    /// [MCP-5] [MCP-82] The tree an act, an open or a wait observes is the
+    /// `ui_tree` answer object itself: `state` and `frame` describe the outer
+    /// envelope only, so the nested tree validates against `observedTree`
+    /// (whose `additionalProperties` is false).
+    @MainActor
+    func testObservedTreeOmitsStateAndFrame_MCP5_MCP82() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        fixture.treeNodes = [["i": 0, "k": 1, "role": "Button", "text": "Continue",
+                              "box": [0, 0, 100, 100], "at": [0.5, 0.5]]]
+        let window = try await fixture.liveWindow()
+        await fixture.sendApps([["pkg": "com.android.settings", "label": "Settings"]])
+        let id = Int(window.stream)
+        let calls: [(String, [String: Any])] = [
+            ("tap", ["window": id, "x": 0.5, "y": 0.5]),
+            ("open_app", ["app": "Settings"]),
+            ("wait", ["window": id, "ms": 1]),
+        ]
+        for (tool, arguments) in calls {
+            let (answer, _) = await fixture.call(tool, arguments)
+            XCTAssertEqual(answer["isError"] as? Bool, false, "\(tool) failed: \(answer)")
+            let structured = try XCTUnwrap(answer["structuredContent"] as? [String: Any], "\(tool)")
+            XCTAssertNotNil(structured["state"], "\(tool)'s outer envelope lost state")
+            XCTAssertNotNil(structured["frame"], "\(tool)'s outer envelope lost frame")
+            let tree = try XCTUnwrap(structured["tree"] as? [String: Any], "\(tool) carried no tree")
+            XCTAssertNil(tree["state"], "\(tool)'s nested tree carries state: \(tree)")
+            XCTAssertNil(tree["frame"], "\(tool)'s nested tree carries frame: \(tree)")
+            let name = try XCTUnwrap(MCPToolName(rawValue: tool))
+            XCTAssertEqual(MCPCoreTests.schemaProblems(structured, MCPOutputSchemas.schema(for: name)), [],
+                           "\(tool) breaks its outputSchema")
+        }
+    }
+
     // MARK: T6: opens answer like actions
 
     @MainActor

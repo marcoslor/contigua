@@ -256,7 +256,7 @@ closed token is listed in the spec row cited.
 - `state`: `opening`, `live`, `paused`, `stalled`, `offline`, `closed` (MCP-21).
 - `alsoActed?`: `["person"]` — the person's input reached the window during this call (MCP-84). Another agent's input cannot: calls on one window take turns, and each sends its input inside its own turn.
 - `closed?`: when the window closed during the call, `{reason, closedBy}` (MCP-83); then `state: "closed"`, `settle.state: "window_closed"`, and no `tree`.
-- `tree?` (observe `tree`), `text?` (observe `text`: the text view of that read, a string), `treeError?` (a code, when that read failed after the action: MCP-82).
+- `tree?` (observe `tree`: the `ui_tree` answer object, without `state` or `frame` — those describe the outer envelope), `text?` (observe `text`: the text view of that read, a string), `treeError?` (a code, when that read failed after the action: MCP-82).
 
 A `press_key back` that ends the app:
 
@@ -455,8 +455,10 @@ and accents, with its own `text` and view `id` when the node carries them.
 only for an `any` wait that was met. `reason` (`loading` or `changes`) only
 for a `settle: true` wait that timed out. `tree` (or `text`) is the `observe`
 read: after the clock or the settle, or the poll's last read for `text`, `id`
-or `any`; `treeError` when that read failed. The tree is read at most every
-500 ms, each read in the phone's read queue (MCP-9) and bounded by the call
+or `any`; `treeError` when that read failed. The tree is `ui_tree`'s answer
+object, without `state` or `frame`: those describe the outer envelope. The
+tree is read at most every 500 ms, each read in the phone's read queue (MCP-9)
+and bounded by the call
 (MCP-8): `ms` + 3 s, or `timeoutMs` + 3 s for `text`, `id`, `any` and `settle`.
 A read that fails ends the wait with that read's error (one of the closed
 codes: the phone's own `busy` maps to `failed`, MCP-70, and never reaches a
