@@ -166,6 +166,7 @@ final class StreamWindowHostingTests: XCTestCase {
         let (controller, host) = makeWindow()
         defer { controller.window?.close() }
         let mapper = try XCTUnwrap(controller.videoView.inputMapper)
+        // Drive mapper.send directly to exercise the hosting seam without synthesizing NSEvents.
         mapper.send?(.touch(TouchEvent(action: .down, nx: 0.5, ny: 0.5)))
         mapper.send?(.nav("back"))
         mapper.send?(.text("a"))
@@ -250,6 +251,7 @@ final class StreamWindowHostingTests: XCTestCase {
         let pill = GlassPillView(text: "Sending…", showsProgress: true, button: button)
         let link = try XCTUnwrap(pill.actionButton)
         XCTAssertEqual(link.title, "Cancel")
+        XCTAssertEqual(link.attributedAlternateTitle.string, "Cancel")
         XCTAssertEqual(link.toolTip, "Stop sending this file.")
         XCTAssertEqual(link.accessibilityLabel(), "Stop sending this file.")
         link.performClick(nil)

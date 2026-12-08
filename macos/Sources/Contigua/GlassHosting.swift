@@ -107,6 +107,15 @@ final class GlassPillView: NSGlassEffectView {
     /// The link button, while the pill carries one (a test presses it).
     var actionButton: NSButton? { linkButton.isHidden ? nil : linkButton }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil, !spinner.isHidden {
+            spinner.startAnimation(nil)
+        } else if window == nil {
+            spinner.stopAnimation(nil)
+        }
+    }
+
     private func apply(showsProgress: Bool, button: GlassPillButton?) {
         label.stringValue = text
         spinner.isHidden = !showsProgress
@@ -114,13 +123,21 @@ final class GlassPillView: NSGlassEffectView {
         buttonAction = button?.action
         linkButton.isHidden = button == nil
         if let button {
-            linkButton.attributedTitle = NSAttributedString(string: button.title, attributes: [
-                .font: linkButton.font ?? NSFont.preferredFont(forTextStyle: .caption1),
-                .foregroundColor: NSColor.linkColor,
-            ])
+            let font = linkButton.font ?? NSFont.preferredFont(forTextStyle: .caption1)
+            linkButton.attributedTitle = NSAttributedString(
+                string: button.title,
+                attributes: [.font: font, .foregroundColor: NSColor.linkColor])
+            linkButton.attributedAlternateTitle = NSAttributedString(
+                string: button.title,
+                attributes: [
+                    .font: font,
+                    .foregroundColor: NSColor.linkColor.withAlphaComponent(0.55),
+                ])
             linkButton.toolTip = button.help
             linkButton.setAccessibilityLabel(button.help)
         } else {
+            linkButton.attributedTitle = NSAttributedString()
+            linkButton.attributedAlternateTitle = NSAttributedString()
             linkButton.toolTip = nil
             linkButton.setAccessibilityLabel(nil)
         }
