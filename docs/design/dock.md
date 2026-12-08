@@ -1,6 +1,6 @@
 # Dock and Launchpad apps (ROADMAP #6)
 
-> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/dock.md](../specs/dock.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)).
+> **Status: archived (historical design)** — shipped; the living contract is [docs/specs/dock.md](../specs/dock.md), [docs/PROTOCOL.md](../PROTOCOL.md), and the code (see [docs/MAP.md](../MAP.md)). For #463, [window-host.md](window-host.md) supersedes the "Rejected: rendering the stream inside the shim" sentence in §"Dock and ⌘-Tab while the window is open".
 
 Each phone app can get its own Mac app identity: a Dock icon with the app's real
 icon and Launchpad, Spotlight and ⌘-Tab entries named "WhatsApp (Phone name)".
