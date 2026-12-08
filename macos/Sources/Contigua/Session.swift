@@ -2555,6 +2555,11 @@ final class Session {
     func clipImageAbort(id: UInt32) { sendJSON(["t": "clip.image.abort", "id": Int(id)]) }
     /// Paste from Phone (SHARE-21): one read of the phone's clipboard, text or image.
     func clipPull(seq: Int) { sendJSON(["t": "clip.pull", "seq": seq, "text": true, "image": true]) }
+    /// ⌘C in an app window (SHARE-27): the phone presses Ctrl+C in `stream`'s
+    /// app and answers only a clip that changed.
+    func clipCopy(seq: Int, stream: Int) {
+        sendJSON(["t": "clip.pull", "seq": seq, "text": true, "image": true, "copy": true, "stream": stream])
+    }
     func sendClipData(id: UInt32, bytes: [UInt8], sent: @escaping @Sendable (Bool) -> Void) { sendData(.clipData, id: id, bytes: bytes, sent: sent) }
 
     // MARK: Phone files (read-only, docs/design/files.md)

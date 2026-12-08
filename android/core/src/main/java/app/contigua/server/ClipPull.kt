@@ -19,18 +19,47 @@ object ClipPullKinds {
     const val UNAVAILABLE = "unavailable"
 }
 
-/** One `clip.pull`: its `seq` and the kinds the Mac takes (absent means true). */
-data class ClipPullRequest(val seq: Int, val text: Boolean, val image: Boolean) {
+/**
+ * One `clip.pull`: its `seq`, the kinds the Mac takes (absent means true) and,
+ * for ⌘C in an app window (SHARE-27), [copyStream]: the window whose app the
+ * phone presses Ctrl+C in before it reads, answering only a clip that changed.
+ */
+data class ClipPullRequest(
+    val seq: Int,
+    val text: Boolean,
+    val image: Boolean,
+    val copyStream: Int? = null,
+) {
     companion object {
-        /** Null when `seq` is not a positive integer: the request is refused. */
+        /**
+         * Null when `seq` is not a positive integer, or `copy` is true without
+         * a positive `stream`: the request is refused.
+         */
         fun parse(obj: Map<String, Any?>): ClipPullRequest? {
-            val raw = obj["seq"] as? Number ?: return null
-            val seq = raw.toLong()
-            if (raw.toDouble() != seq.toDouble() || seq <= 0 || seq > Int.MAX_VALUE) return null
-            return ClipPullRequest(seq.toInt(), text = obj["text"] != false, image = obj["image"] != false)
+            val seq = positiveInt(obj["seq"]) ?: return null
+            val copyStream = if (obj["copy"] == true) positiveInt(obj["stream"]) ?: return null else null
+            return ClipPullRequest(seq, text = obj["text"] != false, image = obj["image"] != false, copyStream = copyStream)
+        }
+
+        private fun positiveInt(value: Any?): Int? {
+            val raw = value as? Number ?: return null
+            val n = raw.toLong()
+            if (raw.toDouble() != n.toDouble() || n <= 0 || n > Int.MAX_VALUE) return null
+            return n.toInt()
         }
     }
 }
+
+/**
+ * SHARE-27: how long the phone waits, after it presses Ctrl+C in the window,
+ * for the app to change the clip. No change in that time is `none`: nothing
+ * was selected, or the app ignores the key, and the Mac's pasteboard stays.
+ */
+const val CLIP_COPY_WAIT_MS = 1_000L
+
+/** The key ⌘C becomes in the app (WIN-15): C with the left Ctrl held. */
+const val CLIP_COPY_KEYCODE = 31
+const val CLIP_COPY_META = 0x3000
 
 /** What the one read found. Only [Text] and [Image] carry anything of the clip. */
 sealed interface ClipPullAnswer {

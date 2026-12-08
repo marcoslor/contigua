@@ -708,6 +708,7 @@ final class ConnectionController {
         windows.onDensityOverridesChanged = { [weak self] in
             MainActor.assumeIsolated { self?.refreshDensityOverrides() }
         }
+        windows.onCopy = { [weak self] stream in self?.copyFromPhone(stream: stream) ?? false }
         windows.onFilesDropped = { [weak self] urls, target in
             MainActor.assumeIsolated { self?.dropFiles(urls, target: target) }
         }
@@ -3928,6 +3929,18 @@ final class ConnectionController {
         clipPullEvent(.request(online: link.isOnline && session != nil))
     }
 
+    /// ⌘C in app window `stream` (SHARE-27). With "Share clipboard with your
+    /// phone" off, the phone presses Ctrl+C itself and the copy comes back to
+    /// this Mac's pasteboard; true means the key is taken here. With sharing
+    /// on, or a pull already running, it answers false and ⌘C goes to the app
+    /// as a key (WIN-15), whose copy the sync brings over (SHARE-1).
+    func copyFromPhone(stream: Int) -> Bool {
+        guard !ClipboardSync.isEnabled(in: profile.defaults), !clipPull.isBusy,
+              link.isOnline, session != nil else { return false }
+        clipPullEvent(.copyRequest(stream: stream, online: true))
+        return true
+    }
+
     /// Whether the pull is assembling the image with this id.
     private func clipPullReceives(_ id: UInt32) -> Bool {
         if case .receiving(_, let pullId) = clipPull.state { return pullId == id }
@@ -3948,6 +3961,8 @@ final class ConnectionController {
         switch action {
         case .send(let seq):
             session?.clipPull(seq: seq)
+        case .sendCopy(let seq, let stream):
+            session?.clipCopy(seq: seq, stream: stream)
         case .armTimer(let token, let seconds):
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(seconds))
@@ -3971,6 +3986,13 @@ final class ConnectionController {
         case .show(let notice):
             let line = notice.line(phoneName: shareName())
             showTransient(line)
+            let waiters = clipPullWaiters
+            clipPullWaiters = []
+            for waiter in waiters { waiter(line) }
+        case .settle(let notice):
+            // A ⌘C pull ends quietly (SHARE-27); a Paste from Phone that came
+            // in while it ran still hears how it ended.
+            let line = notice.line(phoneName: shareName())
             let waiters = clipPullWaiters
             clipPullWaiters = []
             for waiter in waiters { waiter(line) }

@@ -394,6 +394,13 @@ class Session(
     private var clipImagePoll: Thread? = null
     /** One Paste from Phone read at a time (SHARE-21); a second answers `unavailable`. */
     private val clipPullBusy = AtomicBoolean(false)
+    /**
+     * Every primary-clip change the listener heard this session, whatever the
+     * gate says: a ⌘C pull (SHARE-27) answers only a change after its own key.
+     * A count, never the clip.
+     */
+    private val clipChangeLock = Object()
+    private var clipChanges = 0L
 
     private var clientId = ""
     private var clientName = "Mac"
@@ -3227,6 +3234,7 @@ class Session(
     private fun startClipboardSync() {
         val port = clipboard ?: return
         clipRegistration = port.listen {
+            noteClipChange()
             // The signal is not the clip: read only while the Mac's gate is on,
             // so sharing off never touches the primary clip (ISS-27, SHARE-19).
             if (clipGateState == ClipGate.OFF) return@listen
@@ -4164,7 +4172,7 @@ class Session(
      */
     private fun onClipPull(obj: Map<String, Any?>) {
         val request = ClipPullRequest.parse(obj) ?: run {
-            sendError("bad_request", "clip.pull needs a positive seq")
+            sendError("bad_request", "clip.pull needs a positive seq, and a positive stream with copy")
             return
         }
         if (!clipPullBusy.compareAndSet(false, true)) {
@@ -4182,6 +4190,8 @@ class Session(
     }
 
     private fun answerClipPull(request: ClipPullRequest) {
+        val copyStream = request.copyStream
+        if (copyStream != null && !copyInWindow(request.seq, copyStream)) return
         val answer = runCatching { clipPullRead(request, clipboard, clipImages) }
             .getOrElse {
                 log("clip pull ${request.seq}: read failed: ${failureClasses(it)}")
@@ -4205,6 +4215,48 @@ class Session(
                 sendJson(mapOf("t" to "clip.pull.result", "seq" to request.seq, "kind" to answer.kind))
             }
         }
+    }
+
+    private fun noteClipChange() {
+        synchronized(clipChangeLock) {
+            clipChanges++
+            clipChangeLock.notifyAll()
+        }
+    }
+
+    /**
+     * ⌘C in an app window (SHARE-27): presses Ctrl+C in [stream]'s app, as the
+     * Mac's KEY frames would (WIN-15), and waits up to [CLIP_COPY_WAIT_MS] for
+     * the clip to change. True when it changed and the pull reads on; otherwise
+     * it has answered already: `unavailable` for a window this session does not
+     * have or a phone that cannot read, `none` when no change came.
+     */
+    private fun copyInWindow(seq: Int, stream: Int): Boolean {
+        val state = synchronized(streams) { streams[stream] }
+        if (state == null || clipboard?.readable != true) {
+            log("clip pull $seq: copy unavailable (${if (state == null) "no window" else "no reader"})")
+            sendJson(mapOf("t" to "clip.pull.result", "seq" to seq, "kind" to ClipPullKinds.UNAVAILABLE))
+            return false
+        }
+        val before = synchronized(clipChangeLock) { clipChanges }
+        val t = bumpTime(state)
+        injector.key(state.displayId, Frames.ACTION_DOWN, CLIP_COPY_KEYCODE, CLIP_COPY_META, t, t)
+        injector.key(state.displayId, Frames.ACTION_UP, CLIP_COPY_KEYCODE, CLIP_COPY_META, t, t + 1)
+        if (state.content != WindowContent.Phone) power.onInput(state.displayId)
+        val deadline = System.nanoTime() + CLIP_COPY_WAIT_MS * 1_000_000
+        val changed = synchronized(clipChangeLock) {
+            while (clipChanges == before) {
+                val left = (deadline - System.nanoTime()) / 1_000_000
+                if (left <= 0) break
+                clipChangeLock.wait(left)
+            }
+            clipChanges != before
+        }
+        if (!changed) {
+            log("clip pull $seq: copy changed nothing")
+            sendJson(mapOf("t" to "clip.pull.result", "seq" to seq, "kind" to ClipPullKinds.NONE))
+        }
+        return changed
     }
 
     /**

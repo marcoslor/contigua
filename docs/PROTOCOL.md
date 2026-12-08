@@ -735,7 +735,7 @@ Mac → phone (after `welcome`):
 | `text` | `stream`, `text` | type text into the focused field of that display |
 | `clip.set` | `text` | plain-text clipboard, either direction; see "Clipboard sync" |
 | `clip.enable` | `on` | the Mac's clipboard switch for the background sync: while it is off the phone sends and applies no `clip.set` or unprompted `clip.image.*`; a `clip.image.start` with `paste:true` still applies (a person's ⌘V); see "Clipboard sync" |
-| `clip.pull` | `seq`, `text`?, `image`? | **wire addition:** one read of the phone's clipboard on the person's own Paste from Phone; the phone answers `clip.pull.result` once, whatever `clip.enable` says, and changes nothing; see "Paste from Phone" |
+| `clip.pull` | `seq`, `text`?, `image`?, `copy`?, `stream`? | **wire addition:** one read of the phone's clipboard on the person's own Paste from Phone; the phone answers `clip.pull.result` once, whatever `clip.enable` says, and changes nothing; with `copy:true` (⌘C in an app window) the phone first presses Ctrl+C in `stream`'s app and answers only a clip that changed; see "Paste from Phone" |
 | `apk.install` | `id`, `files`: `[{"name","size","sha256"}]` | start an APK install; `APK_DATA` frames follow; see "APK install" |
 | `apk.cancel` | `id` | abandon that install |
 | `drop.start` | `id`, `name`, `mime`, `size`, `sha256`, optional `resume`, optional `target`, optional `index`, optional `count` | start a file drop (a Finder drag onto a phone window); `DROP_DATA` frames follow; `target` is the package of the window's app, so the finished batch is shared straight to it; `index`/`count` place this file in one gesture's batch; see "Drop Mac → phone" |
@@ -1480,6 +1480,22 @@ background sync: it answers while `clip.enable` is off and leaves that switch wh
   ignored. It writes the text or the verified image to its general pasteboard with the sync's
   echo record (SHARE-1/2), so a sync that happens to be on never sends it back.
 - Neither side logs the text or the bytes: the `seq`, the kind and sizes only.
+
+**⌘C in an app window** (SHARE-27, **wire addition**) is the same pull with a key in front of it.
+The Mac sends it for ⌘C in an app or Phone Mirror window while "Share clipboard with your phone" is
+off and no pull is running; with sharing on, ⌘C stays a KEY (WIN-15) and the sync brings the copy.
+
+- The Mac sends `{"t":"clip.pull","seq":N,"text":true,"image":true,"copy":true,"stream":S}` and
+  no KEY for that ⌘C, down or up. `copy` without a positive integer `stream` is `bad_request`.
+- The phone presses Ctrl+C in `stream`'s app: `KEYCODE_C` down and up with
+  `META_CTRL_ON | META_CTRL_LEFT_ON`, on that window's display, as a KEY frame would. Then it waits
+  up to 1 s for its primary clip to change (the change listener the sync registers, heard whatever
+  `clip.enable` says). A change is read once, as above, and answered with its kind. No change in
+  that time answers `"none"` and nothing of the clip that was there before: nothing was selected,
+  or the app ignores the key. A `stream` this session does not have, or a phone that cannot read
+  its clipboard, answers `"unavailable"` before any key.
+- The Mac writes a text or image answer to its pasteboard exactly as above, and shows no Deck line
+  for any end: the person is in the window.
 
 ## Ring
 
