@@ -76,6 +76,13 @@ final class ClipImageBuffer {
     }
 }
 
+/// Where a clipboard image goes: `Session`, or a stream window's host sink.
+protocol ClipImageSink: AnyObject {
+    func clipImageStart(id: UInt32, mime: String, size: Int, paste: Bool)
+    func sendClipData(id: UInt32, bytes: [UInt8], sent: @escaping @Sendable (Bool) -> Void)
+    func clipImageEnd(id: UInt32, size: Int, sha256: String)
+}
+
 /// Mac → phone clipboard images: one start, chunked `clip.image`_DATA, one end.
 /// The bytes never sit in the send queue (limits: 8 MiB, NW buffers take them).
 enum ClipImageSend {
@@ -83,7 +90,7 @@ enum ClipImageSend {
     /// cap). `id` is pre-allocated for the paste flow, whose answer rides it;
     /// `paste` lets the phone's gate step aside for the person's own ⌘V.
     @discardableResult
-    static func run(_ data: Data, mime: String, session: Session,
+    static func run(_ data: Data, mime: String, session: any ClipImageSink,
                     id: UInt32 = ClipImageSend.nextId(), paste: Bool = false) -> Bool {
         guard ClipImagePolicy.valid(mime: mime), data.count <= ClipImagePolicy.maxBytes, !data.isEmpty else {
             Log.app.info("clip.image: not sending \(data.count) bytes (\(mime, privacy: .public))")

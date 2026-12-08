@@ -15,10 +15,10 @@ final class HandoffWindowController: StreamWindowController {
     /// instead of moving whatever is in the foreground then.
     private(set) var pkg: String?
 
-    init(stream: UInt32, manager: WindowManager) {
+    init(stream: UInt32, host: any StreamWindowHosting) {
         subject = FrontAppRow.fallbackTitle
-        super.init(stream: stream, contentSize: AppWindowController.defaultContentSize, manager: manager, styleKey: nil)
-        window?.title = manager.titled(subject)
+        super.init(stream: stream, contentSize: AppWindowController.defaultContentSize, host: host, styleKey: nil)
+        window?.title = host.titled(subject)
         window?.minSize = minimumWindowSize()
     }
 
@@ -44,7 +44,7 @@ final class HandoffWindowController: StreamWindowController {
     /// The bar names the adopted app once the phone reports one; before that
     /// it shows nothing — never the placeholder subject (WIN-68).
     override var barTitle: String? {
-        BarTitleName.adoptedApp(pkg.flatMap { manager.appsByPkg[$0]?.label })
+        BarTitleName.adoptedApp(pkg.flatMap { host.listedAppLabel($0) })
     }
 
     /// And its density override.
@@ -68,7 +68,7 @@ final class HandoffWindowController: StreamWindowController {
     /// A new subject: the app label the phone reports (WindowManager appends the phone).
     func setSubject(_ label: String) {
         subject = label
-        window?.title = manager.titled(label)
+        window?.title = host.titled(label)
     }
 
     /// The phone reported the app that ended up on this display: even the
@@ -76,7 +76,7 @@ final class HandoffWindowController: StreamWindowController {
     func adopt(pkg: String) {
         guard self.pkg == nil, !pkg.isEmpty, pkg != "app.contigua" else { return }
         self.pkg = pkg
-        manager.noteAdoptedPackage(pkg, stream: stream)
+        host.noteAdoptedPackage(pkg, stream: stream)
         reapplyStoredStyle()
         reapplyStoredDensity()
         reapplyStoredKeepOnTop()
@@ -85,7 +85,7 @@ final class HandoffWindowController: StreamWindowController {
     }
 
     override func retitle() {
-        window?.title = manager.titled(subject)
+        window?.title = host.titled(subject)
         refreshBarTitle()
     }
 
