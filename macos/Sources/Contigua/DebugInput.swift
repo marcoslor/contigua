@@ -813,7 +813,9 @@ final class DebugInputDriver {
                 Self.fingers(spanMillimetres: span, degrees: degrees * fraction)
             }
         case .showTouches(let enabled):
-            (view.window?.windowController as? StreamWindowController)?.manager.showTouches = enabled
+            MainActor.assumeIsolated {
+                (view.window?.windowController as? StreamWindowController)?.host.showTouches = enabled
+            }
         case .dockApps(let on):
             dockApps?(on)
         case .shortcutsAll(let on):
@@ -826,7 +828,9 @@ final class DebugInputDriver {
                 controller.toggleStyle()
             }
         case .hideControls(let item):
-            (view.window?.windowController as? StreamWindowController)?.manager.pickHideControls(item)
+            MainActor.assumeIsolated {
+                (view.window?.windowController as? StreamWindowController)?.host.pickHideControls(item)
+            }
         case .nav(let target):
             guard let controller = view.window?.windowController as? StreamWindowController else { return }
             switch target {
@@ -851,7 +855,7 @@ final class DebugInputDriver {
             window.toggleFullScreen(nil)
         case .density(let pkg, let value):
             guard let controller = view.window?.windowController as? StreamWindowController else { return }
-            controller.manager.setDensity(value, forPackage: pkg)
+            MainActor.assumeIsolated { controller.host.setDensity(value, forPackage: pkg) }
         case .dropFile(let path):
             view.onDroppedFiles?([URL(fileURLWithPath: path)])
         case .deckDrop(let path):
@@ -893,7 +897,9 @@ final class DebugInputDriver {
         case .hoverOut:
             view.inputMapper?.hoverExit()
         case .hoverSetting(let on):
-            (view.window?.windowController as? StreamWindowController)?.manager.hoverEnabled = on
+            MainActor.assumeIsolated {
+                (view.window?.windowController as? StreamWindowController)?.host.hoverEnabled = on
+            }
         case .hoverAt(let dx, let top):
             guard let window = view.window else { return }
             (window.windowController as? StreamWindowController)?

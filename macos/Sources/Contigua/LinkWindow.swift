@@ -24,17 +24,17 @@ final class LinkWindowController: StreamWindowController {
     /// The bar names the app once the phone has reported its package; before
     /// that it shows nothing — never the host or the URL (WIN-68).
     override var barTitle: String? {
-        BarTitleName.adoptedApp(pkg.flatMap { manager.appsByPkg[$0]?.label })
+        BarTitleName.adoptedApp(pkg.flatMap { host.listedAppLabel($0) })
     }
 
     /// And its density override, under the same package key.
     override var densityPackage: String? { pkg }
 
-    init(stream: UInt32, url: String, manager: WindowManager) {
+    init(stream: UInt32, url: String, host: any StreamWindowHosting) {
         self.url = url
         subject = Self.title(for: url)
-        super.init(stream: stream, contentSize: AppWindowController.defaultContentSize, manager: manager, styleKey: nil)
-        window?.title = manager.titled(subject)
+        super.init(stream: stream, contentSize: AppWindowController.defaultContentSize, host: host, styleKey: nil)
+        window?.title = host.titled(subject)
         window?.minSize = minimumWindowSize()
     }
 
@@ -66,14 +66,14 @@ final class LinkWindowController: StreamWindowController {
     /// A new subject (the host, or the app title the phone reports).
     func setSubject(_ label: String) {
         subject = label
-        window?.title = manager.titled(label)
+        window?.title = host.titled(label)
     }
 
     /// The phone reported the app that displays the link.
     func adopt(pkg: String) {
         guard self.pkg == nil, !pkg.isEmpty else { return }
         self.pkg = pkg
-        manager.noteAdoptedPackage(pkg, stream: stream)
+        host.noteAdoptedPackage(pkg, stream: stream)
         reapplyStoredStyle()
         reapplyStoredDensity()
         reapplyStoredKeepOnTop()
@@ -82,7 +82,7 @@ final class LinkWindowController: StreamWindowController {
     }
 
     override func retitle() {
-        window?.title = manager.titled(subject)
+        window?.title = host.titled(subject)
         refreshBarTitle()
     }
 }

@@ -100,8 +100,8 @@ extension ConnectionController {
     func diagnosticsLink() -> LinkDiagnostics? {
         guard let window = windows.frontController() else { return nil }
         let stats = window.stats.snapshot(now: ProcessInfo.processInfo.systemUptime,
-                                          tcpInfo: window.session.currentTCPInfo())
-        return LinkDiagnostics(paths: window.session.livePathCount,
+                                          tcpInfo: windows.session.currentTCPInfo())
+        return LinkDiagnostics(paths: windows.session.livePathCount,
                                rttMs: stats.tcpSrttMs,
                                rttvarMs: stats.tcpRttvar,
                                e2eP95Ms: stats.e2eP95Ms,

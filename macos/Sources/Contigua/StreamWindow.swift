@@ -4,7 +4,6 @@
 
 import AppKit
 import ContiguaCore
-import SwiftUI
 
 /// A stream window whose zoom the app can run itself. AppKit's zoom animation
 /// holds the main run loop for its whole length; while it runs no decoded
@@ -17,7 +16,7 @@ final class StreamWindow: NSWindow {
     var customZoom: (() -> Bool)?
 
     /// WIN-88: AppKit's close brackets. Before it, the window is still on
-    /// screen and still key, so the manager decides where the keyboard goes
+    /// screen and still key, so the host decides where the keyboard goes
     /// (the same app's next window takes it now, or the hold goes up and no
     /// window of the app may take it); AppKit then orders the window out and
     /// looks for a new key window under the hold, finding none; after it, the
@@ -28,11 +27,11 @@ final class StreamWindow: NSWindow {
             super.close()
             return
         }
-        let manager = controller.manager
+        let host = controller.host
         let stream = controller.stream
-        manager.closeFocusWillClose(controller)
+        host.closeFocusWillClose(controller)
         super.close()
-        manager.closeFocusDidClose(stream)
+        host.closeFocusDidClose(stream)
     }
 
     override func zoom(_ sender: Any?) {
@@ -58,7 +57,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     let stream: UInt32
     let videoView: VideoLayerView
     let chrome: StreamChromeView
-    unowned let manager: WindowManager
+    let host: any StreamWindowHosting
 
     /// This window's chrome style: read from the profile's per-package key on
     /// open (WindowStyleStore); a window with nothing remembered opens framed.
@@ -96,7 +95,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     var densityKey: String? { densityPackage.flatMap { WindowDensityStore.key(forPackage: $0) } }
 
     /// The app's stored override; nil means the Settings default applies.
-    var densityOverride: Double? { manager.densityStore.override(forKey: densityKey) }
+    var densityOverride: Double? { host.densityStore.override(forKey: densityKey) }
 
     /// Whether the window's dpi follows the density setting at all. The phone
     /// window's does not.
@@ -104,7 +103,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     /// UI scale: dpi = 160 × backingScale × density (0.75…1.5). The app's
     /// override, else Settings → General's default.
-    var density: Double { DensityRules.effective(override: densityOverride, settings: manager.defaultDensity) }
+    var density: Double { DensityRules.effective(override: densityOverride, settings: host.defaultDensity) }
 
     private(set) var isPaused = false
 
@@ -267,11 +266,11 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// e2e's `video=` rect is the settled one, not the pre-answer rectangle.
     private var videoSizeObserver: NSObjectProtocol?
 
-    init(stream: UInt32, contentSize: NSSize, manager: WindowManager, styleKey: String?) {
+    init(stream: UInt32, contentSize: NSSize, host: any StreamWindowHosting, styleKey: String?) {
         self.stream = stream
         self.stats = StreamStatsRecorder(stream: stream)
-        self.manager = manager
-        self.style = manager.styleStore.style(forKey: styleKey)
+        self.host = host
+        self.style = host.styleStore.style(forKey: styleKey)
         self.videoView = VideoLayerView(frame: NSRect(origin: .zero, size: contentSize))
         // `contentSize` is the stream's; the window adds the style's chrome
         // (WindowStyle.swift): Compact's AppKit title bar above the content,
@@ -290,10 +289,10 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         // The phone's encoder limits decide how the picture is drawn and what
         // the window asks for (ISS-39).
-        videoView.encoder = manager.phone?.encoder
+        videoView.encoder = host.phone?.encoder
         // The Mac strategy switches (ISS-40): read once when the window opens,
         // and again when it resizes. No key set is today's path.
-        let openedWith = manager.streamStrategy
+        let openedWith = host.streamStrategy
         strategy = openedWith
         videoView.strategy = openedWith
         Log.video.notice("\(openedWith.windowLine(stream: stream), privacy: .public)")  // log-ok: closed strategy tokens and a stream id
@@ -331,17 +330,17 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         dropHintPill.alphaValue = 0
         videoView.addSubview(dropHintPill)
         // The overlay's setting before the first state write: the file reports it.
-        videoView.showsTouches = manager.showTouches
+        videoView.showsTouches = host.showTouches
         opening = OpeningCover(startedAt: now())
-        stateFile = manager.chromeStateFile
+        stateFile = host.chromeStateFile
         // `stateFile`'s observer does not run during init: start the e2e
         // refresh here as well, or the file stays at its first-line values.
         startStateRefresh()
         startOpeningCover()
         // Keep on Top: the choice remembered for this window's app (or the
         // Phone Mirror's), and the e2e's float hook (WIN-81).
-        keepOnTopMachine = KeepOnTopMachine(forced: manager.floatWindows)
-        runKeepOnTop(.opened(keepOnTop: manager.keepOnTopStore.isOn(forKey: keepOnTopKey)))
+        keepOnTopMachine = KeepOnTopMachine(forced: host.floatWindows)
+        runKeepOnTop(.opened(keepOnTop: host.keepOnTopStore.isOn(forKey: keepOnTopKey)))
         writeChromeState()
         let mapper = InputMapper(stream: stream)
         mapper.videoRectProvider = { [weak self] in self?.videoView.videoRect() ?? .zero }
@@ -369,7 +368,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         mapper.barKey = { [weak self] event in self?.handleBarKey(event) ?? false }
         mapper.barKeyUp = { [weak self] event in self?.handleBarKey(event) ?? false }
         mapper.touchPointsChanged = { [weak self] points in self?.videoView.showTouchPoints(points) }
-        mapper.hoverEnabled = { [weak self] in self?.manager.hoverEnabled ?? false }
+        mapper.hoverEnabled = { [weak self] in self?.host.hoverEnabled ?? false }
         // ⌘V's image flow: the phone writes the clip, one paste key, a pill.
         let paste = PasteFlow()
         paste.sendImage = { [weak self, weak paste] id, data, mime in
@@ -395,7 +394,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return false }
             switch paste {
             case .files(let urls):
-                self.manager.onFilesDropped?(urls, self.dropTargetPackage)
+                self.host.filesDropped(urls, targetPackage: self.dropTargetPackage)
                 return true
             case .image(let data, let mime):
                 guard !data.isEmpty, ClipImagePolicy.valid(mime: mime),
@@ -409,7 +408,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             switch paste {
             case .files(let urls):
-                self.manager.onFilesDropped?(urls, self.dropTargetPackage)
+                self.host.filesDropped(urls, targetPackage: self.dropTargetPackage)
             case .image(let data, let mime):
                 self.sharePastedImage(data, mime: mime)
             }
@@ -430,14 +429,14 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
             // SHARE-10) takes Esc next; only a window that draws one answers.
             return self.handleOverlayEscape()
         }
-        mapper.secondaryClick = { [weak self] in self?.manager.secondaryClick ?? .longPress }
+        mapper.secondaryClick = { [weak self] in self?.host.secondaryClick ?? .longPress }
         videoView.onDroppedFiles = { [weak self] urls in
             guard let self else { return }
-            self.manager.onFilesDropped?(urls, self.dropTargetPackage)
+            self.host.filesDropped(urls, targetPackage: self.dropTargetPackage)
         }
         videoView.onDroppedDrag = { [weak self] drag in
             guard let self else { return }
-            self.manager.onDropDrag?(drag, self.dropTargetPackage)
+            self.host.dropDragged(drag, targetPackage: self.dropTargetPackage)
         }
         // The target follows the drag (SHARE-11): the window draws it, and a
         // drop or an exit takes it away.
@@ -455,12 +454,12 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         }
         videoView.onRequestKeyframe = { [weak self] in
             guard let self else { return }
-            self.manager.session.requestKeyframe(stream: self.stream)
+            self.session.requestKeyframe(stream: self.stream)
         }
         videoView.onFrameEnqueued = { [weak self] ptsUs in
             guard let self else { return }
             self.stats.noteEnqueued(now: ProcessInfo.processInfo.systemUptime,
-                                    ptsUs: ptsUs, offsetUs: self.manager.clockOffsetUs)
+                                    ptsUs: ptsUs, offsetUs: self.host.clockOffsetUs)
             self.readBandIfDue()
         }
         videoView.onFrameDiscarded = { [weak self] reason in
@@ -528,8 +527,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// While a hand-over waits for the person (MCP-126) the marker is the
     /// waiting marker, whoever owns the window.
     func barActions() -> [HeaderAction] {
-        let waiting = manager.handOverReason(stream) != nil
-        guard waiting || AgentHold.isHeld(agentHold) || manager.ledger.canKeep(stream) else { return headerActions() }
+        let waiting = host.handOverReason(stream) != nil
+        guard waiting || AgentHold.isHeld(agentHold) || host.canKeep(stream) else { return headerActions() }
         return [.agent(waiting: waiting) { [weak self] in self?.showAgentMenu() }] + headerActions()
     }
 
@@ -537,13 +536,13 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// window's hand-over.
     func refreshHandOver() {
         guard !hasClosed else { return }
-        chrome.setHandOver(manager.handOverReason(stream))
+        chrome.setHandOver(host.handOverReason(stream))
         refreshHeaderActions()
     }
 
     /// The strip's Done: the person gives the window back (MCP-126).
     func handOverDone() {
-        manager.handOverDone(stream)
+        host.handOverDone(stream)
     }
 
     /// The agent marker's menu (WIN-90). On a window an agent owns: what
@@ -552,8 +551,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func agentMenu() -> NSMenu {
         let menu = NSMenu(title: "AI agent")
         menu.autoenablesItems = false
-        let owned = manager.ledger.canKeep(stream)
-        let first = manager.handOverReason(stream) != nil ? HandOverCopy.waitingLine : AgentMarker.usingLine
+        let owned = host.canKeep(stream)
+        let first = host.handOverReason(stream) != nil ? HandOverCopy.waitingLine : AgentMarker.usingLine
         for title in [first, owned ? AgentMarker.closesLine : AgentMarker.yoursLine] {
             let line = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             line.isEnabled = false
@@ -576,7 +575,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     /// WIN-90: the person takes the window out of the agent's task.
     @objc func keepFromAgent(_ sender: Any?) {
-        manager.keep(stream)
+        host.keep(stream)
     }
 
     /// One-click Back beside Live Text (WIN-22): the same action as ⌘[ and
@@ -616,7 +615,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// app list, a task, an adopted package). The active phone's display name
     /// rides it as a suffix: "<App> (<phone>)".
     func refreshBarTitle() {
-        chrome.setBarTitle(barTitle, phone: manager.phoneName)
+        chrome.setBarTitle(barTitle, phone: host.phoneName)
     }
 
     // MARK: Opening cover
@@ -654,7 +653,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// The title and the failure's wording use the phone's display name.
-    private var openingPhone: String { manager.phoneName }
+    private var openingPhone: String { host.phoneName }
 
     /// The app's label or the phone's name arrived while the cover is up: the
     /// title says it now instead of at the next phase change.
@@ -698,7 +697,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         run(actions)
         // A window that has stopped opening frees its app's "+" on every
         // window of that app (WIN-27's "Opening on your phone…").
-        manager.refreshNewWindowActions()
+        host.refreshNewWindowActions()
     }
 
     /// Cancel on the slow cover: closing the window cancels the open on the
@@ -907,7 +906,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
             applyChromeConfig(fullScreen: false)
             window.setFrame(target, display: true)
         }
-        if let key = styleKey { manager.styleStore.set(style, forKey: key) }
+        if let key = styleKey { host.styleStore.set(style, forKey: key) }
         refreshMenuState()
         chrome.setStyle(style)
         if !fullScreen { applyChromeConfig(fullScreen: false) }
@@ -934,7 +933,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// for that package now applies (a no-op when it agrees).
     func reapplyStoredStyle() {
         guard let key = styleKey else { return }
-        let stored = manager.styleStore.style(forKey: key)
+        let stored = host.styleStore.style(forKey: key)
         if stored != style { setStyle(stored) }
     }
 
@@ -966,7 +965,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func setKeepOnTop(_ on: Bool) {
         guard on != keepOnTop else { return }
         runKeepOnTop(.setKeepOnTop(on))
-        manager.keepOnTopStore.set(on, forKey: keepOnTopKey)
+        host.keepOnTopStore.set(on, forKey: keepOnTopKey)
         refreshMenuState()
     }
 
@@ -977,7 +976,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// written: the choice made before is the window's own.
     func reapplyStoredKeepOnTop() {
         guard let key = keepOnTopKey else { return }
-        let stored = manager.keepOnTopStore.isOn(forKey: key)
+        let stored = host.keepOnTopStore.isOn(forKey: key)
         guard stored != keepOnTop else { return }
         runKeepOnTop(.setKeepOnTop(stored))
         refreshMenuState()
@@ -996,22 +995,22 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// there is no dwell at all: the lights and the capsules stay up.
     private func configureDwell() {
         let immersive = style == .immersive && !isFullScreen && !chrome.openingCover.isShowing
-        let always = ImmersiveChrome.alwaysVisible(manager.revealDelay)
+        let always = ImmersiveChrome.alwaysVisible(host.revealDelay)
         chromeAlwaysVisible = immersive && always
         if immersive && ImmersiveChrome.usesDwell(alwaysVisible: always) {
             dwell = DwellPill(zone: CGRect(origin: .zero, size: DwellChrome.hotZone), pill: chrome.pillStreamRect,
-                              dwell: manager.revealDelay.seconds)
+                              dwell: host.revealDelay.seconds)
             startDwellFeed()
             chrome.setPill(false)
             lastPillShown = false
         } else if chromeAlwaysVisible {
             stopDwellFeed()
-            dwell = DwellPill(dwell: manager.revealDelay.seconds)
+            dwell = DwellPill(dwell: host.revealDelay.seconds)
             lastPillShown = true
             chrome.setPill(true)
         } else {
             stopDwellFeed()
-            dwell = DwellPill(dwell: manager.revealDelay.seconds)
+            dwell = DwellPill(dwell: host.revealDelay.seconds)
             chrome.setPill(false)
             lastPillShown = false
         }
@@ -1156,7 +1155,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Sizing
 
-    var session: Session { manager.session }
+    var session: any StreamSessionSink { host.session }
 
     /// The stream in points: the window minus the style's bar, whether the bar
     /// shows or not. This is what the virtual display is sized from.
@@ -1174,7 +1173,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         guard let window else { return .zero }
         let cap = strategy.pixels == .panel ? panelFactor(for: window.screen) : 1
         return VideoSize.displayPixels(bounds: videoBounds(), backingScale: Double(window.backingScaleFactor),
-                                       encoder: manager.phone?.encoder, panelFactor: cap)
+                                       encoder: host.phone?.encoder, panelFactor: cap)
     }
 
     /// The display's cap, cached per display and backing size: `requestedPixels`
@@ -1246,7 +1245,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// presenter (M1) and the pixel cap (M2) apply from the next request. No key
     /// set is today's path.
     private func refreshStreamStrategy() {
-        strategy = manager.streamStrategy
+        strategy = host.streamStrategy
         videoView.strategy = strategy
     }
 
@@ -1325,24 +1324,24 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func present(activate: Bool = true) {
         if let window {
             if let placed = placementOverride {
-                window.setFrame(manager.clampedToScreen(placed), display: false)
+                window.setFrame(host.clampedToScreen(placed), display: false)
             } else if remembersFrame,
-                      let saved = manager.savedFrame(forKey: frameKey),
+                      let saved = host.savedFrame(forKey: frameKey),
                       saved.size.width >= 240, saved.size.height >= 160 {
-                window.setFrame(openingFrame(manager.clampedToScreen(saved)), display: false)
+                window.setFrame(openingFrame(host.clampedToScreen(saved)), display: false)
             } else {
-                window.setFrameTopLeftPoint(manager.nextCascadeOrigin(for: window))
+                window.setFrameTopLeftPoint(host.nextCascadeOrigin(for: window))
             }
         }
         // MCP-127: an agent's hidden open is never ordered on screen; the
         // agent hold keeps it live through the call that opens it.
-        agentVisibility = AgentWindowVisibility.opened(hidden: manager.openHidden, asker: manager.frontAsker)
+        agentVisibility = AgentWindowVisibility.opened(hidden: host.openHidden, asker: host.frontAsker)
         if isAgentHidden { agentCalled() }
         // WIN-2: a person's open makes the window key and activates; an
         // agent's (MCP-125) only orders it in front.
         let front = isAgentHidden ? []
-            : WindowFront.steps(asker: manager.frontAsker, miniaturized: false, activate: activate)
-        manager.bringFront(self, steps: front.filter { $0 != .activateApp })
+            : WindowFront.steps(asker: host.frontAsker, miniaturized: false, activate: activate)
+        host.bringFront(self, steps: front.filter { $0 != .activateApp })
         if let forced = ProcessInfo.processInfo.environment["PD_APPEARANCE"], let window {
             // Debug-only (bisect/screenshot runs): force the window's look.
             window.appearance = NSAppearance(named: forced == "light" ? .aqua : .darkAqua)
@@ -1350,9 +1349,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         captureStandardLights()
         chrome.placeTrafficLights()
         configureDwell()
-        if manager.floatWindows, !isAgentHidden { window?.orderFrontRegardless() }
+        if host.floatWindows, !isAgentHidden { window?.orderFrontRegardless() }
         window?.makeFirstResponder(videoView)
-        if front.contains(.activateApp) { manager.bringFront(self, steps: [.activateApp]) }
+        if front.contains(.activateApp) { host.bringFront(self, steps: [.activateApp]) }
         // M2 with the switch on: what the display reports and what the cap did,
         // once per window. Numbers only (R-PRIV-1).
         if strategy.pixels == .panel, let screen = window?.screen,
@@ -1388,7 +1387,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         // the app's frame either (WIN-13).
         guard remembersFrame, let window, window.isVisible, !closingFromRemote, !isLiveResizing,
               !window.styleMask.contains(.fullScreen), windowedFrame == nil else { return }
-        manager.saveFrame(window.frame, forKey: frameKey)
+        host.saveFrame(window.frame, forKey: frameKey)
     }
 
     /// Why this window is closing, for WIN-88's focus rule: the person
@@ -1426,13 +1425,13 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         settleTimer = nil
         if let videoSizeObserver { NotificationCenter.default.removeObserver(videoSizeObserver) }
         videoSizeObserver = nil
-        manager.noteKeyLost(stream)
+        host.noteKeyLost(stream)
         // A closed window is not a key window, whether or not AppKit sent a
         // resign first.
         performMenuKey(.streamResigned(stream: stream))
         if !closingFromRemote {
-            manager.recordClose(stream, cause: .mac(closedBy.map { .client($0) } ?? .person))  // MCP-52
-            manager.onMacClosed?(stream, closedBy)  // MCP-83: a call on it answers `closed`
+            host.recordClose(stream, cause: .mac(closedBy.map { .client($0) } ?? .person))  // MCP-52
+            host.macClosed(stream, by: closedBy)  // MCP-83: a call on it answers `closed`
             sendClose()
         }
         let count = stills
@@ -1444,7 +1443,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         videoView.releasePicture()
         window?.contentView = nil
         window?.delegate = nil
-        manager.remove(stream: stream)
+        host.remove(stream: stream)
     }
 
     // MARK: Zoom
@@ -1746,7 +1745,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func setPaused(_ paused: Bool) {
         let changed = paused != self.isPaused
         Log.video.info("setPaused paused=\(paused) was=\(self.isPaused) changed=\(changed) mini=\(self.window?.isMiniaturized ?? false) key=\(self.window?.isKeyWindow ?? false)")
-        guard !manager.shuttingDown, !closingFromRemote else { return }
+        guard !host.shuttingDown, !closingFromRemote else { return }
         guard changed else { return }
         self.isPaused = paused
         // Paced presentation's display link follows the picture's liveness:
@@ -1825,8 +1824,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        manager.noteFront(stream)
-        manager.noteKey(stream)
+        host.noteFront(stream)
+        host.noteKey(stream)
         // From now on a click on the picture is a touch (WIN-86).
         videoView.windowBecameKey()
         // The key window changed: its values replace whatever the last stream
@@ -1839,7 +1838,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
         // The keyboard left the window: the bar's ring goes with it, and its
         // keys are the phone's again when the window comes back.
-        manager.noteKeyLost(stream)
+        host.noteKeyLost(stream)
         resetBarFocus()
         // No stream window is key now (the Deck or another window took it):
         // every stream-only item is off and disabled until one is.
@@ -1852,7 +1851,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     /// View → Show Touches: one setting for every stream window.
     @objc func toggleShowTouches(_ sender: Any?) {
-        manager.showTouches.toggle()
+        host.showTouches.toggle()
     }
 
     // MARK: Live Text
@@ -1942,7 +1941,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     private var barPresses = 0
 
     /// The scripted check reads what the chrome is doing here; `--debug-chrome-state
-    /// FILE` puts the file on the manager.
+    /// FILE` puts the file on the host.
     private var stateTimer: DispatchSourceTimer?
     var stateFile: URL? { didSet { startStateRefresh() } }
 
@@ -2197,7 +2196,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func logStats() {
         guard let window, window.isVisible, !window.isMiniaturized, !isPaused else { return }
         let stats = stats.snapshot(now: ProcessInfo.processInfo.systemUptime,
-                                   tcpInfo: session.currentTCPInfo())
+                                   tcpInfo: host.currentTCPInfo())
         let line = StreamStatsLine.text(stream: stream,
                                         size: videoView.framePixelSize,
                                         view: videoView.backingPixelSize,
@@ -2210,7 +2209,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// short run is not described by its last 2 s sample.
     private func logStatsTotal() {
         let total = stats.total(now: ProcessInfo.processInfo.systemUptime,
-                                tcpInfo: session.currentTCPInfo())
+                                tcpInfo: host.currentTCPInfo())
         let line = StreamStatsLine.totalText(stream: stream, total: total)
         Log.video.notice("\(line, privacy: .public)")  // log-ok: counts and timings only; no content
     }
@@ -2277,7 +2276,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     private func run(_ action: PictureState.Action) {
         switch action {
         case .present(let kind):
-            let display = StallOverlayDisplay(kind: kind, phone: manager.phoneName)
+            let display = StallOverlayDisplay(kind: kind, phone: host.phoneName)
             // The shared cover blurs the picture held at the moment it comes up.
             chrome.stallOverlay.show(display, icon: openingIcon, heldFrame: videoView.copyDisplayedFrame())
             chrome.layoutChrome()
@@ -2354,7 +2353,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// The hint's words: the phone the drop would reach ("" while none).
     var dragHintText: String { dropHintPill.text }
     /// The border is drawn right now (the chrome state's evidence).
-    var dragTargetBorderShown: Bool { dragHovering && !manager.linkIsDown && !isLinkDown }
+    var dragTargetBorderShown: Bool { dragHovering && !host.linkIsDown && !isLinkDown }
     /// The target border's drawn path bounds (empty when hidden/unlaid).
     var dropTargetBorderBounds: CGRect { dropTargetBorder.path?.boundingBoxOfPath ?? .zero }
 
@@ -2363,13 +2362,13 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private var dropHintVisible: Bool {
-        dragHovering && !manager.linkIsDown && dropPillState == nil && !isLinkDown
+        dragHovering && !host.linkIsDown && dropPillState == nil && !isLinkDown
             && dropHintLine() != nil
     }
 
     /// The hint's words, or nothing while there is no phone to name.
     private func dropHintLine() -> String? {
-        let name = manager.phoneName
+        let name = host.phoneName
         return name.isEmpty ? nil : "Drop to send to \(name)."
     }
 
@@ -2529,7 +2528,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
             Log.app.info("paste: could not write the share temp")
             return
         }
-        manager.onFilesDropped?([url], dropTargetPackage)
+        host.filesDropped([url], targetPackage: dropTargetPackage)
     }
 
     // MARK: The phone's answer
@@ -2563,7 +2562,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         // MCP-101: the person's own density change on this window hands a
         // phone-shape window back before the re-send below asks at WIN-5's size.
         agentShapeEvent(.densityChange)
-        manager.setDensity(next, forPackage: pkg)
+        host.setDensity(next, forPackage: pkg)
         showDensityPill()
     }
 
@@ -2576,7 +2575,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     func setDensityOverride(_ value: Double?) {
         guard let pkg = densityPackage else { return }
         agentShapeEvent(.densityChange)  // MCP-101, as in adjustDensity
-        manager.setDensity(value, forPackage: pkg)
+        host.setDensity(value, forPackage: pkg)
         showDensityPill()
     }
 
@@ -2668,7 +2667,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// one, else the app list's flag for the window's app (`browser: true`).
     var isBrowserWindow: Bool {
         guard let pagePackage else { return false }
-        return topActivityIsBrowser ?? (manager.appsByPkg[pagePackage]?.browser == true)
+        return topActivityIsBrowser ?? host.isBrowser(pagePackage)
     }
 
     /// `window.title`'s `browser`: the capsule and Phone ▸ Open Page on Mac
@@ -2712,7 +2711,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// for this window's stream, nothing while the control is disabled.
     func openCurrentPageOnMac() {
         guard canOpenPageOnMac, !pageFront.isRequesting else { return }
-        stepPage(.trigger(seq: manager.nextPageFrontSeq()))
+        stepPage(.trigger(seq: host.nextPageFrontSeq()))
     }
 
     /// A `page.front` reply. One for another request (or another window) is
@@ -2752,7 +2751,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
             case .openURL(let url):
                 // The page goes to the Mac's browser and the phone's Recent
                 // Pages (MENU-22); only the fact is logged.
-                manager.openPhonePage(url)
+                host.openPhonePage(url)
             case .showNotice(let notice):
                 showPageNotice(notice.text)
             case .clearBusy:
@@ -2827,8 +2826,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// MCP-84: the one way the person's input reaches the phone (clicks,
     /// keys, Back, Home, Recents, the paste key): an agent's call on this
     /// window hears it.
-    func personSession() -> Session {
-        manager.onPersonInput?(stream)
+    func personSession() -> any StreamSessionSink {
+        host.notePersonInput(stream)
         return session
     }
 

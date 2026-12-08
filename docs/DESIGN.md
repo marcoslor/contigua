@@ -19,14 +19,14 @@ not invent styling. No hard-coded colors except where a hex is given below.
 - Static surfaces: `.glassEffect(.regular, in: .rect(cornerRadius: R))`. Things the user clicks/hovers that are themselves glass (rows, chips): `.glassEffect(.regular.interactive(), in: …)`.
 - Group adjacent glass elements in `GlassEffectContainer(spacing: 8)`; give morphing elements `.glassEffectID(id, in: ns)` with a `@Namespace var ns`.
 - Buttons: the one primary action per screen = `.buttonStyle(.glassProminent)` (accent-tinted); everything else = `.buttonStyle(.glass)`. Destructive = `.glass` + `role: .destructive`. Primary uses `.controlSize(.large)`, row buttons `.controlSize(.small)`.
-- AppKit-hosted bits (launcher `NSPanel`, the Immersive pill): `NSGlassEffectView` with `cornerRadius` set, SwiftUI content as its `contentView` via `NSHostingView`. Multiple adjacent ones go in `NSGlassEffectContainerView`.
+- AppKit-hosted bits (launcher `NSPanel`, the Immersive pill): `NSGlassEffectView` with `cornerRadius` set, SwiftUI content as its `contentView` via `NSHostingView`. Inside a stream window the content is AppKit instead (`GlassPillView` in `GlassHosting.swift`: an `NSStackView` of spinner, caption label and link button), so the window path links no SwiftUI (docs/design/window-host.md). Multiple adjacent ones go in `NSGlassEffectContainerView`.
 - Reduce Transparency / Increase Contrast: rely on system fallback; do not add custom fallbacks.
 
 ### Motion
 - Default: `.smooth(duration: 0.3)`. Appear/expand: `.spring(response: 0.32, dampingFraction: 0.86)`. Dismiss: `.easeIn(duration: 0.15)`.
 - List rows insert/remove: `.transition(.opacity.combined(with: .move(edge: .top)))`.
 - Status text changes: `.contentTransition(.numericText())` for numbers, `.contentTransition(.opacity)` for labels.
-- Reduce Motion (`Motion.reduce`/`Motion.animation`/`Motion.duration` in `macos/Sources/Contigua/Motion.swift`): every transition, scroll and menu-bar card fade draws its end state at once, moves become opacity-only, and the card's 0.12 s open/close is 0 s (panel.md PANEL-4). A Deck banner that appears is also spoken once, with its detail, throttled to one announcement per distinct text in 2 s (`BannerAnnouncer`).
+- Reduce Motion (`Motion.reduce`/`Motion.duration` in `macos/Sources/Contigua/MotionReduce.swift`, Foundation only so the stream windows link no SwiftUI; `Motion.animation` in `Motion.swift`): every transition, scroll and menu-bar card fade draws its end state at once, moves become opacity-only, and the card's 0.12 s open/close is 0 s (panel.md PANEL-4). A Deck banner that appears is also spoken once, with its detail, throttled to one announcement per distinct text in 2 s (`BannerAnnouncer`).
 - Pulses: the status item's two-frame `apps.iphone` pulse **stays** while reconnecting, because it is the icon's only way to say so (panel.md PANEL-1/PANEL-25). The Deck chip's reconnect `symbolEffect(.pulse)` and the pairing sheets' success `bounce` are decoration and stop under Reduce Motion; the orange dot and the green checkmark still appear.
 
 ### Deck (one window; Welcome, Nearby and Phone are its states)

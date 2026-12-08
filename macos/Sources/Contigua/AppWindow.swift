@@ -39,7 +39,7 @@ final class AppWindowController: StreamWindowController {
     /// The cover before the first frame: the app's cached icon and its label.
     override var showsOpeningCover: Bool { true }
     override var openingName: String { appLabel }
-    override var openingIcon: NSImage? { manager.icons[pkg] }
+    override var openingIcon: NSImage? { host.appIcon(pkg) }
 
     /// The bar names the app alone, never the task label or the phone.
     override var barTitle: String? { BarTitleName.app(appLabel) }
@@ -61,12 +61,12 @@ final class AppWindowController: StreamWindowController {
     }
 
     init(stream: UInt32, pkg: String, activity: String?, label: String,
-         deviceId: String = "", manager: WindowManager) {
+         deviceId: String = "", host: any StreamWindowHosting) {
         self.pkg = pkg
         self.activity = activity
         self.deviceId = deviceId
         appLabel = label
-        super.init(stream: stream, contentSize: Self.defaultContentSize, manager: manager,
+        super.init(stream: stream, contentSize: Self.defaultContentSize, host: host,
                    styleKey: WindowStyleStore.key(forPackage: pkg))
         window?.minSize = minimumWindowSize()
         retitle()
@@ -82,7 +82,7 @@ final class AppWindowController: StreamWindowController {
     override func headerActions() -> [HeaderAction] {
         var actions = [backAction()]
         if isBrowserWindow { actions.append(pageAction()) }
-        actions.append(.newWindow(manager.newWindowItem(for: pkg, deviceId: deviceId)) { [weak self] in
+        actions.append(.newWindow(host.newWindowItem(for: pkg, deviceId: deviceId)) { [weak self] in
             self?.openAnotherWindow()
         })
         return actions
@@ -95,7 +95,7 @@ final class AppWindowController: StreamWindowController {
     /// window's app on this window's phone; the item's rule decides, so a
     /// disabled "+" can send nothing (WIN-27).
     func openAnotherWindow() {
-        manager.openAdditional(pkg: pkg, deviceId: deviceId)
+        host.openAdditional(pkg: pkg, deviceId: deviceId)
     }
 
     @available(*, unavailable)
@@ -148,9 +148,9 @@ final class AppWindowController: StreamWindowController {
     /// two or more windows on this phone (WIN-3, WIN-28). The task label is
     /// phone content: it is never logged.
     override func retitle() {
-        let count = manager.appWindows(pkg: pkg, deviceId: deviceId).count
+        let count = host.appWindowCount(pkg: pkg, deviceId: deviceId)
         let title = WindowTitles.title(app: appLabel, label: taskLabel,
-                                       phone: manager.phoneName, windowCount: count)
+                                       phone: host.phoneName, windowCount: count)
         if window?.title != title { window?.title = title }
         refreshBarTitle()
     }

@@ -19,19 +19,19 @@ final class PhoneWindowController: StreamWindowController {
     static let fallbackScreen = CGSize(width: 1080, height: 2340)
     static let fallbackDpi: Double = 420
 
-    init(stream: UInt32, phone: PhoneInfo?, manager: WindowManager) {
+    init(stream: UInt32, phone: PhoneInfo?, host: any StreamWindowHosting) {
         let screen = phone?.screenSize ?? Self.fallbackScreen
         self.phoneScreen = screen.width > 0 && screen.height > 0 ? screen : Self.fallbackScreen
         self.phoneDpi = Double(phone?.screenDpi ?? Int(Self.fallbackDpi))
         let visibleHeight = NSScreen.main?.visibleFrame.height ?? 900
         let videoHeight = (visibleHeight * 0.75).rounded()
         let width = (videoHeight * self.phoneScreen.width / self.phoneScreen.height).rounded()
-        super.init(stream: stream, contentSize: NSSize(width: width, height: videoHeight), manager: manager,
+        super.init(stream: stream, contentSize: NSSize(width: width, height: videoHeight), host: host,
                    styleKey: WindowStyleStore.phoneKey)
         // The phone window names the phone itself: its display name (the
         // nickname, else the phone's own name), and what the phone reports
         // once it sends `window.title` for this stream.
-        window?.title = Self.title(name: manager.phoneName, phone: phone)
+        window?.title = Self.title(name: host.phoneName, phone: phone)
         let minWidth = minWindowWidth
         window?.minSize = style.windowSize(stream: NSSize(
             width: minWidth, height: minWidth * phoneScreen.height / phoneScreen.width))
@@ -100,10 +100,10 @@ final class PhoneWindowController: StreamWindowController {
     /// the value the phone received last, so a reconnect or a reopened mirror
     /// does not put a screen the person woke back out.
     private lazy var panelIntent = ControlIntentRecorder(
-        store: ControlIntentStore(defaults: manager.profileDefaults, control: .panel))
+        store: ControlIntentStore(defaults: host.profileDefaults, control: .panel))
 
     private var panelDeviceId: String? {
-        guard let id = manager.phone?.id, !id.isEmpty else { return nil }
+        guard let id = host.phone?.id, !id.isEmpty else { return nil }
         return id
     }
 
@@ -205,7 +205,7 @@ final class PhoneWindowController: StreamWindowController {
     /// The cover before the first frame: the phone, by name.
     override var showsOpeningCover: Bool { true }
     override var openingIsPhone: Bool { true }
-    override var openingName: String { manager.phoneName.isEmpty ? "Your phone" : manager.phoneName }
+    override var openingName: String { host.phoneName.isEmpty ? "Your phone" : host.phoneName }
     override var openingIcon: NSImage? {
         NSImage(systemSymbolName: "iphone", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 46, weight: .regular))
@@ -213,7 +213,7 @@ final class PhoneWindowController: StreamWindowController {
 
     /// The bar names the phone, never the mirrored app or a task (MIRROR-26).
     override var barTitle: String? {
-        BarTitleName.phone(displayName: manager.phoneName, fallback: manager.phone?.name)
+        BarTitleName.phone(displayName: host.phoneName, fallback: host.phone?.name)
     }
 
     private static let minVideoWidth: CGFloat = 240
@@ -257,7 +257,7 @@ final class PhoneWindowController: StreamWindowController {
     func setPanelOff(_ off: Bool) {
         guard panelOffShown != off else { return }
         panelClickedAtMs = Self.uptimeMs()
-        if let id = manager.phone?.id { PhonePanelOffSetting.write(off, for: id, to: manager.profileDefaults) }
+        if let id = host.phone?.id { PhonePanelOffSetting.write(off, for: id, to: host.profileDefaults) }
         applyPanel(off, edge: .personAction(off ? PhonePanel.off.rawValue : PhonePanel.on.rawValue))
         // The phone answers with a `state.panel`; if it does not within 2 s the
         // window says the request failed instead of pretending it worked.
@@ -268,8 +268,8 @@ final class PhoneWindowController: StreamWindowController {
     /// Settings ▸ Phones, per phone: a power press on the phone does not end
     /// the hold; the screen lights until the next keep-alive step re-applies it.
     private var panelIgnorePower: Bool {
-        guard let id = manager.phone?.id else { return false }
-        return PhonePanelIgnorePowerSetting.read(from: manager.profileDefaults, deviceId: id)
+        guard let id = host.phone?.id else { return false }
+        return PhonePanelIgnorePowerSetting.read(from: host.profileDefaults, deviceId: id)
     }
 
     func togglePanelOff() {
@@ -395,8 +395,8 @@ final class PhoneWindowController: StreamWindowController {
         // phone has not had it since the person ended the hold themselves
         // (docs/specs/controls.md). A hold the person's power press ended thus
         // stays ended across a reopen and a reconnect.
-        if let id = manager.phone?.id,
-           PhonePanelOffSetting.read(from: manager.profileDefaults, deviceId: id),
+        if let id = host.phone?.id,
+           PhonePanelOffSetting.read(from: host.profileDefaults, deviceId: id),
            applyPanel(true, edge: .connected(PhonePanel.off.rawValue)) {
             screenModel.requestPanelOff(at: ProcessInfo.processInfo.systemUptime)
             applyPanelState()
@@ -470,16 +470,16 @@ final class PhoneWindowController: StreamWindowController {
     func setSubject(_ label: String) {
         guard !label.isEmpty else { return }
         subject = label
-        window?.title = manager.titled(label)
+        window?.title = host.titled(label)
     }
 
     override func retitle() {
         if let subject {
-            window?.title = manager.titled(subject)
+            window?.title = host.titled(subject)
             refreshBarTitle()
             return
         }
-        window?.title = Self.title(name: manager.phoneName, phone: manager.phone)
+        window?.title = Self.title(name: host.phoneName, phone: host.phone)
         refreshBarTitle()
     }
 

@@ -16,7 +16,6 @@
 // (ChromeConfig, WIN-14); none of ours is drawn.
 
 import AppKit
-import SwiftUI
 
 /// The Immersive style's dwell pill (DwellChrome): clear glass at the stream's
 /// top-left corner — it blurs what is under it without the regular glass's grey
