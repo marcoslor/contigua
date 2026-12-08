@@ -5,7 +5,7 @@
 import CoreGraphics
 
 /// window.content: the picture's rect in the frame, in frame pixels with a top-left origin.
-public struct PictureRect: Equatable {
+public struct PictureRect: Equatable, Sendable {
     public var x: Int
     public var y: Int
     public var w: Int
@@ -35,9 +35,10 @@ public enum PictureCrop {
         let kx = picture.width / CGFloat(content.w)
         let ky = picture.height / CGFloat(content.h)
         // Frame rows count down from the top; the layer's origin is its bottom edge.
-        return CGRect(x: -CGFloat(content.x) * kx,
-                      y: -(frame.height - CGFloat(content.y + content.h)) * ky,
-                      width: frame.width * kx,
-                      height: frame.height * ky)
+        return CGRect(
+            x: -CGFloat(content.x) * kx,
+            y: -(frame.height - CGFloat(content.y + content.h)) * ky,
+            width: frame.width * kx,
+            height: frame.height * ky)
     }
 }
