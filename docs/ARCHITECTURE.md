@@ -193,6 +193,9 @@ system-privileged steps):
   stream fills the screen and the window's own native title bar comes down
   with the menu bar (WIN-14). Style flips (⌥⌘F / View menu)
   resize the window around the same stream and never re-open the window.
+  Every stream window lives in this one process today; the plan to host each
+  streamed app's windows in its own Dock shim process (#463) is
+  [design/window-host.md](design/window-host.md).
 - **Video**: H.264 Annex-B → `CMSampleBuffer` →
   `AVSampleBufferDisplayLayer` with `DisplayImmediately`. No CPU readback, no
   `CGImage`, no `draw(_:)` — this is what keeps the pointer honest.
