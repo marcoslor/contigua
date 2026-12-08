@@ -1,9 +1,9 @@
 // What the View, Navigate and Phone menus show about the key window. SwiftUI's
 // menu commands cannot see AppKit windows, so the window controllers publish
-// through their host (the app's `StreamMenuState`). The key window is one explicit machine: only a stream window has the
-// per-window values the stream-only items show, and any other key window drops
-// them whole, so a value cannot outlive the window it described (MENU-4,
-// MENU-6, MENU-9).
+// through their host (the app's `StreamMenuState`). The key window is one
+// explicit machine: only a stream window has the per-window values the
+// stream-only items show, and any other key window drops them whole, so a value
+// cannot outlive the window it described (MENU-4, MENU-6, MENU-9).
 
 import ContiguaCore
 import CoreGraphics

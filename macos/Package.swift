@@ -5,8 +5,9 @@ let package = Package(
     name: "Contigua",
     platforms: [.macOS("26.0")],
     // The stream-window layer as a shared library (docs/design/window-host.md
-    // §"The split"): bundle.sh embeds and signs it in Contents/Frameworks, the
-    // app links it, and each Dock shim will `dlopen` it from there.
+    // §"The split"): bundle.sh embeds and signs `libContiguaWindowHost.dylib`
+    // in `Contents/Frameworks` for each Dock shim to `dlopen` (SwiftPM links
+    // the same-package target into the app statically).
     products: [
         .library(name: "ContiguaWindowHost", type: .dynamic, targets: ["ContiguaWindowHost"]),
     ],

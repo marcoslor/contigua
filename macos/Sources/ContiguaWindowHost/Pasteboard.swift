@@ -1,6 +1,10 @@
 // The general pasteboard as the stream windows and the clipboard sync see it
 // (ClipboardSync.swift): ⌘V's reader, what a paste found, and the real board.
 // Injected everywhere, so the rules are tested with a fake pasteboard.
+// `SystemPasteboard` lives in this module only so `StreamWindow`/`PasteFlow`
+// share `ClipboardPasteboard` with `ClipboardSync`; a shim process must never
+// read `NSPasteboard.general` (paste ⌘V and clipboard sync stay in
+// `Contigua.app`, docs/design/window-host.md).
 
 import AppKit
 import Foundation

@@ -105,9 +105,9 @@ mkdir -p "$APP/Contents/Frameworks"
 cp "$HOST_LIB_SRC" "$HOST_LIB"
 install_name_tool -id @rpath/libContiguaWindowHost.dylib "$HOST_LIB"
 # A build-folder rpath would point a shim back at .build; the library needs none.
-for rpath in $(otool -l "$HOST_LIB" | awk '/cmd LC_RPATH/ { getline; getline; print $2 }'); do
+while IFS= read -r rpath; do
     case "$rpath" in /*) install_name_tool -delete_rpath "$rpath" "$HOST_LIB" ;; esac
-done
+done < <(otool -l "$HOST_LIB" | awk '/cmd LC_RPATH/ { getline; getline; sub(/^ *path /, ""); sub(/ \(offset .*\)$/, ""); print }')
 HOST_LIB_LOAD="$(otool -L "$APP/Contents/MacOS/Contigua" | awk '/libContiguaWindowHost\.dylib/ { print $1 }')"
 if [ -n "$HOST_LIB_LOAD" ]; then
     [ "$HOST_LIB_LOAD" = "@rpath/libContiguaWindowHost.dylib" ] ||

@@ -64,14 +64,14 @@ and Handoff; a phone app's Dock tile, ⌘-Tab entry, Stage Manager group, App Ex
 ┌─────────────────────────────────────┐           ┌───────────────────────────────────────────┐
 │ ConnectionController, Session, TLS  │           │ ContiguaShim (35 KB launcher)             │
 │ Deck, Settings, menu-bar panel      │           │   dlopen(PDHostPath/Contents/Frameworks/  │
-│ Phone Mirror, Handoff, link fallback│           │          ContiguaWindowHost)              │
+│ Phone Mirror, Handoff, link fallback│           │          libContiguaWindowHost.dylib)     │
 │ MCP server, SnapshotSlot, VideoDump │  window-  │ ContiguaWindowHost (shared with the host) │
 │ ClipboardSync, FileDrop, pasteboard │  host.sock│   AppWindow / StreamWindow 1..N           │
 │ DockApps (build, sign, register)    │◄─────────►│   StreamChrome, VideoLayerView            │
 │ WindowHostServer:                   │ AF_UNIX   │   AVSampleBufferDisplayLayer (HW decode)  │
 │   per-shim machine, GOP buffer,     │ 0600      │   InputMapper, text input, Live Text      │
 │   bounded writer, input re-stamping │           │   FrameWatchdog, ChainGuard               │
-│ links ContiguaWindowHost too        │           │   pure-AppKit menu bar "<App> (Phone)"    │
+│ embeds ContiguaWindowHost statically│           │   pure-AppKit menu bar "<App> (Phone)"    │
 └─────────────────────────────────────┘           └───────────────────────────────────────────┘
 ```
 
@@ -87,10 +87,15 @@ and Handoff; a phone app's Dock tile, ⌘-Tab entry, Stage Manager group, App Ex
   private decoder are already fed from compressed samples, not from the layer.
 - **Shared code** is one SwiftPM `.dynamic` product, `ContiguaWindowHost`
   (StreamWindow, AppWindow, StreamChrome, WindowStyle, VideoLayerView, InputMapper,
-  Live Text, the menu-model builder, the shim machines). It is embedded and signed
-  in `Contigua.app/Contents/Frameworks`; the host **links** it (one code path, and
-  the host's own load pre-warms dyld's validation and page cache), and every shim
-  `dlopen`s it from `PDHostPath` and calls one `@_cdecl` entry.
+  Live Text, the menu-model builder, the shim machines). `bundle.sh` embeds and
+  signs it at `Contigua.app/Contents/Frameworks/libContiguaWindowHost.dylib` with
+  install name `@rpath/libContiguaWindowHost.dylib` (and no build-folder rpath).
+  SwiftPM links a same-package `.dynamic` product's target statically into
+  `Contigua.app`'s binary (so the host carries the same code without dynamically
+  loading the `.dylib` on its own), while every shim `dlopen`s the absolute path
+  `PDHostPath/Contents/Frameworks/libContiguaWindowHost.dylib` (not the install
+  name) and calls one `@_cdecl` entry. PR 3 can pre-warm dyld validation with a
+  background `dlopen` at host startup if needed for `first_frame_ms`.
 - **The `StreamWindowHosting` seam** is the main refactor: a window talks to an
   adapter, never to `WindowManager` or `Session` directly. The in-process adapter is
   today's behaviour; the remote adapter speaks the wire below.
@@ -126,7 +131,7 @@ the renderer rendering, no error, and a 1080×2340 displayed buffer.
 | Warm launch → socket connected | **80–160 ms** | existing bundle, n = 7 |
 | Warm launch → window ready | **275–315 ms** (one 598) | `open -g -n`; `NSWorkspace.openApplication` from the host is a little faster |
 | Fresh bundle (just built, signed, registered) → window ready | **483–510 ms** | n = 4 |
-| First launch after the dylib changed (new cdhash) | 1,067–1,520 ms | the first validation of a new dylib; the host linking the same file absorbs it before any shim needs it |
+| First launch after the dylib changed (new cdhash) | 1,067–1,520 ms | the first validation of a new dylib; PR 3 can pre-warm it with a background `dlopen` at host startup so the first shim avoids the penalty |
 | Socket latency, one stream (300 frames, 60 fps) | **p50 0.13–0.16 ms**, p99 1.3–3.2 ms, max 6.6 ms | against 5–10 ms of hardware decode |
 | Socket latency, four streams | p50 0.125–0.13 ms, p99 6.3–8.3 ms, one 41 ms | tail most likely the spike's interpreted sender plus four in-process encoders; re-measure with the Swift writer |
 
@@ -530,7 +535,7 @@ Live rows change in the PR that ships the behaviour and its test
 
 | Row | Today | Planned | PR |
 |---|---|---|---|
-| DOCK-1 | the shim bundle carries a copy of `ContiguaShim` | the 35 KB launcher that `dlopen`s `PDHostPath/Contents/Frameworks/ContiguaWindowHost`; never hardened runtime | 3 |
+| DOCK-1 | the shim bundle carries a copy of `ContiguaShim` | the 35 KB launcher that `dlopen`s `PDHostPath/Contents/Frameworks/libContiguaWindowHost.dylib`; never hardened runtime | 3 |
 | DOCK-10 | open/raise through `app.contigua.dock.open` and a yield to the host | a Dock click or ⌘-Tab on a hosted shim is a native activation of its own windows; `app.reopen` only with no window; the yield stays only for forwarded host actions | 3–4 |
 | DOCK-11 | wait for the real icon; the setting gates the identity | A4: build at once with the best cached icon, `icon.update` live, `.icns` rebuilt when idle; the setting clause struck (A1) | 4–5 |
 | DOCK-17 | `ready`/`opened` distributed notifications | `hello`/`welcome` on the socket; the 2 s host launch and 30 s self-quit stay | 3 |
@@ -558,7 +563,7 @@ Each PR goes through a branch and a review; the risky ones carry emulator proof.
 |---|---|---|
 | **0** | This design page; [dock.md](dock.md)'s banner points here; [MAP.md](../MAP.md) and [ARCHITECTURE.md](../ARCHITECTURE.md) link it. | `check-docs`, `check-rules`, `check-ratchets`; review |
 | **1A** | Pure-AppKit `GlassPillView` (`NSGlassEffectView`) in place of `GlassHosting.swift`'s SwiftUI; drop SwiftUI from the stream-window path; introduce the `StreamWindowHosting` / `StreamSessionSink` seam with `InProcessWindowHost` only. **No behaviour change.** | K2 (`StreamWindowHostingTests` + full suite), `App bundle`, `strict-concurrency`, Tier-0 checks |
-| **1B** | Extract `ContiguaWindowHost` as a `.dynamic` product (moving `PhoneInfo` to `ContiguaCore`, decoupling `LaunchOptions` and `StreamMenuState`/`MenuMarks`, marking `StreamWindowController` subclass points `open`), embedded and signed by `bundle.sh`, linked by the host. **No behaviour change.** | every K1/K2 tier, `nfr.sh`, bundle signature and `otool -L` checks |
+| **1B** | Extract `ContiguaWindowHost` as a `.dynamic` product (moving `PhoneInfo` to `ContiguaCore`, decoupling `LaunchOptions` and `StreamMenuState`/`MenuMarks`, marking `StreamWindowController` subclass points `open`), embedded and signed by `bundle.sh` as `libContiguaWindowHost.dylib` (statically linked into the host target by SwiftPM, ready for shims to `dlopen`). **No behaviour change.** | every K1/K2 tier, `nfr.sh`, bundle signature and `otool -L` checks |
 | **2** | Pure `ContiguaCore`: the wire codec (frames `0x01`–`0x05`, control messages), `WindowHostGopBuffer`, `WindowHostWriteQueue`, `WindowHostServerMachine`, `WindowHostShimMachine`. | K2: every transition, the codec's round trips and refusals (unknown kind, oversize), the buffer and queue rules |
 | **3** | The remote adapter behind a flag, off by default, app windows only: socket and auth, video, input, resize, close, `hello`/`attach`, the GOP buffer, the writer, DOCK-19, the thin launcher. | e2e `nfr` (`first_frame_ms`, stale picture, input latency) and `dock` `[DOCK-19]` in both modes; emulator proof |
 | **4** | Parity: the shim's menu bar, Live Text, FileDrop and paste intent, styles, density, Keep on Top, full screen, multi-window and ⌘`, WIN-88 per process, agent windows, MCP over the host's tap, the background-mode display, A4's live icon. | e2e `multiwin`, `menus`, `dock`, `zoom`, `density`, `mcp` in both modes; shim-side `WindowMemoryTests` |
