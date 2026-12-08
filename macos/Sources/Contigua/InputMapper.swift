@@ -138,6 +138,13 @@ final class InputMapper {
     /// ⌘V with files or one image is the window's flow (SHARE-16/17). Returns
     /// true when the key was taken; a window without a flow leaves it to text.
     var onPaste: ((PasteboardPaste) -> Bool)?
+    /// ⌘C (SHARE-27): true when the window takes the copy as a pull, so no
+    /// KEY goes out for the press or its release; nil or false sends ⌘C to the
+    /// app as a meta key (WIN-15).
+    var onCopy: (() -> Bool)?
+    /// The ⌘C presses [onCopy] took, by Mac key: their repeats and release
+    /// stay here.
+    private var copiesTaken: Set<UInt16> = []
     /// ⇧⌘V: share the same content instead of pasting it (SHARE-16's fallback).
     var onShareInstead: ((PasteboardPaste) -> Void)?
     var videoRectProvider: () -> CGRect = { .zero }
@@ -745,6 +752,10 @@ final class InputMapper {
                     flushText()
                     _ = onPaste?(.image(image.data, image.mime))
                 }
+            case "c" where !flags.contains(.shift) && (copiesTaken.contains(event.keyCode)
+                                                        || (!event.isARepeat && onCopy?() == true)):
+                flushText()
+                copiesTaken.insert(event.keyCode)
             case "a", "c", "f", "x", "z":
                 if let code = Self.metaKeyMap[event.keyCode] {
                     flushText()
@@ -790,6 +801,8 @@ final class InputMapper {
         // a bar key stuck down.
         if barKeyUp?(event) == true { return }
         guard !suspended else { return }
+        // A ⌘C the window took as a pull never went down on the phone (SHARE-27).
+        if copiesTaken.remove(event.keyCode) != nil { return }
         // A forwarded chord releases exactly what went down (WIN-15).
         if let down = heldChords.removeValue(forKey: event.keyCode) {
             send?(.key(KeyEvent(action: 1, keycode: down.keycode, metaState: down.metaState)))
@@ -875,6 +888,7 @@ final class InputMapper {
             send?(.key(KeyEvent(action: 1, keycode: down.keycode, metaState: down.metaState)))
         }
         heldChords.removeAll()
+        copiesTaken.removeAll()
         textFlush?.cancel()
         textFlush = nil
         pendingText = ""

@@ -404,6 +404,11 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
                 return true
             }
         }
+        // ⌘C with sharing off brings the copy back (SHARE-27).
+        mapper.onCopy = { [weak self] in
+            guard let self else { return false }
+            return self.manager.onCopy?(Int(self.stream)) ?? false
+        }
         // ⇧⌘V shares the same content through the drop path (SHARE-16/17).
         mapper.onShareInstead = { [weak self] paste in
             guard let self else { return }

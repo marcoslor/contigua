@@ -105,6 +105,10 @@ public struct ClipPullMachine: Equatable, Sendable {
     public enum Event: Equatable, Sendable {
         /// Phone ▸ Paste from Phone, ⌥⌘V or the shortcut.
         case request(online: Bool)
+        /// ⌘C in app window `stream` while clipboard sync is off (SHARE-27):
+        /// the phone presses Ctrl+C there and answers only a clip that changed.
+        /// Its end is quiet: the person is in the window, not the Deck.
+        case copyRequest(stream: Int, online: Bool)
         case result(seq: Int, Reply)
         /// The pull's image finished: its verified bytes, or nil when the
         /// checksum failed, the buffer refused it or the phone aborted.
@@ -115,6 +119,8 @@ public struct ClipPullMachine: Equatable, Sendable {
 
     public enum Action: Equatable, Sendable {
         case send(seq: Int)
+        /// `clip.pull` with `copy` for window `stream` (SHARE-27).
+        case sendCopy(seq: Int, stream: Int)
         /// Fire `.timeout(token:)` after `seconds`.
         case armTimer(token: Int, seconds: Double)
         /// Start assembling the pulled image (the `clip.image.*` buffer).
@@ -124,6 +130,8 @@ public struct ClipPullMachine: Equatable, Sendable {
         case writeText(String)
         case writeImage(Data, mime: String)
         case show(ClipPullNotice)
+        /// A ⌘C pull's end (SHARE-27): the waiters hear it, the Deck shows nothing.
+        case settle(ClipPullNotice)
     }
 
     public private(set) var state: State = .idle
@@ -131,6 +139,8 @@ public struct ClipPullMachine: Equatable, Sendable {
     public private(set) var lastSeq = 0
     /// The live timer's token; an older one's timeout is ignored.
     public private(set) var timerToken = 0
+    /// Whether the pull in flight is a ⌘C one, whose end is quiet (SHARE-27).
+    public private(set) var quiet = false
 
     public init() {}
 
@@ -150,51 +160,66 @@ public struct ClipPullMachine: Equatable, Sendable {
         case (.idle, .request(let online)):
             guard online else { return [.show(.offline)] }
             lastSeq += 1
+            quiet = false
             state = .awaiting(seq: lastSeq)
             return [.send(seq: lastSeq), arm(Self.resultTimeout)]
         case (.awaiting, .request), (.receiving, .request):
+            return []
+
+        case (.idle, .copyRequest(let stream, let online)):
+            guard online else { return [] }
+            lastSeq += 1
+            quiet = true
+            state = .awaiting(seq: lastSeq)
+            return [.sendCopy(seq: lastSeq, stream: stream), arm(Self.resultTimeout)]
+        case (.awaiting, .copyRequest), (.receiving, .copyRequest):
             return []
 
         case (.awaiting(let seq), .result(let replySeq, let reply)) where replySeq == seq:
             switch reply {
             case .text(let text):
                 state = .idle
-                return [.writeText(text), .show(.copied)]
+                return [.writeText(text), end(.copied)]
             case .image(let id, let mime, let size):
                 state = .receiving(seq: seq, id: id)
                 return [.beginImage(id: id, mime: mime, size: size), arm(Self.imageTimeout)]
             case .refused(let kind):
                 state = .idle
-                return [.show(ClipPullNotice(refusal: kind))]
+                return [end(ClipPullNotice(refusal: kind))]
             }
         case (.awaiting, .result), (.receiving, .result), (.idle, .result):
             return []
 
         case (.receiving(_, let pullId), .imageEnded(let id, let image, let mime)) where id == pullId:
             state = .idle
-            guard let image, !image.isEmpty else { return [.show(.unavailable)] }
-            return [.writeImage(image, mime: mime), .show(.copied)]
+            guard let image, !image.isEmpty else { return [end(.unavailable)] }
+            return [.writeImage(image, mime: mime), end(.copied)]
         case (.receiving, .imageEnded), (.awaiting, .imageEnded), (.idle, .imageEnded):
             return []
 
         case (.awaiting, .timeout(let token)) where token == timerToken:
             state = .idle
-            return [.show(.timedOut)]
+            return [end(.timedOut)]
         case (.receiving, .timeout(let token)) where token == timerToken:
             state = .idle
-            return [.discardImage, .show(.timedOut)]
+            return [.discardImage, end(.timedOut)]
         case (.awaiting, .timeout), (.receiving, .timeout), (.idle, .timeout):
             return []
 
         case (.awaiting, .sessionEnded):
             state = .idle
-            return [.show(.disconnected)]
+            return [end(.disconnected)]
         case (.receiving, .sessionEnded):
             state = .idle
-            return [.discardImage, .show(.disconnected)]
+            return [.discardImage, end(.disconnected)]
         case (.idle, .sessionEnded):
             return []
         }
+    }
+
+    /// The pull's last line: shown for Paste from Phone, quiet for ⌘C.
+    private func end(_ notice: ClipPullNotice) -> Action {
+        quiet ? .settle(notice) : .show(notice)
     }
 
     private mutating func arm(_ seconds: Double) -> Action {

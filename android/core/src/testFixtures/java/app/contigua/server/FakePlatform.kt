@@ -246,8 +246,13 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
     }
 
     override fun key(displayId: Int, action: Int, keycode: Int, metaState: Int, downTime: Long, eventTime: Long) {
-        keys.add(KeyCall(displayId, action, keycode, metaState, downTime, eventTime))
+        val call = KeyCall(displayId, action, keycode, metaState, downTime, eventTime)
+        keys.add(call)
+        onKey?.invoke(call)
     }
+
+    /** The app's answer to an injected key: a test's Ctrl+C copies here (SHARE-27). */
+    @Volatile var onKey: ((KeyCall) -> Unit)? = null
 
     override fun text(displayId: Int, s: String) {
         texts.add(s)

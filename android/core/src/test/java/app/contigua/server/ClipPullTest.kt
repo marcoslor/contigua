@@ -173,4 +173,15 @@ class ClipPullTest {
         assertFalse(text, text.contains("synthetic-private-words"))
         assertTrue(text, text.contains("23 bytes"))
     }
+
+    @Test
+    fun `SHARE-27 a copy pull names its window, and copy without a stream is refused`() {
+        assertEquals(ClipPullRequest(6, text = true, image = true, copyStream = 2),
+            ClipPullRequest.parse(mapOf("seq" to 6L, "copy" to true, "stream" to 2L)))
+        assertEquals(ClipPullRequest(7, text = true, image = true),
+            ClipPullRequest.parse(mapOf("seq" to 7L, "copy" to false, "stream" to 2L)))
+        assertNull(ClipPullRequest.parse(mapOf("seq" to 8L, "copy" to true)))
+        assertNull(ClipPullRequest.parse(mapOf("seq" to 8L, "copy" to true, "stream" to 0L)))
+        assertNull(ClipPullRequest.parse(mapOf("seq" to 8L, "copy" to true, "stream" to 1.5)))
+    }
 }

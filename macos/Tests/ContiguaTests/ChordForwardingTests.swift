@@ -223,4 +223,26 @@ final class ChordForwardingTests: XCTestCase {
                        KeyEvent(action: 0, keycode: 7, metaState: ctrl), "⌃0 is the phone's")
         XCTAssertEqual(InputMapper.chordKeyMap.count, 26 + 10 + 8 + InputMapper.keyMap.count)
     }
+
+    // MARK: ⌘C with sharing off (SHARE-27)
+
+    func testCommandCTakenAsAPullSendsNoKeyDownOrUp_SHARE27() {
+        let (map, probe) = mapper()
+        var asked = 0
+        map.onCopy = { asked += 1; return true }
+        map.keyDown(keyEvent(.keyDown, 8, "c", flags: [.command]))
+        map.keyDown(keyEvent(.keyDown, 8, "c", flags: [.command], isARepeat: true))
+        map.keyUp(keyEvent(.keyUp, 8, "c", flags: [.command]))
+        XCTAssertEqual(probe.sent, [], "[SHARE-27] the phone presses Ctrl+C itself for a pull")
+        XCTAssertEqual(asked, 1, "a held ⌘C asked for one pull")
+    }
+
+    func testCommandCNotTakenIsStillCtrlC_WIN15() {
+        let (map, probe) = mapper()
+        map.onCopy = { false }
+        press(map, 8, "c", flags: [.command])
+        XCTAssertEqual(probe.sent, [.key(KeyEvent(action: 0, keycode: 31, metaState: ctrl)),
+                                    .key(KeyEvent(action: 1, keycode: 31, metaState: ctrl))],
+                       "[WIN-15] with sharing on, ⌘C is Ctrl+C and the sync brings the copy")
+    }
 }

@@ -122,6 +122,10 @@ final class WindowManager {
     /// (ConnectionController) routes them; an .apk keeps its own route.
     var onFilesDropped: (([URL], String?) -> Void)?
 
+    /// ⌘C in a window, by its stream (SHARE-27): true when the copy comes back
+    /// as a pull (sharing off), false when ⌘C should reach the app as a key.
+    var onCopy: ((Int) -> Bool)?
+
     /// A drag carrying SHARE-18's sources (image data, a promise, a link) or
     /// files; the owner resolves it before the file-drop sender runs.
     var onDropDrag: ((DropDrag, String?) -> Void)?

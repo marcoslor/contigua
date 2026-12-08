@@ -122,4 +122,75 @@ class ClipPullSessionTest : SessionFixture() {
         send(mapOf("t" to "clip.pull"))
         assertEquals("bad_request", readUntil("error")["code"])
     }
+
+    // ---- ⌘C in an app window (SHARE-27) --------------------------------
+
+    /** Opens window [stream] and answers its display id. */
+    private fun window(stream: Int): Int {
+        open(stream, "com.example.reader")
+        readUntil("window.opened")
+        return platform.opens.single { it.stream == stream }.displayId
+    }
+
+    @Test
+    fun `SHARE-27 a copy pull presses Ctrl+C in the window and answers the new clip`() {
+        connect(log = { logs += it })
+        val display = window(3)
+        platform.clipText = "synthetic-before"
+        platform.onKey = { key ->
+            if (key.keycode == CLIP_COPY_KEYCODE && key.action == 1) platform.changeClip("synthetic-selection")
+        }
+
+        send(mapOf("t" to "clip.pull", "seq" to 11, "copy" to true, "stream" to 3))
+        val result = readUntil("clip.pull.result")
+
+        assertEquals(11L, result["seq"])
+        assertEquals("text", result["kind"])
+        assertEquals("synthetic-selection", result["text"])
+        val copy = platform.keys.filter { it.keycode == CLIP_COPY_KEYCODE }
+        assertEquals("one down and one up", listOf(0, 1), copy.map { it.action })
+        assertTrue("not Ctrl+C on the window's display: $copy",
+            copy.all { it.displayId == display && it.metaState == CLIP_COPY_META })
+        assertFalse("the copy turned the background sync on", session!!.clipboardGateOn)
+        assertTrue("the copy wrote the phone's clipboard", platform.clipWrites.isEmpty())
+        assertTrue("the text reached the log", logs.none { it.contains("synthetic-selection") })
+    }
+
+    @Test
+    fun `SHARE-27 a copy pull that changes nothing answers none and never sends the old clip`() {
+        connect(log = { logs += it })
+        window(4)
+        platform.clipText = "synthetic-older-copy"
+
+        val started = System.nanoTime()
+        send(mapOf("t" to "clip.pull", "seq" to 12, "copy" to true, "stream" to 4))
+        val result = readUntil("clip.pull.result")
+        val waitedMs = (System.nanoTime() - started) / 1_000_000
+
+        assertEquals("none", result["kind"])
+        assertEquals(setOf("t", "seq", "kind"), result.keys)
+        assertTrue("answered before the wait ran out: $waitedMs ms", waitedMs >= CLIP_COPY_WAIT_MS - 50)
+        assertEquals("the key was not pressed", 2, platform.keys.count { it.keycode == CLIP_COPY_KEYCODE })
+        assertTrue("$logs", logs.any { it.contains("clip pull 12: copy changed nothing") })
+    }
+
+    @Test
+    fun `SHARE-27 a copy pull for a window the session lacks answers unavailable and presses nothing`() {
+        connect()
+        platform.clipText = "synthetic-elsewhere"
+
+        send(mapOf("t" to "clip.pull", "seq" to 13, "copy" to true, "stream" to 9))
+        val result = readUntil("clip.pull.result")
+
+        assertEquals("unavailable", result["kind"])
+        assertTrue("a key went out", platform.keys.isEmpty())
+    }
+
+    @Test
+    fun `SHARE-27 a copy pull without a stream is a bad request`() {
+        connect()
+        send(mapOf("t" to "clip.pull", "seq" to 14, "copy" to true))
+        assertEquals("bad_request", readUntil("error")["code"])
+        assertTrue("a key went out", platform.keys.isEmpty())
+    }
 }

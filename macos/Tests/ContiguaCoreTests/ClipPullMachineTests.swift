@@ -163,4 +163,58 @@ final class ClipPullMachineTests: XCTestCase {
                        "Your phone disconnected before it answered.")
         XCTAssertEqual(ClipPullNotice.offline.line(phoneName: "Pixel"), "Connect your phone to paste from it.")
     }
+
+    // MARK: ⌘C in an app window (SHARE-27)
+
+    private func copying() -> ClipPullMachine {
+        var machine = ClipPullMachine()
+        _ = machine.handle(.copyRequest(stream: 3, online: true))
+        return machine
+    }
+
+    func testACopyRequestSendsTheWindowsPullAndArmsTheTimer_SHARE27() {
+        var machine = ClipPullMachine()
+        XCTAssertEqual(machine.handle(.copyRequest(stream: 3, online: true)),
+                       [.sendCopy(seq: 1, stream: 3), .armTimer(token: 1, seconds: ClipPullMachine.resultTimeout)])
+        XCTAssertEqual(machine.state, .awaiting(seq: 1))
+        XCTAssertTrue(machine.quiet)
+    }
+
+    func testAnOfflineCopyRequestDoesNothing_SHARE27() {
+        var machine = ClipPullMachine()
+        XCTAssertEqual(machine.handle(.copyRequest(stream: 3, online: false)), [])
+        XCTAssertEqual(machine.state, .idle)
+        XCTAssertEqual(machine.lastSeq, 0)
+    }
+
+    func testACopyRequestWhileBusyIsIgnored_SHARE27() {
+        var waiting = awaiting()
+        XCTAssertEqual(waiting.handle(.copyRequest(stream: 3, online: true)), [])
+        var busy = receiving()
+        XCTAssertEqual(busy.handle(.copyRequest(stream: 3, online: true)), [])
+        XCTAssertEqual(busy.state, .receiving(seq: 1, id: 9))
+    }
+
+    func testACopyEndsQuietlyInEveryWay_SHARE27() {
+        var text = copying()
+        XCTAssertEqual(text.handle(.result(seq: 1, .text("synthetic"))), [.writeText("synthetic"), .settle(.copied)])
+        var none = copying()
+        XCTAssertEqual(none.handle(.result(seq: 1, .refused(.none))), [.settle(.nothing)])
+        var image = copying()
+        _ = image.handle(.result(seq: 1, .image(id: 9, mime: "image/png", size: 4)))
+        XCTAssertEqual(image.handle(.imageEnded(id: 9, image: png, mime: "image/png")),
+                       [.writeImage(png, mime: "image/png"), .settle(.copied)])
+        var late = copying()
+        XCTAssertEqual(late.handle(.timeout(token: 1)), [.settle(.timedOut)])
+        var gone = copying()
+        XCTAssertEqual(gone.handle(.sessionEnded), [.settle(.disconnected)])
+    }
+
+    func testPasteFromPhoneAfterACopyIsShownAgain_SHARE27() {
+        var machine = copying()
+        _ = machine.handle(.result(seq: 1, .text("synthetic")))
+        XCTAssertEqual(machine.handle(.request(online: true)).first, .send(seq: 2))
+        XCTAssertFalse(machine.quiet)
+        XCTAssertEqual(machine.handle(.result(seq: 2, .refused(.none))), [.show(.nothing)])
+    }
 }
