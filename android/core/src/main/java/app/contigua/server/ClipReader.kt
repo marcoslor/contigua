@@ -28,3 +28,24 @@ fun clipReader(uid: Int, helperAvailable: Boolean): ClipReader = when {
     uid == 0 -> ClipReader.Off("uid 0, no helper")
     else -> ClipReader.Off("uid $uid")
 }
+
+/** `Context.DEVICE_ID_DEFAULT`: the phone's own device. */
+const val DEVICE_ID_DEFAULT = 0
+
+/** The name Contigua gives its window device (WIN-75); never shown to the person. */
+const val WINDOW_DEVICE_NAME = "Contigua"
+
+/** One virtual device as a clipboard read sees it: its id, name and clipboard policy. */
+data class ClipDeviceCandidate(val id: Int, val name: String?, val sharesClipboard: Boolean)
+
+/**
+ * The device a clipboard read names (SHARE-19, #472). On a locked phone the
+ * system hides the clip from a read naming the phone's own device, and never
+ * from one naming a virtual device; Contigua's window device shares the phone's
+ * clipboard, so a read naming it gets the phone's clip without unlocking
+ * anything. Only that device counts: one with its own clipboard would answer
+ * with a different clip. With none, the read names the phone's own device.
+ */
+fun clipReadDevice(devices: List<ClipDeviceCandidate>): Int =
+    devices.firstOrNull { it.id != DEVICE_ID_DEFAULT && it.name == WINDOW_DEVICE_NAME && it.sharesClipboard }
+        ?.id ?: DEVICE_ID_DEFAULT

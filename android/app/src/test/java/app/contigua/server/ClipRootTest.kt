@@ -31,12 +31,14 @@ class ClipRootTest : SessionFixture() {
         service: FakeClipboardService,
         helper: ClipboardHelperPort? = null,
         log: (String) -> Unit = {},
+        readDevice: ClipReadDevice = ClipReadDevice { DEVICE_ID_DEFAULT },
     ) = ShellClipboard(
         ctx = null,
         log = log,
         callerUid = callerUid,
         service = service,
         helper = helper,
+        readDevice = readDevice,
     )
 
     /**
@@ -120,6 +122,49 @@ class ClipRootTest : SessionFixture() {
         assertEquals("a second copy went out", 0, clipsUntilPong(32))
         assertTrue("the phone's copy was wiped", service.present())
         assertTrue("the direct read did not run at uid 2000", service.readUids.contains(2000))
+    }
+
+    /**
+     * #472: on a locked phone the system hides the clip from a read naming the
+     * phone's own device, never from one naming the window device that shares
+     * its clipboard. A copy made in a window app while the phone is locked goes
+     * out once, read as the window device, and the phone stays locked.
+     */
+    @Test
+    fun `SHARE-19 a locked phone's copy is read through the window device`() {
+        val service = service()
+        service.locked = true
+        val port = shell(2000, service, readDevice = ClipReadDevice { WINDOW_DEVICE })
+        connect(clipboard = port, clipImages = port)
+        send(mapOf("t" to "clip.enable", "on" to true))
+        await { session?.clipboardGateOn == true }
+
+        val text = "synthetic-locked-" + "e".repeat(5)
+        service.copy(text)
+
+        assertEquals(text, readUntil("clip.set")["text"])
+        assertEquals("a second copy went out", 0, clipsUntilPong(33))
+        assertTrue("a read named the locked phone's own device: ${service.readDevices}",
+            service.readDevices.isNotEmpty() && service.readDevices.all { it == WINDOW_DEVICE })
+        assertTrue("the phone's copy was wiped", service.present())
+        assertTrue("the phone was unlocked", service.locked)
+    }
+
+    /** With no window device the read names the phone's own device, as before. */
+    @Test
+    fun `SHARE-19 with no window device the read stays on the phone's own device`() {
+        val service = service()
+        val port = shell(2000, service)
+        connect(clipboard = port, clipImages = port)
+        send(mapOf("t" to "clip.enable", "on" to true))
+        await { session?.clipboardGateOn == true }
+
+        val text = "synthetic-plain-" + "f".repeat(5)
+        service.copy(text)
+
+        assertEquals(text, readUntil("clip.set")["text"])
+        assertTrue("a read named another device: ${service.readDevices}",
+            service.readDevices.isNotEmpty() && service.readDevices.all { it == DEVICE_ID_DEFAULT })
     }
 
     /**
@@ -257,9 +302,11 @@ class ClipRootTest : SessionFixture() {
     }
 
     /**
-     * The IClipboard rule (ISS-27): a caller that does not own the package it
-     * names clears the primary clip and gets null; the description call never
-     * checks or clears.
+     * The IClipboard rules: a caller that does not own the package it names
+     * clears the primary clip and gets null (ISS-27), the description call never
+     * checks or clears, and while [locked] a read naming the phone's own device
+     * gets null and a read naming a virtual device does not (#472: AOSP's
+     * `isDeviceLocked` is false for every virtual device).
      */
     private class FakeClipboardService : ClipboardService {
         private val lock = Any()
@@ -272,8 +319,12 @@ class ClipRootTest : SessionFixture() {
         val wipes = AtomicInteger()
         val writes = CopyOnWriteArrayList<String>()
         val readUids = CopyOnWriteArrayList<Int>()
+        val readDevices = CopyOnWriteArrayList<Int>()
 
         @Volatile var listening = false
+        @Volatile var locked = false
+
+        private fun hidden(deviceId: Int): Boolean = locked && deviceId == DEVICE_ID_DEFAULT
 
         fun copy(value: String, sensitive: Boolean = false) {
             synchronized(lock) {
@@ -285,9 +336,11 @@ class ClipRootTest : SessionFixture() {
 
         fun present(): Boolean = synchronized(lock) { text != null }
 
-        override fun getPrimaryClip(packageName: String, uid: Int): ClipData? {
+        override fun getPrimaryClip(packageName: String, uid: Int, deviceId: Int): ClipData? {
             gets.incrementAndGet()
             readUids += uid
+            readDevices += deviceId
+            if (hidden(deviceId)) return null
             synchronized(lock) {
                 if (!owns(packageName, uid)) {
                     text = null
@@ -299,8 +352,9 @@ class ClipRootTest : SessionFixture() {
             }
         }
 
-        override fun getPrimaryClipDescription(packageName: String, uid: Int): ClipDescription? {
+        override fun getPrimaryClipDescription(packageName: String, uid: Int, deviceId: Int): ClipDescription? {
             descriptions.incrementAndGet()
+            if (hidden(deviceId)) return null
             synchronized(lock) {
                 text ?: return null
                 return description()
@@ -352,7 +406,7 @@ class ClipRootTest : SessionFixture() {
         }
 
         override fun getText(): ClipText? {
-            val clip = service.getPrimaryClip(SHELL_PACKAGE, 2000) ?: return null
+            val clip = service.getPrimaryClip(SHELL_PACKAGE, 2000, DEVICE_ID_DEFAULT) ?: return null
             val text = clip.getItemAt(0).text?.toString() ?: return null
             return ClipText(text, sensitive = false)
         }
@@ -360,3 +414,6 @@ class ClipRootTest : SessionFixture() {
         override fun readImage(): ClipImage? = null
     }
 }
+
+/** The window device's id in these tests (WIN-75); any id other than 0. */
+private const val WINDOW_DEVICE = 8

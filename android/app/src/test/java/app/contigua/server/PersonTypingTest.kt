@@ -100,8 +100,8 @@ class PersonTypingTest {
 
     /** The shell user's IClipboard holding the person's text clip. */
     private class TextService(@Volatile var clip: ClipData?) : ClipboardService {
-        override fun getPrimaryClip(packageName: String, uid: Int): ClipData? = clip
-        override fun getPrimaryClipDescription(packageName: String, uid: Int): ClipDescription? = clip?.description
+        override fun getPrimaryClip(packageName: String, uid: Int, deviceId: Int): ClipData? = clip
+        override fun getPrimaryClipDescription(packageName: String, uid: Int, deviceId: Int): ClipDescription? = clip?.description
         override fun setPrimaryClip(clip: ClipData, packageName: String, uid: Int) {
             this.clip = clip
         }
