@@ -159,6 +159,80 @@ final class DeckAgentsTests: XCTestCase {
             DeckAgents.Window(stream: 5, owned: false, label: "Mail", package: "com.example.mail"),
         ])
         XCTAssertEqual(pure.map(\.stream), [3, 7], "[DECK-36] the rows are the owned windows in open order")
-        XCTAssertEqual(DeckAgentAction.allCases.map(\.title), ["Show", "Keep", "Close"])
+        XCTAssertEqual(rows.first?.actions.map(\.title), ["Show", "Keep", "Close"],
+                       "[DECK-36] a row's buttons are not Show, Keep and Close")
+    }
+
+    // MARK: A hand-over waiting for the person (MCP-126)
+
+    private let reason = "Log in with your account, then press Done."
+
+    private func state(_ stream: UInt32) -> DeckAgentRow.State? {
+        manager.agentWindowRows().first { $0.stream == stream }?.state
+    }
+
+    func testDECK36_AHandOverWaitingIsARowWithShowDoneAndClose() throws {
+        let agents = agentsWindow()
+        manager.handOver(agents.stream, reason: reason)
+        let row = try XCTUnwrap(manager.agentWindowRows().first { $0.stream == agents.stream })
+        XCTAssertEqual(row.state, .waiting, "[DECK-36] a hand-over's row does not say it waits")
+        XCTAssertEqual(row.state.text, "Waiting for you")
+        XCTAssertEqual(row.actions, [.show, .done, .close],
+                       "[DECK-36] a waiting row's buttons are not Show, Done and Close (no Keep: the person has it)")
+        XCTAssertEqual(row.actions.map(\.title), ["Show", "Done", "Close"])
+    }
+
+    func testDECK36_ShowOnAWaitingRowGivesTheKeyboardAsTheHandOverDoes() {
+        let agents = agentsWindow()
+        manager.handOver(agents.stream, reason: reason)
+        steps = [:]
+        manager.agentAct(.show, stream: agents.stream)
+        XCTAssertEqual(steps[agents.stream], [.makeKeyAndOrderFront, .activateApp],
+                       "[DECK-36] a waiting row's Show is not the hand-over's steps (key, Contigua activated)")
+    }
+
+    func testDECK36_DoneOnAWaitingRowEndsTheHandOver() {
+        let agents = agentsWindow()
+        manager.handOver(agents.stream, reason: reason)
+        manager.agentAct(.done, stream: agents.stream)
+        XCTAssertFalse(manager.personHas(agents.stream), "[DECK-36] Done left the hand-over on")
+        XCTAssertEqual(manager.handOversWaiting, [], "[DECK-36] Done is not the strip's Done (MCP-126)")
+        XCTAssertEqual(state(agents.stream), .onScreen, "[DECK-36] the agent's window left the section after Done")
+        XCTAssertEqual(manager.agentWindowRows().first?.actions, [.show, .keep, .close])
+        manager.agentAct(.done, stream: agents.stream)
+        XCTAssertFalse(manager.personHas(agents.stream), "[DECK-36] Done with nothing waiting started something")
+    }
+
+    func testDECK36_KeepOnAWaitingRowDoesNothing() {
+        let agents = agentsWindow()
+        manager.handOver(agents.stream, reason: reason)
+        manager.agentAct(.keep, stream: agents.stream)
+        XCTAssertEqual(manager.ledger.openedBy(agents.stream, asker: nil), "another_agent",
+                       "[DECK-36] Keep acted on a window the person already has")
+        XCTAssertTrue(manager.personHas(agents.stream), "[DECK-36] Keep ended the hand-over")
+        XCTAssertEqual(state(agents.stream), .waiting)
+    }
+
+    func testDECK36_AWaitingRowStaysAfterItsAgentLeft() {
+        let agents = agentsWindow()
+        manager.handOver(agents.stream, reason: reason)
+        manager.agentGone(c1)
+        XCTAssertNotNil(manager.controller(for: agents.stream), "MCP-126: the handed-over window stays")
+        XCTAssertEqual(rows(), [agents.stream],
+                       "[DECK-36] the waiting window left the section when its agent left; the person must still press Done")
+        XCTAssertEqual(state(agents.stream), .waiting)
+        XCTAssertEqual(manager.agentWindowRows().first?.actions, [.show, .done, .close])
+
+        manager.agentAct(.done, stream: agents.stream)
+        XCTAssertFalse(manager.personHas(agents.stream), "[DECK-36] Done did nothing once the agent left")
+        XCTAssertEqual(rows(), [], "[DECK-36] the person's window stays in the section after Done")
+        XCTAssertNotNil(manager.controller(for: agents.stream))
+
+        // Close on a waiting row whose agent left is the person's close too.
+        let link = manager.opening(by: .client(c2)) { manager.openLink("https://example.org") }
+        manager.handOver(link.stream, reason: reason)
+        manager.agentGone(c2)
+        manager.agentAct(.close, stream: link.stream)
+        XCTAssertNil(manager.controller(for: link.stream), "[DECK-36] Close on a waiting row left the window open")
     }
 }

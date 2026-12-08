@@ -316,6 +316,24 @@ final class AskPersonTests: XCTestCase {
         XCTAssertNotNil(windows.controller(for: window.stream))
     }
 
+    func testDECK36_TheDeckFollowsAHandOverAndItsDone() async throws {
+        let window = try await agentsWindow()
+        let before = fixture.controller.openWindowsRevision
+        let call = await askPerson(window)
+        XCTAssertGreaterThan(fixture.controller.openWindowsRevision, before,
+                             "[DECK-36] the Deck heard no change for the hand-over")
+        XCTAssertEqual(fixture.controller.deckAgentRows.first { $0.stream == window.stream }?.state, .waiting,
+                       "[DECK-36] the Deck's row does not say the hand-over waits")
+        let asked = fixture.controller.openWindowsRevision
+        fixture.controller.deckAgentAct(.done, stream: window.stream)
+        // A Done that did nothing leaves the call waiting: its bound ends it.
+        if windows.personHas(window.stream) { clock.fire() }
+        let (result, _) = await call.value
+        XCTAssertEqual(structured(result)["answer"] as? String, "done", "[DECK-36] the row's Done is not Done: \(result)")
+        XCTAssertGreaterThan(fixture.controller.openWindowsRevision, asked, "[DECK-36] the Deck heard no change for Done")
+        XCTAssertEqual(fixture.controller.deckAgentRows.first { $0.stream == window.stream }?.state, .onScreen)
+    }
+
     func testMCP126_WaitingWindowsAreExposedAndTheReasonIsNeverLogged() async throws {
         let window = try await fixture.liveWindow()
         XCTAssertEqual(windows.handOversWaiting, [])

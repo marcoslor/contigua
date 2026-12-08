@@ -742,7 +742,8 @@ its state, and — after it closes — why and by whom, for the last 16 closes o
 windows as `you` without comparing ids. A window an agent opened belongs to
 that agent's task until the person chooses **Keep** in the window's agent
 marker (WIN-90) or in the Deck's Agents section, which lists every window an
-agent owns, hidden ones included, with Show, Keep and Close (DECK-36); from
+agent owns, hidden ones included, with Show, Keep and Close, and every window a
+hand-over waits on, with Show, Done and Close (DECK-36); from
 then on it answers `openedBy: "person"` to every connection. Who owns a window is one pure machine (`MCPWindowOwnership`). A window id that is gone answers
 `no_window` with its close record, so "the app exited", "the person closed it",
 "another agent closed it" and "the phone switched" are four different answers
@@ -798,7 +799,10 @@ Some steps are the person's alone: logging in, a card number, a one-time code.
   strip stays until Done or a close.
 - **For the Deck.** `WindowManager.handOversWaiting` names the windows a
   hand-over waits on, in id order; `onHandOversChanged` fires when the set
-  changes (the Deck's Agents section, #460).
+  changes: the Deck's Agents section lists each as "Waiting for you" with Show
+  (with the keyboard, as the hand-over), Done (the strip's) and Close, even once
+  its agent left (DECK-36). A hand-over of a hidden window (MCP-127) brings it on
+  screen through its visibility machine, so it is no longer counted hidden.
 
 Who has a window is one pure machine per window (`MCPHandOver`, ContiguaCore):
 `Agent` → `Person(reason)` on `ask`, back to `Agent` on Done, `Closed` on the

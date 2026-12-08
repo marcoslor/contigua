@@ -98,7 +98,7 @@ extension WindowManager {
     }
 
     /// MCP-126: the windows a hand-over waits on, in id order. The Deck's
-    /// Agents section (#460) and the menu bar's waiting marker read it.
+    /// Agents section (DECK-36) and the menu bar's waiting marker read it.
     var handOversWaiting: [UInt32] { handOvers.waiting }
 
     /// An agent's `ask_person`: the window is the person's until Done or its close.
@@ -120,12 +120,12 @@ extension WindowManager {
         for action in actions {
             switch action {
             case .giveToPerson:
-                guard let controller = controller(for: stream), let window = controller.window else { continue }
+                guard let controller = controller(for: stream) else { continue }
                 // MCP-125's one exception: the window takes the keyboard and
                 // Contigua activates, because the person is meant to type now.
-                bringFront(controller, steps: WindowFront.steps(asker: .handOver, miniaturized: window.isMiniaturized,
-                                                                activate: true))
-                noteFront(stream)
+                // Through the window's visibility, so an agent's hidden window
+                // comes on screen and is no longer counted hidden (MCP-127).
+                runVisibility(controller, .handOver)
                 controller.refreshHandOver()
                 // An id only: the reason is never logged (MCP-14).
                 Log.app.notice("stream \(stream, privacy: .public): handed to the person")  // log-ok: an id only

@@ -285,7 +285,8 @@ final class HiddenAgentWindowTests: XCTestCase {
 }
 
 /// MCP-127: which raises show a hidden window. The person's explicit raise (a
-/// Deck tile, a window menu row) shows it the WIN-2 way; a task the app
+/// Deck tile, a window menu row) shows it the WIN-2 way, a hand-over (MCP-126)
+/// with the keyboard; a task the app
 /// started, the close-focus raise (WIN-88) and Next Window ⌘` (WIN-30) leave
 /// it hidden and take no step.
 @MainActor
@@ -388,6 +389,28 @@ final class HiddenAgentWindowRaiseTests: XCTestCase {
         XCTAssertEqual(Set([first, second].compactMap { $0 }), [person.stream, other.stream],
                        "[MCP-127] ⌘` does not cycle the windows on screen")
         assertStillHidden(hidden, "⌘` among windows on screen")
+    }
+
+    func testMCP126_MCP127_AHandOverShowsAHiddenWindowWithTheKeyboard() throws {
+        let hidden = try hiddenWindow()
+        manager.handOver(hidden.stream, reason: "Log in with your account, then press Done.")
+        XCTAssertEqual(steps[hidden.stream], [.makeKeyAndOrderFront, .activateApp],
+                       "[MCP-126] [MCP-127] a hand-over of a hidden window is not the hand-over's steps")
+        XCTAssertFalse(hidden.isAgentHidden, "[MCP-127] a hand-over left the window's state hidden")
+        XCTAssertTrue(hidden.window?.isVisible == true, "[MCP-126] a hand-over left the window off screen")
+        XCTAssertEqual(manager.agentWindowRows().first { $0.stream == hidden.stream }?.state, .waiting,
+                       "[MCP-127] the row says Hidden while the person has the window")
+
+        // Past the agent hold the window pauses by WIN-18 as any window on
+        // screen (the test process is never active, so not key), never as a
+        // hidden one, which pauses whatever its inputs say.
+        hidden.tickFrameWatchdog(at: ProcessInfo.processInfo.systemUptime + AgentHold.holdSeconds + 1)
+        let window = try XCTUnwrap(hidden.window)
+        let byWIN18 = StreamPause.shouldPause(miniaturized: window.isMiniaturized, key: window.isKeyWindow,
+                                              main: window.isMainWindow,
+                                              occludedVisible: window.occlusionState.contains(.visible),
+                                              menuTracking: MenuTracking.isTracking, agentHold: false, hidden: false)
+        XCTAssertEqual(hidden.isPaused, byWIN18, "[MCP-127] a handed-over window pauses as a hidden one")
     }
 
     func testMCP127_PickingAHiddenWindowsMenuRowShowsItTheWIN2Way() throws {

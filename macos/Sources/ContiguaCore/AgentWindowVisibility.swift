@@ -4,7 +4,8 @@
 // Show (or Keep, which shows it first so a kept window is never out of sight),
 // the agent's own raise without `hidden`, or the person's explicit raise (a
 // Deck tile, Spotlight, an intent or `contigua://` link, the Dock, a pick of
-// its row in a window menu). An implicit raise (a task the app started, the
+// its row in a window menu), or an agent's `ask_person` handing it to the
+// person (MCP-126), which brings it front with the keyboard. An implicit raise (a task the app started, the
 // close-focus raise, ⌘`) leaves it hidden. `hidden` on a raise of a window
 // already on screen changes nothing. A pure `(state, event) -> (state,
 // actions)` machine; every pair is tested (AgentWindowVisibilityTests).
@@ -27,6 +28,9 @@ public enum AgentWindowVisibility {
         /// started (WIN-89), the close-focus raise of a sibling (WIN-88),
         /// Next Window ⌘` (WIN-30).
         case appRaise
+        /// An agent's `ask_person` handing the window to the person (MCP-126),
+        /// or the Deck's Show on a waiting row (DECK-36).
+        case handOver
         /// The Deck's Show (DECK-36).
         case show
         /// The Deck's Keep (DECK-36), before the ownership machine's `keep`.
@@ -64,6 +68,12 @@ public enum AgentWindowVisibility {
             return (.shown, [.front(.person), .reevaluatePause])
         case (.hidden, .appRaise):
             return (.hidden, [])
+        case (.shown, .handOver):
+            return (.shown, [.front(.handOver)])
+        case (.hidden, .handOver):
+            // The person is meant to act in it now (MCP-126): it comes on
+            // screen with the keyboard.
+            return (.shown, [.front(.handOver), .reevaluatePause])
         case (.shown, .show):
             return (.shown, [.front(.agent)])
         case (.hidden, .show), (.hidden, .keep):

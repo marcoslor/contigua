@@ -1,7 +1,8 @@
 // The Deck's Agents section (DECK-36): one row per window an agent's task
 // owns (an MCP connection opened it and the person has not kept it, so the
-// agent's end would close it; MCP-124, WIN-90), with Show, Keep and Close.
-// The section is absent when no agent owns a window. Pure model here; the
+// agent's end would close it; MCP-124, WIN-90), with Show, Keep and Close,
+// and one per window a hand-over waits on (MCP-126), with Show, Done and
+// Close. The section is absent when there is none. Pure model here; the
 // window manager answers the rows and runs the actions.
 
 import AppKit
@@ -15,13 +16,15 @@ struct DeckAgentRow: Identifiable, Equatable {
         case onScreen
         /// An agent opened it with `hidden: true` and nobody showed it (MCP-127).
         case hidden
-        // #459 seam: a hand-over waiting for the person will be one more
-        // state here ("Waiting for you"), with its own action. Not built.
+        /// An agent handed it to the person (`ask_person`, MCP-126) and waits
+        /// for Done; listed even once its agent left and it became theirs.
+        case waiting
 
         var text: String {
             switch self {
             case .onScreen: return "On screen"
             case .hidden: return "Hidden"
+            case .waiting: return "Waiting for you"
             }
         }
     }
@@ -32,14 +35,23 @@ struct DeckAgentRow: Identifiable, Equatable {
     let state: State
 
     var id: UInt32 { stream }
+
+    /// The row's buttons: Keep while an agent owns the window; Done instead
+    /// while a hand-over waits (the person already has it).
+    var actions: [DeckAgentAction] {
+        state == .waiting ? [.show, .done, .close] : [.show, .keep, .close]
+    }
 }
 
 /// [DECK-36] What a row's buttons do.
 enum DeckAgentAction: CaseIterable, Equatable {
-    /// In front without the keyboard (MCP-125's steps).
+    /// In front without the keyboard (MCP-125's steps); with it, as the
+    /// hand-over brings it, while a hand-over waits (MCP-126).
     case show
     /// The agent marker's Keep (WIN-90): the window becomes the person's.
     case keep
+    /// The hand-over strip's Done (MCP-126): the window goes back to the agent.
+    case done
     /// The person's close (⌘W).
     case close
 
@@ -47,6 +59,7 @@ enum DeckAgentAction: CaseIterable, Equatable {
         switch self {
         case .show: return "Show"
         case .keep: return "Keep"
+        case .done: return "Done"
         case .close: return "Close"
         }
     }
@@ -55,6 +68,7 @@ enum DeckAgentAction: CaseIterable, Equatable {
         switch self {
         case .show: return "Bring this window to the front."
         case .keep: return "Keep this window open when the agent is done."
+        case .done: return HandOverCopy.doneHelp + "."
         case .close: return "Close this window."
         }
     }
@@ -75,13 +89,16 @@ enum DeckAgents {
         let package: String?
         /// Off screen until Show (MCP-127).
         var hidden = false
+        /// A hand-over waits on it (MCP-126).
+        var waiting = false
     }
 
-    /// The windows agents own, in the order they opened (their stream ids).
+    /// The windows agents own, and those a hand-over waits on (even once
+    /// their agent left), in the order they opened (their stream ids).
     static func rows(_ windows: [Window]) -> [DeckAgentRow] {
-        windows.filter(\.owned).sorted { $0.stream < $1.stream }.map {
+        windows.filter { $0.owned || $0.waiting }.sorted { $0.stream < $1.stream }.map {
             DeckAgentRow(stream: $0.stream, label: $0.label, package: $0.package,
-                         state: $0.hidden ? .hidden : .onScreen)
+                         state: $0.waiting ? .waiting : $0.hidden ? .hidden : .onScreen)
         }
     }
 }
@@ -113,7 +130,8 @@ struct DeckAgentsSection: View {
 }
 
 /// [DECK-36] One window an agent owns: its app's icon, its name and where it
-/// is, then Show, Keep and Close. VoiceOver reads the row as one element
+/// is, then its buttons (Show, Keep and Close; Show, Done and Close while a
+/// hand-over waits). VoiceOver reads the row as one element
 /// with the three buttons as its actions.
 struct DeckAgentRowView: View {
     let row: DeckAgentRow
@@ -136,7 +154,7 @@ struct DeckAgentRowView: View {
                 Text(row.state.text).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            ForEach(DeckAgentAction.allCases, id: \.self) { action in
+            ForEach(row.actions, id: \.self) { action in
                 Button(action.title) { act(action, row.stream) }
                     .buttonStyle(.glass)
                     .controlSize(.small)
@@ -150,8 +168,10 @@ struct DeckAgentRowView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.label), \(row.state.text)")
         .accessibilityHint("Opened by an AI agent")
-        .accessibilityAction(named: DeckAgentAction.show.title) { act(.show, row.stream) }
-        .accessibilityAction(named: DeckAgentAction.keep.title) { act(.keep, row.stream) }
-        .accessibilityAction(named: DeckAgentAction.close.title) { act(.close, row.stream) }
+        .accessibilityActions {
+            ForEach(row.actions, id: \.self) { action in
+                Button(action.title) { act(action, row.stream) }
+            }
+        }
     }
 }

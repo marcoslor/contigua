@@ -797,6 +797,8 @@ final class ConnectionController {
         windows.onHandOversChanged = { [weak self] in
             guard let self else { return }
             mcp.handOversWaiting = windows.handOversWaiting.count
+            // DECK-36: a waiting row comes and goes with the hand-over.
+            openWindowsRevision += 1
         }
         mcp.onCallCancelled = { [weak self] call in
             self?.windowActs.cancel(call)
@@ -1293,14 +1295,14 @@ final class ConnectionController {
         return windows.appWindows().map(\.pkg).filter { seen.insert($0).inserted }
     }
 
-    /// The windows an agent's task owns, in open order: the Deck's Agents
-    /// section (DECK-36). Empty hides the section.
+    /// The windows an agent's task owns, and those a hand-over waits on, in
+    /// open order: the Deck's Agents section (DECK-36). Empty hides it.
     var deckAgentRows: [DeckAgentRow] {
         _ = openWindowsRevision
         return windows.agentWindowRows()
     }
 
-    /// An Agents row's Show, Keep or Close (DECK-36).
+    /// An Agents row's Show, Keep, Done or Close (DECK-36).
     func deckAgentAct(_ action: DeckAgentAction, stream: UInt32) {
         windows.agentAct(action, stream: stream)
     }

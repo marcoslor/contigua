@@ -54,6 +54,14 @@ final class AgentWindowVisibilityTests: XCTestCase {
                        "[MCP-127] an implicit raise of a shown window is not WIN-2's")
     }
 
+    func testMCP126_MCP127_AHandOverShowsTheWindowWithTheKeyboard() {
+        XCTAssertEqual(V.next(.hidden, .handOver).0, .shown, "[MCP-126] [MCP-127] a hand-over left the window hidden")
+        XCTAssertEqual(V.next(.hidden, .handOver).1, [.front(.handOver), .reevaluatePause],
+                       "[MCP-126] [MCP-127] a hand-over of a hidden window is not the hand-over's steps")
+        XCTAssertEqual(V.next(.shown, .handOver).0, .shown)
+        XCTAssertEqual(V.next(.shown, .handOver).1, [.front(.handOver)], "[MCP-126]")
+    }
+
     func testMCP127_ShowBringsTheWindowOnScreenWithoutTheKeyboard() {
         XCTAssertEqual(V.next(.hidden, .show).0, .shown, "[MCP-127]")
         XCTAssertEqual(V.next(.hidden, .show).1, [.front(.agent), .reevaluatePause],

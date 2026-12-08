@@ -76,7 +76,10 @@ work is disabled, never hidden.
      app), where it is ("On screen", or "Hidden" for a window the agent opened off screen for background work), and
      **Show** (brings it to the front without taking the keyboard; a hidden window appears for the first time),
      **Keep** (the window becomes yours and stays open when the agent is done, as the window's agent marker does; a
-     hidden one is shown first) and **Close** (as ⌘W). The section goes when no agent owns a window; it stays while searching and is not dimmed while the phone is
+     hidden one is shown first) and **Close** (as ⌘W). A window an agent handed to you (`ask_person`) is listed as
+     "Waiting for you", even after the agent left, with **Show** (brings it front with the keyboard), **Done** (as the
+     window's Your turn strip) and **Close**; it has no Keep, since it is already yours. The section goes when no agent
+     owns a window and none waits for you; it stays while searching and is not dimmed while the phone is
      away.
      The start page, top to bottom: **Open on this Mac** (the apps with a Mac window, front window first; a click
      raises it; a small Mac-window mark on the tile), **Pinned** (up to eight, kept on this Mac per phone, from the
@@ -130,7 +133,8 @@ work is disabled, never hidden.
    and **Done**. The marker becomes a raised hand (help "An AI agent is waiting for you"; its menu's first line "An AI
    agent is waiting for you to finish here and press Done."), and the menu bar's agent dot becomes a ring while any
    hand-over waits. Until Done, no agent can read, type into or close the window; only Done or closing the window ends
-   it, and it never ends on its own. If the agent disconnects meanwhile, the window stays open and is the person's. A window an agent opens hidden (MCP-127) never appears on its own: it is
+   it, and it never ends on its own. If the agent disconnects meanwhile, the window stays open and is the person's. A
+   window an agent opened hidden comes on screen when it is handed over. A window an agent opens hidden (MCP-127) never appears on its own: it is
    listed in the Deck's Agents section as "Hidden" until someone asks for that window: Show there, the person's own
    raise of it (its app's Deck tile, its Dock icon, its row in the app's window menu), which brings it front as any
    window of theirs, or the agent's raise without `hidden`. A task the app starts in it, ⌘` and a closing window's
