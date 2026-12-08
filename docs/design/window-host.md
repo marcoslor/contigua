@@ -446,15 +446,15 @@ Live rows change in the PR that ships the behaviour and its test
 | DOCK-18 | executable hash | the launcher's hash (rarely changes); a framework mismatch is `reject bad_version` → rebuild | 3 |
 | DOCK-19 | process source + workspace notice | socket EOF first; the same backups | 3 |
 | WIN-2 | one function raises an in-process window | the same function sends `window.raise` to the window's shim; MCP-125's `key: false` | 3 |
-| WIN-26 | Dock menu rows over distributed notifications | the shim's own `applicationDockMenu` | 4 |
-| WIN-29 | our Window list and Next Window ⌘` | native per-process list and ⌘` for app windows; ours for host-owned windows | 4 |
-| WIN-33 | pictures held in `Contigua.app` | held in the shim; `WindowMemoryTests` gains a shim-side variant | 4 |
+| WIN-26 | Dock menu rows over distributed notifications | the shim's own `applicationDockMenu` | 4A |
+| WIN-29 | our Window list and Next Window ⌘` | native per-process list and ⌘` for app windows; ours for host-owned windows | 4A |
+| WIN-33 | pictures held in `Contigua.app` | held in the shim; `WindowMemoryTests` gains a shim-side variant | 4B |
 | WIN-88 | `CloseFocusHold` for every window | native in a shim plus A2's windowless-until-resign-active; the hold only for host-owned windows | 4–5 |
-| WIN-90 | marker in the in-process bar | carried by `window.attach{agent}` and `window.agentHold` | 4 |
-| MENU-1, MENU-7, MENU-12, MENU-13 | one bar named Contigua | a section for a shim's bar: app menu "<App> (Phone)", local vs forwarded items, no Icon Size | 4 |
-| MENU-17 | one model, 250 ms | the same model built in the shim from `session.state` + local facts | 4 |
-| MCP-124, MCP-125 | agent windows in process | a visible agent window in its app's shim (`agent: true`, launched without activating); closed on the connection's end the same way | 4 |
-| MCP-127 | hidden agent windows | stay in `Contigua.app` (no Dock identity while hidden) | 4 |
+| WIN-90 | marker in the in-process bar | carried by `window.attach{agent}` and `window.agentHold` | 4B |
+| MENU-1, MENU-7, MENU-12, MENU-13 | one bar named Contigua | a section for a shim's bar: app menu "<App> (Phone)", local vs forwarded items, no Icon Size | 4A |
+| MENU-17 | one model, 250 ms | the same model built in the shim from `session.state` + local facts | 4A |
+| MCP-124, MCP-125 | agent windows in process | a visible agent window in its app's shim (`agent: true`, launched without activating); closed on the connection's end the same way | 4B |
+| MCP-127 | hidden agent windows | stay in `Contigua.app` (no Dock identity while hidden) | 4B |
 | DECK-10, DECK-18 | the Deck raised, but the Dock still lifts every stream window | Contigua's Dock icon and ⌘-Tab own only host windows: no streamed app window moves | 5 |
 | MEDIA-8 | "unpaused" from in-process state | includes the shim's `window.pause`/`occluded` and the hang pause | 3 |
 | NFR (new) | — | `shim_window_ready_ms` and `shim_footprint_mb`, each about 3× the measured p95 of the PR 3 run | 3 |
@@ -470,7 +470,8 @@ Each PR goes through a branch and a review; the risky ones carry emulator proof.
 | **1B** | Extract `ContiguaWindowHost` as a `.dynamic` product (moving `PhoneInfo` to `ContiguaCore`, decoupling `LaunchOptions` and `StreamMenuState`/`MenuMarks`, marking `StreamWindowController` subclass points `open`), embedded and signed by `bundle.sh` as `libContiguaWindowHost.dylib` (statically linked into the host target by SwiftPM, ready for shims to `dlopen`). **No behaviour change.** | every K1/K2 tier, `nfr.sh`, bundle signature and `otool -L` checks |
 | **2** | Pure `ContiguaCore`: the wire codec (frames `0x01`–`0x05`, control messages), `WindowHostGopBuffer`, `WindowHostWriteQueue`, `WindowHostServerMachine`, `WindowHostShimMachine`. | K2: every transition, the codec's round trips and refusals (unknown kind, oversize), the buffer and queue rules |
 | **3** | The remote adapter behind a flag, off by default, a person's app windows only (an agent's, a hidden or a shaped window stays in `Contigua.app` until PR 4, keeping MCP-124/MCP-125/WIN-90): socket and auth, video, input, resize, close, `hello`/`attach`, the GOP buffer, the writer, DOCK-19, the thin launcher. | e2e `nfr` (`first_frame_ms`, stale picture, input latency) and `dock` `[DOCK-19]` in both modes; emulator proof |
-| **4** | Parity: the shim's menu bar, Live Text, FileDrop and paste intent, styles, density, Keep on Top, full screen, multi-window and ⌘`, WIN-88 per process, agent windows, MCP over the host's tap, the background-mode display, A4's live icon. | e2e `multiwin`, `menus`, `dock`, `zoom`, `density`, `mcp` in both modes; shim-side `WindowMemoryTests` |
+| **4A** | Person-facing parity, still behind the flag: the shim's pure-AppKit menu bar "<App> (Phone)" from the shared `MenuModel` and `MenuValueGate` (`menu.state` / `menu.pick`), its `applicationDockMenu` (WIN-26), the link's covers and `settings.sync` live in open windows, `window.chromeState` with real Live Text and full screen, ⌘V's `window.pasteIntent` (the shim never reads the pasteboard), Finder drops (`window.dropFiles`, `window.dropDrag`, `window.dropPill`, `window.dropFailure`), `window.clipImageDone`, Open Page on Mac's and Continue on Phone's replies, A4's `icon.update` and the idle `.icns` rebuild. Live spec rows stay until PR 5. | K2 `WindowHostControlMessagesTests`, `ShimMenuBarTests`, `WindowHostParityTests`; Tier-0 checks; bundle link checks |
+| **4B** | Visible agent windows in their shim (`window.agentHold`), MCP over the host's tap, the background-mode display, e2e `--debug-control` (`debug.verb`), and the e2e runs in both modes. | e2e `multiwin`, `menus`, `dock`, `zoom`, `density`, `mcp` in both modes; shim-side `WindowMemoryTests` |
 | **5** | Default on; A3's link deadline measured and set; A1's setting retired; the dead in-process app-window path removed (host-owned windows and the fallback stay); `CloseFocusHold` narrowed, `DockWindowFollow` removed; docs rewritten. | the full gate, the emulator and the real phone |
 
 ## Not measured yet

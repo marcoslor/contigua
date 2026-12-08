@@ -559,6 +559,12 @@ public final class WindowHostSocketConnection: @unchecked Sendable {
             case .resize(let value): return value.stream
             case .frameDiscarded(let value): return value.stream
             case .chromeState(let value): return value.stream
+            case .pasteIntent(let value): return value.stream
+            case .dropFiles(let value): return value.stream
+            case .dropDrag(let value): return value.stream
+            // A pick names a window only when it acted on one; then that
+            // window must be this connection's.
+            case .menuPick(let value): return value.stream
             default: return nil
             }
         }

@@ -883,6 +883,18 @@ public enum WindowHostControl: Equatable, Sendable {
     case settingsSync(WindowHostSettingsSync)
     case ping(WindowHostPing)
     case shutdown(WindowHostShutdown)
+    // PR 4A's parity messages (WindowHostParityMessages.swift).
+    case menuPick(WindowHostMenuPick)
+    case pasteIntent(WindowHostPasteIntent)
+    case dropFiles(WindowHostDropFiles)
+    case dropDrag(WindowHostDropDrag)
+    case menuState(WindowHostMenuState)
+    case pageFrontReply(WindowHostPageFrontReply)
+    case continueOnPhoneRefused(WindowHostContinueOnPhoneRefused)
+    case dropPill(WindowHostDropPill)
+    case dropFailure(WindowHostDropFailure)
+    case clipImageDone(WindowHostClipImageDone)
+    case iconUpdate(WindowHostIconUpdate)
 
     public var type: WindowHostControlType {
         switch self {
@@ -910,6 +922,17 @@ public enum WindowHostControl: Equatable, Sendable {
         case .settingsSync: return .settingsSync
         case .ping: return .ping
         case .shutdown: return .hostShutdown
+        case .menuPick: return .menuPick
+        case .pasteIntent: return .windowPasteIntent
+        case .dropFiles: return .windowDropFiles
+        case .dropDrag: return .windowDropDrag
+        case .menuState: return .menuState
+        case .pageFrontReply: return .windowPageFrontReply
+        case .continueOnPhoneRefused: return .windowContinueOnPhoneRefused
+        case .dropPill: return .windowDropPill
+        case .dropFailure: return .windowDropFailure
+        case .clipImageDone: return .windowClipImageDone
+        case .iconUpdate: return .iconUpdate
         }
     }
 
@@ -957,12 +980,26 @@ public enum WindowHostControl: Equatable, Sendable {
         case .settingsSync: return .settingsSync(try decoder.decode(WindowHostSettingsSync.self, from: data))
         case .ping: return .ping(try decoder.decode(WindowHostPing.self, from: data))
         case .hostShutdown: return .shutdown(try decoder.decode(WindowHostShutdown.self, from: data))
-        // Tokens this build knows but PR 3 does not carry: they are not part of
-        // WindowHostWire v1's typed set here, and a shim never sends them.
-        case .menuPick, .windowPasteIntent, .windowDropFiles, .windowDropDrag,
-            .windowPageFrontReply, .windowContinueOnPhoneRefused, .windowAgentHold,
-            .windowDropPill, .windowDropFailure, .windowClipImageDone, .menuState,
-            .iconUpdate, .debugVerb:
+        case .menuPick: return .menuPick(try decoder.decode(WindowHostMenuPick.self, from: data))
+        case .windowPasteIntent:
+            return .pasteIntent(try decoder.decode(WindowHostPasteIntent.self, from: data))
+        case .windowDropFiles: return .dropFiles(try decoder.decode(WindowHostDropFiles.self, from: data))
+        case .windowDropDrag: return .dropDrag(try decoder.decode(WindowHostDropDrag.self, from: data))
+        case .menuState: return .menuState(try decoder.decode(WindowHostMenuState.self, from: data))
+        case .windowPageFrontReply:
+            return .pageFrontReply(try decoder.decode(WindowHostPageFrontReply.self, from: data))
+        case .windowContinueOnPhoneRefused:
+            return .continueOnPhoneRefused(
+                try decoder.decode(WindowHostContinueOnPhoneRefused.self, from: data))
+        case .windowDropPill: return .dropPill(try decoder.decode(WindowHostDropPill.self, from: data))
+        case .windowDropFailure: return .dropFailure(try decoder.decode(WindowHostDropFailure.self, from: data))
+        case .windowClipImageDone:
+            return .clipImageDone(try decoder.decode(WindowHostClipImageDone.self, from: data))
+        case .iconUpdate: return .iconUpdate(try decoder.decode(WindowHostIconUpdate.self, from: data))
+        // Tokens this build knows but PR 4A does not carry (PR 4B's agent
+        // hold and debug verb): not part of the typed set here, and a shim
+        // never sends them.
+        case .windowAgentHold, .debugVerb:
             throw WindowHostControlError.unsupportedToken(token)
         }
     }
@@ -994,6 +1031,17 @@ public enum WindowHostControl: Equatable, Sendable {
         case .settingsSync(let value): return try encoder.encode(value)
         case .ping(let value): return try encoder.encode(value)
         case .shutdown(let value): return try encoder.encode(value)
+        case .menuPick(let value): return try encoder.encode(value)
+        case .pasteIntent(let value): return try encoder.encode(value)
+        case .dropFiles(let value): return try encoder.encode(value)
+        case .dropDrag(let value): return try encoder.encode(value)
+        case .menuState(let value): return try encoder.encode(value)
+        case .pageFrontReply(let value): return try encoder.encode(value)
+        case .continueOnPhoneRefused(let value): return try encoder.encode(value)
+        case .dropPill(let value): return try encoder.encode(value)
+        case .dropFailure(let value): return try encoder.encode(value)
+        case .clipImageDone(let value): return try encoder.encode(value)
+        case .iconUpdate(let value): return try encoder.encode(value)
         }
     }
 

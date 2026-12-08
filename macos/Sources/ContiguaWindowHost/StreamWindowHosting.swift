@@ -158,8 +158,22 @@ public protocol StreamWindowHosting: AnyObject {
 
     func filesDropped(_ urls: [URL], targetPackage: String?)
     func dropDragged(_ drag: DropDrag, targetPackage: String?)
+
+    // MARK: Paste (SHARE-2, SHARE-16, SHARE-17)
+
+    /// True when ⌘V's pasteboard is another process's (a Dock shim: the
+    /// pasteboard and its grants stay in `Contigua.app`). The window then never
+    /// reads `NSPasteboard.general` and asks `requestPaste` instead.
+    var handlesPasteRemotely: Bool { get }
+    /// ⌘V (⇧⌘V with `share`) in `stream`'s window, for a host that reads the
+    /// pasteboard itself (`window.pasteIntent`).
+    func requestPaste(stream: UInt32, share: Bool)
 }
 
 extension StreamWindowHosting {
     func newWindowItem(for pkg: String?) -> NewWindowItem { newWindowItem(for: pkg, deviceId: nil) }
+
+    /// In process the window reads the pasteboard itself, as it always has.
+    public var handlesPasteRemotely: Bool { false }
+    public func requestPaste(stream: UInt32, share: Bool) {}
 }

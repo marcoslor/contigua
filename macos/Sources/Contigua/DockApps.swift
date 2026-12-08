@@ -415,7 +415,7 @@ enum DockShimBuilder {
         return file
     }
 
-    private static func png(_ image: CGImage) -> Data? {
+    static func png(_ image: CGImage) -> Data? {
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
         else { return nil }
@@ -857,14 +857,9 @@ final class DockApps: NSObject {
             // the same rule: its 864 px copy in the Dock's slot, not the Deck's
             // 288 px one (docs/design/dock.md §Icons). One 1024 px render feeds
             // every .icns size.
-            let dockLayers = IconCache.shared.loadLayerData(pkg: spec.pkg, deviceId: spec.deviceId,
-                                                            sizeClass: .dock)
-            let layers = dockLayers ?? IconCache.shared.loadLayerData(pkg: spec.pkg, deviceId: spec.deviceId)
-            let flat = IconCache.shared.loadData(pkg: spec.pkg, deviceId: spec.deviceId, sizeClass: .dock)
-                ?? IconCache.shared.loadData(pkg: spec.pkg, deviceId: spec.deviceId)
-            let icon = PhoneAppIcon.render(fg: layers?.fg, bg: layers?.bg, flat: flat, px: 1024)
+            let (icon, hasLayers) = Self.bestIcon(deviceId: spec.deviceId, pkg: spec.pkg)
             var withIcon = spec
-            withIcon.iconLayers = layers != nil
+            withIcon.iconLayers = hasLayers
             withIcon.listenDelay = listenDelay
             withIcon.shimHash = Self.bundledShimHash() ?? ""
             let url = try DockShimBuilder.build(withIcon, in: folder, shimBinary: shellBinary, icon: icon)
@@ -878,6 +873,43 @@ final class DockApps: NSObject {
         } catch {
             Log.app.error("dock: could not create \(spec.fileName, privacy: .private): \(String(describing: error), privacy: .private)")
             return nil
+        }
+    }
+
+    /// The best cached icon, rendered once at 1024 px: the Dock's 1296 px
+    /// layers or 864 px flat when the phone answered that request, else the
+    /// Deck's (A4: a first launch never waits for the Dock's).
+    static func bestIcon(deviceId: String, pkg: String) -> (image: CGImage?, layers: Bool) {
+        let dockLayers = IconCache.shared.loadLayerData(pkg: pkg, deviceId: deviceId, sizeClass: .dock)
+        let layers = dockLayers ?? IconCache.shared.loadLayerData(pkg: pkg, deviceId: deviceId)
+        let flat = IconCache.shared.loadData(pkg: pkg, deviceId: deviceId, sizeClass: .dock)
+            ?? IconCache.shared.loadData(pkg: pkg, deviceId: deviceId)
+        return (PhoneAppIcon.render(fg: layers?.fg, bg: layers?.bg, flat: flat, px: 1024), layers != nil)
+    }
+
+    /// A4: whether the Dock's own icon (its 1296 px layers or 864 px flat) is
+    /// cached, so a shim built now wears it.
+    static func hasDockIcon(deviceId: String, pkg: String) -> Bool {
+        IconCache.shared.loadLayerData(pkg: pkg, deviceId: deviceId, sizeClass: .dock) != nil
+            || IconCache.shared.loadData(pkg: pkg, deviceId: deviceId, sizeClass: .dock) != nil
+    }
+
+    /// A4's `icon.update`: the Dock icon as a 1024 px PNG, nil until it is cached.
+    static func dockIconPNG(deviceId: String, pkg: String) -> Data? {
+        guard hasDockIcon(deviceId: deviceId, pkg: pkg),
+              let image = bestIcon(deviceId: deviceId, pkg: pkg).image else { return nil }
+        return DockShimBuilder.png(image)
+    }
+
+    /// A4: rebuilds an idle shim's bundle so its `.icns` carries the Dock icon
+    /// the running process showed live. Off the main thread; the caller knows
+    /// the process is gone, so no running bundle is re-signed.
+    func rebuildIcon(deviceId: String, pkg: String, label: String, phoneName: String) {
+        workQueue.async { [self] in // gcd: the file work runs on DockApps' serial utility queue
+            guard let record = records().first(where: { $0.deviceId == deviceId && $0.pkg == pkg }),
+                  !isRunning(record.url) else { return }
+            add(deviceId: deviceId, pkg: pkg, label: label, phoneName: phoneName, launch: false,
+                origins: record.origins)
         }
     }
 

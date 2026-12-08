@@ -2283,6 +2283,10 @@ decode. Fields not listed are ignored.
 | `window.resize` | `stream`, `w`, `h`, `density` |
 | `window.frameDiscarded` | `stream`, `count` |
 | `window.chromeState` | `stream`, `style`, `density`, `onTop`, `liveText`, `fullScreen`, `hideDelay` |
+| `window.pasteIntent` | `stream`, `share` (⇧⌘V) |
+| `window.dropFiles` | `stream`, `urls` (`file://` strings), `x`, `y` |
+| `window.dropDrag` | `stream`, `phase` (`enter` \| `update` \| `exit` \| `drop`), `x`, `y`, `remote?`, `image?` (base64), `mime?` |
+| `menu.pick` | `item`, `stream?`, `url?` |
 | `app.reopen`, `app.quit` | — |
 
 **Host → shim**
@@ -2300,6 +2304,13 @@ decode. Fields not listed are ignored.
 | `window.setContentSize` | `stream`, `w`, `h` |
 | `session.state` | `linkPhase`, `phoneName`, `maxWindows`, `online`, `capabilities`, `frontApp?`, `recentPages` |
 | `settings.sync` | `defaultDensity`, `pkgDensity?`, `showTouches`, `revealDelay`, `hover`, `secondaryClick`, `streamStrategy` |
+| `menu.state` | `mirrorEnabled`, `continueEnabled`, `continueTitle`, `continueHelp?`, `pasteEnabled`, `online`, `dndEnabled`, `dndOn`, `ringEnabled`, `ringing`, `ringTitle`, `installEnabled`, `installTitle`, `newWindowTitle`, `newWindowEnabled`, `newWindowHelp?`, `recentPages` (`[{title, url}]`), `isBrowser` |
+| `window.pageFrontReply` | `stream`, `ok`, `url?`, `exact`, `code?`, `title?` |
+| `window.continueOnPhoneRefused` | `stream`, `reason?` |
+| `window.dropPill` | `stream`, `phase` (`hidden` \| `sending` \| `outcome`), `text`, `done`, `total` |
+| `window.dropFailure` | `stream`, `code?` |
+| `window.clipImageDone` | `stream`, `id`, `phase` (`started` \| `sent` \| `failed` \| `done`), `ok` |
+| `icon.update` | `png` (base64, at most 4 MiB decoded) |
 | `ping` | `n` |
 | `host.shutdown` | — |
 
@@ -2307,8 +2318,50 @@ decode. Fields not listed are ignored.
 `stream.present=<v> stream.pixels=<v> stream.net=<v>`; an unknown token keeps that
 key's default.
 
-The menu, drop, paste and icon messages (`menu.pick`, `window.pasteIntent`,
-`window.dropFiles`, `window.dropDrag`, `menu.state`, `icon.update`,
-`window.*Reply`, `window.agentHold`, `window.drop*`, `window.clipImageDone`,
-`debug.verb`) are reserved by the control-token set for PR 4 and are not carried
-by this version.
+**Menus (PR 4A).** The host pushes `menu.state` after `welcome` and again
+whenever its value for that shim differs, checked every 250 ms; the shim's bar
+reads it with its own key window's values and rebuilds at most every 250 ms,
+never while a menu tracks. `menu.pick`'s `item` is a closed token: `settings`,
+`findApps`, `phoneMirror`, `addPhone`, `installApk`, `exportDiagnostics` (the
+shim yields activation to the host before posting these), `continueOnMac`,
+`pasteFromPhone`, `toggleDnd`, `ringPhone`, `recentPage` and `openPage` (both
+with `url`), `clearRecentPages` and `cancelDrop` (the drop pill's Cancel). The
+host runs the same action its own bar runs. A `stream`, when present, must be
+one of that connection's (the stream rule above); an unknown `item` does not
+decode.
+
+**Paste (PR 4A).** A shim never reads the pasteboard. ⌘V (or Edit ▸ Paste) in a
+shim's window sends `window.pasteIntent`; the host reads its own pasteboard
+with the in-process ⌘V's rule: text goes to the phone as `text`, a Finder file
+copy goes to the drop path for the window's app, an image is sent as
+`clip.image.*` under a new id and reported to the shim as
+`window.clipImageDone` `started`, then `sent` (or `failed`), then `done` with
+the phone's `ok`, after which the shim sends the one paste key as a `0x05` key
+frame. `share: true` (⇧⌘V) shares the image through the drop path instead.
+
+**Drops (PR 4A).** Finder files dropped on a shim's window (and promised files,
+which the shim receives into a `Contigua-drop-*` folder first) arrive as
+`window.dropFiles`; a dragged image or link arrives as `window.dropDrag` with
+`phase: drop`. The host ignores `enter`, `update` and `exit`. Both go to the host's
+drop path aimed at the shim's app; its pill and any refusal token reach every
+shim window as `window.dropPill` and `window.dropFailure`. `text` is the
+pill's line (it may name the file); `done` and `total` are byte counts when
+known, else 0.
+
+**Replies (PR 4A).** The host remembers the seq of each `page.front` it sent
+for a shim's `window.pageFront`; the phone's answer goes back as
+`window.pageFrontReply` (the shim's window matches it to its own request), and
+the page opens through `menu.pick` `openPage`. A `cannot_return` for a shim's
+`window.continueOnPhone` is `window.continueOnPhoneRefused`.
+
+**Icon (PR 4A, A4).** A shim launched before the app's 1296 px Dock icon was
+cached wears the best cached one. When the Dock icon arrives while that shim
+is connected, the host sends `icon.update` (a 1024 px PNG) and the shim shows
+it with `NSApp.applicationIconImage`; the bundle's `.icns` is rebuilt only
+after the shim's lifecycle ends, never under a running process.
+
+Every value above that is a person's (URLs, pill words, page titles, recent
+pages, the PNG) stays on the `0600` socket and is never logged.
+
+`window.agentHold` and `debug.verb` are reserved by the control-token set for
+PR 4B and are not carried by this version.

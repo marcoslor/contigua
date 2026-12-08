@@ -35,7 +35,7 @@ extension ClipboardPasteboard {
 
 /// What ⌘V reads. A Finder copy also puts the file's name on the pasteboard as
 /// text; that text must never be typed into the phone (SHARE-2).
-protocol PasteboardReader {
+public protocol PasteboardReader {
     func text() -> String?
     func isFileCopy() -> Bool
     /// The file URLs of a file copy (SHARE-17's drop path).
@@ -44,20 +44,23 @@ protocol PasteboardReader {
     func image() -> (data: Data, mime: String)?
 }
 
-/// The general pasteboard.
-struct SystemPasteboardReader: PasteboardReader {
+/// The general pasteboard. Only `Contigua.app` constructs one: a shim's
+/// window asks the host instead (`StreamWindowHosting.handlesPasteRemotely`).
+public struct SystemPasteboardReader: PasteboardReader {
     private let board = SystemPasteboard()
 
-    func text() -> String? { NSPasteboard.general.string(forType: .string) }
+    public init() {}
 
-    func isFileCopy() -> Bool {
+    public func text() -> String? { NSPasteboard.general.string(forType: .string) }
+
+    public func isFileCopy() -> Bool {
         !(NSPasteboard.general.readObjects(forClasses: [NSURL.self],
                                           options: [.urlReadingFileURLsOnly: true]) ?? []).isEmpty
     }
 
-    func fileURLs() -> [URL] { board.currentFileURLs() }
+    public func fileURLs() -> [URL] { board.currentFileURLs() }
 
-    func image() -> (data: Data, mime: String)? { board.currentImage() }
+    public func image() -> (data: Data, mime: String)? { board.currentImage() }
 }
 
 /// What ⌘V found on the pasteboard: everything but plain text is the window's
@@ -176,5 +179,42 @@ extension NSImage {
     func pngData() -> Data? {
         guard let tiff = tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
         return rep.representation(using: .png, properties: [:])
+    }
+}
+
+// MARK: - ⌘V read by the host for a shim's window
+
+/// What one ⌘V (⇧⌘V with `share`) finds on the pasteboard: the same rule
+/// `InputMapper`'s in-process ⌘V applies, so a shim's window pastes exactly as
+/// an in-process one (SHARE-2, SHARE-16, SHARE-17).
+public enum PasteIntentResolution: Equatable {
+    /// Nothing to paste (an empty board, ⇧⌘V with no image).
+    case none
+    /// Text goes to the phone as typed text.
+    case text(String)
+    /// A Finder copy: the drop path, aimed at the window's app. Its file name,
+    /// which the board also carries as text, is never typed (SHARE-2).
+    case files([URL])
+    /// ⌘V's image (SHARE-16): sent once, then the one paste key.
+    case image(Data, mime: String)
+    /// ⇧⌘V's image: shared through the drop path instead of pasted.
+    case shareImage(Data, mime: String)
+
+    public static func resolve(_ board: PasteboardReader, share: Bool) -> PasteIntentResolution {
+        if board.isFileCopy() {
+            let files = board.fileURLs()
+            return files.isEmpty ? .none : .files(files)
+        }
+        if share {
+            guard let image = board.image() else { return .none }
+            return .shareImage(image.data, mime: image.mime)
+        }
+        if let text = board.text(), !text.isEmpty { return .text(text) }
+        if let image = board.image(), !image.data.isEmpty, ClipImagePolicy.valid(mime: image.mime),
+            image.data.count <= ClipImagePolicy.maxBytes
+        {
+            return .image(image.data, mime: image.mime)
+        }
+        return .none
     }
 }

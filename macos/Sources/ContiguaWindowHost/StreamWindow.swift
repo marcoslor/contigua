@@ -440,6 +440,13 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
             // SHARE-10) takes Esc next; only a window that draws one answers.
             return self.handleOverlayEscape()
         }
+        // A Dock shim's window: ⌘V is the host's pasteboard (SHARE-2). The
+        // flow keeps its pills and its one paste key; the image goes from the
+        // host and its progress comes back as `window.clipImageDone`.
+        if host.handlesPasteRemotely {
+            mapper.pasteIntent = { [weak self] share in self?.requestRemotePaste(share: share) }
+            paste.shareRemotely = { [weak self] in self?.requestRemotePaste(share: true) }
+        }
         mapper.secondaryClick = { [weak self] in self?.host.secondaryClick ?? .longPress }
         videoView.onDroppedFiles = { [weak self] urls in
             guard let self else { return }
@@ -2557,6 +2564,40 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     public func pasteSessionEnded() {
         pasteFlow?.sessionEnded()
     }
+
+    // MARK: Paste in a Dock shim (SHARE-2, SHARE-16)
+
+    /// ⌘V or Edit ▸ Paste in a shim's window: the host reads its pasteboard.
+    func requestRemotePaste(share: Bool) {
+        guard host.handlesPasteRemotely else { return }
+        host.notePersonInput(stream)
+        host.requestPaste(stream: stream, share: share)
+    }
+
+    /// Edit ▸ Paste ⌘V reaches the window through the responder chain; only a
+    /// shim's window answers it, so in process ⌘V keeps its key path.
+    @objc public func paste(_ sender: Any?) {
+        requestRemotePaste(share: false)
+    }
+
+    open override func responds(to selector: Selector!) -> Bool {
+        if selector == #selector(paste(_:)) { return host.handlesPasteRemotely }
+        return super.responds(to: selector)
+    }
+
+    /// The host's word on ⌘V's image for this window (`window.clipImageDone`).
+    public func remoteClipImage(id: UInt32, phase: WindowHostClipImagePhase, ok: Bool) {
+        guard let flow = pasteFlow else { return }
+        switch phase {
+        case .started: flow.remoteStarted(id: id)
+        case .sent: flow.sent(id)
+        case .failed: flow.handle(.sendFailed(id))
+        case .done: flow.done(id: id, ok: ok)
+        }
+    }
+
+    /// Whether the window is in native full screen (`window.chromeState`).
+    public var isInFullScreen: Bool { isFullScreen }
 
     // MARK: Density
 

@@ -91,7 +91,7 @@ final class RemoteStreamSessionSink: StreamSessionSink, @unchecked Sendable {
     func wakePhone() {}
     func setPhonePanel(off: Bool, ignorePower: Bool) {}
 
-    // MARK: ClipImageSink (host-owned; the paste flow is PR 4)
+    // MARK: ClipImageSink (host-owned: ⌘V's image goes from the host)
     func clipImageStart(id: UInt32, mime: String, size: Int, paste: Bool) {}
     func sendClipData(id: UInt32, bytes: [UInt8], sent: @escaping @Sendable (Bool) -> Void) {
         sent(false)
@@ -125,8 +125,8 @@ public enum WindowHostNav: Sendable {
 }
 
 /// One remote window's host: every answer a stream window asks for, answered
-/// from the `window.attach` payload and the driver's session state. Nothing
-/// here touches the phone.
+/// from the `window.attach` payload and the driver's session, settings and
+/// menu state. Nothing here touches the phone or the pasteboard.
 @MainActor
 final class RemoteWindowHost: StreamWindowHosting {
     unowned let driver: WindowHostShimDriver
@@ -138,7 +138,8 @@ final class RemoteWindowHost: StreamWindowHosting {
 
     private var pageFrontSeq = 0
     private var showTouchesValue: Bool
-    private var hoverValue: Bool
+    /// The last `window.chromeState` sent, so an unchanged state is not resent.
+    private var lastChrome: WindowHostChromeState?
 
     init(driver: WindowHostShimDriver, attach: WindowHostAttach, sink: any StreamSessionSink) {
         self.driver = driver
@@ -146,14 +147,15 @@ final class RemoteWindowHost: StreamWindowHosting {
         self.session = sink
         // A shim's own defaults hold the chrome the attach named, so the
         // window opens with the host's choices; `window.chromeState` reports
-        // every change back to the profile's defaults (PR 4's storage).
+        // every change back to the profile's defaults.
         let defaults = driver.chromeDefaults
         styleStore = WindowStyleStore(defaults: defaults)
         keepOnTopStore = KeepOnTopStore(defaults: defaults)
         densityStore = WindowDensityStore(defaults: defaults)
         showTouchesValue = driver.settings.showTouches
-        hoverValue = driver.settings.hover
     }
+
+    var stream: UInt32 { attach.stream }
 
     // MARK: The phone
 
@@ -167,26 +169,34 @@ final class RemoteWindowHost: StreamWindowHosting {
     // MARK: The app list
 
     func listedAppLabel(_ pkg: String) -> String? { attach.label.isEmpty ? nil : attach.label }
-    func isBrowser(_ pkg: String) -> Bool { false }
-    func appIcon(_ pkg: String) -> NSImage? { nil }
+    /// WIN-84: the host's app list says whether this app is a browser.
+    func isBrowser(_ pkg: String) -> Bool { driver.menuState.isBrowser }
+    /// A4: the live icon once the host sent it, for the opening cover.
+    func appIcon(_ pkg: String) -> NSImage? { driver.liveIcon }
     func titled(_ subject: String) -> String {
         phoneName.isEmpty ? subject : "\(subject) (\(phoneName))"
     }
 
+    /// File ▸ New <App> Window and the "+": the host's item for this app
+    /// (WIN-27), carried by `menu.state`.
     func newWindowItem(for pkg: String?, deviceId: String?) -> NewWindowItem {
-        NewWindowItem.make(
-            app: attach.label, windowCount: 1, multi: true, opening: false,
-            cap: driver.sessionState.maxWindows, link: driver.linkPhase)
+        let state = driver.menuState
+        return NewWindowItem(
+            title: state.newWindowTitle, enabled: state.newWindowEnabled, help: state.newWindowHelp)
     }
 
     func openAdditional(pkg: String, deviceId: String) {
         driver.sendToHost(.oneStream(.windowOpenAdditional, stream: attach.stream))
     }
 
-    func appWindowCount(pkg: String, deviceId: String) -> Int { 1 }
+    func appWindowCount(pkg: String, deviceId: String) -> Int { max(1, driver.windowCount) }
     func noteAdoptedPackage(_ pkg: String, stream: UInt32) {}
     func refreshNewWindowActions() {}
-    func openPhonePage(_ url: URL) {}
+    /// WIN-84: the page the phone named goes to the Mac's browser and Recent
+    /// Pages through the host (the share opener is `Contigua.app`'s).
+    func openPhonePage(_ url: URL) {
+        driver.sendToHost(.menuPick(WindowHostMenuPick(item: .openPage, stream: attach.stream, url: url.absoluteString)))
+    }
     func nextPageFrontSeq() -> Int {
         pageFrontSeq += 1
         return pageFrontSeq
@@ -218,24 +228,17 @@ final class RemoteWindowHost: StreamWindowHosting {
 
     var defaultDensity: Double { driver.settings.defaultDensity }
     func setDensity(_ value: Double?, forPackage pkg: String) {
-        densityStore.set(value, forKey: WindowDensityStore.key(forPackage: pkg))
-        reportChrome()
+        driver.setDensity(value, forPackage: pkg)
     }
     var profileDefaults: UserDefaults { driver.chromeDefaults }
     var showTouches: Bool {
-        get { showTouchesValue }
-        set {
-            showTouchesValue = newValue
-            driver.chromeDefaults.set(newValue, forKey: "showTouches")
-            reportChrome()
-        }
+        get { driver.showTouches }
+        set { driver.setShowTouches(newValue) }
     }
+    /// Read live, so `settings.sync` reaches an open window at once.
     var hoverEnabled: Bool {
-        get { hoverValue }
-        set {
-            hoverValue = newValue
-            reportChrome()
-        }
+        get { driver.settings.hover }
+        set {}
     }
     var secondaryClick: SecondaryClick {
         SecondaryClick(rawValue: driver.settings.secondaryClick) ?? .longPress
@@ -298,26 +301,61 @@ final class RemoteWindowHost: StreamWindowHosting {
 
     // MARK: The menu bar (MENU-4, MENU-6, MENU-9)
 
-    func performMenuKey(_ event: StreamMenuKeyMachine.Event) {}
-    var menuTracking: Bool { false }
+    /// The shim's own key-window machine drives its bar; every change of this
+    /// window's values is also its chrome, reported to the host's defaults.
+    func performMenuKey(_ event: StreamMenuKeyMachine.Event) {
+        driver.performMenuKey(event)
+        switch event {
+        case .streamBecameKey(let values), .streamValuesChanged(let values):
+            if values.stream == attach.stream { reportChrome() }
+        case .streamResigned, .otherWindowBecameKey, .appDeactivated, .reset:
+            break
+        }
+    }
+    var menuTracking: Bool { driver.menuTracking }
 
     // MARK: Drops (SHARE-11, SHARE-17)
 
-    func filesDropped(_ urls: [URL], targetPackage: String?) {}
-    func dropDragged(_ drag: DropDrag, targetPackage: String?) {}
+    /// The URLs stay on the socket; nothing here logs them.
+    func filesDropped(_ urls: [URL], targetPackage: String?) {
+        driver.sendDrop(files: urls, stream: attach.stream)
+    }
+
+    func dropDragged(_ drag: DropDrag, targetPackage: String?) {
+        driver.sendDrop(drag, stream: attach.stream)
+    }
+
+    // MARK: Paste (SHARE-2)
+
+    /// The pasteboard and its grants stay in `Contigua.app`.
+    var handlesPasteRemotely: Bool { true }
+
+    func requestPaste(stream: UInt32, share: Bool) {
+        driver.sendToHost(.pasteIntent(WindowHostPasteIntent(stream: stream, share: share)))
+    }
 
     // MARK: Reporting
 
-    /// `window.chromeState` for the profile's defaults: values only.
-    func reportChrome() {
-        let state = WindowHostChromeState(
-            style: (driver.chromeDefaults.string(forKey: styleKey) ?? attach.style),
+    /// This window's chrome as it is now: the stores' values and the
+    /// window's own Live Text and full screen.
+    func chromeState() -> WindowHostChromeState {
+        let controller = driver.controller(for: attach.stream)
+        return WindowHostChromeState(
+            style: controller?.style.rawValue ?? (driver.chromeDefaults.string(forKey: styleKey) ?? attach.style),
             density: densityStore.override(forKey: WindowDensityStore.key(forPackage: attach.pkg))
                 ?? driver.settings.defaultDensity,
             onTop: keepOnTopStore.isOn(forKey: KeepOnTopStore.key(forPackage: attach.pkg)),
-            liveText: false,
-            fullScreen: false,
+            liveText: controller?.liveText.isActive ?? false,
+            fullScreen: controller?.isInFullScreen ?? false,
             hideDelay: driver.settings.revealDelay)
+    }
+
+    /// `window.chromeState` for the profile's defaults: values only, and only
+    /// when they changed.
+    func reportChrome() {
+        let state = chromeState()
+        guard state != lastChrome else { return }
+        lastChrome = state
         driver.sendToHost(.chromeState(WindowHostChromeStateMessage(stream: attach.stream, state: state)))
     }
 

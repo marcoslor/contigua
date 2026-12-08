@@ -140,6 +140,9 @@ public final class InputMapper {
     var onPaste: ((PasteboardPaste) -> Bool)?
     /// ⇧⌘V: share the same content instead of pasting it (SHARE-16's fallback).
     var onShareInstead: ((PasteboardPaste) -> Void)?
+    /// A Dock shim's window: ⌘V (true for ⇧⌘V) is the host's to read, so the
+    /// mapper never touches `pasteboard` (SHARE-2). Nil reads it here.
+    var pasteIntent: ((Bool) -> Void)?
     var videoRectProvider: () -> CGRect = { .zero }
     var locationProvider: (NSEvent) -> CGPoint = { _ in .zero }
     var viewIsFlipped: () -> Bool = { false }
@@ -715,6 +718,10 @@ public final class InputMapper {
                 guard !event.isARepeat else { return }
                 flushText()
                 send?(.nav("back"))
+            case "v" where pasteIntent != nil:
+                // The host reads its own pasteboard and answers for this window.
+                flushText()
+                pasteIntent?(flags.contains(.shift))
             case "v":
                 // A Finder copy puts the file's name on the pasteboard as text;
                 // typing it into the app pastes the name, not the file
