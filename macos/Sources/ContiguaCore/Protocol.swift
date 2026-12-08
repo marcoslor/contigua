@@ -52,7 +52,8 @@ public struct Frame: Equatable {
     public init?(encoded bytes: [UInt8]) {
         guard bytes.count >= 9 else { return nil }
         self.type = bytes[4]
-        self.stream = UInt32(bytes[5]) << 24 | UInt32(bytes[6]) << 16
+        self.stream =
+            UInt32(bytes[5]) << 24 | UInt32(bytes[6]) << 16
             | UInt32(bytes[7]) << 8 | UInt32(bytes[8])
         self.payload = Array(bytes[9...])
     }
@@ -91,17 +92,21 @@ public struct FrameDecoder {
         var frames: [Frame] = []
         var consumed = 0
         while buffer.count - consumed >= 4 {
-            let len = UInt32(buffer[consumed]) << 24 | UInt32(buffer[consumed + 1]) << 16
+            let len =
+                UInt32(buffer[consumed]) << 24 | UInt32(buffer[consumed + 1]) << 16
                 | UInt32(buffer[consumed + 2]) << 8 | UInt32(buffer[consumed + 3])
             if len > maxFrameSize { throw ProtocolError.oversizedFrame(len) }
             guard len >= 5 else { throw ProtocolError.shortFrame(len) }
             let total = 4 + Int(len)
             guard buffer.count - consumed >= total else { break }
             let type = buffer[consumed + 4]
-            let stream = UInt32(buffer[consumed + 5]) << 24 | UInt32(buffer[consumed + 6]) << 16
+            let stream =
+                UInt32(buffer[consumed + 5]) << 24 | UInt32(buffer[consumed + 6]) << 16
                 | UInt32(buffer[consumed + 7]) << 8 | UInt32(buffer[consumed + 8])
-            frames.append(Frame(type: type, stream: stream,
-                                payload: Array(buffer[(consumed + 9)..<(consumed + total)])))
+            frames.append(
+                Frame(
+                    type: type, stream: stream,
+                    payload: Array(buffer[(consumed + 9)..<(consumed + total)])))
             consumed += total
         }
         if consumed > 0 { buffer.removeFirst(consumed) }
@@ -122,6 +127,10 @@ extension Array where Element == UInt8 {
     public mutating func appendBE(_ value: UInt32) {
         var be = value.bigEndian
         Swift.withUnsafeBytes(of: &be) { append(contentsOf: $0) }
+    }
+
+    public mutating func appendBE(_ value: Int32) {
+        appendBE(UInt32(bitPattern: value))
     }
 
     public mutating func appendBE(_ value: UInt64) {
@@ -185,7 +194,7 @@ public struct ByteReader {
 
 /// VIDEO_CONFIG: u8 codec (1 AVC, 2 HEVC) · u16 width · u16 height · Annex-B
 /// parameter sets (AVC SPS+PPS; HEVC VPS+SPS+PPS).
-public struct VideoConfig: Equatable {
+public struct VideoConfig: Equatable, Sendable {
     public static let codecH264: UInt8 = 1
     public static let codecHEVC: UInt8 = 2
 
@@ -220,7 +229,7 @@ public struct VideoConfig: Equatable {
 }
 
 /// VIDEO_FRAME: u64 ptsUs · u8 flags (bit0 keyframe) · Annex-B access unit.
-public struct VideoFrameData: Equatable {
+public struct VideoFrameData: Equatable, Sendable {
     public var ptsUs: UInt64
     public var flags: UInt8
     public var annexB: [UInt8]
@@ -313,7 +322,7 @@ public struct AudioFrameData: Equatable {
     }
 }
 
-public enum TouchAction: UInt8 {
+public enum TouchAction: UInt8, Sendable {
     case down = 0
     case up = 1
     case move = 2
@@ -321,7 +330,7 @@ public enum TouchAction: UInt8 {
 }
 
 /// TOUCH: u8 action · u8 pointerId · f32 nx · f32 ny.
-public struct TouchEvent: Equatable {
+public struct TouchEvent: Equatable, Sendable {
     public var action: TouchAction
     public var pointerId: UInt8
     public var nx: Float
@@ -355,7 +364,7 @@ public struct TouchEvent: Equatable {
 }
 
 /// SCROLL: f32 nx · f32 ny · f32 hscroll · f32 vscroll (Android axis units).
-public struct ScrollEvent: Equatable {
+public struct ScrollEvent: Equatable, Sendable {
     public var nx: Float
     public var ny: Float
     public var hscroll: Float
@@ -387,7 +396,7 @@ public struct ScrollEvent: Equatable {
 }
 
 /// KEY: u8 action (0 down, 1 up) · u32 keycode · u32 metaState.
-public struct KeyEvent: Equatable {
+public struct KeyEvent: Equatable, Sendable {
     public var action: UInt8
     public var keycode: UInt32
     public var metaState: UInt32
@@ -416,13 +425,13 @@ public struct KeyEvent: Equatable {
 
 /// HOVER: u8 action (0 enter, 1 move, 2 exit) · f32 nx · f32 ny. A mouse
 /// hovering the video: no button is down and no touch is involved.
-public enum HoverAction: UInt8 {
+public enum HoverAction: UInt8, Sendable {
     case enter = 0
     case move = 1
     case exit = 2
 }
 
-public struct HoverEvent: Equatable {
+public struct HoverEvent: Equatable, Sendable {
     public var action: HoverAction
     public var nx: Float
     public var ny: Float
