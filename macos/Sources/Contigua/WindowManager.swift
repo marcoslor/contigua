@@ -594,6 +594,22 @@ final class WindowManager {
         return remoteWindows[stream] != nil
     }
 
+    private func remoteAppLabel(for stream: UInt32) -> String? {
+        lock.lock()
+        let info = remoteWindows[stream]
+        lock.unlock()
+        guard let info else { return nil }
+        return appsByPkg[info.pkg]?.displayLabel ?? info.label
+    }
+
+    private func hasOpeningRemote(pkg: String, deviceId: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return remoteWindows.contains { stream, info in
+            info.pkg == pkg && info.deviceId == deviceId && !firstFrameNoted.contains(stream)
+        }
+    }
+
     /// Whether `stream` is a window hosted in its app's shim (test seam).
     func isRemoteWindow(_ stream: UInt32) -> Bool { isRemote(stream) }
 
@@ -1048,13 +1064,16 @@ final class WindowManager {
             return NewWindowItem.make(app: nil, windowCount: 0, multi: false, opening: false,
                                       cap: maxWindows, link: linkPhase)
         }
-        let windows = appWindows(pkg: pkg, deviceId: deviceId)
-        // WIN-32 counts every app window on the phone, the shims' too.
-        let remote = remoteStreams(deviceId: deviceId ?? activeDeviceId).count
+        let phone = deviceId ?? activeDeviceId
+        let windows = appWindows(pkg: pkg, deviceId: phone)
+        // WIN-32 counts every app window on the phone, the shims' too; WIN-27
+        // holds the item while any window of this app has no first frame yet.
+        let remote = remoteStreams(deviceId: phone).count
+        let opening = windows.contains { $0.isOpening } || hasOpeningRemote(pkg: pkg, deviceId: phone)
         return NewWindowItem.make(app: appLabel(for: pkg),
-                                  windowCount: appWindows(deviceId: deviceId).count + remote,
+                                  windowCount: appWindows(deviceId: phone).count + remote,
                                   multi: info.multi,
-                                  opening: windows.contains { $0.isOpening },
+                                  opening: opening,
                                   cap: maxWindows,
                                   link: linkPhase)
     }
@@ -2139,6 +2158,12 @@ final class WindowManager {
                 // The phone refused the extra window (WIN-32): it closes, no
                 // window.close is sent for a window that never opened, and the
                 // Deck carries the cap's sentence.
+                if let app = remoteAppLabel(for: stream) {
+                    recordClose(stream, cause: .openFailed)  // MCP-52
+                    endRemoteWindow(stream: stream, notifyShim: true)
+                    onTooManyWindows?(NewWindowBlocker.atCap.sentence(app: app) ?? "")
+                    return
+                }
                 let app = (controller(for: stream) as? AppWindowController)
                     .map { appsByPkg[$0.pkg]?.displayLabel ?? $0.appLabel } ?? ""
                 recordClose(stream, cause: .openFailed)  // MCP-52
@@ -2163,6 +2188,11 @@ final class WindowManager {
                     Log.app.info("phone lost stream \(stream, privacy: .public): window closed")
                 }
             } else {
+                if isRemote(stream) {
+                    recordClose(stream, cause: .openFailed)  // MCP-52
+                    endRemoteWindow(stream: stream, notifyShim: true)
+                    return
+                }
                 // A phone that refuses an open answers it itself: that
                 // window's cover says why and offers Close only (MIRROR-2, WIN-11).
                 controller(for: stream)?.refuseOpening(code)

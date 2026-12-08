@@ -307,7 +307,7 @@ States: `.idle`, `.launching(since:, pendingStreams:)`,
 | `.launching` | `.launched(pid)` | `.awaitingHello(pid, now, pending)` | — |
 | `.launching` | `.launchFailed` (the bundle could not be built or opened) | `.idle` | `hostInProcess(pending)` at once, not after the timeout |
 | `.launching` / `.awaitingHello` | `.pingTick(now)`, `now − since ≥ launchTimeout` | `.idle` | `hostInProcess(pending)` (the window opens in `Contigua.app`; it never fails because its shim did) |
-| `.awaitingHello` | `.hello` valid (pid, token, `v`) | `.connected(pid, pending, now, false)` | `sendWelcome`, `attach(s)` + buffered GOP for each pending `s`, `requestKeyframe(s)` where a buffer has `needsKeyframe` |
+| `.awaitingHello` | `.hello` valid (pid, token, `v`) | `.connected(pid, pending, now, false)` | `sendWelcome`, `attach(s)` for each pending `s` (GOP drain and `requestKeyframe` happen at `window.openedAck`) |
 | `.awaitingHello` | `.hello` invalid | unchanged | `reject(reason)`, `closeConnection` |
 | `.idle` | `.hello` valid (a shim the person launched, or a late one) | `.connected(pid, [], now, false)` | `sendWelcome` |
 | `.connected` | `.openStream(s)` | streams + `s` | `attach(s)` |

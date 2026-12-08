@@ -2260,8 +2260,8 @@ what is queued, waiting at most 150 ms for the peer.
 4. The stream ends one way:
    - `window.detach` (the phone closed it, a disconnect): the shim closes the
      window and answers nothing.
-   - `window.close` (the host closes it as the person would): the shim closes the
-     window and answers `window.closed`.
+   - `window.close` (reserved for PR 4; the host closes it as the person would): the
+     shim closes the window and answers `window.closed`.
    - `window.closed` from the shim (the person closed it): the host sends the
      phone `window.close`; no `window.detach` follows.
    - The connection ends: the host sends the phone `window.close` for each of the

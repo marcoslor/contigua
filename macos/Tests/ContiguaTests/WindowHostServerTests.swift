@@ -194,6 +194,11 @@ final class WindowHostServerTests: XCTestCase {
         XCTAssertNil(manager.openOrRaise(pkg: pkg))
         XCTAssertEqual(fixture.openRequests.count, 1)
 
+        // WIN-27: New Window stays disabled while the remote open has no first frame yet.
+        XCTAssertFalse(manager.newWindowItem(for: pkg).enabled)
+        feed(stream, key: true)
+        XCTAssertTrue(manager.newWindowItem(for: pkg).enabled)
+
         // WIN-25: one more window, one more `window.open` with `newInstance`.
         XCTAssertNil(manager.openAdditional(pkg: pkg))
         XCTAssertEqual(fixture.openRequests.count, 2)
@@ -387,6 +392,7 @@ final class WindowHostServerTests: XCTestCase {
     /// stream again (the first of its app without `newInstance`).
     func testAReconnectReopensTheShimsWindows() throws {
         let (stream, _) = try liveRemoteWindow()
+        feed(stream, key: true)
         XCTAssertNil(manager.openAdditional(pkg: pkg))
         fixture.session.clearSent()
         manager.reopenAll()
@@ -440,5 +446,39 @@ final class WindowHostServerTests: XCTestCase {
             if case .sessionState = $0 { return true } else { return false }
         }) else { return XCTFail("a session.state") }
         XCTAssertEqual(state.linkPhase, "reconnecting")
+    }
+
+    // MARK: Phone open refusals (WIN-11, WIN-32)
+
+    /// A `too_many_windows` refusal for a remote open ends the remote stream,
+    /// detaches it on the shim, records `open_failed`, and names the app in
+    /// the cap sentence.
+    func testPhoneTooManyWindowsRefusalEndsRemoteStreamAndNamesApp_WIN32() throws {
+        let (stream, shim) = try liveRemoteWindow()
+        var sentences: [String] = []
+        manager.onTooManyWindows = { sentences.append($0) }
+        manager.handle(.phoneError(code: "too_many_windows", message: "", stream: stream))
+
+        XCTAssertFalse(manager.isRemoteWindow(stream))
+        XCTAssertFalse(manager.openStreams.contains(stream))
+        XCTAssertEqual(sentences, ["Close a Notes window to open another."])
+        XCTAssertEqual(
+            manager.ledger.closeRecord(stream, asker: nil, now: ProcessInfo.processInfo.systemUptime)?.reason,
+            "open_failed")
+        waitUntil("detach") { shim.detaches() == [stream] }
+    }
+
+    /// Any other phone open refusal (for example `internal`) ends a remote
+    /// stream cleanly instead of leaving a phantom cover in the shim.
+    func testPhoneOpenRefusalEndsRemoteStream_WIN11() throws {
+        let (stream, shim) = try liveRemoteWindow()
+        manager.handle(.phoneError(code: "internal", message: "", stream: stream))
+
+        XCTAssertFalse(manager.isRemoteWindow(stream))
+        XCTAssertFalse(manager.openStreams.contains(stream))
+        XCTAssertEqual(
+            manager.ledger.closeRecord(stream, asker: nil, now: ProcessInfo.processInfo.systemUptime)?.reason,
+            "open_failed")
+        waitUntil("detach") { shim.detaches() == [stream] }
     }
 }
