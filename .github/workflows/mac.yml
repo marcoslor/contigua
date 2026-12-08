@@ -106,6 +106,7 @@ jobs:
           app=macos/build/ci/Contigua.app
           for part in Contents/MacOS/Contigua \
                       Contents/MacOS/ContiguaShim \
+                      Contents/Frameworks/libContiguaWindowHost.dylib \
                       Contents/Helpers/contigua-mcp \
                       Contents/PlugIns/Share.appex \
                       Contents/PlugIns/Files.appex \

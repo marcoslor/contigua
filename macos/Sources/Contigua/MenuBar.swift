@@ -2,6 +2,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import SwiftUI
 
 /// The status item's own drawing. AppKit centres an image and applies the menu

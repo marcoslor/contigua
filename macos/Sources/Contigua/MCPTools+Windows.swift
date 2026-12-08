@@ -1,6 +1,7 @@
 // list_windows, close_window and ask_person (docs/design/mcp.md, MCP-50…54, MCP-126).
 
 import ContiguaCore
+import ContiguaWindowHost
 import Foundation
 
 extension MCPToolHost {

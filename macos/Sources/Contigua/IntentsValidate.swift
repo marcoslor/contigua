@@ -3,6 +3,7 @@
 // drop's size cap.
 
 import ContiguaCore
+import ContiguaWindowHost
 import Foundation
 
 enum IntentLink {

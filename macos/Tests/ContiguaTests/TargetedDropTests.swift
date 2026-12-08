@@ -5,6 +5,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 private final class RecordingDropChannel: @unchecked Sendable, DropChannel {
     struct Start: Equatable {

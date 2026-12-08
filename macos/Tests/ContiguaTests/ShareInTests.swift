@@ -1,6 +1,7 @@
 import CryptoKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class ShareInTests: XCTestCase {
     private var directory: URL!

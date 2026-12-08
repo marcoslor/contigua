@@ -943,11 +943,11 @@ LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 # name hashes both sources.
 build_share_driver() {
     local hash
-    hash="$(cat "$MACOS/scripts/share-driver.swift" "$MACOS/Sources/Contigua/LinkShare.swift" | shasum | cut -c1-12)"
+    hash="$(cat "$MACOS/scripts/share-driver.swift" "$MACOS/Sources/ContiguaWindowHost/LinkShare.swift" | shasum | cut -c1-12)"
     SHAREBIN="$TOOLS/share-driver-$hash"
     if [ ! -x "$SHAREBIN" ]; then
         mkdir -p "$TOOLS"
-        swiftc -O -parse-as-library "$MACOS/scripts/share-driver.swift" "$MACOS/Sources/Contigua/LinkShare.swift" \
+        swiftc -O -parse-as-library "$MACOS/scripts/share-driver.swift" "$MACOS/Sources/ContiguaWindowHost/LinkShare.swift" \
             -o "$SHAREBIN" >/dev/null 2>&1 || { say "could not build share-driver.swift"; return 1; }
     fi
 }

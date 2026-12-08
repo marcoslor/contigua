@@ -3,17 +3,17 @@
     "R-CHECK-1": 1,
     "R-KEY-1": 0,
     "R-KEY-2": 0,
-    "R-PRIV-1": 49,
+    "R-PRIV-1": 42,
     "R-SPEC-1": 0,
     "R-SUPP-1": 18,
     "R-SWIFT-1": 0,
     "R-SWIFT-2": 0,
-    "R-SWIFT-3": 80,
-    "R-SWIFT-4": 17,
+    "R-SWIFT-3": 63,
+    "R-SWIFT-4": 5,
     "R-SWIFT-5": 2,
     "R-TEST-1": 42,
     "R-TEST-2": 18,
-    "total": 227
+    "total": 191
   },
   "spec_coverage": {
     "max_uncited_rows": 146

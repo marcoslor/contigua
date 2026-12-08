@@ -5,6 +5,7 @@
 import CoreVideo
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class InputProbeTests: XCTestCase {
     private func flat(_ value: UInt8) -> ProbeSignature {

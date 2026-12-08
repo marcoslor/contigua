@@ -3,6 +3,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 
 final class WindowManager {
     private(set) var session: Session

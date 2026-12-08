@@ -6,6 +6,7 @@
 // main queue; video frames included (the display layer hops to its own queue).
 
 import ContiguaCore
+import ContiguaWindowHost
 import CryptoKit
 import Foundation
 import Network
@@ -40,39 +41,6 @@ struct LanPathProvider: PathProvider {
     let endpoint: Session.Endpoint?
     let kind = PathKind.lan
     let availability = PathAvailability.ready
-}
-
-struct PhoneInfo: Equatable {
-    var id: String
-    var name: String
-    var model: String
-    var sdk: Int
-    var screenWidth: Int
-    var screenHeight: Int
-    var screenDpi: Int
-    var locked: Bool
-    var battery: Int?
-    var charging: Bool?
-    /// The encoder's own limits (ISS-39); nil on a phone that sends no report.
-    var encoder: EncoderSpec?
-
-    var screenSize: CGSize { CGSize(width: screenWidth, height: screenHeight) }
-
-    init?(device: [String: Any]?) {
-        guard let device else { return nil }
-        let screen = device["screen"] as? [String: Any] ?? [:]
-        id = device["id"] as? String ?? ""
-        name = device["name"] as? String ?? "Android"
-        model = device["model"] as? String ?? ""
-        sdk = (device["sdk"] as? NSNumber)?.intValue ?? 0
-        screenWidth = (screen["w"] as? NSNumber)?.intValue ?? 0
-        screenHeight = (screen["h"] as? NSNumber)?.intValue ?? 0
-        screenDpi = (screen["dpi"] as? NSNumber)?.intValue ?? 0
-        locked = (device["locked"] as? NSNumber)?.boolValue ?? false
-        battery = (device["battery"] as? NSNumber)?.intValue
-        charging = (device["charging"] as? NSNumber)?.boolValue
-        encoder = EncoderSpec(json: device["encoder"])
-    }
 }
 
 /// Video payloads, delivered off the main thread.

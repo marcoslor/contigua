@@ -19,6 +19,7 @@ import CoreVideo
 import VisionKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 @MainActor
 final class LiveTextInteractionTests: XCTestCase {

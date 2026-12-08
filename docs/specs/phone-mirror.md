@@ -54,7 +54,7 @@ Priority note: MIRROR-1, 2, 3, 6, 7, 13, 15, 17 and 20 are P1 — the window is 
 
 ## States and events
 
-The picture is one state machine (`PhoneScreenOverlay`, `macOS/Sources/Contigua/PhoneScreenOverlay.swift`, with `OpeningCover` before the first frame). The panel hold is the phone's machine (`PanelHold.kt`: `Off`, `Applying`, `Held`, `Suspended`, `Restoring`); the Mac only reads `state.panel` and says what it reads.
+The picture is one state machine (`PhoneScreenOverlay`, `macOS/Sources/ContiguaWindowHost/PhoneScreenOverlay.swift`, with `OpeningCover` before the first frame). The panel hold is the phone's machine (`PanelHold.kt`: `Off`, `Applying`, `Held`, `Suspended`, `Restoring`); the Mac only reads `state.panel` and says what it reads.
 
 | State | Event | Result |
 |---|---|---|
@@ -81,7 +81,7 @@ The picture is one state machine (`PhoneScreenOverlay`, `macOS/Sources/Contigua/
 | Live | `rotation` | the window turns, keeping its top-left and area; the phone sends a new `VIDEO_CONFIG` |
 | any | `rotation reported during a live resize` | applied when the drag ends |
 
-The bar's keyboard focus is one machine (`BarFocus`, `macOS/Sources/Contigua/BarFocus.swift`): picture ↔ bar(index), where `index` is an enabled button in reading order.
+The bar's keyboard focus is one machine (`BarFocus`, `macOS/Sources/ContiguaWindowHost/BarFocus.swift`): picture ↔ bar(index), where `index` is an enabled button in reading order.
 
 | State | Event | Result |
 |---|---|---|

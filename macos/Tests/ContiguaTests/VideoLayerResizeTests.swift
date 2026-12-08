@@ -5,6 +5,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 @MainActor
 final class VideoLayerResizeTests: XCTestCase {

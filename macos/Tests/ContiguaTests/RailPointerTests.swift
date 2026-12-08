@@ -6,6 +6,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class RailPointerTests: XCTestCase {
     private var fit: (count: Int, pitch: CGFloat) {

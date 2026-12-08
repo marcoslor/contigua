@@ -5,6 +5,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class BarTitleLayoutTests: XCTestCase {
     /// The zoom light's right edge in a 28 pt row: where the title's

@@ -8,6 +8,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 /// The window's clock, driven by the test: a sleep returns only when the test
 /// fires it (no wall-clock wait, R-TEST-1).

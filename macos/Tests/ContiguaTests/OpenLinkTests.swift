@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class OpenLinkTests: XCTestCase {
     func testAllowsTheViewSchemes() {

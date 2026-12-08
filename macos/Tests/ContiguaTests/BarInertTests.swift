@@ -7,6 +7,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 /// A window kept at the size it is given: a small screen (the runner's
 /// 1024x768) must not clamp the band out of it.

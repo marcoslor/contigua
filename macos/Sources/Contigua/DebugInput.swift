@@ -101,6 +101,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import UniformTypeIdentifiers
 
 struct NormalizedPoint: Equatable {

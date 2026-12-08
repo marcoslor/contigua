@@ -25,6 +25,7 @@
 // The last line is {"op":"done"}.
 
 import AppKit
+import ContiguaWindowHost
 import CoreVideo
 import Foundation
 

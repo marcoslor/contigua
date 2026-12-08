@@ -4,6 +4,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class FullScreenMenuTests: XCTestCase {
     /// The phone window opts out with .fullScreenNone; every other window may.

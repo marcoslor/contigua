@@ -14,6 +14,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import SwiftUI
 
 /// The panel's content as a value: the controller's connection, media, DND and

@@ -5,6 +5,7 @@ import AppKit
 import ImageIO
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class ClipboardSyncTests: XCTestCase {
 

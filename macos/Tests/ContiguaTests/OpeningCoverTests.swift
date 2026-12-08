@@ -6,6 +6,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class OpeningCoverTests: XCTestCase {
     private func transition(_ state: OpeningCover.State, _ event: OpeningCover.Event,

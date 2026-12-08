@@ -4,6 +4,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 
 final class PhoneWindowController: StreamWindowController {
     /// The phone's screen as it is turned now; the window's aspect follows it.
@@ -241,6 +242,12 @@ final class PhoneWindowController: StreamWindowController {
     /// The check and the bar glyph follow the phone's `state.panel`, never a
     /// local guess: the phone is the one that holds the panel.
     var panelOffShown: Bool { screenModel.panelOff }
+
+    override var isPhoneMirror: Bool { true }
+    override var mirrorPanelOff: Bool { panelOffShown }
+    override var mirrorPanelTimings: (clickedAtMs: Int, glyphAtMs: Int, requests: Int) {
+        (panelClickedAtMs, panelGlyphAtMs, panelRequestCount)
+    }
 
     /// e2e timing of the last "Turn Off Phone Screen" request (host uptime ms):
     /// the click that asked, and the `state.panel` that redrew the glyph. The

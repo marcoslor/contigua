@@ -7,6 +7,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 final class KeepOnTopStoreTests: XCTestCase {
     /// [WIN-81] One key per package next to the style's, and the Phone

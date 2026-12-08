@@ -9,6 +9,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import UniformTypeIdentifiers
 import Observation
 

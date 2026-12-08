@@ -4,6 +4,12 @@ import PackageDescription
 let package = Package(
     name: "Contigua",
     platforms: [.macOS("26.0")],
+    // The stream-window layer as a shared library (docs/design/window-host.md
+    // §"The split"): bundle.sh embeds and signs it in Contents/Frameworks, the
+    // app links it, and each Dock shim will `dlopen` it from there.
+    products: [
+        .library(name: "ContiguaWindowHost", type: .dynamic, targets: ["ContiguaWindowHost"]),
+    ],
     dependencies: [
         // v2 TLS transport (docs/design/e2ee.md §1): SwiftNIO-SSL vendoring
         // BoringSSL in-memory, same major line the spikes proved.
@@ -23,12 +29,23 @@ let package = Package(
         // Foundation-level imports only (no AppKit, SwiftUI, media frameworks
         // or NIO), so its tests build and run without the app.
         .target(name: "ContiguaCore", path: "Sources/ContiguaCore"),
+        // The stream window, its chrome, video layer, input and overlays: pure
+        // AppKit over ContiguaCore (no SwiftUI, no NIO), and it reaches the app
+        // only through the `StreamWindowHosting` seam, never `WindowManager`
+        // or `Session`. Same e2e launch hooks rule as the app (sec L-6).
+        .target(
+            name: "ContiguaWindowHost",
+            dependencies: ["ContiguaCore"],
+            path: "Sources/ContiguaWindowHost",
+            swiftSettings: [.define("PD_TEST_HOOKS", .when(configuration: .debug))]
+        ),
         // The app is a single executable target so its wiring (AppKit views,
         // windows, session) can be exercised directly by the test target.
         .executableTarget(
             name: "Contigua",
             dependencies: [
                 "ContiguaCore",
+                "ContiguaWindowHost",
                 .product(name: "NIO", package: "swift-nio"),
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio"),
@@ -46,7 +63,7 @@ let package = Package(
         // IconReferenceTests reads its fixtures through #filePath, so they are
         // test data on disk, not bundle resources: exclude them from SwiftPM's
         // resource scan instead of copying them into the test bundle.
-        .testTarget(name: "ContiguaTests", dependencies: ["Contigua", "ContiguaCore"], path: "Tests/ContiguaTests",
+        .testTarget(name: "ContiguaTests", dependencies: ["Contigua", "ContiguaCore", "ContiguaWindowHost"], path: "Tests/ContiguaTests",
                     exclude: ["IconReferences"]),
     ]
 )

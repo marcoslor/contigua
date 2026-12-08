@@ -18,6 +18,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import QuartzCore
 
 @MainActor

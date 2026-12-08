@@ -85,7 +85,7 @@ under the 104-byte `sun_path`). The app runs a `FilesBridge` listener on the ses
 terms and answers extension requests by translating them into `fs.*` messages on the session.
 
 The reverse path already exists and proves a sandboxed extension can reach the app: the Share
-extension calls `NSWorkspace.open` on a `contigua://` URL (`macos/Sources/Contigua/LinkShare.swift:107`,
+extension calls `NSWorkspace.open` on a `contigua://` URL (`macos/Sources/ContiguaWindowHost/LinkShare.swift:107`,
 `ShareHandoff.send`). If the app is not running when Finder opens the domain, the same trick
 launches it (`contigua://files?profile=…`) and the extension retries the socket with a
 short timeout; until then the domain's items are the cached ones and dataless items get

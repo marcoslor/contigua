@@ -9,6 +9,7 @@ import CryptoKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 /// A drop channel that counts what the sender asks of it and never answers on
 /// its own, so a transfer stays in `.sending` while the test refuses a second.

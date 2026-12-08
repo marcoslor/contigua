@@ -6,6 +6,7 @@
 
 import AVFoundation
 import ContiguaCore
+import ContiguaWindowHost
 import CoreVideo
 import Foundation
 

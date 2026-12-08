@@ -5,6 +5,7 @@
 import Foundation
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 private final class StubURLProtocol: URLProtocol {
     static var handler: ((URLRequest, StubURLProtocol) -> Void)?

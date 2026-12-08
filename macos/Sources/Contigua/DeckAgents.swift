@@ -7,6 +7,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import SwiftUI
 
 /// [DECK-36] One window an agent owns, as its row shows it.

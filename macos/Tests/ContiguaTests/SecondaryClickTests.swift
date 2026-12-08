@@ -7,6 +7,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class SecondaryClickTests: XCTestCase {
     private var scheduled: (() -> Void)?

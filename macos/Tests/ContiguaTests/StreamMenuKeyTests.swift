@@ -5,6 +5,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class StreamMenuKeyTests: XCTestCase {
     private func values(stream: UInt32 = 1, style: WindowStyle = .framed,

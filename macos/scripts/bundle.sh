@@ -8,8 +8,9 @@
 #   ./scripts/bundle.sh [APP] [--variant NAME] [--with-files] [--with-controls]
 #
 # APP defaults to build/Contigua.app; only that path is ever replaced.
-# The app carries the "Open on Phone" Share extension (Contents/PlugIns/Share.appex)
-# and the Dock app executable (Contents/MacOS/ContiguaShim). --with-files adds
+# The app carries the "Open on Phone" Share extension (Contents/PlugIns/Share.appex),
+# the Dock app executable (Contents/MacOS/ContiguaShim) and the stream-window
+# library (Contents/Frameworks/libContiguaWindowHost.dylib). --with-files adds
 # the "Phone files in Finder" File Provider extension (Contents/PlugIns/Files.appex)
 # and the App Group the app shares with it; only the vm-e2e files-domain bundle
 # uses it.
@@ -91,6 +92,29 @@ BIN="$(swift build -c release ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --show-bin-p
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Contigua"
+
+# The stream-window library (docs/design/window-host.md §"The split"): the
+# `.dynamic` ContiguaWindowHost product, which each Dock shim will `dlopen` from
+# here. SwiftPM links a target of the same package into the app statically, so
+# today the app carries the same code and loads no copy; should it ever link the
+# dylib, its load command must resolve here and never in the build folder.
+HOST_LIB_SRC="$(dirname "$BIN")/libContiguaWindowHost.dylib"
+HOST_LIB="$APP/Contents/Frameworks/libContiguaWindowHost.dylib"
+[ -f "$HOST_LIB_SRC" ] || { echo "bundle.sh: no libContiguaWindowHost.dylib next to $BIN" >&2; exit 1; }
+mkdir -p "$APP/Contents/Frameworks"
+cp "$HOST_LIB_SRC" "$HOST_LIB"
+install_name_tool -id @rpath/libContiguaWindowHost.dylib "$HOST_LIB"
+# A build-folder rpath would point a shim back at .build; the library needs none.
+for rpath in $(otool -l "$HOST_LIB" | awk '/cmd LC_RPATH/ { getline; getline; print $2 }'); do
+    case "$rpath" in /*) install_name_tool -delete_rpath "$rpath" "$HOST_LIB" ;; esac
+done
+HOST_LIB_LOAD="$(otool -L "$APP/Contents/MacOS/Contigua" | awk '/libContiguaWindowHost\.dylib/ { print $1 }')"
+if [ -n "$HOST_LIB_LOAD" ]; then
+    [ "$HOST_LIB_LOAD" = "@rpath/libContiguaWindowHost.dylib" ] ||
+        install_name_tool -change "$HOST_LIB_LOAD" @rpath/libContiguaWindowHost.dylib "$APP/Contents/MacOS/Contigua"
+    otool -l "$APP/Contents/MacOS/Contigua" | grep -q "path @executable_path/../Frameworks " ||
+        install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Contigua"
+fi
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -331,7 +355,7 @@ fi
 APPEX="$APP/Contents/PlugIns/Share.appex"
 mkdir -p "$APPEX/Contents/MacOS"
 swiftc -O -application-extension -module-name Share -target "$(uname -m)-apple-macos26.0" \
-    -swift-version 5 Extensions/Share/ShareViewController.swift Sources/Contigua/LinkShare.swift \
+    -swift-version 5 Extensions/Share/ShareViewController.swift Sources/ContiguaWindowHost/LinkShare.swift \
     -Xlinker -e -Xlinker _NSExtensionMain -o "$APPEX/Contents/MacOS/Share"
 cat > "$APPEX/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -470,6 +494,9 @@ mkdir -p "$APP/Contents/Helpers"
 swiftc -O -module-name ContiguaMCP -target "$(uname -m)-apple-macos26.0" -swift-version 5 \
     Shim/mcp.swift -o "$APP/Contents/Helpers/contigua-mcp"
 codesign --force --sign "$SIGN_ID" "$APP/Contents/Helpers/contigua-mcp"
+# The stream-window library is nested code too: signed before the bundle. No
+# hardened runtime, like the shims that will load it (window-host.md §"Spike results").
+codesign --force --sign "$SIGN_ID" "$HOST_LIB"
 
 if [ "$WITH_CONTROLS" = 1 ]; then
     # The app carries the App Group the controls extension shares with it (an

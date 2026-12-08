@@ -5,6 +5,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import CryptoKit
 import ImageIO
 import UniformTypeIdentifiers

@@ -18,6 +18,7 @@ import AppKit
 import Darwin
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 @MainActor
 final class WindowMemoryTests: XCTestCase {

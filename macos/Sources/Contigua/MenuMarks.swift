@@ -12,6 +12,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 
 enum MenuMarks {
     /// A menu's item, as far as the rules care: its title, whether it is a

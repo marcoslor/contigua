@@ -8,6 +8,7 @@
 // an input tool and sends `link.navigate` (MCP-114).
 
 import ContiguaCore
+import ContiguaWindowHost
 import Foundation
 
 extension MCPToolHost {

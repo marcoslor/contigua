@@ -7,6 +7,7 @@ import AppKit
 import QuartzCore
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 @MainActor
 final class ChromeLayoutAnimationTests: XCTestCase {

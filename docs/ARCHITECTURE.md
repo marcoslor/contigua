@@ -262,10 +262,18 @@ macos/                   SwiftPM package (macOS 26+) → Contigua.app
                          input geometry, intents/controls/dock cores, Profile,
                          pair keys (Identity), the diagnostics report
                          (Diagnostics)
-  Sources/Contigua/      the app (imports ContiguaCore): App, Discovery/
-                         DirectConnect, Session (NIO TLS), WindowManager +
+  Sources/ContiguaWindowHost/  the stream-window layer, a .dynamic library
+                         (libContiguaWindowHost.dylib, embedded and signed in
+                         Contents/Frameworks; design/window-host.md): pure
+                         AppKit over ContiguaCore, no SwiftUI or NIO, reaching
+                         the app only through StreamWindowHosting.
                          AppWindow/StreamWindow + StreamChrome/WindowStyle,
-                         VideoLayerView, InputMapper + gestures, DeckViews,
+                         VideoLayerView, InputMapper + gestures, Live Text,
+                         covers and overlays, drop sources, the menu-key machine
+  Sources/Contigua/      the app (imports ContiguaCore, links
+                         ContiguaWindowHost): App, Discovery/DirectConnect,
+                         Session (NIO TLS), WindowManager + InProcessWindowHost,
+                         the Phone Mirror, link and handoff windows, DeckViews,
                          AudioEngine, NotifyCenter, NowPlaying, ClipboardSync,
                          FileDrop, OpenLink, ApkInstall, DockApps, Spotlight,
                          HandoffWindow, PairingSheets, Files bridge

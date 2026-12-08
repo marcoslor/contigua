@@ -11,6 +11,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import CoreGraphics
 
 /// Where the display and the windows go; pure maths, unit-tested.

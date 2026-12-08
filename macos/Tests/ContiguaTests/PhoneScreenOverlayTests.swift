@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 /// The phone window's sleeping-panel state (docs/design/phone-mirror.md): the
 /// overlay model, wake-on-open, wake from a click, and no input while frozen.

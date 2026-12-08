@@ -6,6 +6,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class BarKeyRoutingTests: XCTestCase {
     private enum Sent: Equatable { case key(UInt16), nav(String) }

@@ -7,6 +7,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class BarFocusTests: XCTestCase {
     private let bar = [0, 1, 2, 3]
