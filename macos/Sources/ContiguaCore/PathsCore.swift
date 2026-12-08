@@ -104,7 +104,7 @@ public enum PathCodec {
     /// Reliable types, wrapped in 0x30 (docs/design/paths.md §5.5).
     public static func isReliable(_ type: UInt8) -> Bool {
         switch type {
-        case 0x01, 0x10, 0x11, 0x12, 0x20, 0x21, 0x22, 0x23, 0x24: return true
+        case 0x01, 0x10, 0x11, 0x12, 0x14, 0x20, 0x21, 0x22, 0x23, 0x24: return true
         default: return false
         }
     }

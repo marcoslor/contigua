@@ -38,7 +38,7 @@ final class NavShortcutTests: XCTestCase {
             case .text(let text): sent.append(.text(text))
             case .adjustDensity(let delta): sent.append(.adjustDensity(delta))
             case .resetDensity: sent.append(.resetDensity)
-            case .touch: sent.append(.touch)
+            case .touch, .mouse: sent.append(.touch)
             case .scroll: sent.append(.scroll)
             case .hover: break
             }

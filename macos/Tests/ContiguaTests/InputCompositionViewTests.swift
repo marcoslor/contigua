@@ -46,7 +46,7 @@ final class InputCompositionViewTests: XCTestCase {
             case .key(let event): probe.sent.append(.key(event))
             case .text(let text): probe.sent.append(.text(text))
             case .nav(let action): probe.sent.append(.nav(action))
-            case .touch, .scroll, .hover, .adjustDensity, .resetDensity: probe.sent.append(.other)
+            case .touch, .mouse, .scroll, .hover, .adjustDensity, .resetDensity: probe.sent.append(.other)
             }
         }
         view.inputMapper = mapper

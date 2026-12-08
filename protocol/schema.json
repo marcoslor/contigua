@@ -27,6 +27,7 @@
     {"id": 17, "hex": "0x11", "name": "SCROLL",       "direction": "mac_to_phone", "reliable": true,  "bulk": false},
     {"id": 18, "hex": "0x12", "name": "KEY",          "direction": "mac_to_phone", "reliable": true,  "bulk": false},
     {"id": 19, "hex": "0x13", "name": "HOVER",        "direction": "mac_to_phone", "reliable": false, "bulk": false},
+    {"id": 20, "hex": "0x14", "name": "MOUSE",        "direction": "mac_to_phone", "reliable": true,  "bulk": false},
     {"id": 32, "hex": "0x20", "name": "APK_DATA",     "direction": "mac_to_phone", "reliable": true,  "bulk": true},
     {"id": 33, "hex": "0x21", "name": "SHARE_DATA",   "direction": "phone_to_mac", "reliable": true,  "bulk": true},
     {"id": 34, "hex": "0x22", "name": "DROP_DATA",    "direction": "mac_to_phone", "reliable": true,  "bulk": true},
@@ -42,7 +43,8 @@
   "inputActions": {
     "touch": {"down": 0, "up": 1, "move": 2, "cancel": 3},
     "key": {"down": 0, "up": 1},
-    "hover": {"enter": 0, "move": 1, "exit": 2}
+    "hover": {"enter": 0, "move": 1, "exit": 2},
+    "mouse": {"down": 0, "up": 1, "move": 2, "cancel": 3}
   },
   "messagesAbout": "Every JSON `t`. `direction` is mac_to_phone, phone_to_mac or both; a `t` whose two directions differ carries a `mac_to_phone` and a `phone_to_mac` shape instead of one `required`/`optional` pair. `codes` names the field that carries a closed code and the errorCodes set it comes from. A receiver ignores unknown fields; a vector carries none.",
   "messages": {

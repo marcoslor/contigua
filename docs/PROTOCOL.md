@@ -69,7 +69,8 @@ Max frame size 8 MiB; a receiver that sees a larger `len` closes the session.
 | `0x10` | TOUCH | mac→phone | `u8 action` (0 down, 1 up, 2 move, 3 cancel) · `u8 pointerId` · `f32 nx` · `f32 ny` — one frame per pointer; the phone stamps each event with its arrival time, so the Mac sends them as they happen (a drag's cadence is its fling velocity) |
 | `0x11` | SCROLL | mac→phone | `f32 nx` · `f32 ny` · `f32 hscroll` · `f32 vscroll` — mouse-wheel units, injected as `ACTION_SCROLL` (`SOURCE_MOUSE`) with these as `AXIS_HSCROLL` / `AXIS_VSCROLL` at (nx, ny). `vscroll > 0` = content moves down (wheel up), `hscroll > 0` = content moves left (wheel right). One unit is one wheel notch (Android's default 64 dp scroll factor); fractions are fine. The Mac sends SCROLL for mouse wheels only: a trackpad's two-finger scroll is a one-finger drag in TOUCH (DOWN, MOVEs, UP), so Android's own drag, overscroll and fling apply |
 | `0x12` | KEY | mac→phone | `u8 action` (0 down, 1 up) · `u32 keycode` (Android `KEYCODE_*`) · `u32 metaState` |
-| `0x13` | HOVER | mac→phone | `u8 action` (0 enter, 1 move, 2 exit) · `f32 nx` · `f32 ny` — the Mac pointer over the video with no button down, injected as `ACTION_HOVER_ENTER`/`MOVE`/`EXIT` (`SOURCE_MOUSE`, tool type mouse) at (nx, ny) on the stream's display. Moves are coalesced on both sides (at most one per 16 ms; the phone keeps only the newest when it is still injecting). No hover while a button is down: the Mac sends EXIT, then the TOUCH DOWN. A phone that does not know this type ignores it |
+| `0x13` | HOVER | mac→phone | `u8 action` (0 enter, 1 move, 2 exit) · `f32 nx` · `f32 ny` — the Mac pointer over the video with no button down, injected as `ACTION_HOVER_ENTER`/`MOVE`/`EXIT` (`SOURCE_MOUSE`, tool type mouse) at (nx, ny) on the stream's display. Moves are coalesced on both sides (at most one per 16 ms; the phone keeps only the newest when it is still injecting). No hover while a button is down: the Mac sends EXIT, then the TOUCH or MOUSE DOWN. A phone that does not know this type ignores it |
+| `0x14` | MOUSE | mac→phone | `u8 action` (0 down, 1 up, 2 move, 3 cancel) · `f32 nx` · `f32 ny` — the Mac's primary button held over an app window's video (never the Phone Mirror's, which sends TOUCH). The phone injects the press a real mouse makes (`SOURCE_MOUSE`, tool type mouse, `BUTTON_PRIMARY`): down is `ACTION_DOWN` then `ACTION_BUTTON_PRESS`, move is `ACTION_MOVE` with the button held, up is `ACTION_BUTTON_RELEASE` then `ACTION_UP`, cancel is `ACTION_CANCEL`; one press keeps the down's time. So a drag over text selects it where a finger's would scroll (app-windows.md WIN-15) |
 | `0x20` | APK_DATA | mac→phone | the next bytes (≤ 1 MiB) of an APK install; `stream` = the install `id`; see "APK install" |
 | `0x21` | SHARE_DATA | phone→mac | the next bytes (≤ 1 MiB) of a shared file; `stream` = the share `id`; see "Share phone → Mac" |
 | `0x22` | DROP_DATA | mac→phone | the next bytes (≤ 1 MiB) of a file dropped on a window; `stream` = the drop `id`; see "Drop Mac → phone" |
@@ -394,7 +395,7 @@ Each direction numbers its **reliable** frames with one `u64` seq per session,
 starting at 1:
 
 - reliable, sent wrapped in a `RELIABLE` (`0x30`) frame: `JSON` (`0x01`), `TOUCH`,
-  `SCROLL`, `KEY`, `APK_DATA`, `SHARE_DATA`, `DROP_DATA`, `CLIP_DATA`, `FS_DATA`;
+  `SCROLL`, `KEY`, `MOUSE`, `APK_DATA`, `SHARE_DATA`, `DROP_DATA`, `CLIP_DATA`, `FS_DATA`;
 - lossy, sent bare: `VIDEO_CONFIG`, `VIDEO_FRAME`, `VIDEO_CHUNK`, `AUDIO_CONFIG`,
   `AUDIO_FRAME`, `HOVER`. They are never replayed, and a new frame type is lossy
   unless it is listed above.
@@ -2163,7 +2164,9 @@ Mac whose hello carried `videoChunks:true`. `window.still` is an ordinary
 phone→Mac JSON message under v4: it travels as a reliable, seq'd frame like every
 other JSON frame, and an unknown `t` is still ignored. `link.navigate` (MCP-114) is
 likewise a v4 addition: an older v4 phone ignores the unknown `t`, and the Mac's 5 s
-bound answers the agent. Both apps ship together and
+bound answers the agent. `MOUSE` (0x14, WIN-15) is a v4 reliable type too: a v4
+phone that predates it acks and drops it (an unknown inner type, "Paths"), so an app
+window's click reaches nothing there. Both apps ship together and
 there is no older-peer mode: a peer that does not serve 4 replies
 `{"t":"error","code":"version","v":4}` and closes, in both directions.
 `v` is the refusing side's own version, so the other side can compare it with

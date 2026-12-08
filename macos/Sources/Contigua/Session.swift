@@ -2631,6 +2631,9 @@ final class Session {
     func scroll(_ event: ScrollEvent, stream: UInt32) {
         sendInput(Frame(type: .scroll, stream: stream, payload: event.payload), type: "scroll")
     }
+    func mouse(_ event: MouseEvent, stream: UInt32) {
+        sendInput(Frame(type: .mouse, stream: stream, payload: event.payload), type: "mouse")
+    }
     func hover(_ event: HoverEvent, stream: UInt32) {
         sendInput(Frame(type: .hover, stream: stream, payload: event.payload), type: "hover")
     }

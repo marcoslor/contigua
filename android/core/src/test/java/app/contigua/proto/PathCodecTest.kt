@@ -77,7 +77,7 @@ class PathCodecTest {
 
     @Test
     fun onlyTheReliableTypesMayBeWrapped() {
-        for (type in listOf(0x01, 0x10, 0x11, 0x12, 0x20, 0x21, 0x22, 0x23, 0x24)) {
+        for (type in listOf(0x01, 0x10, 0x11, 0x12, 0x14, 0x20, 0x21, 0x22, 0x23, 0x24)) {
             assertTrue(PathCodec.isReliable(type))
             PathCodec.encodeReliable(1, Frame(type, 0, ByteArray(0)))
         }

@@ -33,6 +33,7 @@ TYPE_TOUCH = 0x10
 TYPE_SCROLL = 0x11
 TYPE_KEY = 0x12
 TYPE_HOVER = 0x13
+TYPE_MOUSE = 0x14
 TYPE_APK_DATA = 0x20
 TYPE_SHARE_DATA = 0x21
 TYPE_DROP_DATA = 0x22
@@ -52,6 +53,7 @@ TYPE_NAMES = {
     TYPE_SCROLL: "SCROLL",
     TYPE_KEY: "KEY",
     TYPE_HOVER: "HOVER",
+    TYPE_MOUSE: "MOUSE",
     TYPE_APK_DATA: "APK_DATA",
     TYPE_SHARE_DATA: "SHARE_DATA",
     TYPE_DROP_DATA: "DROP_DATA",
@@ -62,7 +64,7 @@ TYPE_NAMES = {
 }
 
 RELIABLE_TYPES = frozenset([
-    TYPE_JSON, TYPE_TOUCH, TYPE_SCROLL, TYPE_KEY,
+    TYPE_JSON, TYPE_TOUCH, TYPE_SCROLL, TYPE_KEY, TYPE_MOUSE,
     TYPE_APK_DATA, TYPE_SHARE_DATA, TYPE_DROP_DATA, TYPE_CLIP_DATA,
     TYPE_FS_DATA,
 ])
@@ -452,6 +454,20 @@ def unpack_hover(frame):
         raise ProtocolError("expected HOVER, got %s" % frame.name)
     if len(frame.payload) != 9:
         raise ProtocolError("HOVER payload must be 9 bytes, got %d" % len(frame.payload))
+    action, nx, ny = struct.unpack(">Bff", frame.payload)
+    return action, nx, ny
+
+
+def pack_mouse(stream, action, nx, ny):
+    """MOUSE: the primary button held (WIN-15); action takes the TOUCH_* values."""
+    return pack_frame(TYPE_MOUSE, stream, struct.pack(">Bff", action, nx, ny))
+
+
+def unpack_mouse(frame):
+    if frame.type != TYPE_MOUSE:
+        raise ProtocolError("expected MOUSE, got %s" % frame.name)
+    if len(frame.payload) != 9:
+        raise ProtocolError("MOUSE payload must be 9 bytes, got %d" % len(frame.payload))
     action, nx, ny = struct.unpack(">Bff", frame.payload)
     return action, nx, ny
 

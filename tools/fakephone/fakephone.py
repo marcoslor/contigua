@@ -1132,9 +1132,12 @@ class EventLog(object):
         # reading after a log truncation still sees the cumulative values.
         self.emit_counters()
 
-    def touch(self, stream, action, pointer, nx, ny):
+    def touch(self, stream, action, pointer, nx, ny, source="touch"):
+        # A MOUSE frame (WIN-15) is a press at a point like a finger's, so it
+        # logs as a touch with its source: a check that counts presses counts
+        # both, and one that tells them apart reads `source`.
         self._emit({"ev": "input", "kind": "touch", "stream": stream, "action": action,
-                    "pointer": pointer, "nx": nx, "ny": ny, "ts": time.time()})
+                    "pointer": pointer, "nx": nx, "ny": ny, "source": source, "ts": time.time()})
 
     def scroll(self, stream, nx, ny, h, v):
         self._emit({"ev": "input", "kind": "scroll", "stream": stream, "nx": nx, "ny": ny,
@@ -3249,6 +3252,10 @@ class Session(object):
             action, pointer, nx, ny = proto.unpack_touch(frame)
             self.phone.events.input("touch")
             self.phone.events.touch(frame.stream, action, pointer, nx, ny)
+        elif frame.type == proto.TYPE_MOUSE:
+            action, nx, ny = proto.unpack_mouse(frame)
+            self.phone.events.input("touch")
+            self.phone.events.touch(frame.stream, action, 0, nx, ny, source="mouse")
         elif frame.type == proto.TYPE_SCROLL:
             nx, ny, h, v = proto.unpack_scroll(frame)
             self.phone.events.input("scroll")

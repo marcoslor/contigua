@@ -52,7 +52,7 @@ final class ChordForwardingTests: XCTestCase {
             switch command {
             case .key(let event): probe.sent.append(.key(event))
             case .nav(let action): probe.sent.append(.nav(action))
-            case .touch, .scroll, .hover, .text, .adjustDensity, .resetDensity: probe.sent.append(.other)
+            case .touch, .mouse, .scroll, .hover, .text, .adjustDensity, .resetDensity: probe.sent.append(.other)
             }
         }
         return (mapper, probe)

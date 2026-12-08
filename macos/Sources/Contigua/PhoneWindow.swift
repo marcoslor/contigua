@@ -201,6 +201,7 @@ final class PhoneWindowController: StreamWindowController {
     /// Its dpi keeps the phone's dp width, so the density setting never
     /// applies here and it gets no override of its own.
     override var usesDensity: Bool { false }
+    override var clickIsMouse: Bool { false }
 
     /// The cover before the first frame: the phone, by name.
     override var showsOpeningCover: Bool { true }

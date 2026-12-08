@@ -253,6 +253,7 @@ class Session(
         /** contigua-watch, and a WIN-89 redirect that fills the display. */
         @Volatile var hadTask = false
         @Volatile var gestureDownTime = 0L
+        @Volatile var mouseDownTime = 0L
         @Volatile var lastEventTime = 0L
         var keyDownTime = 0L
     }
@@ -4262,6 +4263,16 @@ class Session(
                 val downTime = if (p.action == Frames.TOUCH_DOWN) t else state.gestureDownTime
                 if (p.action == Frames.TOUCH_DOWN) state.gestureDownTime = t
                 injector.touch(state.displayId, p.action, p.pointerId, p.nx, p.ny, size, downTime, t)
+                if (state.content != WindowContent.Phone) power.onInput(state.displayId)
+            }
+            Frames.TYPE_MOUSE -> {
+                val p = Frames.decodeMouse(frame.payload)
+                val state = requireState(frame.stream) ?: return
+                val size = display.size(state.stream)
+                val t = bumpTime(state)
+                val downTime = if (p.action == Frames.TOUCH_DOWN) t else state.mouseDownTime
+                if (p.action == Frames.TOUCH_DOWN) state.mouseDownTime = t
+                injector.mouse(state.displayId, p.action, p.nx, p.ny, size, downTime, t)
                 if (state.content != WindowContent.Phone) power.onInput(state.displayId)
             }
             Frames.TYPE_SCROLL -> {
