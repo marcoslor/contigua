@@ -9,6 +9,35 @@ final class WindowManager {
     private(set) var session: Session
     private var nextStream: UInt32 = 1
     private var streams: [UInt32: StreamWindowController] = [:]
+    /// Remote app windows (docs/design/window-host.md §Rollout PR 3): the
+    /// window lives in its app's shim and only its stream is tracked here. A
+    /// placeholder controller answers the callers that expect one; it is never
+    /// presented and never owns a picture.
+    var remoteHost: WindowHostServer?
+    private struct RemoteAppWindow {
+        var pkg: String
+        var deviceId: String
+        var label: String
+        var activity: String?
+        var agentHidden: Bool
+    }
+    private var remoteWindows: [UInt32: RemoteAppWindow] = [:]
+    private var remotePlaceholders: [UInt32: AppWindowController] = [:]
+    /// The remote stream ids under `lock`: video arrives on the session queue
+    /// and must know which streams it forwards instead of showing.
+    private var remoteIds: Set<UInt32> = []
+
+    private func noteRemoteStream(_ stream: UInt32) {
+        lock.lock()
+        remoteIds.insert(stream)
+        lock.unlock()
+    }
+
+    private func forgetRemoteStream(_ stream: UInt32) {
+        lock.lock()
+        remoteIds.remove(stream)
+        lock.unlock()
+    }
     /// Guards `streams`: video is routed from the session queue, windows are
     /// created and destroyed on the main queue.
     private let lock = NSLock()
@@ -515,13 +544,87 @@ final class WindowManager {
 
     var openStreams: [UInt32] {
         lock.lock(); defer { lock.unlock() }
-        return streams.keys.sorted()
+        return Set(streams.keys).union(remoteWindows.keys).sorted()
+    }
+
+    /// The remote windows that must open in `Contigua.app` instead (their shim
+    /// never answered): the GOP replays into the in-process window.
+    func hostRemoteStreamsInProcess(streams remote: [UInt32],
+                                    snapshots: [UInt32: WindowHostGopBuffer.Snapshot]) {
+        for stream in remote {
+            guard let info = remoteWindows.removeValue(forKey: stream) else { continue }
+            forgetRemoteStream(stream)
+            remotePlaceholders[stream] = nil
+            let controller = AppWindowController(
+                stream: stream, pkg: info.pkg, activity: info.activity, label: info.label,
+                deviceId: info.deviceId, manager: self)
+            store(controller, stream: stream)
+            controller.setDropPill(dropPill)
+            markLinkDown(controller)
+            controller.present()
+            controller.sendOpen()
+            noteOpened(controller)
+            if let snapshot = snapshots[stream] {
+                handleVideo(.config(stream: stream, config: snapshot.config, picture: snapshot.picture),
+                            from: session)
+                for frame in snapshot.frames {
+                    handleVideo(.frame(stream: stream, frame: frame.frame, path: "gop"), from: session)
+                }
+            }
+        }
+        refreshTitles()
+        onChange?()
+    }
+
+    private func isRemote(_ stream: UInt32) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return remoteIds.contains(stream)
+    }
+
+    private func remoteEligible() -> Bool {
+        remoteHost != nil && !openHidden && openShape == .window
+    }
+
+    /// The placeholder an `open*` returns for a remote window: the same
+    /// instance for the stream's life, so a raise can reuse it.
+    private func remotePlaceholder(stream: UInt32, _ info: RemoteAppWindow) -> AppWindowController {
+        if let existing = remotePlaceholders[stream] { return existing }
+        let controller = AppWindowController(
+            stream: stream, pkg: info.pkg, activity: info.activity, label: info.label,
+            deviceId: info.deviceId, manager: self)
+        remotePlaceholders[stream] = controller
+        // MCP-51: the window is recorded once, like every other open.
+        ledger.opened(stream, kind: .app, package: info.pkg, by: opener,
+                      now: ProcessInfo.processInfo.systemUptime)
+        return controller
+    }
+
+    /// A window in the shim closed (or its stream ended): forget it here and
+    /// tell the shim or the phone once.
+    func remoteWindowEnded(stream: UInt32, notifyShim: Bool) {
+        guard let info = remoteWindows.removeValue(forKey: stream) else { return }
+        forgetRemoteStream(stream)
+        remotePlaceholders[stream] = nil
+        lock.lock()
+        frontOrder.removeAll { $0 == stream }
+        lock.unlock()
+        if notifyShim { remoteHost?.detach(stream: stream) }
+        openWatchesClosed(stream)
+        handOverWindowClosed(stream)
+        onStreamClosed?(stream)
+        syncStatsSubscription()
+        refreshTitles()
+        onChange?()
+        _ = info
     }
 
     func controller(for stream: UInt32) -> StreamWindowController? {
-        lock.lock(); defer { lock.unlock() }
-        return streams[stream]
+        lock.lock()
+        let local = streams[stream]
+        lock.unlock()
+        return local ?? remotePlaceholders[stream]
     }
+
 
     /// The body every `open*` shares: allocate a stream, build its controller,
     /// remember it, show it, tell the phone what to show, redraw the window list.
@@ -573,6 +676,29 @@ final class WindowManager {
             raise(existing)
             return existing
         }
+        let phone = deviceId ?? activeDeviceId
+        if let (stream, remote) = remoteWindows.first(where: {
+            $0.value.pkg == pkg && $0.value.deviceId == phone
+        }) {
+            remoteHost?.raise(stream: stream, key: true)
+            return remotePlaceholder(stream: stream, remote)
+        }
+        if remoteEligible(), let remoteHost {
+            let stream = allocateStream()
+            let info = RemoteAppWindow(pkg: pkg, deviceId: phone, label: appLabel(for: pkg),
+                                       activity: activity, agentHidden: false)
+            remoteWindows[stream] = info
+            noteRemoteStream(stream)
+            remoteHost.open(stream: stream, pkg: pkg, activity: activity, deviceId: phone,
+                            label: info.label, title: info.label, key: true, agent: false)
+            let placeholder = remotePlaceholder(stream: stream, info)
+            noteOpened(placeholder)
+            refreshTitles()
+            syncStatsSubscription()
+            onChange?()
+            onAppWindowOpened?(pkg, stream)
+            return placeholder
+        }
         let label = appLabel(for: pkg)
         let controller = open {
             AppWindowController(stream: $0, pkg: pkg, activity: activity, label: label,
@@ -597,6 +723,21 @@ final class WindowManager {
         // absent, even for an app that opens one window at a time (MCP-40, WIN-36, #183).
         if existing.isEmpty { return openOrRaise(pkg: pkg, activity: activity, deviceId: phone) }
         guard newWindowItem(for: pkg, deviceId: phone).enabled else { return nil }
+        if remoteEligible(), let remoteHost {
+            let stream = allocateStream()
+            let info = RemoteAppWindow(pkg: pkg, deviceId: phone, label: appLabel(for: pkg),
+                                       activity: activity, agentHidden: false)
+            remoteWindows[stream] = info
+            noteRemoteStream(stream)
+            remoteHost.open(stream: stream, pkg: pkg, activity: activity, deviceId: phone,
+                            label: info.label, title: info.label, key: true, agent: false)
+            let placeholder = remotePlaceholder(stream: stream, info)
+            noteOpened(placeholder)
+            refreshTitles()
+            onChange?()
+            onAppWindowOpened?(pkg, stream)
+            return placeholder
+        }
         let label = appLabel(for: pkg)
         let stream = allocateStream()
         let controller = AppWindowController(stream: stream, pkg: pkg, activity: activity,
@@ -1009,6 +1150,12 @@ final class WindowManager {
     /// started, the close-focus raise, ⌘`): it leaves an agent's hidden window
     /// hidden (MCP-127).
     private func raise(_ controller: StreamWindowController, activate: Bool = true, implicit: Bool = false) {
+        if isRemote(controller.stream) {
+            remoteHost?.raise(stream: controller.stream, key: activate)
+            noteFront(controller.stream)
+            onRaise?(controller.stream)
+            return
+        }
         let event: AgentWindowVisibility.Event
         if frontAsker == .agent {
             event = .agentRaise(hidden: openHidden)
@@ -1324,7 +1471,11 @@ final class WindowManager {
 
     func remove(stream: UInt32) {
         lock.lock()
-        let removed = streams.removeValue(forKey: stream) != nil
+        let wasRemote = remoteWindows[stream] != nil
+        if wasRemote { remotePlaceholders[stream] = nil }
+        if wasRemote { forgetRemoteStream(stream) }
+        let removed = streams.removeValue(forKey: stream) != nil || wasRemote
+        remoteWindows[stream] = nil
         firstFrameNoted.remove(stream)
         frontOrder.removeAll { $0 == stream }
         lock.unlock()
@@ -1340,6 +1491,16 @@ final class WindowManager {
     }
 
     func closeAll(cause: MCPWindowLedger.Cause? = nil) {
+        let remoteStreams = Array(remoteWindows.keys)
+        for stream in remoteStreams {
+            if let cause { recordClose(stream, cause: cause) }
+            remoteHost?.close(stream: stream)
+        }
+        remoteWindows.removeAll()
+        remotePlaceholders.removeAll()
+        lock.lock()
+        remoteIds.removeAll()
+        lock.unlock()
         lock.lock()
         let controllers = Array(streams.values)
         if let cause {
@@ -1367,6 +1528,12 @@ final class WindowManager {
     /// styles and Show Touches (a fresh profile); without it they stay, as they
     /// do across a relaunch.
     func resetForNextCheck(forgetPrefs: Bool) {
+        remoteHost?.closeAll()
+        remoteWindows.removeAll()
+        remotePlaceholders.removeAll()
+        lock.lock()
+        remoteIds.removeAll()
+        lock.unlock()
         for controller in allControllers() {
             controller.closeFocusCause = .bulk  // WIN-88: every window goes, no focus moves
             controller.window?.close()
@@ -1404,6 +1571,9 @@ final class WindowManager {
     func reopenAll() {
         var seen = Set<String>()
         for controller in frontToBack(allControllers()) {
+            // A remote window's phone stream is re-opened by the host server
+            // when its shim reattaches; its placeholder must send nothing.
+            if isRemote(controller.stream) { continue }
             guard let app = controller as? AppWindowController else {
                 controller.sendOpen()
                 continue
@@ -1664,8 +1834,10 @@ final class WindowManager {
     }
 
     private func allControllers() -> [StreamWindowController] {
-        lock.lock(); defer { lock.unlock() }
-        return Array(streams.values)
+        lock.lock()
+        let local = Array(streams.values)
+        lock.unlock()
+        return local + Array(remotePlaceholders.values)
     }
 
     /// The window in front, for a report that describes the live picture
@@ -1698,7 +1870,11 @@ final class WindowManager {
             DispatchQueue.main.async { [weak self] in  // gcd: one hop from the video queue
                 self?.controller(for: stream)?.resizeSettled()
             }
-            controller(for: stream)?.videoView.configure(config, picture: picture)
+            if isRemote(stream) {
+                remoteHost?.videoConfig(stream: stream, config: config, picture: picture)
+            } else {
+                controller(for: stream)?.videoView.configure(config, picture: picture)
+            }
         case .frame(let stream, let frame, let path):
             frameLog?.note(stream: stream, path: path)
             videoDump?.write(frame: frame, stream: stream)
@@ -1708,7 +1884,14 @@ final class WindowManager {
             // MCP-20: count the complete access unit; the snapshot decoder
             // gets its stamp so a screenshot names the frame it decoded.
             let stamp = controller?.frameClock.note()
-            controller?.videoView.enqueue(frame, stamp: stamp)
+            if isRemote(stream) {
+                let now = ProcessInfo.processInfo.systemUptime
+                remoteHost?.videoFrame(
+                    stream: stream, frame: frame, seq: UInt64(stamp?.seq ?? 0),
+                    receivedAtUs: UInt64((now * 1_000_000).rounded()))
+            } else {
+                controller?.videoView.enqueue(frame, stamp: stamp)
+            }
             // The opening cover ends at the stream's first frame; the note is
             // main-thread state, sent once per stream.
             if markFirstFrame(stream: stream, hasWindow: controller != nil), let controller {
@@ -1726,7 +1909,11 @@ final class WindowManager {
         case .chunkIncomplete(let stream):
             // R6: the session's assembler threw a stub away; the picture's
             // feed must break until a keyframe or the next delta corrupts.
-            controller(for: stream)?.videoView.incompleteChunkedUnit()
+            if isRemote(stream) {
+                remoteHost?.videoChunkIncomplete(stream: stream)
+            } else {
+                controller(for: stream)?.videoView.incompleteChunkedUnit()
+            }
         }
     }
 
@@ -1787,19 +1974,34 @@ final class WindowManager {
             // makes it a browser window while it stays; after the adoption
             // above, so a link window names its app first.
             controller(for: stream)?.noteTopActivityBrowser(browser)
+            if isRemote(stream) {
+                remoteHost?.retitle(stream: stream, title: title ?? "",
+                                    label: label.isEmpty ? (title ?? "") : label)
+            }
         case .windowClosed(let stream, let reason):
             Log.app.info("phone closed stream \(stream, privacy: .public) (\(reason, privacy: .public))")
-            controller(for: stream)?.closeFromRemote()
+            if isRemote(stream) {
+                remoteWindowEnded(stream: stream, notifyShim: true)
+            } else {
+                controller(for: stream)?.closeFromRemote()
+            }
         case .windowStill(let stream):
             // A heartbeat for that stream's picture rule only: another stream's
             // still says nothing about this window.
-            controller(for: stream)?.noteStill()
+            if isRemote(stream) {
+                remoteHost?.still(stream: stream, still: true)
+            } else {
+                controller(for: stream)?.noteStill()
+            }
         case .phoneStats(let stream, let stats):
             controller(for: stream)?.stats.notePhoneStats(stats)
         case .windowResizeAck(let stream, let width, let height, let dpi, let outcome):
             let controller = controller(for: stream)
             let ms = controller?.takeResizeAckMs().map { String(format: "%.1f", $0) } ?? "-"
             Log.video.info("stream \(stream, privacy: .public) resize ack \(width, privacy: .public)x\(height, privacy: .public) dpi=\(dpi, privacy: .public) (\(outcome, privacy: .private)) in \(ms, privacy: .public) ms")
+            if isRemote(stream) {
+                remoteHost?.resizeAck(stream: stream, w: width, h: height)
+            }
             controller?.resizeSettled(ResizeRequest(w: width, h: height, dpi: dpi))
         case .windowOpened(let stream, _, let width, let height, let started):
             phoneOpened[stream] = (width, height)
@@ -1852,6 +2054,11 @@ final class WindowManager {
                 return
             }
             if code == "no_stream" {
+                if isRemote(stream) {
+                    recordClose(stream, cause: .phone("phone_closed"))
+                    remoteWindowEnded(stream: stream, notifyShim: true)
+                    return
+                }
                 // The phone has forgotten the stream (WIN-38). What to do
                 // depends on the window, never on a launcher notice.
                 switch phoneAnsweredNoStream(stream) {

@@ -2174,3 +2174,102 @@ names the Mac's side the same way from the `hello`'s `v`. There is no v1
 negotiation, no plaintext fallback and no reduced transport (v2 and v3 are
 TLS-only). The mDNS TXT `v` is the discovery record's own generation (`1`), a
 Mac ignores records with another value.
+
+## Local: window host
+
+A private Mac-to-Mac wire between `Contigua.app` and the `ContiguaShim` that hosts
+one phone app's windows (design: [design/window-host.md](design/window-host.md)).
+It never leaves the machine, never reaches the phone and is not part of the
+phone's protocol above. It ships behind a feature flag (off by default) and is
+spoken only when the host is not App-Translocated and `windowhost.sock` fits
+`sun_path`.
+
+### Socket
+
+- Path: `<profileSupportDir>/windowhost.sock`, beside `mcp.sock`; folder `0700`,
+  socket `0600`, `AF_UNIX` `SOCK_STREAM`.
+- One listening socket per profile, one connection per shim; a shim's windows are
+  multiplexed on it by stream id.
+- `SO_NOSIGPIPE` and non-blocking I/O on both ends.
+
+### Authentication
+
+1. **uid.** `getpeereid` must return the host's own `geteuid()`.
+2. **Executable.** `LOCAL_PEERPID` names the peer; `proc_pidpath`'s path,
+   canonicalized, must sit inside the canonicalized `DockApps.folder` and end in
+   `/Contents/MacOS/ContiguaShim`.
+3. **hello.** The first frame must be a `0x01` `hello` with `v: 1`, `deviceId`,
+   `pkg`, `pid` (equal to `LOCAL_PEERPID`), `token`, `automatic` and `agent`. The
+   token is checked against the one in that bundle's `Info.plist` with
+   `DockToken.matches`. The host answers `welcome` (`v`, `hostPid`, `phoneName`,
+   `online`, `linkPhase`, `maxWindows`, `displayId?`) or `reject` with
+   `bad_version`, `bad_token`, `unknown_bundle` or `shutting_down`, then closes.
+
+A connection naming any stream the host did not attach to it is closed at once.
+
+### Framing
+
+```
+[4 B payloadLength: UInt32][1 B kind: UInt8][payloadLength bytes]
+```
+
+Big-endian. `maxPayloadBytes = 16 MiB`. An unknown kind, a larger length or a
+malformed payload closes the connection.
+
+| kind | Direction | Payload |
+|---|---|---|
+| `0x01` | both | one UTF-8 JSON object with a string discriminator `"t"` |
+| `0x02` | host → shim | `[4 B stream][4 B x][4 B y][4 B w][4 B h][VideoConfig payload]` |
+| `0x03` | host → shim | `[4 B stream][8 B seq][8 B receivedAtUs][VideoFrameData payload]` |
+| `0x04` | host → shim | `[4 B stream]` |
+| `0x05` | shim → host | `[4 B stream][1 B subkind][event payload]` |
+
+`0x05` subkinds and payloads are the phone wire's own encodings: `1` touch,
+`2` key, `3` scroll, `4` hover, `5` nav (`UInt8`: 1 Back, 2 Home, 3 Recents),
+`6` text (UTF-8). The host re-stamps the stream and sends it on the session.
+
+### Control messages (`kind = 0x01`)
+
+Every message carries `"t"`; a payload with another token, or none, does not
+decode. Fields not listed are ignored.
+
+**Shim → host**
+
+| `t` | Fields |
+|---|---|
+| `hello`, `pong` | as above; `pong` carries `n` |
+| `window.openedAck`, `window.focused`, `window.resigned`, `window.keyframe`, `window.pause`, `window.resume`, `window.openAdditional`, `window.continueOnPhone`, `window.pageFront` | `stream` |
+| `window.closed` | `stream`, `cause` (`"person"` \| `"quit"`) |
+| `window.occluded` | `stream`, `occluded` |
+| `window.resize` | `stream`, `w`, `h`, `density` |
+| `window.frameDiscarded` | `stream`, `count` |
+| `window.chromeState` | `stream`, `style`, `density`, `onTop`, `liveText`, `fullScreen`, `hideDelay` |
+| `app.reopen`, `app.quit` | — |
+
+**Host → shim**
+
+| `t` | Fields |
+|---|---|
+| `welcome`, `reject` | as above |
+| `window.attach` | `stream`, `kind` (`app` \| `link`), `pkg`, `activity?`, `deviceId`, `title`, `label`, `style`, `density`, `onTop`, `frame?` (`x`,`y`,`w`,`h`), `key`, `agent`, `displayId?`, `phoneName`, `online`, `linkPhase`, `maxWindows`, `phoneWidth`, `phoneHeight`, `phoneDpi`, `streamStrategy` |
+| `window.detach` | `stream`, `reason` |
+| `window.raise` | `stream`, `key` |
+| `window.close` | `stream` |
+| `window.retitle` | `stream`, `title`, `label` |
+| `window.still` | `stream`, `still` |
+| `window.resizeAck` | `stream`, `w`, `h` |
+| `window.setContentSize` | `stream`, `w`, `h` |
+| `session.state` | `linkPhase`, `phoneName`, `maxWindows`, `online`, `capabilities`, `frontApp?`, `recentPages` |
+| `settings.sync` | `defaultDensity`, `pkgDensity?`, `showTouches`, `revealDelay`, `hover`, `secondaryClick`, `streamStrategy` |
+| `ping` | `n` |
+| `host.shutdown` | — |
+
+`streamStrategy` is the three Mac strategy tokens in one string,
+`stream.present=<v> stream.pixels=<v> stream.net=<v>`; an unknown token keeps that
+key's default.
+
+The menu, drop, paste and icon messages (`menu.pick`, `window.pasteIntent`,
+`window.dropFiles`, `window.dropDrag`, `menu.state`, `icon.update`,
+`window.*Reply`, `window.agentHold`, `window.drop*`, `window.clipImageDone`,
+`debug.verb`) are reserved by the control-token set for PR 4 and are not carried
+by this version.
