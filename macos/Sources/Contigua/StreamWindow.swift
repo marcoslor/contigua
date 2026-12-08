@@ -101,6 +101,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// Whether the window's dpi follows the density setting at all. The phone
     /// window's does not.
     var usesDensity: Bool { true }
+    /// A click-drag is a mouse press, so it selects text (WIN-15); the Phone
+    /// Mirror keeps the finger's drag that swipes and scrolls.
+    var clickIsMouse: Bool { true }
 
     /// UI scale: dpi = 160 × backingScale × density (0.75…1.5). The app's
     /// override, else Settings → General's default.
@@ -370,6 +373,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         mapper.barKeyUp = { [weak self] event in self?.handleBarKey(event) ?? false }
         mapper.touchPointsChanged = { [weak self] points in self?.videoView.showTouchPoints(points) }
         mapper.hoverEnabled = { [weak self] in self?.manager.hoverEnabled ?? false }
+        mapper.clickIsMouse = { [weak self] in self?.clickIsMouse ?? false }
         // ⌘V's image flow: the phone writes the clip, one paste key, a pill.
         let paste = PasteFlow()
         paste.sendImage = { [weak self, weak paste] id, data, mime in
@@ -2855,6 +2859,9 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         case .touch(let event):
             touchInHotZone(event)
             personSession().touch(event, stream: stream)
+        case .mouse(let event):
+            touchInHotZone(TouchEvent(action: event.action, nx: event.nx, ny: event.ny))
+            personSession().mouse(event, stream: stream)
         case .scroll(let event):
             personSession().scroll(event, stream: stream)
         case .hover(let event):

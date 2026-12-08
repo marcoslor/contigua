@@ -49,6 +49,7 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
     data class TouchCall(val displayId: Int, val action: Int, val pointerId: Int, val nx: Float, val ny: Float, val downTime: Long, val eventTime: Long)
     data class KeyCall(val displayId: Int, val action: Int, val keycode: Int, val metaState: Int, val downTime: Long, val eventTime: Long)
     data class HoverCall(val displayId: Int, val action: Int, val nx: Float, val ny: Float)
+    data class MouseCall(val displayId: Int, val action: Int, val nx: Float, val ny: Float, val downTime: Long, val eventTime: Long)
     data class PairingReq(val requestId: String, val macName: String, val code: String)
     data class SessionChange(val connected: Boolean, val clientId: String?, val macName: String?, val windows: Int)
     data class QualityCall(val stream: Int, val bitrate: Int?, val maxFps: Int?)
@@ -70,6 +71,7 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
     val touches = CopyOnWriteArrayList<TouchCall>()
     val keys = CopyOnWriteArrayList<KeyCall>()
     val hovers = CopyOnWriteArrayList<HoverCall>()
+    val mice = CopyOnWriteArrayList<MouseCall>()
     val scrolls = CopyOnWriteArrayList<Int>()
     val texts = CopyOnWriteArrayList<String>()
     val activeStreams = CopyOnWriteArrayList<List<Int>>()
@@ -243,6 +245,10 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
 
     override fun hover(displayId: Int, action: Int, nx: Float, ny: Float, size: IntSize) {
         hovers.add(HoverCall(displayId, action, nx, ny))
+    }
+
+    override fun mouse(displayId: Int, action: Int, nx: Float, ny: Float, size: IntSize, downTime: Long, eventTime: Long) {
+        mice.add(MouseCall(displayId, action, nx, ny, downTime, eventTime))
     }
 
     override fun key(displayId: Int, action: Int, keycode: Int, metaState: Int, downTime: Long, eventTime: Long) {

@@ -106,6 +106,7 @@ final class ProtocolVectorsTests: XCTestCase {
             "AUDIO_FRAME": MessageType.audioFrame.rawValue, "VIDEO_CHUNK": MessageType.videoChunk.rawValue,
             "TOUCH": MessageType.touch.rawValue, "SCROLL": MessageType.scroll.rawValue,
             "KEY": MessageType.key.rawValue, "HOVER": MessageType.hover.rawValue,
+            "MOUSE": MessageType.mouse.rawValue,
             "APK_DATA": MessageType.apkData.rawValue, "SHARE_DATA": MessageType.shareData.rawValue,
             "DROP_DATA": MessageType.dropData.rawValue, "CLIP_DATA": MessageType.clipData.rawValue,
             "FS_DATA": MessageType.fsData.rawValue,
@@ -149,6 +150,9 @@ final class ProtocolVectorsTests: XCTestCase {
         XCTAssertEqual(actions["hover"], ["enter": Int(HoverAction.enter.rawValue),
                                           "move": Int(HoverAction.move.rawValue),
                                           "exit": Int(HoverAction.exit.rawValue)])
+        XCTAssertEqual(actions["mouse"], ["down": Int(TouchAction.down.rawValue), "up": Int(TouchAction.up.rawValue),
+                                          "move": Int(TouchAction.move.rawValue),
+                                          "cancel": Int(TouchAction.cancel.rawValue)])
     }
 
     // MARK: - Golden frames
@@ -227,6 +231,11 @@ final class ProtocolVectorsTests: XCTestCase {
                 let action = try XCTUnwrap(HoverAction(rawValue: UInt8(try int(fields["action"]))), name)
                 let expected = HoverEvent(action: action, nx: try float(fields["nx"]), ny: try float(fields["ny"]))
                 XCTAssertEqual(try HoverEvent(payload: frame.payload), expected, name)
+                payload = expected.payload
+            case "MOUSE":
+                let action = try XCTUnwrap(TouchAction(rawValue: UInt8(try int(fields["action"]))), name)
+                let expected = MouseEvent(action: action, nx: try float(fields["nx"]), ny: try float(fields["ny"]))
+                XCTAssertEqual(try MouseEvent(payload: frame.payload), expected, name)
                 payload = expected.payload
             default:
                 XCTAssertTrue(PathCodec.isBulk(frame.type), name)
@@ -335,6 +344,7 @@ final class ProtocolVectorsTests: XCTestCase {
                 case "SCROLL": decode = { try ScrollEvent(payload: $0) }
                 case "KEY": decode = { try KeyEvent(payload: $0) }
                 case "HOVER": decode = { try HoverEvent(payload: $0) }
+                case "MOUSE": decode = { try MouseEvent(payload: $0) }
                 case "VIDEO_CONFIG": decode = { try VideoConfig(payload: $0) }
                 case "VIDEO_FRAME": decode = { try VideoFrameData(payload: $0) }
                 case "VIDEO_CHUNK": decode = { try VideoChunkData(payload: $0) }

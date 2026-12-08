@@ -11,6 +11,7 @@ import ContiguaCore
 final class InputMapper {
     enum Command {
         case touch(TouchEvent)
+        case mouse(MouseEvent)
         case scroll(ScrollEvent)
         case hover(HoverEvent)
         case key(KeyEvent)
@@ -212,8 +213,13 @@ final class InputMapper {
     /// Touches overlay (normalized video coordinates). Empty when none is down.
     var touchPointsChanged: (([TouchPoint]) -> Void)?
     private var livePointers: [UInt8: TouchPoint] = [:]
-    /// The mouse-made touch the phone is holding (a click-drag in progress).
-    private var mouseTouch: (nx: Float, ny: Float)?
+    /// The press the phone is holding for the primary button (a click-drag
+    /// in progress), and whether it went as a mouse press or a touch.
+    private var mouseTouch: (nx: Float, ny: Float, mouse: Bool)?
+    /// The primary button is a mouse press (WIN-15): a drag over text selects
+    /// it. False keeps it a touch (the Phone Mirror, where a drag swipes the
+    /// launcher's pages). Read once per press.
+    var clickIsMouse: () -> Bool = { false }
 
     struct TouchPoint: Equatable {
         var id: UInt8
@@ -241,22 +247,34 @@ final class InputMapper {
         hoverExit()
         let (nx, ny) = normalized(locationProvider(event))
         LatencyLog.shared.noteTouchDown(stream: stream)
-        mouseTouch = (nx, ny)
-        send?(.touch(TouchEvent(action: .down, nx: nx, ny: ny)))
+        let mouse = clickIsMouse()
+        mouseTouch = (nx, ny, mouse)
+        sendPress(.down, nx: nx, ny: ny, mouse: mouse)
     }
 
     func mouseDragged(_ event: NSEvent) {
         guard !suspended else { return }
         let (nx, ny) = normalized(locationProvider(event))
-        mouseTouch = (nx, ny)
-        send?(.touch(TouchEvent(action: .move, nx: nx, ny: ny)))
+        let mouse = mouseTouch?.mouse ?? clickIsMouse()
+        mouseTouch = (nx, ny, mouse)
+        sendPress(.move, nx: nx, ny: ny, mouse: mouse)
     }
 
     func mouseUp(_ event: NSEvent) {
         guard !suspended else { return }
         let (nx, ny) = normalized(locationProvider(event))
+        let mouse = mouseTouch?.mouse ?? clickIsMouse()
         mouseTouch = nil
-        send?(.touch(TouchEvent(action: .up, nx: nx, ny: ny)))
+        sendPress(.up, nx: nx, ny: ny, mouse: mouse)
+    }
+
+    /// The primary button's press, as the kind it started as.
+    private func sendPress(_ action: TouchAction, nx: Float, ny: Float, mouse: Bool) {
+        if mouse {
+            send?(.mouse(MouseEvent(action: action, nx: nx, ny: ny)))
+        } else {
+            send?(.touch(TouchEvent(action: action, nx: nx, ny: ny)))
+        }
     }
 
     // MARK: Hover
@@ -864,7 +882,7 @@ final class InputMapper {
     /// under the frozen frame.
     func dropPendingInput() {
         if let touch = mouseTouch {
-            send?(.touch(TouchEvent(action: .cancel, nx: touch.nx, ny: touch.ny)))
+            sendPress(.cancel, nx: touch.nx, ny: touch.ny, mouse: touch.mouse)
             mouseTouch = nil
         }
         sendTrackpad(gestures.cancel())

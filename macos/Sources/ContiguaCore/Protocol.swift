@@ -15,6 +15,7 @@ public enum MessageType: UInt8 {
     case scroll = 0x11
     case key = 0x12
     case hover = 0x13
+    case mouse = 0x14
     case apkData = 0x20
     case shareData = 0x21
     case dropData = 0x22
@@ -437,6 +438,38 @@ public struct HoverEvent: Equatable {
         var r = ByteReader(payload)
         let rawAction = try r.u8()
         guard let action = HoverAction(rawValue: rawAction) else { throw ProtocolError.truncated }
+        self.action = action
+        nx = try r.f32()
+        ny = try r.f32()
+    }
+
+    public var payload: [UInt8] {
+        var out = [UInt8]()
+        out.append(action.rawValue)
+        out.appendBE(nx)
+        out.appendBE(ny)
+        return out
+    }
+}
+
+/// MOUSE: u8 action (the TOUCH values) · f32 nx · f32 ny. The primary button
+/// held over an app window (WIN-15): the phone injects a mouse press, so a
+/// drag over text selects it where a finger's drag would scroll.
+public struct MouseEvent: Equatable {
+    public var action: TouchAction
+    public var nx: Float
+    public var ny: Float
+
+    public init(action: TouchAction, nx: Float, ny: Float) {
+        self.action = action
+        self.nx = nx
+        self.ny = ny
+    }
+
+    public init(payload: [UInt8]) throws {
+        var r = ByteReader(payload)
+        let rawAction = try r.u8()
+        guard let action = TouchAction(rawValue: rawAction) else { throw ProtocolError.truncated }
         self.action = action
         nx = try r.f32()
         ny = try r.f32()

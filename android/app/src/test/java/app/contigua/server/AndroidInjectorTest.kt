@@ -3,7 +3,9 @@ package app.contigua.server
 import android.content.ClipData
 import android.content.ClipDescription
 import android.net.Uri
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -64,6 +66,37 @@ class AndroidInjectorTest {
      * KEY frames before the run: with the meta dropped they typed "a" and "c"
      * and nothing was copied, so the clip pasted after the run never matched.
      */
+    /**
+     * WIN-15: a click-drag is a real mouse's primary button, so a text view or
+     * a web page selects under it: a press, a held move and a release, each a
+     * mouse pointer from the mouse, the button press and release naming it.
+     */
+    @Test
+    fun testAMousePressIsWhatARealMouseMakes() { // [WIN-15]
+        val events = mutableListOf<MotionEvent>()
+        val injector = AndroidInjector(log = {}, sink = { e, _ -> events += MotionEvent.obtain(e as MotionEvent) })
+        val size = IntSize(1000, 2000)
+        injector.mouse(4, 0, 0.25f, 0.5f, size, 10L, 10L)
+        injector.mouse(4, 2, 0.5f, 0.5f, size, 10L, 11L)
+        injector.mouse(4, 1, 0.75f, 0.5f, size, 10L, 12L)
+        assertEquals(
+            listOf(
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_MOVE,
+                MotionEvent.ACTION_BUTTON_RELEASE, MotionEvent.ACTION_UP,
+            ),
+            events.map { it.actionMasked },
+        )
+        val primary = MotionEvent.BUTTON_PRIMARY
+        assertEquals(listOf(primary, primary, primary, 0, 0), events.map { it.buttonState })
+        assertEquals(listOf(0, primary, 0, primary, 0), events.map { it.actionButton })
+        assertTrue(events.all { it.source == InputDevice.SOURCE_MOUSE })
+        assertTrue(events.all { it.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE })
+        assertTrue("one press keeps its down time", events.all { it.downTime == 10L })
+        assertEquals(250f, events[0].x, 0f)
+        assertEquals(1000f, events[0].y, 0f)
+        assertEquals(750f, events[4].x, 0f)
+    }
+
     @Test
     fun testAKeyFramesCtrlReachesTheApp() { // [MCP-110] [WIN-15] [MIRROR-14]
         val (injector, events) = keysDelivered()

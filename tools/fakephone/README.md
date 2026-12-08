@@ -191,7 +191,7 @@ One JSON object per line, exactly:
 ```
 {"ev":"session","state":"open"|"auth_ok"|"paired"|"closed","ts":<float>}
 {"ev":"rx","msg":{...},"ts":<float>}
-{"ev":"input","kind":"touch","stream":N,"action":0..3,"pointer":N,"nx":f,"ny":f,"ts":..}
+{"ev":"input","kind":"touch","stream":N,"action":0..3,"pointer":N,"nx":f,"ny":f,"source":"touch"|"mouse","ts":..}
 {"ev":"input","kind":"scroll","stream":N,"nx":f,"ny":f,"h":f,"v":f,"ts":..}
 {"ev":"input","kind":"key","stream":N,"action":0|1,"keycode":N,"meta":N,"ts":..}
 {"ev":"video","stream":N,"config":true,"w":W,"h":H,"ts":..}

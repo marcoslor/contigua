@@ -84,12 +84,12 @@ class ProtocolVectorsTest {
             "VIDEO_FRAME" to Frames.TYPE_VIDEO_FRAME, "AUDIO_CONFIG" to Frames.TYPE_AUDIO_CONFIG,
             "AUDIO_FRAME" to Frames.TYPE_AUDIO_FRAME, "VIDEO_CHUNK" to Frames.TYPE_VIDEO_CHUNK,
             "TOUCH" to Frames.TYPE_TOUCH, "SCROLL" to Frames.TYPE_SCROLL, "KEY" to Frames.TYPE_KEY,
-            "HOVER" to Frames.TYPE_HOVER, "APK_DATA" to Frames.TYPE_APK_DATA,
+            "HOVER" to Frames.TYPE_HOVER, "MOUSE" to Frames.TYPE_MOUSE, "APK_DATA" to Frames.TYPE_APK_DATA,
             "SHARE_DATA" to Frames.TYPE_SHARE_DATA, "DROP_DATA" to Frames.TYPE_DROP_DATA,
             "CLIP_DATA" to Frames.TYPE_CLIP_DATA, "FS_DATA" to Frames.TYPE_FS_DATA,
             "RELIABLE" to PathCodec.TYPE_RELIABLE, "ACK" to PathCodec.TYPE_ACK,
         )
-        assertEquals(17, frameTypes.size)
+        assertEquals(18, frameTypes.size)
         assertEquals(typeIds, ours)
         for (entry in frameTypes) {
             val id = int(entry["id"])
@@ -146,6 +146,10 @@ class ProtocolVectorsTest {
         assertEquals(
             mapOf("enter" to Frames.HOVER_ENTER, "move" to Frames.HOVER_MOVE, "exit" to Frames.HOVER_EXIT),
             obj(actions["hover"]).mapValues { int(it.value) },
+        )
+        assertEquals(
+            mapOf("down" to Frames.TOUCH_DOWN, "up" to Frames.TOUCH_UP, "move" to Frames.TOUCH_MOVE, "cancel" to Frames.TOUCH_CANCEL),
+            obj(actions["mouse"]).mapValues { int(it.value) },
         )
     }
 
@@ -227,6 +231,11 @@ class ProtocolVectorsTest {
                     val expected = HoverPayload(int(f["action"]), float(f["nx"]), float(f["ny"]))
                     assertEquals(name, expected, Frames.decodeHover(frame.payload))
                     Frames.encodeHover(expected)
+                }
+                "MOUSE" -> {
+                    val expected = MousePayload(int(f["action"]), float(f["nx"]), float(f["ny"]))
+                    assertEquals(name, expected, Frames.decodeMouse(frame.payload))
+                    Frames.encodeMouse(expected)
                 }
                 else -> {
                     assertTrue(name, PathCodec.isBulk(frame.type))
@@ -316,6 +325,7 @@ class ProtocolVectorsTest {
                         "SCROLL" -> Frames::decodeScroll
                         "KEY" -> Frames::decodeKey
                         "HOVER" -> Frames::decodeHover
+                        "MOUSE" -> Frames::decodeMouse
                         "VIDEO_CONFIG" -> Frames::decodeVideoConfig
                         "VIDEO_FRAME" -> Frames::decodeVideoFrame
                         "AUDIO_CONFIG" -> Frames::decodeAudioConfig

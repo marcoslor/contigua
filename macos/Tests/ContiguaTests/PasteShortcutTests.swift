@@ -41,7 +41,7 @@ final class PasteShortcutTests: XCTestCase {
             case .text(let text): sent.append(.text(text))
             case .key: sent.append(.key)
             case .nav: sent.append(.nav)
-            case .touch, .scroll, .hover, .adjustDensity, .resetDensity: break
+            case .touch, .mouse, .scroll, .hover, .adjustDensity, .resetDensity: break
             }
         }
         return (mapper, { sent })

@@ -131,12 +131,18 @@ final class FirstClickTests: XCTestCase {
 
             WindowClick.click(centre, in: content)
             XCTAssertEqual(witness.downs, 1, "[WIN-86] \(subject): the next click reaches the picture once")
-            let touches = witness.commands.compactMap { command -> TouchEvent? in
-                if case .touch(let touch) = command { return touch }
-                return nil
+            // An app window's click is a mouse press, the Phone Mirror's a
+            // touch (WIN-15): a drag selects text in one and swipes in the other.
+            let presses = witness.commands.compactMap { command -> String? in
+                switch command {
+                case .touch(let touch): return "touch \(touch.action)"
+                case .mouse(let mouse): return "mouse \(mouse.action)"
+                default: return nil
+                }
             }
-            XCTAssertEqual(touches.map(\.action), [.down, .up],
-                           "[WIN-86] \(subject): the next click is one touch on the phone")
+            let kind = subject == .appWindow ? "mouse" : "touch"
+            XCTAssertEqual(presses, ["\(kind) down", "\(kind) up"],
+                           "[WIN-86] [WIN-15] \(subject): the next click is one press on the phone")
         }
     }
 }

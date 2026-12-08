@@ -494,6 +494,12 @@ interface Injector {
     fun scroll(displayId: Int, nx: Float, ny: Float, hscroll: Float, vscroll: Float, size: IntSize)
     /** A mouse hovering with no button down: enter, move or exit at (nx, ny). */
     fun hover(displayId: Int, action: Int, nx: Float, ny: Float, size: IntSize)
+    /**
+     * A mouse with its primary button held (WIN-15): [action] is a TOUCH_*
+     * value, injected as the press a real mouse makes ([MousePress.steps]),
+     * so a drag over text selects it.
+     */
+    fun mouse(displayId: Int, action: Int, nx: Float, ny: Float, size: IntSize, downTime: Long, eventTime: Long)
     fun key(displayId: Int, action: Int, keycode: Int, metaState: Int, downTime: Long, eventTime: Long)
     fun text(displayId: Int, s: String)
 

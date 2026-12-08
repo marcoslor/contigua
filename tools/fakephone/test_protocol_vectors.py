@@ -130,6 +130,8 @@ def encode_typed(vector):
         return proto.pack_key(stream, f["action"], f["keycode"], f["metaState"])
     if kind == "HOVER":
         return proto.pack_hover(stream, f["action"], f["nx"], f["ny"])
+    if kind == "MOUSE":
+        return proto.pack_mouse(stream, f["action"], f["nx"], f["ny"])
     return proto.pack_frame(TYPE_IDS[kind], stream, hx(f["data"]))
 
 
@@ -165,12 +167,15 @@ def decode_typed(frame):
     if kind == "HOVER":
         action, nx, ny = proto.unpack_hover(frame)
         return {"action": action, "nx": nx, "ny": ny}
+    if kind == "MOUSE":
+        action, nx, ny = proto.unpack_mouse(frame)
+        return {"action": action, "nx": nx, "ny": ny}
     return {"data": frame.payload.hex()}
 
 
 PAYLOAD_DECODERS = {
     "TOUCH": proto.unpack_touch, "SCROLL": proto.unpack_scroll, "KEY": proto.unpack_key,
-    "HOVER": proto.unpack_hover, "VIDEO_CONFIG": proto.unpack_video_config,
+    "HOVER": proto.unpack_hover, "MOUSE": proto.unpack_mouse, "VIDEO_CONFIG": proto.unpack_video_config,
     "VIDEO_FRAME": proto.unpack_video_frame, "VIDEO_CHUNK": proto.unpack_video_chunk,
     "AUDIO_CONFIG": proto.unpack_audio_config, "AUDIO_FRAME": proto.unpack_audio_frame,
 }
@@ -181,7 +186,7 @@ class SchemaConstantsTest(unittest.TestCase):
 
     def test_frame_types(self):
         by_name = {entry["name"]: entry for entry in SCHEMA["frameTypes"]}
-        self.assertEqual(len(by_name), 17)
+        self.assertEqual(len(by_name), 18)
         self.assertEqual({v: k for k, v in proto.TYPE_NAMES.items()}, TYPE_IDS)
         for name, entry in by_name.items():
             self.assertEqual(getattr(proto, "TYPE_" + name), entry["id"], name)
@@ -215,6 +220,8 @@ class SchemaConstantsTest(unittest.TestCase):
         self.assertEqual({"down": proto.KEY_DOWN, "up": proto.KEY_UP}, actions["key"])
         self.assertEqual({"enter": proto.HOVER_ENTER, "move": proto.HOVER_MOVE, "exit": proto.HOVER_EXIT},
                          actions["hover"])
+        self.assertEqual({"down": proto.TOUCH_DOWN, "up": proto.TOUCH_UP, "move": proto.TOUCH_MOVE,
+                          "cancel": proto.TOUCH_CANCEL}, actions["mouse"])
 
 
 class SchemaShapeTest(unittest.TestCase):

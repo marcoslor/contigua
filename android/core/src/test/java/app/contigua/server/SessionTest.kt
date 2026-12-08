@@ -6,6 +6,7 @@ import app.contigua.proto.FrameReader
 import app.contigua.proto.Frames
 import app.contigua.proto.HoverPayload
 import app.contigua.proto.KeyPayload
+import app.contigua.proto.MousePayload
 import app.contigua.proto.Json
 import app.contigua.proto.PathCodec
 import app.contigua.proto.TouchPayload
@@ -1044,6 +1045,29 @@ class SessionTest {
         platform.mirrorFails = true
         send(mapOf("t" to "window.open", "stream" to 1, "w" to 400, "h" to 800, "dpi" to 160, "mode" to "phone"))
         assertEquals("mirror_unavailable", readUntil("error")["code"])
+    }
+
+    /** WIN-15: a click-drag's MOUSE frames reach the injector as one press on the window's display. */
+    @Test
+    fun mouseFramesAreOnePressOnTheDisplay() { // [WIN-15]
+        addAndAuthenticate()
+        send(mapOf("t" to "window.open", "stream" to 1, "w" to 640, "h" to 480, "dpi" to 160, "pkg" to "com.android.settings"))
+        readUntil("window.opened")
+        val displayId = platform.opens.first().displayId
+
+        sendFrame(Frames.TYPE_MOUSE, 1, Frames.encodeMouse(MousePayload(Frames.TOUCH_DOWN, 0.5f, 0.5f)))
+        sendFrame(Frames.TYPE_MOUSE, 1, Frames.encodeMouse(MousePayload(Frames.TOUCH_MOVE, 0.25f, 0.75f)))
+        sendFrame(Frames.TYPE_MOUSE, 1, Frames.encodeMouse(MousePayload(Frames.TOUCH_UP, 0.25f, 0.75f)))
+        await { platform.mice.size == 3 }
+
+        assertEquals(listOf(Frames.TOUCH_DOWN, Frames.TOUCH_MOVE, Frames.TOUCH_UP), platform.mice.map { it.action })
+        assertTrue(platform.mice.all { it.displayId == displayId })
+        val down = platform.mice[0]
+        assertEquals(down.eventTime, down.downTime)
+        assertTrue("one press: every event keeps the down's time", platform.mice.all { it.downTime == down.downTime })
+        assertTrue(platform.mice.zipWithNext().all { (a, b) -> b.eventTime > a.eventTime })
+        assertEquals(0.25f, platform.mice[2].nx, 0f)
+        assertTrue("a mouse press is not a touch", platform.touches.isEmpty())
     }
 
     @Test

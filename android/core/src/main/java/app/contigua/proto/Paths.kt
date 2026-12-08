@@ -81,7 +81,7 @@ object PathCodec {
 
     /** Reliable types, wrapped in 0x30 (docs/design/paths.md §5.5). */
     fun isReliable(type: Int): Boolean = when (type) {
-        Frames.TYPE_JSON, Frames.TYPE_TOUCH, Frames.TYPE_SCROLL, Frames.TYPE_KEY,
+        Frames.TYPE_JSON, Frames.TYPE_TOUCH, Frames.TYPE_SCROLL, Frames.TYPE_KEY, Frames.TYPE_MOUSE,
         Frames.TYPE_APK_DATA, Frames.TYPE_SHARE_DATA, Frames.TYPE_DROP_DATA,
         Frames.TYPE_CLIP_DATA, Frames.TYPE_FS_DATA -> true
         else -> false

@@ -20,6 +20,8 @@ data class TouchPayload(val action: Int, val pointerId: Int, val nx: Float, val 
 data class ScrollPayload(val nx: Float, val ny: Float, val hscroll: Float, val vscroll: Float)
 data class KeyPayload(val action: Int, val keycode: Int, val metaState: Int)
 data class HoverPayload(val action: Int, val nx: Float, val ny: Float)
+/** MOUSE: the primary button held (WIN-15); `action` takes the TOUCH_* values. */
+data class MousePayload(val action: Int, val nx: Float, val ny: Float)
 data class VideoConfigPayload(val codec: Int, val width: Int, val height: Int, val csd: ByteArray)
 data class VideoFramePayload(val ptsUs: Long, val key: Boolean, val data: ByteArray)
 data class AudioConfigPayload(val codec: Int, val sampleRate: Int, val channels: Int, val frameMs: Int, val setup: ByteArray)
@@ -49,6 +51,7 @@ object Frames {
     const val TYPE_SCROLL = 0x11
     const val TYPE_KEY = 0x12
     const val TYPE_HOVER = 0x13
+    const val TYPE_MOUSE = 0x14
     const val TYPE_APK_DATA = 0x20
     const val TYPE_SHARE_DATA = 0x21
     const val TYPE_DROP_DATA = 0x22
@@ -173,6 +176,20 @@ object Frames {
         requireSize(payload, 9, "hover")
         val bb = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
         return HoverPayload(bb.get().toInt() and 0xFF, bb.float, bb.float)
+    }
+
+    fun encodeMouse(p: MousePayload): ByteArray {
+        val bb = ByteBuffer.allocate(1 + 4 + 4).order(ByteOrder.BIG_ENDIAN)
+        bb.put(p.action.toByte())
+        bb.putFloat(p.nx)
+        bb.putFloat(p.ny)
+        return bb.array()
+    }
+
+    fun decodeMouse(payload: ByteArray): MousePayload {
+        requireSize(payload, 9, "mouse")
+        val bb = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
+        return MousePayload(bb.get().toInt() and 0xFF, bb.float, bb.float)
     }
 
     /** `u8 codec · u16 w · u16 h · Annex-B csd`. */

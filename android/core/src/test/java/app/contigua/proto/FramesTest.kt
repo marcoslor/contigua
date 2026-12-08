@@ -89,6 +89,22 @@ class FramesTest {
         }
     }
 
+    /** MOUSE (WIN-15): hover's layout, with the TOUCH actions. */
+    @Test
+    fun mouseFrameRoundTrips() {
+        for (action in listOf(Frames.TOUCH_DOWN, Frames.TOUCH_MOVE, Frames.TOUCH_UP, Frames.TOUCH_CANCEL)) {
+            val frame = roundTrip(Frames.encode(Frames.TYPE_MOUSE, 3, Frames.encodeMouse(MousePayload(action, 0.75f, 0.125f))))
+            assertEquals(0x14, frame.type)
+            assertEquals(MousePayload(action, 0.75f, 0.125f), Frames.decodeMouse(frame.payload))
+        }
+        try {
+            Frames.decodeMouse(byteArrayOf(0, 0, 0))
+            fail("a short mouse payload must be rejected")
+        } catch (e: ProtocolException) {
+            // expected
+        }
+    }
+
     @Test
     fun shortHoverPayloadIsAProtocolError() {
         try {

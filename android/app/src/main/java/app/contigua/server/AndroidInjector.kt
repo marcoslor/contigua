@@ -46,6 +46,10 @@ internal class AndroidInjector(
     private val setDisplayId: Method? =
         runCatching { InputEvent::class.java.getMethod("setDisplayId", Hidden.T_INT) }.getOrNull()
 
+    /** `MotionEvent.setActionButton`, hidden: a button press names its button. */
+    private val setActionButton: Method? =
+        runCatching { MotionEvent::class.java.getMethod("setActionButton", Hidden.T_INT) }.getOrNull()
+
     /**
      * Puts the person's clip back a moment after a paste. The paste key is
      * processed asynchronously by the app, so restoring immediately would race
@@ -183,6 +187,43 @@ internal class AndroidInjector(
             deliver(e, displayId)
         } finally {
             e.recycle()
+        }
+    }
+
+    /**
+     * A mouse with its primary button held (WIN-15): the events a real one
+     * makes ([MousePress.steps]), so text views and web contents select where
+     * a finger's drag would scroll. A press without its action button is
+     * refused by the input service, so a phone that hides the setter gets the
+     * down, move and up alone.
+     */
+    override fun mouse(displayId: Int, action: Int, nx: Float, ny: Float, size: IntSize, downTime: Long, eventTime: Long) {
+        val properties = arrayOf(
+            MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_MOUSE
+            },
+        )
+        val coords = arrayOf(
+            MotionEvent.PointerCoords().apply {
+                x = nx.coerceIn(0f, 1f) * size.w
+                y = ny.coerceIn(0f, 1f) * size.h
+                pressure = 1f
+                this.size = 1f
+            },
+        )
+        for (step in MousePress.steps(action)) {
+            if (step.actionButton != 0 && setActionButton == null) continue
+            val e = MotionEvent.obtain(
+                downTime, eventTime, step.action, 1, properties, coords,
+                0, step.buttonState, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0,
+            )
+            try {
+                if (step.actionButton != 0) runCatching { setActionButton?.invoke(e, step.actionButton) }
+                deliver(e, displayId)
+            } finally {
+                e.recycle()
+            }
         }
     }
 

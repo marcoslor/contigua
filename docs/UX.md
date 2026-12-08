@@ -151,7 +151,9 @@ work is disabled, never hidden.
    gesture — touches only, never the pointer's hover — on the picture only, never over the window's bar.
    The pointer over the stream is a mouse over Android: hover highlights, tooltips and hover menus react as they do with a real
    mouse, and the pointer leaving the video (or the window), a click, a drag or the window losing focus ends the hover before the
-   touch. Settings → Input → **Hover over Android apps** turns it off.
+   press. Settings → Input → **Hover over Android apps** turns it off. A click is that mouse's button too: a click-drag over
+   text selects it, as a mouse does on Android, and a list still scrolls under it; the Phone Mirror keeps the finger's drag,
+   which swipes the home screen's pages.
    New windows cascade (never on top of the Deck) and remember their frame. While the connection is down the window shows
    its disconnection screen — the last frame under one acrylic, the app's icon, "Reconnecting…" and "Waiting for <phone>…",
    then "Phone offline" after 15 s — and stays open.
