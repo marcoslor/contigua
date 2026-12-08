@@ -2200,12 +2200,19 @@ spoken only when the host is not App-Translocated and `windowhost.sock` fits
    `/Contents/MacOS/ContiguaShim`.
 3. **hello.** The first frame must be a `0x01` `hello` with `v: 1`, `deviceId`,
    `pkg`, `pid` (equal to `LOCAL_PEERPID`), `token`, `automatic` and `agent`. The
-   token is checked against the one in that bundle's `Info.plist` with
-   `DockToken.matches`. The host answers `welcome` (`v`, `hostPid`, `phoneName`,
-   `online`, `linkPhase`, `maxWindows`, `displayId?`) or `reject` with
-   `bad_version`, `bad_token`, `unknown_bundle` or `shutting_down`, then closes.
+   peer's executable must be that bundle's own `Contents/MacOS/ContiguaShim`
+   (canonicalized), and the token is checked against the one in that bundle's
+   `Info.plist` with `DockToken.matches`. One connection per shim: a `hello` for a
+   shim that already has a live connection is refused `bad_token`, and any other
+   message before a bound `hello` closes the connection. The host answers
+   `welcome` (`v`, `hostPid`, `phoneName`, `online`, `linkPhase`, `maxWindows`,
+   `displayId?`) or `reject` with `bad_version`, `bad_token`, `unknown_bundle` or
+   `shutting_down`, written before the close.
 
-A connection naming any stream the host did not attach to it is closed at once.
+Each end enforces the kinds' directions below: the host closes a connection that
+sends it `0x02`–`0x04`, the shim one that sends it `0x05`. The host also closes a
+connection whose `0x05` or stream-scoped `0x01` names a stream it never attached
+to that connection; a late frame of a stream it has since detached is dropped.
 
 ### Framing
 
@@ -2227,6 +2234,38 @@ malformed payload closes the connection.
 `0x05` subkinds and payloads are the phone wire's own encodings: `1` touch,
 `2` key, `3` scroll, `4` hover, `5` nav (`UInt8`: 1 Back, 2 Home, 3 Recents),
 `6` text (UTF-8). The host re-stamps the stream and sends it on the session.
+
+`0x03`'s `seq` is the host's count of the stream's frames (MCP-20's `frame.seq`)
+and `receivedAtUs` the host's `systemUptime` in microseconds when the access unit
+arrived; the shim keeps both as the window's frame stamp.
+
+### Writing
+
+Each end writes through a bounded queue: a frame leaves it only once every byte
+before it reached the kernel. Past 1024 queued control frames the connection
+closes (a control message is never dropped alone); past 8 MiB of queued video
+that stream's queued deltas are dropped, the host asks the phone for one IDR and
+the stream's deltas wait for it. Before an end closes on purpose (`host.shutdown`,
+`reject`, the shim's exit after `app.quit` or a last `window.closed`) it flushes
+what is queued, waiting at most 150 ms for the peer.
+
+### A stream's life
+
+1. The host sends the phone `window.open` and launches or reuses the shim in
+   parallel; the phone's video waits in the host (the latest config and the GOP
+   from the latest IDR).
+2. `window.attach` → the shim makes the window and answers `window.openedAck`.
+3. At `window.openedAck` the host writes the buffered config and GOP, then every
+   live frame after them, and asks the phone for an IDR when the buffer had none.
+4. The stream ends one way:
+   - `window.detach` (the phone closed it, a disconnect): the shim closes the
+     window and answers nothing.
+   - `window.close` (the host closes it as the person would): the shim closes the
+     window and answers `window.closed`.
+   - `window.closed` from the shim (the person closed it): the host sends the
+     phone `window.close`; no `window.detach` follows.
+   - The connection ends: the host sends the phone `window.close` for each of the
+     shim's streams.
 
 ### Control messages (`kind = 0x01`)
 

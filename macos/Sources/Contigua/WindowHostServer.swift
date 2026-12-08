@@ -1,23 +1,26 @@
 // The host's end of WindowHostWire v1 (docs/PROTOCOL.md §"Local: window host"):
-// one listener per profile, one `WindowHostServerMachine` and GOP buffer per
-// `(deviceId, pkg)` shim, and the bounded writer each connection owns.
+// one listener per profile, one `WindowHostServerMachine` per `(deviceId, pkg)`
+// shim, one GOP buffer per opening stream, and the bounded writer each
+// connection owns.
 //
 // A remote app window's stream is allocated by `WindowManager` exactly as an
-// in-process one: the phone's `window.open` goes out immediately and the shim
-// is built and launched in parallel. The phone's first GOP waits in
-// `WindowHostGopBuffer` until the shim attaches, so the window starts from a
-// decodable point (docs/design/window-host.md §"Host GOP buffer").
+// in-process one: the phone's `window.open` goes out at once and the shim is
+// built and launched in parallel. The phone's first GOP waits in
+// `WindowHostGopBuffer` until the shim's `window.openedAck`; then, in one step
+// under the lock, the buffer is drained onto the connection and the stream goes
+// live, so no live frame can overtake the GOP (docs/design/window-host.md
+// §"Host GOP buffer").
 //
-// Video is forwarded from the session's queue without a main-thread hop; the
-// control path (hello, attach, ping) runs on main because it reads the
-// profile's settings and the window set.
+// Video runs on the session's queue and reads only `routes` and `buffers`,
+// under `lock`; everything else (the handshake, the machines, the stream set)
+// is main-thread state.
 
 import AppKit
 import ContiguaCore
 import ContiguaWindowHost
 import Foundation
 
-/// One phone app's shim: its machine, its connection and its streams.
+/// The shims of one profile: their machines, connections and streams.
 final class WindowHostServer {
     struct Key: Hashable {
         var deviceId: String
@@ -28,8 +31,17 @@ final class WindowHostServer {
         var key: Key
         var title: String
         var label: String
+        var activity: String?
         var keyWindow: Bool
         var agent: Bool
+    }
+
+    /// Where a stream's video goes, read on the session's queue: buffered
+    /// until the shim acknowledged its window, then written to its connection.
+    private struct Route {
+        var key: Key
+        var connection: WindowHostSocketConnection?
+        var live: Bool
     }
 
     let path: String
@@ -38,20 +50,40 @@ final class WindowHostServer {
     private let profile: Profile
     private let hostPath: String
 
+    // MARK: Seams (K2 replaces them; production uses the defaults)
+
+    /// Layers 1 and 2 at accept time.
+    var authorize: @Sendable (WindowHostPeerIdentity) -> Bool
+    /// What the profile stored for a shim: its token and its launcher.
+    var bundle: (Key) -> WindowHostHelloCheck.Bundle?
+    /// Builds and launches a shim; the pid (nil when it failed) arrives on main.
+    var launch: (Key, @escaping (Int?) -> Void) -> Void = { _, _ in }
+    /// One IDR for a stream, on main.
+    var requestKeyframe: (UInt32) -> Void = { _ in }
+
+    // MARK: Main-thread state
+
     private var listener: WindowHostSocketListener?
+    /// Every accepted connection, before and after its `hello`.
     private var connections: [WindowHostSocketConnection] = []
+    /// The connection each bound shim key owns.
+    private var connected: [Key: WindowHostSocketConnection] = [:]
     private var machines: [Key: WindowHostServerMachine] = [:]
-    private var buffers: [UInt32: WindowHostGopBuffer] = [:]
     private var streams: [UInt32: Stream] = [:]
-    private var attachedStreams: [Key: Set<UInt32>] = [:]
+    /// The launch each key waits for; a callback for any other is stale.
+    private var launches: [Key: Int] = [:]
+    private var launchSerial = 0
+    private var lastSessionState: [Key: WindowHostSessionState] = [:]
+    private var lastSettings: [Key: WindowHostSettingsSync] = [:]
     private var pingTimer: Timer?
     private var pingSeq: UInt64 = 0
-    private var shuttingDown = false
+    private(set) var shuttingDown = false
 
-    /// Guards the video path (session queue) against the main-thread control
-    /// path: the buffers and the stream set.
+    // MARK: The video path's state (under `lock`)
+
     private let lock = NSLock()
-    private var pendingKeys: [UInt32: Key] = [:]
+    private var routes: [UInt32: Route] = [:]
+    private var buffers: [UInt32: WindowHostGopBuffer] = [:]
 
     init(
         manager: WindowManager, dockApps: DockApps, profile: Profile, hostPath: String,
@@ -62,6 +94,14 @@ final class WindowHostServer {
         self.profile = profile
         self.hostPath = hostPath
         path = WindowHostSocketPath.path(profileSupportDir: profileSupportDir)
+        authorize = WindowHostSocketListener.shimAuthorizer(folder: dockApps.folder.path)
+        bundle = { [dockApps] key in
+            dockApps.records()
+                .first { $0.deviceId == key.deviceId && $0.pkg == key.pkg }
+                .map { WindowHostHelloCheck.Bundle(token: $0.token, bundleURL: $0.url) }
+        }
+        launch = { [weak self] key, launched in self?.launchShim(key: key, launched: launched) }
+        requestKeyframe = { [weak manager] stream in manager?.session.requestKeyframe(stream: stream) }
     }
 
     // MARK: Lifecycle
@@ -70,7 +110,7 @@ final class WindowHostServer {
         guard listener == nil else { return }
         let listener = WindowHostSocketListener(
             path: path,
-            authorize: WindowHostSocketListener.shimAuthorizer(folder: dockApps.folder.path),
+            authorize: authorize,
             onConnection: { [weak self] connection in
                 DispatchQueue.main.async {  // gcd: the handshake reads the profile and the window set
                     MainActor.assumeIsolated { self?.adopt(connection) }
@@ -84,9 +124,10 @@ final class WindowHostServer {
                     }
                 case .inputEvent(let stream, let event):
                     DispatchQueue.main.async {  // gcd: a person's input reaches the session on main
-                        MainActor.assumeIsolated { self?.input(stream: stream, event: event) }
+                        MainActor.assumeIsolated { self?.input(stream: stream, event: event, from: connection) }
                     }
                 case .videoConfig, .videoData, .videoChunkIncomplete:
+                    // The host's end never admits a video kind.
                     break
                 }
             },
@@ -97,7 +138,7 @@ final class WindowHostServer {
             },
             onRequestKeyframe: { [weak self] stream in
                 DispatchQueue.main.async {  // gcd: the phone send is the session's
-                    MainActor.assumeIsolated { self?.manager.session.requestKeyframe(stream: stream) }
+                    MainActor.assumeIsolated { self?.requestKeyframe(stream) }
                 }
             })
         try listener.start()
@@ -109,88 +150,98 @@ final class WindowHostServer {
         pingTimer = timer
     }
 
+    /// The host is quitting: every shim hears `host.shutdown` before its
+    /// connection closes, within one bounded flush, then the listener stops.
     func shutdown() {
         guard !shuttingDown else { return }
         shuttingDown = true
         pingTimer?.invalidate()
         pingTimer = nil
         let now = ProcessInfo.processInfo.systemUptime
-        for key in machines.keys {
-            let actions = machines[key]?.handle(.hostShutdown(now: now)) ?? []
-            perform(actions, key: key)
+        for key in Array(machines.keys) { drive(key, .hostShutdown(now: now)) }
+        let deadline = Date().addingTimeInterval(WindowHostSocketConnection.flushTimeout)
+        let all = connections
+        connections.removeAll()
+        for connection in all {
+            connection.flushAndClose(timeout: max(0, deadline.timeIntervalSinceNow))
         }
         listener?.stop()
         listener = nil
-        for connection in connections { connection.close() }
-        connections.removeAll()
     }
 
-    private func tick() {
+    func tick() {
         let now = ProcessInfo.processInfo.systemUptime
-        for key in machines.keys {
-            let actions = machines[key]?.handle(.pingTick(now: now)) ?? []
-            perform(actions, key: key)
-        }
+        for key in Array(machines.keys) { drive(key, .pingTick(now: now)) }
+        syncSessionState()
     }
 
     // MARK: Opening a stream
 
-    /// A remote app window's stream: buffer its video, launch the shim (or
-    /// attach to the running one) and tell the phone nothing else.
+    /// A remote app window's stream: buffer its video and launch the shim (or
+    /// attach to the running one). The phone's `window.open` is the manager's.
     func open(
         stream: UInt32, pkg: String, activity: String?, deviceId: String, label: String,
         title: String, key: Bool, agent: Bool
     ) {
         let shimKey = Key(deviceId: deviceId, pkg: pkg)
-        streams[stream] = Stream(key: shimKey, title: title, label: label, keyWindow: key, agent: agent)
+        streams[stream] = Stream(
+            key: shimKey, title: title, label: label, activity: activity, keyWindow: key, agent: agent)
         lock.lock()
-        pendingKeys[stream] = shimKey
+        routes[stream] = Route(key: shimKey, connection: nil, live: false)
+        buffers[stream] = WindowHostGopBuffer()
         lock.unlock()
-        var machine = machines[shimKey] ?? WindowHostServerMachine()
-        let actions = machine.handle(.openStream(stream: stream, now: ProcessInfo.processInfo.systemUptime))
-        machines[shimKey] = machine
-        perform(actions, key: shimKey)
+        drive(shimKey, .openStream(stream: stream, now: ProcessInfo.processInfo.systemUptime))
     }
 
-    /// The phone's first GOP arrived for a stream whose shim may not exist yet:
-    /// buffer it, and forward it once the shim is attached.
+    // MARK: Video (the session's queue)
+
+    /// A stream's config: to the shim once live, into its buffer before. A
+    /// stream the server no longer knows is ignored, so a late frame never
+    /// brings a buffer back.
     func videoConfig(stream: UInt32, config: VideoConfig, picture: PictureRect) {
         lock.lock()
-        var buffer = buffers[stream] ?? WindowHostGopBuffer()
-        buffer.setConfig(config, picture: picture)
-        buffers[stream] = buffer
-        lock.unlock()
-        if let connection = connection(for: stream) {
+        defer { lock.unlock() }
+        guard let route = routes[stream] else { return }
+        if route.live, let connection = route.connection {
             connection.send(.videoConfig(stream: stream, picture: picture, config: config))
+            return
         }
+        buffers[stream, default: WindowHostGopBuffer()].setConfig(config, picture: picture)
     }
 
     func videoFrame(stream: UInt32, frame: VideoFrameData, seq: UInt64, receivedAtUs: UInt64) {
         lock.lock()
-        var buffer = buffers[stream] ?? WindowHostGopBuffer()
-        let outcome = buffer.append(frame, seq: seq, receivedAtUs: receivedAtUs)
-        buffers[stream] = buffer
-        let key = pendingKeys[stream]
-        lock.unlock()
-        let wire = WindowHostFrame.videoData(
-            stream: stream, seq: seq, receivedAtUs: receivedAtUs, frame: frame)
-        if let connection = connection(for: stream) {
-            connection.send(wire)
+        guard let route = routes[stream] else {
+            lock.unlock()
             return
         }
-        // Still pending: a buffer that overflowed needs one IDR.
-        if outcome == .overflowed, key != nil {
-            manager.session.requestKeyframe(stream: stream)
+        if route.live, let connection = route.connection {
+            connection.send(.videoData(stream: stream, seq: seq, receivedAtUs: receivedAtUs, frame: frame))
+            lock.unlock()
+            return
         }
+        let outcome = buffers[stream, default: WindowHostGopBuffer()]
+            .append(frame, seq: seq, receivedAtUs: receivedAtUs)
+        lock.unlock()
+        // A buffer that overflowed needs one IDR.
+        if outcome == .overflowed { askKeyframeOnMain(stream) }
     }
 
     func videoChunkIncomplete(stream: UInt32) {
         lock.lock()
-        var buffer = buffers[stream] ?? WindowHostGopBuffer()
-        buffer.noteChunkIncomplete()
-        buffers[stream] = buffer
-        lock.unlock()
-        connection(for: stream)?.send(.videoChunkIncomplete(stream: stream))
+        defer { lock.unlock() }
+        guard let route = routes[stream] else { return }
+        if route.live, let connection = route.connection {
+            connection.send(.videoChunkIncomplete(stream: stream))
+            return
+        }
+        buffers[stream, default: WindowHostGopBuffer()].noteChunkIncomplete()
+    }
+
+    private func askKeyframeOnMain(_ stream: UInt32) {
+        DispatchQueue.main.async { [weak self] in  // gcd: one hop from the video queue
+            MainActor.assumeIsolated { self?.requestKeyframe(stream) }
+        }
     }
 
     // MARK: Window operations the manager asks for
@@ -217,61 +268,122 @@ final class WindowHostServer {
         connection(for: stream)?.send(.setContentSize(WindowHostSetContentSize(stream: stream, w: w, h: h)))
     }
 
-    /// The phone ended the stream: the shim closes that window, no echo back.
-    func detach(stream: UInt32) {
-        let shimKey = streams[stream]?.key
-        connection(for: stream)?.detach(stream: stream)
-        connection(for: stream)?.send(.detach(WindowHostDetach(stream: stream, reason: "closed")))
-        streams[stream] = nil
+    /// The one end of a stream on the host's side, whoever ended it: its
+    /// buffer, route and record go, a late frame can no longer recreate them,
+    /// the machine forgets it and — with `notifyShim` — the shim hears one
+    /// `window.detach` (from the machine's action, never a second).
+    func end(stream: UInt32, notifyShim: Bool) {
+        guard let key = drop(stream: stream) else { return }
+        drive(
+            key, .detachStream(stream: stream, now: ProcessInfo.processInfo.systemUptime),
+            notifyShim: notifyShim)
+    }
+
+    /// Everything the server holds of one stream goes; its connection stops
+    /// admitting it and drops its queued video. The key it belonged to, if
+    /// it was known.
+    @discardableResult
+    private func drop(stream: UInt32) -> Key? {
+        let info = streams.removeValue(forKey: stream)
         lock.lock()
+        let route = routes.removeValue(forKey: stream)
         buffers[stream] = nil
-        pendingKeys[stream] = nil
         lock.unlock()
-        guard let shimKey, var machine = machines[shimKey] else { return }
-        let actions = machine.handle(.detachStream(stream: stream, now: ProcessInfo.processInfo.systemUptime))
-        machines[shimKey] = machine
-        perform(actions, key: shimKey)
-    }
-
-    /// Close every window of one shim as the person would (Close All, quit).
-    func close(stream: UInt32) {
-        connection(for: stream)?.send(.close(WindowHostClose(stream: stream)))
-    }
-
-    func closeAll() {
-        for stream in streams.keys { close(stream: stream) }
+        guard let key = info?.key ?? route?.key else { return nil }
+        (route?.connection ?? connected[key])?.detach(stream: stream)
+        return key
     }
 
     func isRemote(stream: UInt32) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return pendingKeys[stream] != nil
+        return routes[stream] != nil
+    }
+
+    /// Whether the stream's video goes to its shim now (test seam).
+    func isLive(stream: UInt32) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return routes[stream]?.live ?? false
+    }
+
+    /// Whether the server still holds anything of the stream (test seam).
+    func holds(stream: UInt32) -> Bool {
+        lock.lock()
+        let locked = routes[stream] != nil || buffers[stream] != nil
+        lock.unlock()
+        return locked || streams[stream] != nil
+    }
+
+    func machineState(deviceId: String, pkg: String) -> WindowHostServerMachine.State? {
+        machines[Key(deviceId: deviceId, pkg: pkg)]?.state
+    }
+
+    // MARK: Session state and settings
+
+    /// Pushes `session.state` and `settings.sync` to every bound shim whose
+    /// copy differs: the link's phase, the phone's name and the profile's
+    /// settings follow a running shim, not only its `welcome`.
+    func syncSessionState() {
+        for (key, connection) in connected {
+            let state = sessionState()
+            if lastSessionState[key] != state {
+                lastSessionState[key] = state
+                connection.send(.sessionState(state))
+            }
+            let sync = settings(key: key)
+            if lastSettings[key] != sync {
+                lastSettings[key] = sync
+                connection.send(.settingsSync(sync))
+            }
+        }
     }
 
     // MARK: Connections and the handshake
 
     private func adopt(_ connection: WindowHostSocketConnection) {
+        guard !shuttingDown else {
+            connection.close()
+            return
+        }
         connections.append(connection)
     }
 
+    private func boundKey(of connection: WindowHostSocketConnection) -> Key? {
+        connected.first { $0.value === connection }?.key
+    }
+
     private func receive(_ data: Data, from connection: WindowHostSocketConnection) {
+        guard !connection.isClosed else { return }
         guard let control = try? WindowHostControl.decode(data) else {
             connection.close()
             return
         }
-        switch control {
-        case .hello(let hello):
+        if case .hello(let hello) = control {
             helloReceived(hello, on: connection)
-        case .pong(let pong):
-            pongReceived(pong, on: connection)
+            return
+        }
+        // Layer 3: nothing but `hello` before the shim is bound.
+        guard let key = boundKey(of: connection) else {
+            connection.close()
+            return
+        }
+        switch control {
+        case .hello:
+            break
+        case .pong:
+            drive(key, .pong(now: ProcessInfo.processInfo.systemUptime))
         case .openedAck(let ack):
-            connection.attach(stream: ack.stream)
-            drain(stream: ack.stream, to: connection)
+            openedAck(stream: ack.stream, key: key, on: connection)
         case .windowClosed(let closed):
-            windowClosedByPerson(closed, on: connection)
+            guard streams[closed.stream]?.key == key else { return }
+            manager.recordClose(closed.stream, cause: .mac(.person))
+            drive(key, .shimWindowClosed(stream: closed.stream, now: ProcessInfo.processInfo.systemUptime))
         case .streamControl(let control):
-            streamControl(control, on: connection)
+            guard streams[control.stream]?.key == key else { return }
+            streamControl(control, key: key)
         case .occluded(let occluded):
+            guard streams[occluded.stream]?.key == key else { return }
             // Occlusion is the shim's pause rule: pause or resume its stream.
             if occluded.occluded {
                 manager.session.pauseWindow(stream: occluded.stream)
@@ -279,66 +391,100 @@ final class WindowHostServer {
                 manager.session.resumeWindow(stream: occluded.stream)
             }
         case .resize(let resize):
+            guard streams[resize.stream]?.key == key else { return }
             manager.session.resizeWindow(
-                stream: resize.stream, width: resize.w, height: resize.h,
-                dpi: resize.density)
+                stream: resize.stream, width: resize.w, height: resize.h, dpi: resize.density)
         case .frameDiscarded(let discarded):
             Log.video.info(
                 "window host: stream \(discarded.stream, privacy: .public) discarded \(discarded.count, privacy: .public)"
             )  // log-ok: ids and counts
         case .chromeState(let state):
-            storeChrome(state)
+            guard streams[state.stream]?.key == key else { return }
+            storeChrome(state, key: key)
         case .appControl(let app):
-            appControl(app, on: connection)
+            appControl(app, key: key)
         case .welcome, .reject, .attach, .detach, .raise, .close, .retitle, .still, .resizeAck,
             .setContentSize, .sessionState, .settingsSync, .ping, .shutdown:
+            // Host → shim messages: a shim never sends them.
             break
         }
     }
 
     private func helloReceived(_ hello: WindowHostHello, on connection: WindowHostSocketConnection) {
-        let shimKey = Key(deviceId: hello.deviceId, pkg: hello.pkg)
-        let token = dockApps.records()
-            .first { $0.deviceId == hello.deviceId && $0.pkg == hello.pkg }?.token
-        let reason: WindowHostRejectReason?
-        if hello.v != WindowHostProtocol.version {
-            reason = .badVersion
-        } else if Int(hello.pid) != Int(connection.peerPid) {
-            reason = .badToken
-        } else if token == nil {
-            reason = .unknownBundle
-        } else if !DockToken.matches(message: hello.token, stored: token) {
-            reason = .badToken
-        } else if shuttingDown {
-            reason = .shuttingDown
-        } else {
-            reason = nil
-        }
-        if let reason {
-            Log.app.notice("window host: refused a shim (\(reason.rawValue, privacy: .public))")  // log-ok: a closed token
-            connection.send(.reject(WindowHostReject(reason: reason)))
-            var machine = machines[shimKey] ?? WindowHostServerMachine()
-            let actions = machine.handle(.helloRejected(reason: reason))
-            machines[shimKey] = machine
-            perform(actions, key: shimKey)
+        let key = Key(deviceId: hello.deviceId, pkg: hello.pkg)
+        // One hello per connection.
+        guard boundKey(of: connection) == nil else {
             connection.close()
             return
         }
-        connected[shimKey] = connection
-        var machine = machines[shimKey] ?? WindowHostServerMachine()
-        let actions = machine.handle(
-            .hello(pid: Int32(connection.peerPid), now: ProcessInfo.processInfo.systemUptime))
-        machines[shimKey] = machine
-        perform(actions, key: shimKey)
+        let existing = connected[key]
+        let reason = WindowHostHelloCheck.reason(
+            hello: hello, peerPid: connection.peerPid, peerExecutable: connection.peerExecutable,
+            bundle: bundle(key), alreadyConnected: existing.map { !$0.isClosed } ?? false,
+            shuttingDown: shuttingDown)
+        if let reason {
+            refuse(connection, reason: reason, key: key)
+            return
+        }
+        connected[key] = connection
+        lastSessionState[key] = nil
+        lastSettings[key] = nil
+        drive(key, .hello(pid: connection.peerPid, now: ProcessInfo.processInfo.systemUptime))
+        // A shim other than the one this launch waits for (a person's launch
+        // racing the host's) is not bound.
+        guard case .connected(let pid, _, _, _) = machines[key]?.state, pid == connection.peerPid else {
+            connected[key] = nil
+            refuse(connection, reason: .badToken, key: nil)
+            return
+        }
     }
 
-    /// The connection each connected shim key owns.
-    private var connected: [Key: WindowHostSocketConnection] = [:]
+    /// `reject` on this connection, written before it closes. The machine
+    /// hears the refusal when it waits for this key's hello.
+    private func refuse(_ connection: WindowHostSocketConnection, reason: WindowHostRejectReason, key: Key?) {
+        Log.app.notice("window host: refused a shim (\(reason.rawValue, privacy: .public))")  // log-ok: a closed token
+        if let key, machines[key] != nil {
+            drive(key, .helloRejected(reason: reason), subject: connection)
+        }
+        guard !connection.isClosed else { return }
+        connection.send(.reject(WindowHostReject(reason: reason)))
+        connection.flushAndClose()
+    }
+
+    /// `window.openedAck`: the shim's window exists. In one step under the
+    /// lock the buffered GOP is written ahead of every live frame and the
+    /// stream goes live; one IDR is asked for when the buffer had no
+    /// decodable start.
+    private func openedAck(stream: UInt32, key: Key, on connection: WindowHostSocketConnection) {
+        guard streams[stream]?.key == key else { return }
+        lock.lock()
+        guard var route = routes[stream], route.connection === connection, !route.live else {
+            lock.unlock()
+            return
+        }
+        let buffer = buffers.removeValue(forKey: stream)
+        route.live = true
+        routes[stream] = route
+        let snapshot = buffer?.snapshot
+        if let snapshot {
+            connection.send(.videoConfig(stream: stream, picture: snapshot.picture, config: snapshot.config))
+            for frame in snapshot.frames {
+                connection.send(
+                    .videoData(
+                        stream: stream, seq: frame.seq, receivedAtUs: frame.receivedAtUs, frame: frame.frame))
+            }
+        }
+        lock.unlock()
+        if snapshot == nil || snapshot?.frames.isEmpty == true || buffer?.needsKeyframe == true {
+            requestKeyframe(stream)
+        }
+    }
 
     /// `0x05`: the shim already applied WIN-15's chord rules and the
     /// frozen-mode rule; the host re-stamps the stream and sends it on the
     /// session exactly as the in-process `InputMapper` would.
-    private func input(stream: UInt32, event: WindowHostInputEvent) {
+    private func input(stream: UInt32, event: WindowHostInputEvent, from connection: WindowHostSocketConnection) {
+        guard let key = boundKey(of: connection), streams[stream]?.key == key else { return }
         manager.onPersonInput?(stream)
         switch event {
         case .touch(let value): manager.session.touch(value, stream: stream)
@@ -350,35 +496,10 @@ final class WindowHostServer {
         }
     }
 
-    private func pongReceived(_ pong: WindowHostPong, on connection: WindowHostSocketConnection) {
-        guard let key = connected.first(where: { $0.value === connection })?.key,
-            var machine = machines[key]
-        else { return }
-        let actions = machine.handle(.pong(now: ProcessInfo.processInfo.systemUptime))
-        machines[key] = machine
-        perform(actions, key: key)
-    }
-
-    private func windowClosedByPerson(
-        _ closed: WindowHostWindowClosed,
-        on connection: WindowHostSocketConnection
-    ) {
-        guard let key = connected.first(where: { $0.value === connection })?.key,
-            var machine = machines[key]
-        else { return }
-        let actions = machine.handle(
-            .shimWindowClosed(stream: closed.stream, now: ProcessInfo.processInfo.systemUptime))
-        machines[key] = machine
-        perform(actions, key: key)
-    }
-
-    private func streamControl(
-        _ control: WindowHostStreamControl,
-        on connection: WindowHostSocketConnection
-    ) {
+    private func streamControl(_ control: WindowHostStreamControl, key: Key) {
         switch control.controlType {
         case .windowKeyframe:
-            manager.session.requestKeyframe(stream: control.stream)
+            requestKeyframe(control.stream)
         case .windowPause:
             manager.session.pauseWindow(stream: control.stream)
         case .windowResume:
@@ -388,9 +509,7 @@ final class WindowHostServer {
         case .windowPageFront:
             manager.session.requestFrontPage(stream: control.stream, seq: manager.nextPageFrontSeq())
         case .windowOpenAdditional:
-            if let stream = streams[control.stream] {
-                manager.openAdditional(pkg: stream.key.pkg, deviceId: stream.key.deviceId)
-            }
+            manager.openAdditional(pkg: key.pkg, deviceId: key.deviceId)
         case .windowFocused:
             manager.noteKey(control.stream)
             manager.noteFront(control.stream)
@@ -401,20 +520,17 @@ final class WindowHostServer {
         }
     }
 
-    private func appControl(
-        _ control: WindowHostAppControl,
-        on connection: WindowHostSocketConnection
-    ) {
-        guard let key = connected.first(where: { $0.value === connection })?.key else { return }
+    private func appControl(_ control: WindowHostAppControl, key: Key) {
         switch control.controlType {
         case .appReopen:
             manager.openOrRaise(pkg: key.pkg, deviceId: key.deviceId)
         case .appQuit:
-            let keyStreams = streams.filter { $0.value.key == key }.keys
-            for stream in keyStreams {
+            // Quit ↔ close: each window of the shim closes as the person's
+            // close would, once, before its EOF arrives.
+            let now = ProcessInfo.processInfo.systemUptime
+            for stream in streams.filter({ $0.value.key == key }).keys.sorted() {
                 manager.recordClose(stream, cause: .mac(.person))
-                manager.session.closeWindow(stream: stream)
-                manager.remove(stream: stream)
+                drive(key, .shimWindowClosed(stream: stream, now: now))
             }
         default:
             break
@@ -422,35 +538,90 @@ final class WindowHostServer {
     }
 
     /// The shim's own chrome choices go into the profile's defaults, because
-    /// the shim's own domain is not the profile's.
-    private func storeChrome(_ state: WindowHostChromeStateMessage) {
-        guard let stream = streams[state.stream] else { return }
+    /// the shim's own domain is not the profile's. Only values the host
+    /// understands are stored; the default density is no per-app override.
+    private func storeChrome(_ state: WindowHostChromeStateMessage, key: Key) {
         let defaults = manager.profileDefaults
-        defaults.set(state.style, forKey: WindowStyleStore.key(forPackage: stream.key.pkg))
-        defaults.set(state.onTop, forKey: KeepOnTopStore.key(forPackage: stream.key.pkg) ?? "")
-        defaults.set(state.density, forKey: WindowDensityStore.key(forPackage: stream.key.pkg) ?? "")
-        defaults.set(state.hideDelay, forKey: RevealDelay.key)
+        let styleKey = WindowStyleStore.key(forPackage: key.pkg)
+        if !key.pkg.isEmpty, !styleKey.isEmpty, WindowStyle(rawValue: state.style) != nil {
+            defaults.set(state.style, forKey: styleKey)
+        }
+        if let onTopKey = KeepOnTopStore.key(forPackage: key.pkg), !onTopKey.isEmpty {
+            defaults.set(state.onTop, forKey: onTopKey)
+        }
+        if let densityKey = WindowDensityStore.key(forPackage: key.pkg), !densityKey.isEmpty,
+            state.density.isFinite, state.density > 0
+        {
+            if abs(state.density - manager.defaultDensity) < 0.0001 {
+                defaults.removeObject(forKey: densityKey)
+            } else {
+                defaults.set(state.density, forKey: densityKey)
+            }
+        }
+        if RevealDelay(rawValue: state.hideDelay) != nil {
+            defaults.set(state.hideDelay, forKey: RevealDelay.key)
+        }
     }
 
     private func connectionClosed(_ connection: WindowHostSocketConnection) {
         connections.removeAll { $0 === connection }
-        guard let key = connected.first(where: { $0.value === connection })?.key else { return }
+        guard let key = boundKey(of: connection) else { return }
         connected[key] = nil
-        var machine = machines[key] ?? WindowHostServerMachine()
-        let actions = machine.handle(.shimExited)
-        machines[key] = machine
-        perform(actions, key: key)
+        lastSessionState[key] = nil
+        lastSettings[key] = nil
+        lock.lock()
+        for (stream, route) in routes where route.connection === connection {
+            routes[stream] = Route(key: route.key, connection: nil, live: false)
+        }
+        lock.unlock()
+        drive(key, .shimExited)
     }
 
-    // MARK: Actions
+    // MARK: The machine
 
-    private func perform(_ actions: [WindowHostServerMachine.Action], key: Key) {
+    /// One event for one shim's machine, its actions run, and a `.gone`
+    /// machine dropped so a later open starts again at `.idle` (B5).
+    /// `subject` is the connection a refusal answers; `notifyShim: false`
+    /// keeps the machine's `.detach` from reaching a shim that already knows.
+    private func drive(
+        _ key: Key, _ event: WindowHostServerMachine.Event, notifyShim: Bool = true,
+        subject: WindowHostSocketConnection? = nil
+    ) {
+        var machine = machines[key] ?? WindowHostServerMachine()
+        let actions = machine.handle(event)
+        machines[key] = machine
+        perform(actions, key: key, notifyShim: notifyShim, subject: subject)
+        if machines[key]?.state == .gone { forget(key) }
+    }
+
+    /// A shim's lifecycle ended: its machine, launch and connection go, and
+    /// nothing of its streams stays in the server.
+    private func forget(_ key: Key) {
+        machines[key] = nil
+        launches[key] = nil
+        lastSessionState[key] = nil
+        lastSettings[key] = nil
+        if let connection = connected.removeValue(forKey: key) { connection.close() }
+        let ended = streams.filter { $0.value.key == key }.map(\.key)
+        for stream in ended { streams[stream] = nil }
+        lock.lock()
+        for (stream, route) in routes where route.key == key {
+            routes[stream] = nil
+            buffers[stream] = nil
+        }
+        lock.unlock()
+    }
+
+    private func perform(
+        _ actions: [WindowHostServerMachine.Action], key: Key, notifyShim: Bool,
+        subject: WindowHostSocketConnection?
+    ) {
         for action in actions {
             switch action {
             case .bufferStream(let stream):
                 lock.lock()
+                if routes[stream] == nil { routes[stream] = Route(key: key, connection: nil, live: false) }
                 if buffers[stream] == nil { buffers[stream] = WindowHostGopBuffer() }
-                pendingKeys[stream] = key
                 lock.unlock()
             case .ensureShim:
                 ensureShim(key: key)
@@ -459,20 +630,20 @@ final class WindowHostServer {
             case .attach(let stream):
                 sendAttach(stream: stream, key: key)
             case .sendReject(let reason):
-                connected[key]?.send(.reject(WindowHostReject(reason: reason)))
+                (subject ?? connected[key])?.send(.reject(WindowHostReject(reason: reason)))
             case .closeConnection:
-                connected[key]?.close()
+                (subject ?? connected[key])?.flushAndClose()
             case .hostInProcess(let streams):
                 fallbackToInProcess(streams: streams, key: key)
             case .detach(let stream):
+                guard notifyShim else { continue }
                 connected[key]?.send(.detach(WindowHostDetach(stream: stream, reason: "closed")))
             case .closePhoneStream(let stream):
-                manager.session.closeWindow(stream: stream)
-                manager.remove(stream: stream)
+                closePhoneStream(stream)
             case .closePhoneStreams(let streams):
                 for stream in streams {
-                    manager.session.closeWindow(stream: stream)
-                    manager.remove(stream: stream)
+                    manager.recordClose(stream, cause: .mac(.person))  // MCP-52: quit ↔ close
+                    closePhoneStream(stream)
                 }
             case .ping:
                 pingSeq += 1
@@ -486,55 +657,73 @@ final class WindowHostServer {
             case .sendShutdown:
                 connected[key]?.send(.shutdown(WindowHostShutdown()))
             case .stopLaunch:
-                break
+                // The launch's callback is stale from now on.
+                launches[key] = nil
             }
         }
     }
 
+    /// The shim's window closed (or the shim went): the phone hears one
+    /// `window.close`, and the manager forgets the stream without telling the
+    /// shim again.
+    private func closePhoneStream(_ stream: UInt32) {
+        guard drop(stream: stream) != nil else { return }
+        manager.session.closeWindow(stream: stream)
+        manager.forgetRemoteWindow(stream: stream)
+    }
+
     private func ensureShim(key: Key) {
-        let existing = dockApps.records().first { $0.deviceId == key.deviceId && $0.pkg == key.pkg }
-        let spec = DockShimSpec(
-            deviceId: key.deviceId, pkg: key.pkg, label: manager.appLabel(for: key.pkg),
-            phoneName: manager.phoneName, profile: profile, hostPath: hostPath,
-            origins: existing?.origins.union(.window) ?? .window)
-        let now = ProcessInfo.processInfo.systemUptime
-        let work: (@escaping (Int?) -> Void) -> Void = { [weak self] launched in
-            guard let self else { return }
-            if existing != nil {
-                self.dockApps.relaunchRemote(
-                    deviceId: key.deviceId, pkg: key.pkg, label: spec.label,
-                    phoneName: self.manager.phoneName, launched: launched)
-            } else {
-                self.dockApps.launchRemote(spec, launched: launched)
+        launchSerial += 1
+        let serial = launchSerial
+        launches[key] = serial
+        launch(key) { [weak self] pid in
+            MainActor.assumeIsolated {
+                guard let self, self.launches[key] == serial else { return }
+                self.launches[key] = nil
+                if let pid {
+                    self.drive(key, .launched(pid: Int32(pid), now: ProcessInfo.processInfo.systemUptime))
+                } else {
+                    Log.app.notice("window host: a shim did not launch")  // log-ok: a state only
+                    self.drive(key, .launchFailed)
+                }
             }
         }
-        work { [weak self] pid in
-            guard let self, let pid else { return }
-            MainActor.assumeIsolated {
-                guard var machine = self.machines[key] else { return }
-                let actions = machine.handle(.launched(pid: Int32(pid), now: now))
-                self.machines[key] = machine
-                self.perform(actions, key: key)
-            }
+    }
+
+    /// Production's launch: build the bundle with the best cached icon (or
+    /// rebuild a stale one) and open it in remote mode.
+    private func launchShim(key: Key, launched: @escaping (Int?) -> Void) {
+        let existing = dockApps.records().first { $0.deviceId == key.deviceId && $0.pkg == key.pkg }
+        let label = manager.appLabel(for: key.pkg)
+        if existing != nil {
+            dockApps.relaunchRemote(
+                deviceId: key.deviceId, pkg: key.pkg, label: label, phoneName: manager.phoneName,
+                launched: launched)
+        } else {
+            let spec = DockShimSpec(
+                deviceId: key.deviceId, pkg: key.pkg, label: label, phoneName: manager.phoneName,
+                profile: profile, hostPath: hostPath, origins: .window)
+            dockApps.launchRemote(spec, launched: launched)
         }
     }
 
     private func sendWelcome(key: Key) {
         guard let connection = connected[key] else { return }
-        let info = welcome(key: key)
-        connection.send(.welcome(info))
-        connection.send(.sessionState(sessionState(key: key)))
-        connection.send(.settingsSync(settings(key: key)))
+        let state = sessionState()
+        let sync = settings(key: key)
+        connection.send(
+            .welcome(
+                WindowHostWelcome(
+                    hostPid: Int32(ProcessInfo.processInfo.processIdentifier),
+                    phoneName: manager.phoneName, online: !manager.linkIsDown,
+                    linkPhase: manager.linkPhase.token, maxWindows: manager.maxWindows)))
+        connection.send(.sessionState(state))
+        connection.send(.settingsSync(sync))
+        lastSessionState[key] = state
+        lastSettings[key] = sync
     }
 
-    private func welcome(key: Key) -> WindowHostWelcome {
-        WindowHostWelcome(
-            hostPid: Int32(ProcessInfo.processInfo.processIdentifier),
-            phoneName: manager.phoneName, online: !manager.linkIsDown,
-            linkPhase: manager.linkPhase.token, maxWindows: manager.maxWindows)
-    }
-
-    private func sessionState(key: Key) -> WindowHostSessionState {
+    private func sessionState() -> WindowHostSessionState {
         WindowHostSessionState(
             linkPhase: manager.linkPhase.token, phoneName: manager.phoneName,
             maxWindows: manager.maxWindows, online: !manager.linkIsDown)
@@ -549,11 +738,13 @@ final class WindowHostServer {
             streamStrategy: manager.streamStrategy.wireValue)
     }
 
+    /// `window.attach`: the shim makes the window. Its video keeps buffering
+    /// until the shim's `window.openedAck`.
     private func sendAttach(stream: UInt32, key: Key) {
         guard let info = streams[stream], let connection = connected[key] else { return }
         let defaults = manager.profileDefaults
         let attach = WindowHostAttach(
-            stream: stream, kind: .app, pkg: key.pkg, activity: nil, deviceId: key.deviceId,
+            stream: stream, kind: .app, pkg: key.pkg, activity: info.activity, deviceId: key.deviceId,
             title: info.title, label: info.label,
             style: defaults.string(forKey: WindowStyleStore.key(forPackage: key.pkg)) ?? "",
             density: manager.densityStore.override(forKey: WindowDensityStore.key(forPackage: key.pkg))
@@ -565,58 +756,41 @@ final class WindowHostServer {
             phoneHeight: manager.phone?.screenHeight ?? 0,
             phoneDpi: Double(manager.phone?.screenDpi ?? 0),
             streamStrategy: manager.streamStrategy.wireValue)
-        connection.send(.attach(attach))
-        attachedStreams[key, default: []].insert(stream)
         connection.attach(stream: stream)
         lock.lock()
-        pendingKeys[stream] = nil
+        routes[stream] = Route(key: key, connection: connection, live: false)
         lock.unlock()
-        drain(stream: stream, to: connection)
+        connection.send(.attach(attach))
     }
 
-    /// A newly attached shim gets the buffered GOP, and one IDR if the buffer
-    /// had none.
-    private func drain(stream: UInt32, to connection: WindowHostSocketConnection) {
-        lock.lock()
-        let snapshot = buffers[stream]?.snapshot
-        let needsKeyframe = buffers[stream]?.needsKeyframe ?? false
-        lock.unlock()
-        guard let snapshot else {
-            if needsKeyframe { manager.session.requestKeyframe(stream: stream) }
-            return
-        }
-        connection.send(.videoConfig(stream: stream, picture: snapshot.picture, config: snapshot.config))
-        for frame in snapshot.frames {
-            connection.send(
-                .videoData(
-                    stream: stream, seq: frame.seq,
-                    receivedAtUs: frame.receivedAtUs, frame: frame.frame))
-        }
-        if needsKeyframe || snapshot.frames.isEmpty { manager.session.requestKeyframe(stream: stream) }
-    }
-
-    /// The shim never came: the window opens in `Contigua.app` instead and the
-    /// buffered GOP replays into it, so the picture is not lost.
+    /// The shim never came (or did not launch): the windows open in
+    /// `Contigua.app` instead, from their buffered GOP. The phone already has
+    /// the streams open, so nothing is sent to it but a keyframe request
+    /// where the buffer has no decodable start.
     private func fallbackToInProcess(streams pending: [UInt32], key: Key) {
         var snapshots: [UInt32: WindowHostGopBuffer.Snapshot] = [:]
+        var needsKeyframe: Set<UInt32> = []
         lock.lock()
         for stream in pending {
-            if let snapshot = buffers[stream]?.snapshot { snapshots[stream] = snapshot }
-            pendingKeys[stream] = nil
-            buffers[stream] = nil
+            let buffer = buffers.removeValue(forKey: stream)
+            routes[stream] = nil
+            if let snapshot = buffer?.snapshot { snapshots[stream] = snapshot }
+            if buffer?.snapshot == nil || buffer?.hasKeyframe != true || buffer?.needsKeyframe == true {
+                needsKeyframe.insert(stream)
+            }
         }
         lock.unlock()
-        machines[key] = WindowHostServerMachine()
-        Log.video.notice("window host: no hello in time; opening \(pending.count, privacy: .public) in process")  // log-ok: a count
+        for stream in pending { streams[stream] = nil }
+        launches[key] = nil
+        Log.video.notice("window host: no shim in time; opening \(pending.count, privacy: .public) in process")  // log-ok: a count
         manager.hostRemoteStreamsInProcess(streams: pending, snapshots: snapshots)
+        for stream in pending.sorted() where needsKeyframe.contains(stream) { requestKeyframe(stream) }
     }
 
     private func connection(for stream: UInt32) -> WindowHostSocketConnection? {
         lock.lock()
-        let key = pendingKeys[stream] ?? streams[stream]?.key
-        lock.unlock()
-        guard let key else { return nil }
-        return connected[key]
+        defer { lock.unlock() }
+        return routes[stream]?.connection
     }
 }
 

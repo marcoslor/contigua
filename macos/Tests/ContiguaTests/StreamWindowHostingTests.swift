@@ -295,4 +295,47 @@ final class StreamWindowHostingTests: XCTestCase {
         XCTAssertEqual(pill.alphaValue, 0)
         XCTAssertEqual(pill.fadeTarget, 0)
     }
+
+    // MARK: The shim's video router (docs/design/window-host.md §"The split")
+
+    /// A shim's window gets its frames off the main actor with the host's
+    /// `seq` and `receivedAtUs` as its MCP-20 stamp, counts them in its
+    /// stats, and its opening cover comes down at the stream's first frame,
+    /// so the person's input is no longer held behind it.
+    func testTheShimsRouterKeepsTheWireStampAndLiftsTheOpeningCover() {
+        let (controller, _) = makeWindow()
+        defer { controller.window?.close() }
+        controller.present(activate: false)
+        XCTAssertTrue(controller.isOpening, "the cover is up before any frame")
+        let router = RemoteVideoRouter()
+        router.set(WindowHostShimDriver.routerTarget(for: controller), stream: 7)
+        router.file(
+            .videoConfig(
+                stream: 7, picture: PictureRect(x: 0, y: 0, w: 16, h: 16),
+                config: VideoConfig(width: 16, height: 16, parameterSets: [0x67])))
+        router.file(
+            .videoData(
+                stream: 7, seq: 41, receivedAtUs: 2_000_000,
+                frame: VideoFrameData(ptsUs: 1, flags: 1, annexB: [0, 0, 1, 0x65])))
+        router.file(
+            .videoData(
+                stream: 7, seq: 42, receivedAtUs: 2_016_000,
+                frame: VideoFrameData(ptsUs: 2, flags: 0, annexB: [0, 0, 1, 0x41])))
+        XCTAssertEqual(controller.frameClock.newest, 42)
+        XCTAssertEqual(controller.frameClock.lastFrame ?? 0, 2.016, accuracy: 0.000_001)
+
+        let deadline = Date().addingTimeInterval(2)
+        while controller.isOpening, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertFalse(controller.isOpening, "the first frame lifted the cover")
+
+        // A frame for a stream the router no longer has goes nowhere.
+        router.set(nil, stream: 7)
+        router.file(
+            .videoData(
+                stream: 7, seq: 43, receivedAtUs: 2_032_000,
+                frame: VideoFrameData(ptsUs: 3, flags: 0, annexB: [0, 0, 1, 0x41])))
+        XCTAssertEqual(controller.frameClock.newest, 42)
+    }
 }

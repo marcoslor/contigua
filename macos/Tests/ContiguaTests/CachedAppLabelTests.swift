@@ -47,7 +47,7 @@ final class CachedAppLabelTests: XCTestCase {
         let controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
         self.controller = controller
 
-        let window = controller.windows.openOrRaise(pkg: Self.aliexpress.pkg)
+        let window = controller.windows.openOrRaise(pkg: Self.aliexpress.pkg)!
 
         XCTAssertEqual(window.appLabel, "AliExpress")
         XCTAssertEqual(window.chrome.openingCover.displayedTitle, "AliExpress — opening on Pixel 9")
@@ -69,7 +69,7 @@ final class CachedAppLabelTests: XCTestCase {
 
         controller.usePhone(id: "p2")
 
-        let window = controller.windows.openOrRaise(pkg: Self.aliexpress.pkg)
+        let window = controller.windows.openOrRaise(pkg: Self.aliexpress.pkg)!
         XCTAssertEqual(window.appLabel, "AliExpress Beta")
         XCTAssertEqual(window.chrome.openingCover.displayedTitle, "AliExpress Beta — opening on Galaxy")
     }
@@ -106,10 +106,10 @@ final class CachedAppLabelTests: XCTestCase {
         defer { fixture.closeAll() }
         // Unknown: the package's last part.
         XCTAssertEqual(fixture.manager.appLabel(for: "com.alibaba.aliexpresshd"), "aliexpresshd")
-        let unknown = fixture.manager.openOrRaise(pkg: "com.alibaba.aliexpresshd")
+        let unknown = fixture.manager.openOrRaise(pkg: "com.alibaba.aliexpresshd")!
         XCTAssertEqual(unknown.chrome.openingCover.displayedTitle, "aliexpresshd — opening on Pixel 9")
         // Known with a blank label: the same stand-in, never an empty name.
-        let blank = fixture.manager.openOrRaise(pkg: "com.example.blank")
+        let blank = fixture.manager.openOrRaise(pkg: "com.example.blank")!
         XCTAssertEqual(blank.appLabel, "blank")
         XCTAssertEqual(blank.window?.title, "blank (Pixel 9)")
         blank.noteFirstFrame()

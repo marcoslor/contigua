@@ -213,10 +213,10 @@ final class MCPWindowLedgerTests: XCTestCase {
         let fixture = MultiWindowFixture(apps: [MultiWindowFixture.chrome, MultiWindowFixture.settings, whatsapp])
         defer { fixture.closeAll() }
         let manager = fixture.manager
-        let owned = manager.opening(by: .client(c1)) { manager.openOrRaise(pkg: MultiWindowFixture.chrome.pkg) }
+        let owned = manager.opening(by: .client(c1)) { manager.openOrRaise(pkg: MultiWindowFixture.chrome.pkg)! }
         owned.noteFirstFrame()  // a window still opening blocks the app's next one (WIN-27)
-        let kept = manager.opening(by: .client(c1)) { manager.openOrRaise(pkg: MultiWindowFixture.settings.pkg) }
-        let persons = manager.openOrRaise(pkg: whatsapp.pkg)
+        let kept = manager.opening(by: .client(c1)) { manager.openOrRaise(pkg: MultiWindowFixture.settings.pkg)! }
+        let persons = manager.openOrRaise(pkg: whatsapp.pkg)!
         let others = try XCTUnwrap(manager.opening(by: .client(c2)) {
             manager.openAdditional(pkg: MultiWindowFixture.chrome.pkg)
         })

@@ -6,8 +6,11 @@
 //
 // Video never touches the main actor: `0x02`/`0x03`/`0x04` go from the socket's
 // I/O queue straight to the window's `VideoLayerView`, which already owns its
-// own serial queue. Control messages hop to main, so a UI hang stops `pong`
-// and the host's 5 s hang rule sees it.
+// own serial queue, stamped with the host's `seq` and `receivedAtUs`; only the
+// stream's first frame hops to main, to lift the opening cover. Control
+// messages hop to main, so a UI hang stops `pong` and the host's 5 s hang rule
+// sees it. The process never exits with messages still queued: `exit` flushes
+// the socket first, within a bound.
 
 import AppKit
 import ContiguaCore
@@ -44,38 +47,68 @@ final class RemoteChannel: @unchecked Sendable {
     }
 }
 
-/// The shim's video router: stream → view, off the main actor, so a decoded
-/// frame never waits for a UI turn.
+/// The shim's video router: stream → window, off the main actor, so a
+/// decoded frame never waits for a UI turn. Each frame keeps the host's wire
+/// `seq` and `receivedAtUs` as the window's MCP-20 stamp, counts in the
+/// window's stats, and the stream's first frame lifts the opening cover on
+/// main, once.
 final class RemoteVideoRouter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var views: [UInt32: VideoLayerView] = [:]
+    /// What the router needs of one window, captured on main when it opens.
+    struct Target: @unchecked Sendable {
+        let view: VideoLayerView
+        let clock: FrameClockStore
+        let stats: StreamStatsRecorder
+        /// Main-thread work for the stream's first frame (the cover's end).
+        let firstFrame: @Sendable () -> Void
+    }
 
-    func set(_ view: VideoLayerView?, stream: UInt32) {
+    private let lock = NSLock()
+    private var targets: [UInt32: Target] = [:]
+    private var firstFrameSeen: Set<UInt32> = []
+
+    func set(_ target: Target?, stream: UInt32) {
         lock.lock()
-        if let view { views[stream] = view } else { views.removeValue(forKey: stream) }
+        if let target {
+            targets[stream] = target
+        } else {
+            targets.removeValue(forKey: stream)
+        }
+        firstFrameSeen.remove(stream)
         lock.unlock()
     }
 
     func file(_ frame: WindowHostFrame) {
         switch frame {
         case .videoConfig(let stream, let picture, let config):
+            guard let target = target(stream) else { return }
+            target.stats.noteConfig(now: ProcessInfo.processInfo.systemUptime)
+            target.view.configure(config, picture: picture)
+        case .videoData(let stream, let seq, let receivedAtUs, let data):
             lock.lock()
-            let view = views[stream]
+            let target = targets[stream]
+            let first = target != nil && firstFrameSeen.insert(stream).inserted
             lock.unlock()
-            view?.configure(config, picture: picture)
-        case .videoData(let stream, _, _, let data):
-            lock.lock()
-            let view = views[stream]
-            lock.unlock()
-            view?.enqueue(data)
+            guard let target else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            target.stats.noteReceived(now: now, bytes: data.annexB.count)
+            // The host's stamp, one clock for both processes (systemUptime).
+            let at = receivedAtUs > 0 ? Double(receivedAtUs) / 1_000_000 : now
+            let stamp = target.clock.note(seq: Int(clamping: seq), at: at)
+            target.view.enqueue(data, stamp: stamp)
+            if first {
+                DispatchQueue.main.async(execute: target.firstFrame)  // gcd: one hop from the socket queue, once per stream
+            }
         case .videoChunkIncomplete(let stream):
-            lock.lock()
-            let view = views[stream]
-            lock.unlock()
-            view?.incompleteChunkedUnit()
+            target(stream)?.view.incompleteChunkedUnit()
         case .control, .inputEvent:
             break
         }
+    }
+
+    private func target(_ stream: UInt32) -> Target? {
+        lock.lock()
+        defer { lock.unlock() }
+        return targets[stream]
     }
 }
 
@@ -83,13 +116,19 @@ final class RemoteVideoRouter: @unchecked Sendable {
 public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
     // MARK: Launch decision
 
-    /// Whether this shim runs the remote window host: the flag, the bundle's
-    /// own `PDRemoteWindowHost`, or a socket already on disk (a host that is
-    /// running in remote mode).
-    public nonisolated static func wantsRemoteHost(arguments: [String], socketPath: String) -> Bool {
+    /// Whether this shim runs the remote window host: the host's own launch
+    /// flag, the bundle's `PDRemoteWindowHost`, or a host that is listening
+    /// on the socket right now. A socket file alone is not a host: one a
+    /// crashed or flag-off host left behind refuses the connect, and the shim
+    /// stays the legacy one.
+    public nonisolated static func wantsRemoteHost(
+        arguments: [String], socketPath: String,
+        bundleFlag: Bool = Bundle.main.object(forInfoDictionaryKey: "PDRemoteWindowHost") as? Bool == true
+    ) -> Bool {
         if arguments.contains("--remote-window-host") { return true }
-        if Bundle.main.object(forInfoDictionaryKey: "PDRemoteWindowHost") as? Bool == true { return true }
-        return FileManager.default.fileExists(atPath: socketPath)
+        if bundleFlag { return true }
+        guard FileManager.default.fileExists(atPath: socketPath) else { return false }
+        return WindowHostSocketClient.hostIsListening(path: socketPath)
     }
 
     public nonisolated static func socketPath(profileName: String) -> String {
@@ -242,6 +281,9 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
         case .closeAllWindows:
             for window in windows.values { window.closeFromRemote(cause: .bulk) }
         case .exit(let code):
+            // `app.quit` and a last `window.closed` reach the host before
+            // the process goes: one bounded flush, then the exit.
+            connection?.flushAndClose()
             exit(code)
         }
     }
@@ -380,7 +422,9 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
         case .raise(let raise):
             raiseWindow(stream: raise.stream, key: raise.key)
         case .close(let close):
-            closeWindowFromHost(stream: close.stream)
+            // As the person's close: the window goes and the host hears
+            // `window.closed` (unlike `window.detach`, which is silent).
+            windows[close.stream]?.window?.close()
         case .retitle(let message):
             retitle(stream: message.stream, title: message.title, label: message.label)
         case .still(let still):
@@ -420,7 +464,7 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
             stream: stream, pkg: attach.pkg, activity: attach.activity, label: attach.label,
             deviceId: attach.deviceId, host: host)
         windows[stream] = controller
-        video.set(controller.videoView, stream: stream)
+        // The view's callbacks are set before any frame can reach it.
         controller.videoView.onRequestKeyframe = { [channel, stream] in
             channel.send(.oneStream(.windowKeyframe, stream: stream))
         }
@@ -429,6 +473,7 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { self?.noteDiscard(stream: stream) }
             }
         }
+        video.set(Self.routerTarget(for: controller), stream: stream)
         observeOcclusion(controller, stream: stream)
         if attach.key {
             controller.present(activate: true)
@@ -436,6 +481,16 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
             controller.present(activate: false)
             controller.window?.orderFrontRegardless()
         }
+    }
+
+    /// The router's view of a window: its picture, clock and stats, and the
+    /// opening cover's end on the stream's first frame (input unblocks with it).
+    static func routerTarget(for controller: StreamWindowController) -> RemoteVideoRouter.Target {
+        RemoteVideoRouter.Target(
+            view: controller.videoView, clock: controller.frameClock, stats: controller.stats,
+            firstFrame: { [weak controller] in
+                MainActor.assumeIsolated { controller?.noteFirstFrame() }
+            })
     }
 
     private func seedChrome(_ attach: WindowHostAttach) {

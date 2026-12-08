@@ -93,7 +93,7 @@ final class SingleWindowActivationTests: XCTestCase {
         let session = Session(endpoint: .hostPort(host: "127.0.0.1", port: 1), knownDeviceId: nil,
                               clientId: "test-client")
         let manager = WindowManager(session: session, defaults: defaults)
-        let controller = manager.openOrRaise(pkg: "com.example.app")
+        let controller = manager.openOrRaise(pkg: "com.example.app")!
         guard let target = controller.window else { return XCTFail("no stream window") }
         defer { target.close() }
         let other = makeWindow(id: "other-test", title: "Other")
@@ -107,7 +107,7 @@ final class SingleWindowActivationTests: XCTestCase {
             orderAtActivation = (target.orderedIndex, other.orderedIndex)
         }
 
-        let raised = manager.openOrRaise(pkg: "com.example.app")
+        let raised = manager.openOrRaise(pkg: "com.example.app")!
 
         XCTAssertIdentical(raised, controller, "the one window of the app is raised")
         let seen = try XCTUnwrap(orderAtActivation, "the raise activates the app")

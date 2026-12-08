@@ -947,7 +947,7 @@ final class ConnectionController {
             do {
                 try server.start()
                 windows.remoteHost = server
-                Log.app.notice("window host: listening on \(windowHostSocket, privacy: .private)")
+                Log.app.notice("window host: listening")  // log-ok: a state only
             } catch {
                 WindowHostSocketListener.removeStaleSocket(at: windowHostSocket)
                 Log.app.notice("window host: not started")  // log-ok: a state only
@@ -2154,7 +2154,13 @@ final class ConnectionController {
                 focusWindow(stream: stream)
                 return
             }
-            dockApps.bind(pid: pid, stream: windows.openOrRaise(pkg: pkg).stream, pkg: pkg)
+            // A window hosted in its own shim (PR 3) has no legacy identity
+            // to bind: the launch is only acknowledged.
+            if let window = windows.openOrRaise(pkg: pkg) {
+                dockApps.bind(pid: pid, stream: window.stream, pkg: pkg)
+            } else {
+                dockApps.acknowledge(pid: pid)
+            }
             return
         }
         guard let phone = remembered.phone(id: deviceId) else {
@@ -2178,7 +2184,11 @@ final class ConnectionController {
     private func openPendingDock(readyPhone id: String) {
         guard let pending = pendingDockOpen, pending.deviceId == id else { return }
         pendingDockOpen = nil
-        dockApps.bind(pid: pending.pid, stream: windows.openOrRaise(pkg: pending.pkg).stream, pkg: pending.pkg)
+        if let window = windows.openOrRaise(pkg: pending.pkg) {
+            dockApps.bind(pid: pending.pid, stream: window.stream, pkg: pending.pkg)
+        } else {
+            dockApps.acknowledge(pid: pending.pid)
+        }
     }
 
     /// Test hooks: once the app list (and the app's icon) is in.
@@ -4032,7 +4042,8 @@ final class ConnectionController {
                     showTransient("That app isn't openable from the Mac.")
                     return
                 }
-                stream = windows.openOrRaise(pkg: app.pkg, activity: app.activity).stream
+                stream = windows.openOrRaise(pkg: app.pkg, activity: app.activity)?.stream
+                    ?? windows.frontAppStream(pkg: app.pkg)
             case .send(let destination):
                 // The window is already open: an older phone that ignores
                 // notify.open keeps today's behaviour there.

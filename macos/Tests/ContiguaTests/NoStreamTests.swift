@@ -79,7 +79,7 @@ final class NoStreamTests: XCTestCase {
     /// failed and offers Close alone, exactly as any other refusal (WIN-11).
     func testNoStreamWhileOpeningRefusesTheCover() throws {
         goOnline()
-        let window = controller.windows.openOrRaise(pkg: "com.android.settings")
+        let window = controller.windows.openOrRaise(pkg: "com.android.settings")!
         XCTAssertTrue(window.isOpening, "the window should still be opening")
         phone(["t": "error", "code": "no_stream", "stream": Int(window.stream)])
         XCTAssertTrue(spin { window.opening.state == .failed(reason: nil) },
@@ -93,7 +93,7 @@ final class NoStreamTests: XCTestCase {
     /// back to a phone that has already forgotten the stream.
     func testNoStreamOnALiveWindowClosesItWithoutACloseBack() throws {
         goOnline()
-        let window = controller.windows.openOrRaise(pkg: "com.android.settings")
+        let window = controller.windows.openOrRaise(pkg: "com.android.settings")!
         window.noteFirstFrame()
         XCTAssertFalse(window.isOpening)
         phone(["t": "error", "code": "no_stream", "stream": Int(window.stream)])

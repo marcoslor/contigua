@@ -129,8 +129,8 @@ final class StreamWindowWatchdogTests: XCTestCase {
     /// this window's picture.
     func testAnotherStreamsStillDoesNotKeepThisWindowLive() {
         let manager = makeManager()
-        let first = manager.openOrRaise(pkg: "com.example.one")
-        let second = manager.openOrRaise(pkg: "com.example.two")
+        let first = manager.openOrRaise(pkg: "com.example.one")!
+        let second = manager.openOrRaise(pkg: "com.example.two")!
         defer {
             first.window?.close()
             second.window?.close()

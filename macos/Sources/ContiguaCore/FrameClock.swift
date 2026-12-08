@@ -28,6 +28,17 @@ public struct FrameClock: Equatable {
         return newest
     }
 
+    /// One access unit another process already counted (a window hosted in
+    /// its app's shim): it keeps that process's seq, so MCP's `frame.seq`
+    /// means the same frame on both sides; a seq that does not move forward
+    /// still counts one.
+    @discardableResult
+    public mutating func received(seq: Int, atUptime now: TimeInterval) -> Int {
+        newest = seq > newest ? seq : newest + 1
+        lastAt = now
+        return newest
+    }
+
     /// Milliseconds since the newest frame arrived; nil before the first.
     public func age(now: TimeInterval) -> Int? {
         lastAt.map { FrameClock.ms(since: $0, now: now) }
@@ -54,6 +65,15 @@ public final class FrameClockStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return FrameStamp(seq: clock.received(atUptime: time), at: time)
+    }
+
+    /// Count one access unit the host already stamped (WindowHostWire's
+    /// `seq` and `receivedAtUs`) and return its stamp.
+    @discardableResult
+    public func note(seq: Int, at time: TimeInterval) -> FrameStamp {
+        lock.lock()
+        defer { lock.unlock() }
+        return FrameStamp(seq: clock.received(seq: seq, atUptime: time), at: time)
     }
 
     public var newest: Int {
