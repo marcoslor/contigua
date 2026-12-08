@@ -40,6 +40,11 @@ public struct DropPillState {
     public static func outcome(_ text: String) -> DropPillState {
         DropPillState(text: text, showsProgress: false, button: nil)
     }
+
+    /// The pill's line, for a shim's copy of it (`window.dropPill`).
+    public var caption: String { text }
+    /// A transfer runs: the spinner and its Cancel.
+    public var isSending: Bool { showsProgress }
 }
 
 public final class GlassPillView: NSGlassEffectView {

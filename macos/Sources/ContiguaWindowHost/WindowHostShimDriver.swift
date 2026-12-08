@@ -42,8 +42,19 @@ final class RemoteChannel: @unchecked Sendable {
     func send(_ control: WindowHostControl) {
         lock.lock()
         let current = connection
+        let tap = self.tap
         lock.unlock()
+        tap?(control)
         current?.send(control)
+    }
+
+    /// K2's view of every control message the shim sends.
+    private var tap: (@Sendable (WindowHostControl) -> Void)?
+
+    func setTap(_ tap: (@Sendable (WindowHostControl) -> Void)?) {
+        lock.lock()
+        self.tap = tap
+        lock.unlock()
     }
 }
 
@@ -146,13 +157,39 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
     private let hostURL: URL?
     private let automatic: Bool
     private let socketPath: String
-    private let channel = RemoteChannel()
+    let channel = RemoteChannel()
     private let video = RemoteVideoRouter()
-    let chromeDefaults: UserDefaults = .standard
+    /// The shim's own defaults domain (its bundle's); the profile's are the
+    /// host's, reached through `window.chromeState`.
+    let chromeDefaults: UserDefaults
+
+    // MARK: The menu bar and the Dock menu (MENU-17, WIN-26)
+
+    /// The shim's key stream window, the same machine the host's bar reads.
+    private(set) var menuKey = StreamMenuKeyMachine()
+    /// The host's `menu.state` for this app.
+    private(set) var menuState = WindowHostMenuState()
+    private(set) var menuBar: ShimMenuBar?
+    private var menuTimer: Timer?
+    /// One of this shim's menus is open: a transient menu never pauses a stream.
+    private(set) var menuTracking = false
+    /// A4: the icon `icon.update` delivered, shown live.
+    private(set) var liveIcon: NSImage?
+    /// The cooperative activation a host-window item asks for (DOCK-10); K2
+    /// replaces it.
+    var yieldToHost: () -> Void = {}
+    /// Whether this process's `NSApp.applicationIconImage` follows `icon.update`
+    /// (K2 keeps the test runner's own icon).
+    var appliesIcon = true
 
     private var machine = WindowHostShimMachine()
     private var connection: WindowHostSocketConnection?
     private var windows: [UInt32: AppWindowController] = [:]
+    private var hosts: [UInt32: RemoteWindowHost] = [:]
+    /// When the link dropped, on the uptime clock both processes share.
+    private(set) var linkDownAt: TimeInterval?
+    private var showTouchesValue: Bool?
+    private var dockRows: [AppWindowMenuRow] = []
     private var attaches: [UInt32: WindowHostAttach] = [:]
     private var remoteClosing: Set<UInt32> = []
     private var retryTimer: Timer?
@@ -189,20 +226,40 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
         NSApp.run()
     }
 
-    private init(info: [String: Any], arguments: [String]) {
-        deviceId = info[DockMessage.plistDeviceId] as? String ?? ""
-        pkg = info[DockMessage.plistPackage] as? String ?? ""
-        profileName = info[DockMessage.plistProfile] as? String ?? Profile.defaultName
-        token = info[DockMessage.plistToken] as? String ?? ""
-        label = info[DockMessage.plistLabel] as? String ?? ""
-        automatic = arguments.contains("--no-open")
-        hostURL = (info[DockMessage.plistHostPath] as? String).map { URL(fileURLWithPath: $0) }
-        socketPath = Self.socketPath(profileName: profileName)
-        super.init()
+    private convenience init(info: [String: Any], arguments: [String]) {
+        let profileName = info[DockMessage.plistProfile] as? String ?? Profile.defaultName
+        self.init(
+            deviceId: info[DockMessage.plistDeviceId] as? String ?? "",
+            pkg: info[DockMessage.plistPackage] as? String ?? "",
+            label: info[DockMessage.plistLabel] as? String ?? "",
+            token: info[DockMessage.plistToken] as? String ?? "",
+            profileName: profileName,
+            hostURL: (info[DockMessage.plistHostPath] as? String).map { URL(fileURLWithPath: $0) },
+            automatic: arguments.contains("--no-open"),
+            socketPath: Self.socketPath(profileName: profileName),
+            defaults: .standard)
         Profile.active = Profile(name: profileName) ?? .default
-        if !deviceId.isEmpty, !pkg.isEmpty {
-            sessionState.phoneName = ""
+        yieldToHost = { [weak self] in
+            guard let host = self?.runningHost() else { return }
+            NSApp.yieldActivation(to: host)
         }
+    }
+
+    /// The driver's state without a launch (K2 builds one this way).
+    init(
+        deviceId: String, pkg: String, label: String, token: String, profileName: String,
+        hostURL: URL?, automatic: Bool, socketPath: String, defaults: UserDefaults
+    ) {
+        self.deviceId = deviceId
+        self.pkg = pkg
+        self.label = label
+        self.token = token
+        self.profileName = profileName
+        self.hostURL = hostURL
+        self.automatic = automatic
+        self.socketPath = socketPath
+        chromeDefaults = defaults
+        super.init()
     }
 
     // MARK: AppKit lifecycle
@@ -218,6 +275,7 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
             self, selector: #selector(hostTerminated(_:)),
             name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         startRetry()
+        startMenuBar(installs: true)
         apply(.start(automatic: automatic, hostSeen: hostSeen, now: Date().timeIntervalSince1970))
     }
 
@@ -403,12 +461,19 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
             shimLog.error("window host shim: a control frame did not decode")
             return
         }
+        receiveControl(control)
+    }
+
+    /// One decoded host message, on main.
+    func receiveControl(_ control: WindowHostControl) {
         switch control {
         case .welcome(let welcome):
-            sessionState.phoneName = welcome.phoneName
-            sessionState.online = welcome.online
-            sessionState.linkPhase = welcome.linkPhase
-            sessionState.maxWindows = welcome.maxWindows
+            var state = sessionState
+            state.phoneName = welcome.phoneName
+            state.online = welcome.online
+            state.linkPhase = welcome.linkPhase
+            state.maxWindows = welcome.maxWindows
+            applySessionState(state)
             watchHost(pid: welcome.hostPid)
             apply(.welcome(now: Date().timeIntervalSince1970))
         case .reject(let reject):
@@ -435,10 +500,28 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
         case .setContentSize(let value):
             windows[value.stream]?.setContentSize(NSSize(width: value.w, height: value.h))
         case .sessionState(let state):
-            sessionState = state
-            for window in windows.values { window.retitle() }
+            applySessionState(state)
         case .settingsSync(let sync):
-            settings = sync
+            applySettings(sync)
+        case .menuState(let state):
+            menuState = state
+            refreshMenuBar()
+        case .pageFrontReply(let reply):
+            // The window's own request seq: the host's never leaves the host.
+            guard let controller = windows[reply.stream],
+                case .requesting(let seq) = controller.pageFront.state
+            else { return }
+            controller.pageFrontReplied(reply.reply(seq: seq))
+        case .continueOnPhoneRefused(let refused):
+            windows[refused.stream]?.continueOnPhoneRefused()
+        case .dropPill(let pill):
+            windows[pill.stream]?.setDropPill(dropPillState(pill))
+        case .dropFailure(let failure):
+            windows[failure.stream]?.setDropFailure(failure.code)
+        case .clipImageDone(let message):
+            windows[message.stream]?.remoteClipImage(id: message.id, phase: message.phase, ok: message.ok)
+        case .iconUpdate(let update):
+            applyIcon(update)
         case .ping(let ping):
             // On main: a hung shim stops answering, which is the host's signal.
             channel.send(.pong(WindowHostPong(n: ping.n)))
@@ -446,7 +529,8 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
             isShuttingDown = true
             apply(.quitRequested)
         case .openedAck, .windowClosed, .streamControl, .occluded, .resize, .frameDiscarded,
-            .chromeState, .appControl, .pong, .hello:
+            .chromeState, .appControl, .pong, .hello, .menuPick, .pasteIntent, .dropFiles, .dropDrag:
+            // Shim → host messages: a host never sends them.
             break
         }
     }
@@ -460,6 +544,7 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
             send: { [channel] frame in channel.send(frame) },
             control: { [channel] control in channel.send(control) })
         let host = RemoteWindowHost(driver: self, attach: attach, sink: sink)
+        hosts[stream] = host
         let controller = AppWindowController(
             stream: stream, pkg: attach.pkg, activity: attach.activity, label: attach.label,
             deviceId: attach.deviceId, host: host)
@@ -475,6 +560,10 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
         }
         video.set(Self.routerTarget(for: controller), stream: stream)
         observeOcclusion(controller, stream: stream)
+        observeFullScreen(controller, host: host)
+        // A window opened mid-outage counts from the drop, as the others do
+        // (WIN-16, WIN-34).
+        if linkPhase != .up { controller.setLinkDown(true, at: linkDownAt ?? now()) }
         if attach.key {
             controller.present(activate: true)
         } else {
@@ -553,6 +642,7 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
     /// it (none, never echoed back).
     func windowRemoved(stream: UInt32) {
         windows.removeValue(forKey: stream)
+        hosts.removeValue(forKey: stream)
         attaches.removeValue(forKey: stream)
         video.set(nil, stream: stream)
         discardCounts[stream] = nil
@@ -585,5 +675,374 @@ extension WindowHostShimMachine.State {
         case .connecting, .awaitingWelcome: return true
         case .starting, .active, .draining, .exiting: return false
         }
+    }
+}
+
+// MARK: - Parity (docs/design/window-host.md §Rollout PR 4A)
+
+extension WindowHostShimDriver {
+    func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// The shim's window for `stream`, if it is open.
+    func controller(for stream: UInt32) -> AppWindowController? { windows[stream] }
+
+    /// How many windows this shim hosts.
+    var windowCount: Int { windows.count }
+
+    /// The shim's windows front to back (the Dock menu's order, WIN-26).
+    func orderedControllers() -> [AppWindowController] {
+        var ordered = NSApp.orderedWindows.compactMap { window in
+            windows.values.first { $0.window === window }
+        }
+        let rest = windows.values.filter { controller in !ordered.contains { $0 === controller } }
+        ordered += rest.sorted { $0.stream < $1.stream }
+        return ordered
+    }
+
+    /// K2's open: the window for `attach` without the machine's handshake.
+    func openWindowForTesting(_ attach: WindowHostAttach) {
+        attaches[attach.stream] = attach
+        openWindow(stream: attach.stream)
+    }
+
+    // MARK: The link (WIN-16, WIN-34)
+
+    /// `session.state` (and `welcome`): the windows' covers follow the host's
+    /// link phase, so an outage reads "Reconnecting…" then "Phone offline",
+    /// never the stall's "Not responding".
+    func applySessionState(_ state: WindowHostSessionState) {
+        let before = linkPhase
+        sessionState = state
+        let after = linkPhase
+        if before == .up, after != .up {
+            // A phase that is already offline dropped at least 15 s ago.
+            let at = now() - (after == .offline ? LinkPhaseClock.offlineAfter : 0)
+            linkDownAt = at
+            for window in windows.values { window.setLinkDown(true, at: at) }
+        } else if before != .up, after == .up {
+            linkDownAt = nil
+            for window in windows.values { window.setLinkDown(false) }
+        }
+        for window in windows.values { window.retitle() }
+    }
+
+    // MARK: Settings (settings.sync)
+
+    /// The profile's settings reach every open window at once: Show Touches,
+    /// the reveal delay, the default density and this app's override. Hover
+    /// and the secondary click are read live.
+    func applySettings(_ sync: WindowHostSettingsSync) {
+        let before = settings
+        settings = sync
+        if before.showTouches != sync.showTouches { applyShowTouches(sync.showTouches) }
+        if before.revealDelay != sync.revealDelay, let delay = RevealDelay(rawValue: sync.revealDelay) {
+            chromeDefaults.set(delay.rawValue, forKey: RevealDelay.key)
+            for window in windows.values { window.setRevealDelay(delay) }
+        }
+        if before.pkgDensity != sync.pkgDensity {
+            densityStore.set(sync.pkgDensity, forKey: WindowDensityStore.key(forPackage: pkg))
+            for window in windows.values { window.applyStoredDensity() }
+        }
+        if before.defaultDensity != sync.defaultDensity {
+            for window in windows.values { window.defaultDensityChanged() }
+        }
+    }
+
+    private var densityStore: WindowDensityStore { WindowDensityStore(defaults: chromeDefaults) }
+
+    /// View ▸ Show Touches in this shim: its windows only; the host's own
+    /// setting arrives with `settings.sync`.
+    var showTouches: Bool { showTouchesValue ?? settings.showTouches }
+
+    func setShowTouches(_ on: Bool) {
+        applyShowTouches(on)
+    }
+
+    private func applyShowTouches(_ on: Bool) {
+        showTouchesValue = on
+        chromeDefaults.set(on, forKey: "showTouches")
+        for window in windows.values { window.videoView.showsTouches = on }
+    }
+
+    /// View ▸ Density for this app: every window of it takes the value, and
+    /// each reports its chrome so the profile stores the override.
+    func setDensity(_ value: Double?, forPackage pkg: String) {
+        densityStore.set(value, forKey: WindowDensityStore.key(forPackage: pkg))
+        for (stream, window) in windows where window.densityPackage == pkg {
+            window.applyStoredDensity()
+            hosts[stream]?.reportChrome()
+        }
+    }
+
+    // MARK: The menu bar (MENU-17)
+
+    /// "<App> (Phone)".
+    var appName: String {
+        let name = label.isEmpty ? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "") : label
+        let phone = sessionState.phoneName
+        return phone.isEmpty || name.hasSuffix("(\(phone))") ? name : "\(name) (\(phone))"
+    }
+
+    func currentMenuSnapshot() -> ShimMenuSnapshot {
+        ShimMenuSnapshot(
+            appName: appName, key: menuKey.values, showTouches: showTouches,
+            revealDelay: RevealDelay(rawValue: settings.revealDelay) ?? .short,
+            settingsDensity: settings.defaultDensity,
+            online: sessionState.online && linkPhase == .up, menu: menuState)
+    }
+
+    /// Builds the bar once and follows the state every 250 ms after.
+    func startMenuBar(installs: Bool) {
+        guard menuBar == nil else { return }
+        let bar = ShimMenuBar(installs: installs) { [weak self] command in self?.runMenuCommand(command) }
+        bar.onTracking = { [weak self] tracking in self?.menuTracking = tracking }
+        bar.start(currentMenuSnapshot())
+        menuBar = bar
+        guard installs else { return }
+        let timer = Timer(timeInterval: ShimMenuBar.interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshMenuBar() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        menuTimer = timer
+    }
+
+    /// The bar's latest value; the gate holds it while a menu tracks.
+    func refreshMenuBar() {
+        menuBar?.update(currentMenuSnapshot())
+    }
+
+    /// One key-window event from a window: the bar follows on its next tick.
+    func performMenuKey(_ event: StreamMenuKeyMachine.Event) {
+        _ = menuKey.handle(event)
+    }
+
+    private var keyController: AppWindowController? {
+        menuKey.values.flatMap { windows[$0.stream] }
+    }
+
+    /// What a pick of the shim's bar does.
+    func runMenuCommand(_ command: ShimMenuCommand) {
+        let key = keyController
+        switch command {
+        case .forward(let item, let url):
+            if item.needsURL, url == nil { return }
+            // A host window comes forward: the cooperative activation first
+            // (DOCK-10). Items that show nothing on the Mac never yield.
+            if item.bringsHostForward { yieldToHost() }
+            channel.send(.menuPick(WindowHostMenuPick(item: item, url: url)))
+        case .about:
+            NSApp.orderFrontStandardAboutPanel(nil)
+        case .newWindow:
+            openAnotherWindow()
+        case .closeAll:
+            for window in orderedControllers() { window.window?.performClose(nil) }
+        case .style(.next):
+            key?.toggleStyleMenuAction(nil)
+        case .style(.set(let style)):
+            key?.setStyle(style)
+        case .hideControls(let item):
+            if let pick = FullScreenMenuModel.pick(item) { setRevealDelay(pick) }
+        case .showTouches(let on):
+            setShowTouches(on)
+        case .liveText(let on):
+            if on {
+                _ = key?.enterLiveText()
+            } else {
+                key?.exitLiveText(.menu)
+            }
+        case .density(let value):
+            guard let key, let pkg = key.densityPackage else { return }
+            setDensity(value, forPackage: pkg)
+            key.showDensityPill()
+        case .adjustDensity(let delta):
+            key?.adjustDensity(delta)
+        case .resetDensity:
+            key?.resetDensity()
+        case .continueOnPhone:
+            key?.requestContinueOnPhone()
+        case .openPage:
+            key?.openCurrentPageOnMac()
+        case .keepOnTop:
+            key?.toggleKeepOnTop()
+        }
+    }
+
+    /// File ▸ New <App> Window and the Dock menu's first row: one more window
+    /// of this app through the host's rule (WIN-25); with no window open, the
+    /// app's reopen.
+    func openAnotherWindow() {
+        guard menuState.newWindowEnabled || windows.isEmpty else { return }
+        if let stream = keyController?.stream ?? windows.keys.min() {
+            channel.send(.oneStream(.windowOpenAdditional, stream: stream))
+        } else {
+            channel.send(.appControl(WindowHostAppControl(.appReopen)))
+        }
+    }
+
+    // MARK: The Dock menu (WIN-26)
+
+    /// New <App> Window, then this shim's windows front to back, the front one
+    /// checked: the same `AppWindowMenu` rows the Deck cell shows.
+    func dockMenuRows() -> [AppWindowMenuRow] {
+        let app = label.isEmpty ? (attaches.values.first?.label ?? "") : label
+        let ordered = orderedControllers()
+        return AppWindowMenu.rows(
+            app: app, windows: ordered.map { ($0.stream, $0.taskLabel) },
+            newWindow: NewWindowItem(
+                title: menuState.newWindowTitle, enabled: menuState.newWindowEnabled,
+                help: menuState.newWindowHelp))
+    }
+
+    public func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        dockMenu()
+    }
+
+    func dockMenu() -> NSMenu {
+        dockRows = dockMenuRows()
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for (index, row) in dockRows.enumerated() {
+            if index == 1 { menu.addItem(.separator()) }
+            let item = NSMenuItem(title: row.title, action: #selector(dockPick(_:)), keyEquivalent: row.key ?? "")
+            if let key = row.key, !key.isEmpty { item.keyEquivalentModifierMask = .command }
+            item.target = self
+            item.tag = index
+            item.isEnabled = row.enabled
+            item.state = row.checked ? .on : .off
+            item.toolTip = row.help
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    /// A Dock row: a window comes forward in this process; New asks the host.
+    @objc func dockPick(_ sender: NSMenuItem) {
+        guard dockRows.indices.contains(sender.tag) else { return }
+        let row = dockRows[sender.tag]
+        guard row.enabled else { return }
+        switch row.action {
+        case .newWindow:
+            openAnotherWindow()
+        case .raise(let stream):
+            guard let window = windows[stream]?.window else { return }
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            BackgroundModeShim.activate()
+        }
+    }
+
+    // MARK: Drops (SHARE-11, SHARE-17, SHARE-18)
+
+    /// Where the pointer is in `stream`'s picture, for the drop messages.
+    private func dropPoint(_ stream: UInt32) -> (x: Double, y: Double) {
+        guard let controller = windows[stream], let window = controller.window else { return (0, 0) }
+        let point = controller.videoView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        return (Double(point.x), Double(point.y))
+    }
+
+    /// Files for `stream`'s app: the URLs travel on the socket only.
+    func sendDrop(files: [URL], stream: UInt32) {
+        guard !files.isEmpty else { return }
+        let point = dropPoint(stream)
+        channel.send(
+            .dropFiles(
+                WindowHostDropFiles(stream: stream, urls: files.map(\.absoluteString), x: point.x, y: point.y)))
+    }
+
+    /// A drag's winning source (D1): files go as files, promises are received
+    /// here into a drop folder the host's sweep owns, and image bytes or a link
+    /// go as `window.dropDrag`.
+    func sendDrop(_ drag: DropDrag, stream: UInt32) {
+        let point = dropPoint(stream)
+        switch DropSourceOrder.choose(drag) {
+        case .files:
+            sendDrop(files: drag.files, stream: stream)
+        case .promises:
+            receivePromises(drag.promises, stream: stream)
+        case .image:
+            guard let image = drag.image, image.data.count <= WindowHostDropDrag.maxImageBytes else {
+                windows[stream]?.setDropFailure("too_large")
+                return
+            }
+            channel.send(
+                .dropDrag(
+                    WindowHostDropDrag(
+                        stream: stream, phase: .drop, x: point.x, y: point.y,
+                        image: image.data.base64EncodedString(),
+                        mime: image.type.preferredMIMEType ?? "image/png")))
+        case .remote:
+            guard let remote = drag.remote else { return }
+            channel.send(
+                .dropDrag(
+                    WindowHostDropDrag(
+                        stream: stream, phase: .drop, x: point.x, y: point.y, remote: remote.absoluteString)))
+        case .none:
+            break
+        }
+    }
+
+    private func receivePromises(_ promises: [any DropPromiseSource], stream: UInt32) {
+        guard let folder = try? DropScratch.makeFolder() else { return }
+        var pending = promises.count
+        var files: [URL] = []
+        for promise in promises {
+            promise.receive(into: folder) { [weak self] result in
+                MainActor.assumeIsolated {
+                    if case .success(let urls) = result { files += urls }
+                    pending -= 1
+                    guard pending == 0 else { return }
+                    if files.isEmpty {
+                        DropScratch.remove(folder)
+                        self?.windows[stream]?.setDropFailure("promise")
+                    } else {
+                        self?.sendDrop(files: files, stream: stream)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The host's drop pill for one window; its Cancel is the host's.
+    func dropPillState(_ pill: WindowHostDropPill) -> DropPillState? {
+        switch pill.phase {
+        case .hidden:
+            return nil
+        case .sending:
+            return .sending(pill.text) { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.channel.send(.menuPick(WindowHostMenuPick(item: .cancelDrop, stream: pill.stream)))
+                }
+            }
+        case .outcome:
+            return .outcome(pill.text)
+        }
+    }
+
+    // MARK: Chrome (window.chromeState)
+
+    /// Full screen is chrome the profile remembers: report it as it changes.
+    func observeFullScreen(_ controller: AppWindowController, host: RemoteWindowHost) {
+        guard let window = controller.window else { return }
+        for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            let observer = NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {
+                [weak host] _ in
+                MainActor.assumeIsolated { host?.reportChrome() }
+            }
+            occlusionObservers.append(observer)
+        }
+    }
+
+    // MARK: A4's live icon (DOCK-11)
+
+    /// The 1296 px icon arrived while this shim runs: it shows at once; the
+    /// bundle's `.icns` is the host's to rebuild after this process exits.
+    func applyIcon(_ update: WindowHostIconUpdate) {
+        guard let data = update.pngData, let image = NSImage(data: data) else {
+            shimLog.notice("window host shim: an icon update did not decode")
+            return
+        }
+        liveIcon = image
+        if appliesIcon { NSApp.applicationIconImage = image }
+        shimLog.notice("window host shim: icon updated (\(data.count, privacy: .public) bytes)")  // log-ok: a size
     }
 }

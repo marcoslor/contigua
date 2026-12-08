@@ -154,6 +154,9 @@ final class PasteFlow {
     var sendKey: ((KeyEvent) -> Void)?
     var cancelImage: ((UInt32) -> Void)?
     var share: ((Data, String) -> Void)?
+    /// A Dock shim's window: the image is the host's, so "share instead" asks
+    /// the host to share its pasteboard's image (⇧⌘V's path).
+    var shareRemotely: (() -> Void)?
     var pill: ((PastePillState?) -> Void)?
 
     private let wait: Duration
@@ -177,6 +180,14 @@ final class PasteFlow {
     func paste(image data: Data, mime: String, id: UInt32) {
         guard !machine.phase.inFlight else { return }
         self.image = (data, mime)
+        handle(.paste(id))
+    }
+
+    /// The host found ⌘V's image and is sending it under `id` (a shim's
+    /// window): the same machine, with no bytes here.
+    func remoteStarted(id: UInt32) {
+        guard !machine.phase.inFlight else { return }
+        image = nil
         handle(.paste(id))
     }
 
@@ -215,7 +226,10 @@ final class PasteFlow {
                 _ = id
                 sendKey?(KeyEvent(action: 0, keycode: 279, metaState: 0))
             case .share:
-                guard let image else { continue }
+                guard let image else {
+                    shareRemotely?()
+                    continue
+                }
                 share?(image.data, image.mime)
             case .showPasting:
                 hideTask?.cancel()

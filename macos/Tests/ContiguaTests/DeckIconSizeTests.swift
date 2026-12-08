@@ -6,6 +6,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class DeckIconSizeTests: XCTestCase {
     private func action(_ keyCode: UInt16, _ flags: NSEvent.ModifierFlags = .command,

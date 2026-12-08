@@ -286,6 +286,7 @@ final class WindowManager {
     func setDropPill(_ state: DropPillState?) {
         dropPill = state
         for controller in allControllers() { controller.setDropPill(state) }
+        remoteHost?.setDropPill(state)  // the shims' windows wear the same pill
     }
 
     private var dropPill: DropPillState?
@@ -296,11 +297,14 @@ final class WindowManager {
     func setDropFailure(_ token: String?) {
         dropFailure = token
         for controller in allControllers() { controller.setDropFailure(token) }
+        remoteHost?.setDropFailure(token)
     }
 
     /// The phone wrote a clipboard image (SHARE-16): the window whose paste
     /// flow owns that id sends its one key, or shows the fallback pill.
     func clipImageDone(id: UInt32, ok: Bool) {
+        // A shim window's ⌘V image: its flow is in the shim (SHARE-16).
+        if remoteHost?.clipImageDone(id: id, ok: ok) == true { return }
         for controller in allControllers() { controller.clipImageDone(id: id, ok: ok) }
     }
 
@@ -2124,6 +2128,8 @@ final class WindowManager {
         case .windowTask(let stream, let taskId):
             (controller(for: stream) as? AppWindowController)?.taskId = taskId
         case .pageFront(let reply):
+            // A shim window's request answers in its shim (WIN-84).
+            if remoteHost?.pageFrontReplied(reply) == true { return }
             // The seq is unique per Mac: the window whose request it answers
             // takes it, every other one ignores it as stale (WIN-84).
             if let stream = reply.stream, let window = controller(for: stream) {
@@ -2141,7 +2147,11 @@ final class WindowManager {
                 // says so; nothing else changes (and no open watch hears it:
                 // the window is long open).
                 Log.app.info("release refused for stream \(stream, privacy: .public)")
-                controller(for: stream)?.continueOnPhoneRefused()
+                if isRemote(stream) {
+                    remoteHost?.continueOnPhoneRefused(stream: stream)
+                } else {
+                    controller(for: stream)?.continueOnPhoneRefused()
+                }
                 return
             }
             // MCP-41/43: an MCP open hears the phone's refusal of its window.

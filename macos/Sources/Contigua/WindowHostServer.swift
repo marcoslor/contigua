@@ -19,6 +19,7 @@ import AppKit
 import ContiguaCore
 import ContiguaWindowHost
 import Foundation
+import UniformTypeIdentifiers
 
 /// The shims of one profile: their machines, connections and streams.
 final class WindowHostServer {
@@ -60,6 +61,21 @@ final class WindowHostServer {
     var launch: (Key, @escaping (Int?) -> Void) -> Void = { _, _ in }
     /// One IDR for a stream, on main.
     var requestKeyframe: (UInt32) -> Void = { _ in }
+    /// The host-owned values a shim's bar shows (`menu.state`). The controller
+    /// installs the full one (the Phone menu's panel mapping); this default
+    /// carries the manager's own values.
+    var menuState: (Key) -> WindowHostMenuState
+    /// A shim's forwarded menu item (`menu.pick`): the controller runs the same
+    /// action its own bar runs.
+    var onMenuPick: (WindowHostMenuPick, Key) -> Void = { _, _ in }
+    /// ⌘V's pasteboard for a shim's window: the host's own (SHARE-2).
+    var pasteboard: PasteboardReader = SystemPasteboardReader()
+    /// Whether the profile already holds the app's 1296 px Dock icon (A4).
+    var hasDockIcon: (Key) -> Bool
+    /// The app's 1024 px Dock icon as PNG, for `icon.update`.
+    var dockIconPNG: (Key) -> Data?
+    /// Rebuilds an idle shim's bundle with the Dock icon (`.icns`).
+    var rebuildIcon: (Key) -> Void
 
     // MARK: Main-thread state
 
@@ -76,8 +92,17 @@ final class WindowHostServer {
     private var lastSessionState: [Key: WindowHostSessionState] = [:]
     private var lastSettings: [Key: WindowHostSettingsSync] = [:]
     private var pingTimer: Timer?
+    private var menuTimer: Timer?
     private var pingSeq: UInt64 = 0
     private(set) var shuttingDown = false
+    /// The last `menu.state` each shim holds.
+    private var lastMenuState: [Key: WindowHostMenuState] = [:]
+    /// `page.front` requests out for shims' windows: the host's seq → stream.
+    private var pageFrontRequests: [Int: UInt32] = [:]
+    /// ⌘V images out for shims' windows: the wire id → stream.
+    private var pastes: [UInt32: UInt32] = [:]
+    /// A4: shims launched with a lower-tier icon; true once the Dock icon came.
+    private(set) var pendingIconRebuild: [Key: Bool] = [:]
 
     // MARK: The video path's state (under `lock`)
 
@@ -99,6 +124,20 @@ final class WindowHostServer {
             dockApps.records()
                 .first { $0.deviceId == key.deviceId && $0.pkg == key.pkg }
                 .map { WindowHostHelloCheck.Bundle(token: $0.token, bundleURL: $0.url) }
+        }
+        menuState = { [weak manager] key in
+            guard let manager else { return WindowHostMenuState() }
+            let item = manager.newWindowItem(for: key.pkg, deviceId: key.deviceId)
+            return WindowHostMenuState(
+                online: !manager.linkIsDown, newWindowTitle: item.title, newWindowEnabled: item.enabled,
+                newWindowHelp: item.help, isBrowser: manager.appsByPkg[key.pkg]?.browser == true)
+        }
+        hasDockIcon = { key in DockApps.hasDockIcon(deviceId: key.deviceId, pkg: key.pkg) }
+        dockIconPNG = { key in DockApps.dockIconPNG(deviceId: key.deviceId, pkg: key.pkg) }
+        rebuildIcon = { [weak manager, dockApps] key in
+            dockApps.rebuildIcon(
+                deviceId: key.deviceId, pkg: key.pkg, label: manager?.appLabel(for: key.pkg) ?? key.pkg,
+                phoneName: manager?.phoneName ?? "")
         }
         launch = { [weak self] key, launched in self?.launchShim(key: key, launched: launched) }
         requestKeyframe = { [weak manager] stream in manager?.session.requestKeyframe(stream: stream) }
@@ -148,6 +187,13 @@ final class WindowHostServer {
         }
         RunLoop.main.add(timer, forMode: .common)
         pingTimer = timer
+        // The shims' bars follow the host's menu values at the bar's own
+        // cadence (MENU-17); an unchanged value is never resent.
+        let menus = Timer(timeInterval: ShimMenuBar.interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncMenuState() }
+        }
+        RunLoop.main.add(menus, forMode: .common)
+        menuTimer = menus
     }
 
     /// The host is quitting: every shim hears `host.shutdown` before its
@@ -157,6 +203,8 @@ final class WindowHostServer {
         shuttingDown = true
         pingTimer?.invalidate()
         pingTimer = nil
+        menuTimer?.invalidate()
+        menuTimer = nil
         let now = ProcessInfo.processInfo.systemUptime
         for key in Array(machines.keys) { drive(key, .hostShutdown(now: now)) }
         let deadline = Date().addingTimeInterval(WindowHostSocketConnection.flushTimeout)
@@ -339,6 +387,92 @@ final class WindowHostServer {
         }
     }
 
+    /// Pushes `menu.state` to every bound shim whose copy differs.
+    func syncMenuState() {
+        for (key, connection) in connected {
+            let state = menuState(key)
+            guard lastMenuState[key] != state else { continue }
+            lastMenuState[key] = state
+            connection.send(.menuState(state))
+        }
+    }
+
+    // MARK: Replies and pills for shims' windows (WIN-83, WIN-84, SHARE-11)
+
+    /// The phone's `page.front` answer: true when it answered a shim's window,
+    /// which hears it as `window.pageFrontReply`.
+    @discardableResult
+    func pageFrontReplied(_ reply: PageFrontReply) -> Bool {
+        guard let stream = pageFrontRequests.removeValue(forKey: reply.seq) else { return false }
+        connection(for: stream)?.send(.pageFrontReply(WindowHostPageFrontReply(stream: stream, reply: reply)))
+        return true
+    }
+
+    /// WIN-83: the phone kept the app; the shim's window says so.
+    func continueOnPhoneRefused(stream: UInt32) {
+        connection(for: stream)?.send(
+            .continueOnPhoneRefused(WindowHostContinueOnPhoneRefused(stream: stream, reason: "cannot_return")))
+    }
+
+    /// The drop pill on every shim window, as on every in-process one.
+    func setDropPill(_ state: DropPillState?) {
+        let phase: WindowHostDropPillPhase = state == nil ? .hidden : (state?.isSending == true ? .sending : .outcome)
+        for (stream, connection) in liveConnections() {
+            connection.send(
+                .dropPill(WindowHostDropPill(stream: stream, phase: phase, text: state?.caption ?? "")))
+        }
+    }
+
+    /// SHARE-18: a source's refusal token on every shim window, nil clears it.
+    func setDropFailure(_ token: String?) {
+        for (stream, connection) in liveConnections() {
+            connection.send(.dropFailure(WindowHostDropFailure(stream: stream, code: token)))
+        }
+    }
+
+    /// The phone wrote ⌘V's image (`clip.image.done`): true when it was a
+    /// shim window's, which then sends its one paste key.
+    @discardableResult
+    func clipImageDone(id: UInt32, ok: Bool) -> Bool {
+        guard let stream = pastes.removeValue(forKey: id) else { return false }
+        connection(for: stream)?.send(
+            .clipImageDone(WindowHostClipImageDone(stream: stream, id: id, phase: .done, ok: ok)))
+        return true
+    }
+
+    private func liveConnections() -> [(UInt32, WindowHostSocketConnection)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return routes.compactMap { stream, route in route.connection.map { (stream, $0) } }
+            .sorted { $0.0 < $1.0 }
+    }
+
+    // MARK: A4's live icon (DOCK-11)
+
+    /// The 1296 px Dock icon reached the profile: a running shim built with a
+    /// lower tier shows it at once (`icon.update`); an idle one is rebuilt now.
+    func dockIconArrived(deviceId: String, pkg: String) {
+        let key = Key(deviceId: deviceId, pkg: pkg)
+        guard pendingIconRebuild[key] != nil else { return }
+        pendingIconRebuild[key] = true
+        guard let connection = connected[key] else {
+            // Not running: nothing holds the bundle.
+            if machines[key] == nil { rebuildPendingIcon(key) }
+            return
+        }
+        guard let png = dockIconPNG(key), let update = WindowHostIconUpdate(pngData: png) else { return }
+        connection.send(.iconUpdate(update))
+    }
+
+    /// The shim is gone: its `.icns` is rebuilt while idle, never under a
+    /// running process.
+    private func rebuildPendingIcon(_ key: Key) {
+        guard pendingIconRebuild[key] == true else { return }
+        pendingIconRebuild[key] = nil
+        Log.app.notice("window host: rebuilding an idle shim's icon")  // log-ok: a state only
+        rebuildIcon(key)
+    }
+
     // MARK: Connections and the handshake
 
     private func adopt(_ connection: WindowHostSocketConnection) {
@@ -403,8 +537,26 @@ final class WindowHostServer {
             storeChrome(state, key: key)
         case .appControl(let app):
             appControl(app, key: key)
+        case .menuPick(let pick):
+            if let stream = pick.stream, streams[stream]?.key != key { return }
+            if pick.item.needsURL, pick.url == nil { return }
+            onMenuPick(pick, key)
+        case .pasteIntent(let intent):
+            guard streams[intent.stream]?.key == key else { return }
+            paste(intent, key: key, on: connection)
+        case .dropFiles(let drop):
+            guard streams[drop.stream]?.key == key else { return }
+            let files = drop.fileURLs
+            guard !files.isEmpty else { return }
+            manager.onPersonInput?(drop.stream)
+            manager.onFilesDropped?(files, key.pkg)
+        case .dropDrag(let drag):
+            guard streams[drag.stream]?.key == key else { return }
+            dropDragged(drag, key: key)
         case .welcome, .reject, .attach, .detach, .raise, .close, .retitle, .still, .resizeAck,
-            .setContentSize, .sessionState, .settingsSync, .ping, .shutdown:
+            .setContentSize, .sessionState, .settingsSync, .ping, .shutdown, .menuState,
+            .pageFrontReply, .continueOnPhoneRefused, .dropPill, .dropFailure, .clipImageDone,
+            .iconUpdate:
             // Host → shim messages: a shim never sends them.
             break
         }
@@ -429,6 +581,7 @@ final class WindowHostServer {
         connected[key] = connection
         lastSessionState[key] = nil
         lastSettings[key] = nil
+        lastMenuState[key] = nil
         drive(key, .hello(pid: connection.peerPid, now: ProcessInfo.processInfo.systemUptime))
         // A shim other than the one this launch waits for (a person's launch
         // racing the host's) is not bound.
@@ -507,7 +660,10 @@ final class WindowHostServer {
         case .windowContinueOnPhone:
             manager.session.releaseTask(stream: control.stream)
         case .windowPageFront:
-            manager.session.requestFrontPage(stream: control.stream, seq: manager.nextPageFrontSeq())
+            // The reply finds this window by the host's seq (WIN-84).
+            let seq = manager.nextPageFrontSeq()
+            pageFrontRequests[seq] = control.stream
+            manager.session.requestFrontPage(stream: control.stream, seq: seq)
         case .windowOpenAdditional:
             manager.openAdditional(pkg: key.pkg, deviceId: key.deviceId)
         case .windowFocused:
@@ -518,6 +674,56 @@ final class WindowHostServer {
         default:
             break
         }
+    }
+
+    /// ⌘V in a shim's window: the host reads its own pasteboard, exactly as
+    /// the in-process ⌘V does (`PasteIntentResolution`). Nothing read here is
+    /// logged.
+    private func paste(_ intent: WindowHostPasteIntent, key: Key, on connection: WindowHostSocketConnection) {
+        let stream = intent.stream
+        manager.onPersonInput?(stream)
+        switch PasteIntentResolution.resolve(pasteboard, share: intent.share) {
+        case .none:
+            return
+        case .text(let text):
+            manager.session.text(stream: stream, text: text)
+        case .files(let files):
+            manager.onFilesDropped?(files, key.pkg)
+        case .image(let data, let mime):
+            let id = ClipImageSend.nextId()
+            pastes[id] = stream
+            connection.send(.clipImageDone(WindowHostClipImageDone(stream: stream, id: id, phase: .started)))
+            if ClipImageSend.run(data, mime: mime, session: manager.session, id: id, paste: true) {
+                connection.send(.clipImageDone(WindowHostClipImageDone(stream: stream, id: id, phase: .sent)))
+            } else {
+                pastes[id] = nil
+                connection.send(
+                    .clipImageDone(WindowHostClipImageDone(stream: stream, id: id, phase: .failed, ok: false)))
+            }
+        case .shareImage(let data, let mime):
+            // ⇧⌘V: the image becomes a file on the drop path (SHARE-16/17).
+            let ext = mime.lowercased() == "image/jpeg" ? "jpg" : "png"
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("contigua-paste-\(UUID().uuidString).\(ext)")
+            guard (try? data.write(to: url)) != nil else { return }
+            manager.onFilesDropped?([url], key.pkg)
+        }
+    }
+
+    /// A drag's phase over a shim's window. Enter, update and exit are the
+    /// shim's to draw; a drop's sources go to the host's drop path (SHARE-18).
+    private func dropDragged(_ drag: WindowHostDropDrag, key: Key) {
+        guard drag.phase == .drop else { return }
+        let image = drag.imageData.map { data in
+            DropImage(data: data, type: drag.mime.flatMap { UTType(mimeType: $0) } ?? .png)
+        }
+        let remote = drag.remote.flatMap(URL.init(string:)).flatMap { url in
+            url.scheme == "http" || url.scheme == "https" ? url : nil
+        }
+        let sources = DropDrag(image: image, remote: remote)
+        guard DropSourceOrder.choose(sources) != .none else { return }
+        manager.onPersonInput?(drag.stream)
+        manager.onDropDrag?(sources, key.pkg)
     }
 
     private func appControl(_ control: WindowHostAppControl, key: Key) {
@@ -569,6 +775,7 @@ final class WindowHostServer {
         connected[key] = nil
         lastSessionState[key] = nil
         lastSettings[key] = nil
+        lastMenuState[key] = nil
         lock.lock()
         for (stream, route) in routes where route.connection === connection {
             routes[stream] = Route(key: route.key, connection: nil, live: false)
@@ -601,9 +808,14 @@ final class WindowHostServer {
         launches[key] = nil
         lastSessionState[key] = nil
         lastSettings[key] = nil
+        lastMenuState[key] = nil
         if let connection = connected.removeValue(forKey: key) { connection.close() }
         let ended = streams.filter { $0.value.key == key }.map(\.key)
         for stream in ended { streams[stream] = nil }
+        pageFrontRequests = pageFrontRequests.filter { !ended.contains($0.value) }
+        pastes = pastes.filter { !ended.contains($0.value) }
+        // A4: the process is gone, so its bundle may be rebuilt now.
+        rebuildPendingIcon(key)
         lock.lock()
         for (stream, route) in routes where route.key == key {
             routes[stream] = nil
@@ -676,6 +888,7 @@ final class WindowHostServer {
         launchSerial += 1
         let serial = launchSerial
         launches[key] = serial
+        noteLaunchIcon(key)
         launch(key) { [weak self] pid in
             MainActor.assumeIsolated {
                 guard let self, self.launches[key] == serial else { return }
@@ -707,6 +920,16 @@ final class WindowHostServer {
         }
     }
 
+    /// A4: a shim launched before the 1296 px icon was cached wears the Deck's
+    /// icon or the plate; it upgrades when the icon arrives.
+    func noteLaunchIcon(_ key: Key) {
+        if hasDockIcon(key) {
+            pendingIconRebuild[key] = nil
+        } else if pendingIconRebuild[key] == nil {
+            pendingIconRebuild[key] = false
+        }
+    }
+
     private func sendWelcome(key: Key) {
         guard let connection = connected[key] else { return }
         let state = sessionState()
@@ -719,8 +942,17 @@ final class WindowHostServer {
                     linkPhase: manager.linkPhase.token, maxWindows: manager.maxWindows)))
         connection.send(.sessionState(state))
         connection.send(.settingsSync(sync))
+        let menu = menuState(key)
+        connection.send(.menuState(menu))
         lastSessionState[key] = state
         lastSettings[key] = sync
+        lastMenuState[key] = menu
+        // A4: a Dock icon that came while the shim was launching shows now.
+        if pendingIconRebuild[key] == true, let png = dockIconPNG(key),
+            let update = WindowHostIconUpdate(pngData: png)
+        {
+            connection.send(.iconUpdate(update))
+        }
     }
 
     private func sessionState() -> WindowHostSessionState {
