@@ -6,6 +6,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 /// Every send a window makes, in order, as "kind:detail" lines.
 private final class RecordingSink: StreamSessionSink {
@@ -125,6 +126,11 @@ private final class MockWindowHost: StreamWindowHosting {
     func canKeep(_ stream: UInt32) -> Bool { false }
     func keep(_ stream: UInt32) { calls.append("keep") }
 
+    func performMenuKey(_ event: StreamMenuKeyMachine.Event) {
+        calls.append("menuKey:\(StreamMenuKeyMachine.name(of: event))")
+    }
+    var menuTracking = false
+
     func filesDropped(_ urls: [URL], targetPackage: String?) { calls.append("filesDropped:\(targetPackage ?? "")") }
     func dropDragged(_ drag: DropDrag, targetPackage: String?) { calls.append("dropDragged") }
 }
@@ -225,6 +231,20 @@ final class StreamWindowHostingTests: XCTestCase {
         let host = controller.host as? InProcessWindowHost
         XCTAssertTrue(host?.manager === manager)
         XCTAssertTrue(controller.session as AnyObject === session)
+    }
+
+    func testTheMenusHearTheWindowThroughItsHost() {
+        let (controller, host) = makeWindow()
+        defer { controller.window?.close() }
+        controller.refreshMenuState()
+        XCTAssertEqual(host.calls.last, "menuKey:streamValuesChanged")
+    }
+
+    // MARK: The shared library
+
+    func testTheLibraryNamesItsWindowHostVersion() {
+        // The C entry a Dock shim checks after `dlopen` (window-host.md §"The split").
+        XCTAssertEqual(contiguaWindowHostABIVersion(), 1)
     }
 
     // MARK: The glass pill is AppKit

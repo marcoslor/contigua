@@ -7,6 +7,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class StyleShortcutTests: XCTestCase {
     private var mapper: InputMapper!

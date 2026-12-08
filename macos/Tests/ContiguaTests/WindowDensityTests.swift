@@ -6,6 +6,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 final class WindowDensityStorageTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {

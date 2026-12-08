@@ -1,6 +1,7 @@
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 /// WIN-63: an older phone forwards the encoder's per-frame statistics as a new
 /// VIDEO_CONFIG with the same bytes before almost every frame. Only a real

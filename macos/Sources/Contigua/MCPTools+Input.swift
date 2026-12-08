@@ -5,6 +5,7 @@
 // read after it (PhoneReadQueue), and one answer with no `ok`.
 
 import ContiguaCore
+import ContiguaWindowHost
 import Foundation
 
 extension MCPToolHost {

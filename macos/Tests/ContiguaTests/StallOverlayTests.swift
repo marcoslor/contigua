@@ -8,6 +8,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class PictureStateTests: XCTestCase {
     private func handle(_ state: PictureState.State, _ event: PictureState.Event,

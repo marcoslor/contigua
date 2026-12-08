@@ -106,6 +106,7 @@ jobs:
           app=macos/build/ci/Contigua.app
           for part in Contents/MacOS/Contigua \
                       Contents/MacOS/ContiguaShim \
+                      Contents/Frameworks/libContiguaWindowHost.dylib \
                       Contents/Helpers/contigua-mcp \
                       Contents/PlugIns/Share.appex \
                       Contents/PlugIns/Files.appex \
@@ -117,6 +118,18 @@ jobs:
               exit 1
             fi
           done
+          lib="$app/Contents/Frameworks/libContiguaWindowHost.dylib"
+          id="$(otool -D "$lib" | tail -n 1)"
+          [ "$id" = "@rpath/libContiguaWindowHost.dylib" ] || { echo "unexpected dylib id: $id" >&2; exit 1; }
+          if otool -l "$lib" | awk '/cmd LC_RPATH/ { getline; getline; sub(/^ *path /, ""); sub(/ \(offset .*\)$/, ""); print }' | grep -q '^/'; then
+            echo "absolute LC_RPATH left in $lib" >&2; exit 1
+          fi
+          if otool -L "$lib" | grep -Eq 'SwiftUI|NIO'; then
+            echo "unexpected SwiftUI/NIO dependency in $lib" >&2; exit 1
+          fi
+          nm -gU "$lib" | grep -q '_contigua_window_host_abi_version' || { echo "missing ABI entry in $lib" >&2; exit 1; }
+          codesign --verify --strict "$lib"
+          codesign --verify --strict "$app"
   strict-concurrency:
     name: Swift 6 concurrency (tracked)
     if: github.event_name == 'pull_request' || github.event_name == 'push'

@@ -8,6 +8,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 /// A dragging info built on a pasteboard the test fills, so the real
 /// `DropDragReader.canRead` rule decides whether the target lights up.

@@ -3,6 +3,7 @@
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 final class MCPWindowStateTests: XCTestCase {
 

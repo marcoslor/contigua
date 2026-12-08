@@ -5,6 +5,7 @@
 import Accessibility
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import ServiceManagement
 import SwiftUI
 

@@ -5,6 +5,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 
 final class HandoffWindowController: StreamWindowController {
     /// The window's subject until the phone reports the top app ("Open Current App on Mac").

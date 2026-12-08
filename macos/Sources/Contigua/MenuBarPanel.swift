@@ -17,6 +17,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import SwiftUI
 
 // MARK: - The machine

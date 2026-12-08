@@ -13,6 +13,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 /// The `ask_person` bound's clock: the test fires it; nothing waits 50 s.
 private final class ManualClock: @unchecked Sendable {

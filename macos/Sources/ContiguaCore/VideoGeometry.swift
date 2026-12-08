@@ -8,7 +8,7 @@ import Foundation
 /// The encoder's own limits, reported by the phone at welcome (ISS-39). nil on
 /// the Mac means the phone sent no report, and [`VideoSize`] keeps the old
 /// 16 px / 2560 px rule.
-public struct EncoderSpec: Equatable {
+public struct EncoderSpec: Equatable, Sendable {
     public var widthAlign: Int
     public var heightAlign: Int
     public var maxWidth: Int

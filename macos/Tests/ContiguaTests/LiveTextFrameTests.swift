@@ -11,6 +11,7 @@ import CoreVideo
 import CoreGraphics
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class LiveTextFrameTests: XCTestCase {
     /// A uniform frame in a planar 4:2:0 format, the shape a decoder hands over.

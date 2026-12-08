@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 // SHARE-8/11 (docs/specs/share-clipboard.md): a `.webloc` dropped on a stream
 // window takes the same link path a drop on the Deck takes, so the phone opens

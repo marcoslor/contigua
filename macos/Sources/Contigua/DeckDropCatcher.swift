@@ -3,6 +3,7 @@
 // background view reads the same D1 order the stream windows use.
 
 import AppKit
+import ContiguaWindowHost
 import SwiftUI
 
 struct DeckDropCatcher: NSViewRepresentable {

@@ -1,6 +1,7 @@
 // Reduce Motion for SwiftUI (CONV-MAC-22): the animation rule and the bounce
 // effect on top of `Motion.reduce` (MotionReduce.swift, Foundation only).
 
+import ContiguaWindowHost
 import SwiftUI
 
 extension Motion {

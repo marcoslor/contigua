@@ -7,6 +7,7 @@
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 @MainActor
 final class NoStreamTests: XCTestCase {

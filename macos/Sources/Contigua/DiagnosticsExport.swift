@@ -5,6 +5,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import Foundation
 import OSLog
 import UniformTypeIdentifiers

@@ -3,6 +3,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import SwiftUI
 
 // MARK: - Launch options (see macos/README.md)
@@ -707,6 +708,7 @@ enum ContiguaMain {
             }
         }
         #endif
+        Motion.overrideFull = LaunchOptions.parse(CommandLine.arguments).debugMotion == "full"
         UserDefaults.standard.register(defaults: AppDefaults.registered)
         AppDefaults.disableAutomaticWindowTabbing()
         ContiguaApp.main()

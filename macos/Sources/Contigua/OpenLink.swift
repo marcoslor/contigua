@@ -4,6 +4,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 
 /// One link to open, optionally on a named phone.
 struct OpenLinkRequest: Equatable {
@@ -43,13 +44,7 @@ struct OpenLinkRequest: Equatable {
     }
 
     /// The link inside a `.webloc` file (Safari drags a link out as one).
-    static func webloc(at file: URL) -> String? {
-        guard file.pathExtension.lowercased() == "webloc",
-              let data = try? Data(contentsOf: file),
-              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-        else { return nil }
-        return LinkPolicy.validate(plist["URL"] as? String)
-    }
+    static func webloc(at file: URL) -> String? { Webloc.link(at: file) }
 }
 
 /// Which phone a link goes to.

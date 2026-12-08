@@ -5,6 +5,10 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
+
+/// `Session` is the in-process sink: a window's sends go straight to it.
+extension Session: StreamSessionSink {}
 
 @MainActor
 final class InProcessWindowHost: StreamWindowHosting {
@@ -97,6 +101,15 @@ final class InProcessWindowHost: StreamWindowHosting {
     func handOverDone(_ stream: UInt32) { manager.handOverDone(stream) }
     func canKeep(_ stream: UInt32) -> Bool { manager.ledger.canKeep(stream) }
     func keep(_ stream: UInt32) { manager.keep(stream) }
+
+    // MARK: The menu bar
+
+    func performMenuKey(_ event: StreamMenuKeyMachine.Event) {
+        let actions = StreamMenuState.shared.handle(event)
+        if actions.contains(.correctMenu) { MenuMarks.apply(to: NSApp.mainMenu) }
+    }
+
+    var menuTracking: Bool { MenuTracking.isTracking }
 
     // MARK: Drops
 

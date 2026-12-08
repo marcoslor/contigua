@@ -9,6 +9,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import SwiftUI
 
 /// The page header's one action (SET-DEV-26): nothing for the phone in use,

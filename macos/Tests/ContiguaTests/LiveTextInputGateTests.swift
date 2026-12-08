@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 /// Live Text's input gate (InputMapper.inputSuspended): while the mode is on,
 /// nothing reaches the phone through any input path, and Esc leaves the mode.

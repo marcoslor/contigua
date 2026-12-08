@@ -5,6 +5,7 @@ import CoreGraphics
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 final class PanelCapTests: XCTestCase {
     private let modern = EncoderSpec(widthAlign: 2, heightAlign: 2, maxWidth: 8192,

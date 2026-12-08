@@ -8,6 +8,7 @@
 // (MCPToolError, MCP-6).
 
 import ContiguaCore
+import ContiguaWindowHost
 import Foundation
 
 @MainActor
@@ -227,25 +228,6 @@ struct MCPToolHost {
         case .app(let app): return app
         case .ambiguous(let matches): throw MCPToolError.ambiguous(query, matches: matches)
         case .none: throw MCPToolError.notFound(query)
-        }
-    }
-}
-
-/// MCP-21: a window's closed set of state tokens. The three link-down steps
-/// all read `offline` to a client.
-enum MCPWindowState {
-    enum Lifecycle: Equatable {
-        case opening, live, paused, stalled, linkDown, reconnecting, offline, closed
-    }
-
-    static func token(_ state: Lifecycle) -> String {
-        switch state {
-        case .opening: return "opening"
-        case .live: return "live"
-        case .paused: return "paused"
-        case .stalled: return "stalled"
-        case .linkDown, .reconnecting, .offline: return "offline"
-        case .closed: return "closed"
         }
     }
 }

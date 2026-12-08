@@ -5,6 +5,7 @@
 // menus, and an inserted item is dropped when it does.
 
 import ContiguaCore
+import ContiguaWindowHost
 import Foundation
 
 enum MenuModel {

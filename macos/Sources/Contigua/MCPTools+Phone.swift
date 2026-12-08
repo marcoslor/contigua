@@ -1,6 +1,7 @@
 // phone_status and list_apps (docs/design/mcp.md, MCP-30…34).
 
 import ContiguaCore
+import ContiguaWindowHost
 import Foundation
 
 /// What the Mac knows of the phone's lock and screen (MCP-31).

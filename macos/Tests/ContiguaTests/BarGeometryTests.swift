@@ -6,6 +6,7 @@
 import AppKit
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class BarGeometryTests: XCTestCase {
     /// The numbers, without a window.

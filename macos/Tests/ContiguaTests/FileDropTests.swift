@@ -7,6 +7,7 @@ import CryptoKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 final class DropNameTests: XCTestCase {
     func testSanitizeMatchesTheShareInReceiver() {

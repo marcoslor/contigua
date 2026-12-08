@@ -4,6 +4,7 @@
 
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class RailArcTests: XCTestCase {
     func testTheArcIsZeroAtRestAndUnderReduceMotion() {

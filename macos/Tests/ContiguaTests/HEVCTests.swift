@@ -9,6 +9,7 @@ import VideoToolbox
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 final class HEVCTests: XCTestCase {
     private let vps: [UInt8] = [0x40, 0x01, 0x0C, 0x01, 0xFF]

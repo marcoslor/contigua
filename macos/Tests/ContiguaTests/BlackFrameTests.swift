@@ -7,6 +7,7 @@ import AppKit
 import CoreVideo
 import XCTest
 @testable import Contigua
+@testable import ContiguaWindowHost
 
 final class BlackFrameTests: XCTestCase {
     /// A tiny BGRA buffer filled with `value` on every channel.

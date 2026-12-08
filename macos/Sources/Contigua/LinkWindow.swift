@@ -2,6 +2,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 
 /// A window opened for a link: the phone picks the app (`link.open`), and the
 /// title follows whichever app ends up on top of its display.

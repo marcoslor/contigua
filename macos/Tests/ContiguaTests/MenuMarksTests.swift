@@ -5,6 +5,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 final class MenuMarksTests: XCTestCase {
     /// The View menu as the commands build it.

@@ -17,6 +17,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import Observation
 
 // MARK: - The snapshot

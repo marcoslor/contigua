@@ -253,6 +253,7 @@ jobs:
       #     codesign --force --options runtime --timestamp \
       #       --sign "$DEVELOPER_ID" --preserve-metadata=entitlements \
       #       "$app/Contents/MacOS/ContiguaShim" \
+      #       "$app/Contents/Frameworks/libContiguaWindowHost.dylib" \
       #       "$app/Contents/Helpers/contigua-mcp" \
       #       "$app"/Contents/PlugIns/*.appex
       #     codesign --force --options runtime --timestamp \
