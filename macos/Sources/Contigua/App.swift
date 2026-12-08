@@ -139,6 +139,9 @@ struct LaunchOptions {
     /// `--debug-motion full` (test hook): effective Reduce Motion is off for
     /// this run, whatever the system says (the VM's fisheye proof).
     var debugMotion: String?
+    /// `--remote-window-host`: host each app window in its own Dock shim
+    /// (docs/design/window-host.md §Rollout PR 3). Off by default.
+    var remoteWindowHost = false
 
     /// nil when `--profile` was missing or not a usable name.
     var profile: Profile? { Profile(name: profileName) }
@@ -340,6 +343,8 @@ struct LaunchOptions {
                 options.controlsDirectory = next()
             case "--debug-motion":
                 options.debugMotion = next()
+            case "--remote-window-host":
+                options.remoteWindowHost = true
             default:
                 break
             }

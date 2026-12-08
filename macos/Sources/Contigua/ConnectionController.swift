@@ -929,6 +929,32 @@ final class ConnectionController {
         }
         dockApps.menuDebugDir = options.debugControl
         dockApps.start()
+        // The remote window host (docs/design/window-host.md §Rollout PR 3):
+        // off unless the flag or the profile asks, never from an
+        // App-Translocated copy or with a socket path that does not fit. When
+        // off, a stale socket is removed so no shim mistakes it for a server.
+        let windowHostSocket = WindowHostSocketPath.path(
+            profileSupportDir: profile.supportDirectoryUrl.path)
+        let windowHostEnabled = WindowHostFeature.isEnabled(
+            launchFlag: options.remoteWindowHost,
+            profileEnabled: WindowHostFeature.profileEnabled(in: profile.defaults),
+            bundlePath: Bundle.main.bundleURL.path, socketPath: windowHostSocket)
+        if windowHostEnabled {
+            let server = WindowHostServer(
+                manager: windows, dockApps: dockApps, profile: profile,
+                hostPath: Bundle.main.bundleURL.path,
+                profileSupportDir: profile.supportDirectoryUrl.path)
+            do {
+                try server.start()
+                windows.remoteHost = server
+                Log.app.notice("window host: listening")  // log-ok: a state only
+            } catch {
+                WindowHostSocketListener.removeStaleSocket(at: windowHostSocket)
+                Log.app.notice("window host: not started")  // log-ok: a state only
+            }
+        } else {
+            WindowHostSocketListener.removeStaleSocket(at: windowHostSocket)
+        }
         discovery.onChange = { [weak self] phones in self?.discoveryChanged(phones) }
         discovery.onDenied = { [weak self] denied in self?.discoveryDenied(denied) }
         discovery.start()
@@ -978,6 +1004,8 @@ final class ConnectionController {
 
     func shutdown() {
         isShuttingDown = true
+        // The shims hear it first: `host.shutdown`, then the listener stops.
+        windows.remoteHost?.shutdown()
         // A launch that has not started yet will never be seen: drop it now, so
         // no shim is built for a window that is going away with the app.
         for (stream, pending) in dockPendingLaunches where !pending.started {
@@ -2126,7 +2154,13 @@ final class ConnectionController {
                 focusWindow(stream: stream)
                 return
             }
-            dockApps.bind(pid: pid, stream: windows.openOrRaise(pkg: pkg).stream, pkg: pkg)
+            // A window hosted in its own shim (PR 3) has no legacy identity
+            // to bind: the launch is only acknowledged.
+            if let window = windows.openOrRaise(pkg: pkg) {
+                dockApps.bind(pid: pid, stream: window.stream, pkg: pkg)
+            } else {
+                dockApps.acknowledge(pid: pid)
+            }
             return
         }
         guard let phone = remembered.phone(id: deviceId) else {
@@ -2150,7 +2184,11 @@ final class ConnectionController {
     private func openPendingDock(readyPhone id: String) {
         guard let pending = pendingDockOpen, pending.deviceId == id else { return }
         pendingDockOpen = nil
-        dockApps.bind(pid: pending.pid, stream: windows.openOrRaise(pkg: pending.pkg).stream, pkg: pending.pkg)
+        if let window = windows.openOrRaise(pkg: pending.pkg) {
+            dockApps.bind(pid: pending.pid, stream: window.stream, pkg: pending.pkg)
+        } else {
+            dockApps.acknowledge(pid: pending.pid)
+        }
     }
 
     /// Test hooks: once the app list (and the app's icon) is in.
@@ -2203,6 +2241,13 @@ final class ConnectionController {
 
     /// Settings → General "Show phone apps in the Dock": on unless it is off.
     var showAppsInDock: Bool { DockAutoSetting.isEnabled(in: profile.defaults) }
+
+    /// Settings → General "Host app windows in their own shim": off unless the
+    /// person or `--remote-window-host` turned it on (window-host.md PR 3).
+    var remoteWindowHostEnabled: Bool {
+        get { WindowHostFeature.profileEnabled(in: profile.defaults) }
+        set { profile.defaults.set(newValue, forKey: WindowHostFeature.defaultsKey) }
+    }
 
     /// The setting changed: open windows follow immediately. Off stops the
     /// running automatic identities too (their windows stay); manually added
@@ -3997,7 +4042,8 @@ final class ConnectionController {
                     showTransient("That app isn't openable from the Mac.")
                     return
                 }
-                stream = windows.openOrRaise(pkg: app.pkg, activity: app.activity).stream
+                stream = windows.openOrRaise(pkg: app.pkg, activity: app.activity)?.stream
+                    ?? windows.frontAppStream(pkg: app.pkg)
             case .send(let destination):
                 // The window is already open: an older phone that ignores
                 // notify.open keeps today's behaviour there.

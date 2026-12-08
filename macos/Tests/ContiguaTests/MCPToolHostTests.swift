@@ -329,7 +329,7 @@ final class MCPToolHostTests: XCTestCase {
     func testAnOpenWithNoFrameAnswersTheOpenedSize_MCP41_MCP100() throws {
         let (controller, profile) = offlineController()
         defer { dispose(controller, profile) }
-        let window = controller.windows.openOrRaise(pkg: "com.android.settings")
+        let window = controller.windows.openOrRaise(pkg: "com.android.settings")!
         let stream = window.stream
         let host = MCPToolHost(controller: controller, client: MCPClientID(1))
         controller.windows.handle(.windowOpened(stream: stream, displayId: 2, width: 576, height: 1280,
@@ -653,7 +653,7 @@ final class MCPToolHostTests: XCTestCase {
         let fixture = try TypeTextFixture()
         defer { fixture.close() }
         _ = try await fixture.liveWindow()
-        let opening = fixture.controller.windows.openOrRaise(pkg: "com.example.reader")
+        let opening = fixture.controller.windows.openOrRaise(pkg: "com.example.reader")!
         XCTAssertEqual(opening.mcpLifecycle, .opening)
         let (answer, _) = await fixture.call("send_link", ["url": "https://example.com",
                                                            "window": Int(opening.stream)])
@@ -789,8 +789,8 @@ final class MCPToolHostTests: XCTestCase {
         defer { fixture.close() }
         let person = try await fixture.liveWindow()
         let windows = fixture.controller.windows
-        let mine = windows.opening(by: .client(MCPClientID(1))) { windows.openOrRaise(pkg: "com.android.chrome") }
-        let theirs = windows.opening(by: .client(MCPClientID(2))) { windows.openOrRaise(pkg: "com.android.vending") }
+        let mine = windows.opening(by: .client(MCPClientID(1))) { windows.openOrRaise(pkg: "com.android.chrome")! }
+        let theirs = windows.opening(by: .client(MCPClientID(2))) { windows.openOrRaise(pkg: "com.android.vending")! }
         let id = Int(person.stream)
 
         let (refused, _) = await fixture.call("close_window", ["window": id])
@@ -882,7 +882,7 @@ final class MCPToolHostTests: XCTestCase {
         let (controller, profile) = offlineController()
         defer { dispose(controller, profile) }
         controller.remembered.remember(PhoneRef(id: "mcp-shot-1", name: "Pixel 9", model: "Pixel 9"))
-        let window = controller.windows.openOrRaise(pkg: "com.android.settings")
+        let window = controller.windows.openOrRaise(pkg: "com.android.settings")!
         window.noteFirstFrame()
         XCTAssertFalse(controller.link.isOnline)
         let host = MCPToolHost(controller: controller)
@@ -933,7 +933,7 @@ final class MCPToolHostTests: XCTestCase {
     func testAWindowThePhoneForgotKeepsItsClose_MCP52() throws {
         let (controller, profile) = offlineController()
         defer { dispose(controller, profile) }
-        let window = controller.windows.openOrRaise(pkg: "com.android.settings")
+        let window = controller.windows.openOrRaise(pkg: "com.android.settings")!
         window.noteFirstFrame()
         let stream = window.stream
         controller.windows.handle(.phoneError(code: "no_stream", message: nil, stream: stream))
@@ -984,7 +984,7 @@ final class MCPToolHostTests: XCTestCase {
             let (controller, profile) = offlineController()
             defer { dispose(controller, profile) }
             controller.remembered.remember(phone)
-            let stream = controller.windows.openOrRaise(pkg: "com.android.settings").stream
+            let stream = controller.windows.openOrRaise(pkg: "com.android.settings")!.stream
             let remembered = try XCTUnwrap(controller.remembered.phone(id: phone.id))
             controller.forget(remembered)
             XCTAssertNil(controller.windows.controller(for: stream), "the forgotten phone's window stayed open")
@@ -999,7 +999,7 @@ final class MCPToolHostTests: XCTestCase {
             let (controller, profile) = offlineController()
             defer { dispose(controller, profile) }
             controller.remembered.remember(phone)
-            let stream = controller.windows.openOrRaise(pkg: "com.android.settings").stream
+            let stream = controller.windows.openOrRaise(pkg: "com.android.settings")!.stream
             var machine = LinkMachine(link: .online(phone))
             machine.handle(.restoreTrustLost(phone, .told), at: Date())
             controller.machine = machine
@@ -1060,7 +1060,7 @@ final class MCPToolHostTests: XCTestCase {
         controller.windows.appsByPkg = [
             "com.android.settings": AppInfo(json: ["pkg": "com.android.settings", "label": "Settings"])!,
         ]
-        let window = controller.windows.openOrRaise(pkg: "com.android.settings")
+        let window = controller.windows.openOrRaise(pkg: "com.android.settings")!
         window.noteFirstFrame()
         let host = MCPToolHost(controller: controller, client: MCPClientID(1))
 
@@ -1304,7 +1304,7 @@ final class MCPToolHostTests: XCTestCase {
         let other = try await fixture.liveWindow()
         await fixture.sendApps([Self.settingsMulti, Self.clockOne])
         let windows = fixture.controller.windows
-        let clock = windows.openOrRaise(pkg: "com.android.deskclock")
+        let clock = windows.openOrRaise(pkg: "com.android.deskclock")!
         clock.noteFirstFrame()
         windows.noteFront(other.stream)
         XCTAssertEqual(windows.appWindows().first?.stream, other.stream)
@@ -1612,7 +1612,7 @@ final class MCPToolHostTests: XCTestCase {
     /// A second live app window beside the fixture's first.
     @MainActor
     private func secondWindow(_ fixture: TypeTextFixture) -> Int {
-        let window = fixture.controller.windows.openOrRaise(pkg: "com.android.chrome")
+        let window = fixture.controller.windows.openOrRaise(pkg: "com.android.chrome")!
         window.noteFirstFrame()
         XCTAssertEqual(window.mcpLifecycle, .live)
         return Int(window.stream)
@@ -1910,7 +1910,7 @@ final class TypeTextFixture {
         XCTAssertTrue(asked, "never asked to pair: \(controller.link)")
         let online = await wait { self.controller.link.isOnline }
         XCTAssertTrue(online, "not online: \(controller.link)")
-        let window = controller.windows.openOrRaise(pkg: "com.android.settings")
+        let window = controller.windows.openOrRaise(pkg: "com.android.settings")!
         // The open reaches the phone on its own time: wait for it, so a test's
         // `call` that clears what was sent never sees this open land late.
         let opened = await wait { !self.sent("window.open").isEmpty }

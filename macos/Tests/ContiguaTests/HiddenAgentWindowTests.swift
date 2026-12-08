@@ -321,7 +321,7 @@ final class HiddenAgentWindowRaiseTests: XCTestCase {
     private func hiddenWindow(_ pkg: String = MultiWindowFixture.chrome.pkg,
                               file: StaticString = #filePath, line: UInt = #line) throws -> AppWindowController {
         let window = try XCTUnwrap(manager.opening(by: .client(MCPClientID(1)), hidden: true) {
-            manager.appWindows(pkg: pkg).isEmpty ? manager.openOrRaise(pkg: pkg) : manager.openAdditional(pkg: pkg)
+            manager.appWindows(pkg: pkg).isEmpty ? manager.openOrRaise(pkg: pkg)! : manager.openAdditional(pkg: pkg)
         }, file: file, line: line)
         window.noteFirstFrame()
         XCTAssertTrue(window.isAgentHidden, "the agent's window opened hidden", file: file, line: line)
@@ -428,7 +428,7 @@ final class HiddenAgentWindowRaiseTests: XCTestCase {
 
     func testMCP127_TheDeckTileShowsAnAppsOnlyHiddenWindow() throws {
         let hidden = try hiddenWindow()
-        XCTAssertEqual(manager.openOrRaise(pkg: chrome).stream, hidden.stream)
+        XCTAssertEqual(manager.openOrRaise(pkg: chrome)!.stream, hidden.stream)
         XCTAssertEqual(steps[hidden.stream], [.makeKeyAndOrderFront, .activateApp],
                        "[MCP-127] the Deck tile's raise of a hidden window is not WIN-2's steps")
         XCTAssertFalse(hidden.isAgentHidden, "[MCP-127] the Deck tile left the window hidden")

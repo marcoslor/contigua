@@ -803,6 +803,49 @@ final class DockApps: NSObject {
     /// A manual launch (Dock click, Launchpad) keeps its open request.
     static let automaticArguments = ["--no-open"]
 
+    /// A window-host shim (docs/design/window-host.md §"The split"): an
+    /// automatic launch whose windows live in its own process. It never posts
+    /// the legacy open request, and it names the mode so a stale bundle still
+    /// takes the remote path.
+    static let remoteArguments = ["--no-open", "--remote-window-host"]
+
+    /// Builds (with the best cached icon, never waiting for the 1296 px one)
+    /// and launches a shim for the remote window host. No bind: the window
+    /// host owns the connection, not a legacy `ready` handshake.
+    func launchRemote(_ spec: DockShimSpec, launched: @escaping (Int?) -> Void) {
+        workQueue.async { [self] in
+            guard let binary = Self.shimBinary, let url = make(spec, shellBinary: binary) else {
+                DispatchQueue.main.async { launched(nil) }  // gcd: one main hop from the work queue
+                return
+            }
+            open(url, arguments: DockApps.remoteArguments, automatic: true, launched: launched)
+        }
+    }
+
+    /// Launches an existing bundle in remote mode, rebuilding it first when the
+    /// executable or the origins changed.
+    func relaunchRemote(deviceId: String, pkg: String, label: String, phoneName: String,
+                        launched: @escaping (Int?) -> Void) {
+        workQueue.async { [self] in
+            guard let record = records().first(where: { $0.deviceId == deviceId && $0.pkg == pkg }) else {
+                DispatchQueue.main.async { launched(nil) }  // gcd: one main hop from the work queue
+                return
+            }
+            var url = record.url
+            let origins = record.origins.union(.window)
+            if origins != record.origins || record.shimHash != Self.bundledShimHash(),
+               let rebuilt = add(deviceId: deviceId, pkg: pkg, label: label, phoneName: phoneName,
+                                 launch: false, origins: origins) {
+                url = rebuilt
+            }
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                DispatchQueue.main.async { launched(nil) }  // gcd: one main hop from the work queue
+                return
+            }
+            open(url, arguments: DockApps.remoteArguments, automatic: true, launched: launched)
+        }
+    }
+
     /// The synchronous bundle build and registration, shared by the "Add to Dock"
     /// path and the automatic one. Runs on the caller's thread.
     private func make(_ spec: DockShimSpec, shellBinary: URL) -> URL? {

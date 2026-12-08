@@ -119,7 +119,7 @@ final class AskPersonTests: XCTestCase {
     /// An app window an agent (client 1) opened, live.
     private func agentsWindow() async throws -> StreamWindowController {
         _ = try await fixture.liveWindow()
-        let clock = windows.opening(by: .client(c1)) { windows.openOrRaise(pkg: "com.android.deskclock") }
+        let clock = windows.opening(by: .client(c1)) { windows.openOrRaise(pkg: "com.android.deskclock")! }
         clock.noteFirstFrame()
         return clock
     }
@@ -292,7 +292,7 @@ final class AskPersonTests: XCTestCase {
 
     func testMCP126_ADisconnectKeepsTheWindowAndMakesItThePersons() async throws {
         let window = try await agentsWindow()
-        let other = windows.opening(by: .client(c1)) { windows.openOrRaise(pkg: "com.android.calculator") }
+        let other = windows.opening(by: .client(c1)) { windows.openOrRaise(pkg: "com.android.calculator")! }
         other.noteFirstFrame()
         XCTAssertEqual(windows.ledger.openedBy(window.stream, asker: c2), "another_agent")
         let call = await askPerson(window, client: c1)

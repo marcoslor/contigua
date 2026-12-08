@@ -28,6 +28,9 @@ public struct WindowHostServerMachine: Equatable, Sendable {
     public enum Event: Equatable, Sendable {
         case openStream(stream: UInt32, now: TimeInterval)
         case launched(pid: Int32, now: TimeInterval)
+        /// The launch reported no process (the bundle could not be built or
+        /// opened): there is no shim to wait for.
+        case launchFailed
         /// A `hello` whose `pid`, `v` and `token` all matched.
         case hello(pid: Int32, now: TimeInterval)
         /// A `hello` that failed its token, version or pid check: the host
@@ -110,8 +113,8 @@ public struct WindowHostServerMachine: Equatable, Sendable {
                 )
             case .hostShutdown:
                 return (.gone, [])
-            case .launched, .helloRejected, .detachStream, .shimWindowClosed, .shimExited, .pingTick,
-                .pong:
+            case .launched, .launchFailed, .helloRejected, .detachStream, .shimWindowClosed,
+                .shimExited, .pingTick, .pong:
                 return (.idle, [])
             }
 
@@ -128,6 +131,10 @@ public struct WindowHostServerMachine: Equatable, Sendable {
                 // launch that never reports is timed out by `.launching`'s own
                 // `since` above.
                 return (.awaitingHello(pid: pid, since: now, pendingStreams: pending), [])
+            case .launchFailed:
+                // Never wait 15 s for a shim that will not come: the windows
+                // open in Contigua.app at once.
+                return (.idle, pending.isEmpty ? [] : [.hostInProcess(streams: pending)])
             case .hello(let pid, let now):
                 // The shim connected before the launch notification arrived.
                 return (
@@ -172,7 +179,7 @@ public struct WindowHostServerMachine: Equatable, Sendable {
                 // The token or version check failed: refuse and close, and
                 // keep waiting for the shim this launch asked for.
                 return (state, [.sendReject(reason: reason), .closeConnection])
-            case .launched, .shimWindowClosed, .pong:
+            case .launched, .launchFailed, .shimWindowClosed, .pong:
                 return (state, [])
             case .detachStream(let stream, _):
                 guard pending.contains(stream) else { return (state, []) }
@@ -198,7 +205,7 @@ public struct WindowHostServerMachine: Equatable, Sendable {
                         pid: pid, streams: streams + [stream], lastPongAt: lastPongAt,
                         pausedForHang: paused), [.attach(stream: stream)]
                 )
-            case .launched, .hello, .helloRejected:
+            case .launched, .launchFailed, .hello, .helloRejected:
                 return (state, [])
             case .detachStream(let stream, _):
                 guard streams.contains(stream) else { return (state, []) }
@@ -246,8 +253,8 @@ public struct WindowHostServerMachine: Equatable, Sendable {
             case .pingTick(let now):
                 guard now - since >= launchTimeout else { return (state, []) }
                 return (.gone, [])
-            case .openStream, .launched, .hello, .helloRejected, .detachStream, .shimWindowClosed,
-                .pong, .hostShutdown:
+            case .openStream, .launched, .launchFailed, .hello, .helloRejected, .detachStream,
+                .shimWindowClosed, .pong, .hostShutdown:
                 return (state, [])
             }
 

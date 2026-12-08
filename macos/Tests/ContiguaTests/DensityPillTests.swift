@@ -47,7 +47,7 @@ final class DensityPillTests: XCTestCase {
 
     func testEachPressAndPickNamesTheValueTheWindowShowsNow_WIN10() {
         let manager = makeManager()
-        let controller = manager.openOrRaise(pkg: Self.pkg)
+        let controller = manager.openOrRaise(pkg: Self.pkg)!
         defer { controller.window?.close() }
         XCTAssertNil(controller.densityPillText, "no pill before a press")
         controller.adjustDensity(DensityRules.step)
@@ -65,7 +65,7 @@ final class DensityPillTests: XCTestCase {
     /// sends nothing, and the pill still says where the window is.
     func testAtTheClampsAPressSendsNothingAndStillShowsThePill_WIN37() {
         let manager = makeManager()
-        let controller = manager.openOrRaise(pkg: Self.pkg)
+        let controller = manager.openOrRaise(pkg: Self.pkg)!
         defer { controller.window?.close() }
         let key = WindowDensityStore.key(forPackage: Self.pkg)
 
@@ -109,7 +109,7 @@ final class DensityPillTests: XCTestCase {
 
     func testThePillGoesAfterItsTime_WIN10() {
         let manager = makeManager()
-        let controller = manager.openOrRaise(pkg: Self.pkg)
+        let controller = manager.openOrRaise(pkg: Self.pkg)!
         defer { controller.window?.close() }
         let start = Date()
         controller.adjustDensity(DensityRules.step)
@@ -122,7 +122,7 @@ final class DensityPillTests: XCTestCase {
 
     func testHidingIsIdempotent_WIN10() {
         let manager = makeManager()
-        let controller = manager.openOrRaise(pkg: Self.pkg)
+        let controller = manager.openOrRaise(pkg: Self.pkg)!
         defer { controller.window?.close() }
         controller.hideDensityPill()
         XCTAssertNil(controller.densityPillText)

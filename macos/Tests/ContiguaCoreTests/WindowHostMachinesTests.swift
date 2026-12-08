@@ -134,6 +134,31 @@ final class WindowHostMachinesTests: XCTestCase {
         XCTAssertEqual(awaiting.state, .idle)
     }
 
+    /// A launch that reports no process opens the windows in Contigua.app at
+    /// once instead of waiting out the 15 s timeout; anywhere else it is
+    /// stale and changes nothing.
+    func testAFailedLaunchHostsInProcessAtOnce() {
+        var launching = WindowHostServerMachine(state: .launching(since: 0, pendingStreams: [1, 2]))
+        XCTAssertEqual(launching.handle(.launchFailed), [.hostInProcess(streams: [1, 2])])
+        XCTAssertEqual(launching.state, .idle)
+
+        var empty = WindowHostServerMachine(state: .launching(since: 0, pendingStreams: []))
+        XCTAssertEqual(empty.handle(.launchFailed), [])
+        XCTAssertEqual(empty.state, .idle)
+
+        for state in [
+            WindowHostServerMachine.State.idle,
+            .awaitingHello(pid: 42, since: 0, pendingStreams: [1]),
+            .connected(pid: 42, streams: [1], lastPongAt: 0, pausedForHang: false),
+            .draining(pid: 42, since: 0),
+            .gone,
+        ] {
+            var machine = WindowHostServerMachine(state: state)
+            XCTAssertEqual(machine.handle(.launchFailed), [], "\(state)")
+            XCTAssertEqual(machine.state, state, "\(state)")
+        }
+    }
+
     func testConnectedOpenStreamAttachesAndDuplicateIsIgnored() {
         var machine = connectedServer(streams: [1])
         XCTAssertEqual(machine.handle(.openStream(stream: 2, now: 3)), [.attach(stream: 2)])
@@ -308,6 +333,7 @@ final class WindowHostMachinesTests: XCTestCase {
         let events: [WindowHostServerMachine.Event] = [
             .openStream(stream: 5, now: 10),
             .launched(pid: 42, now: 10),
+            .launchFailed,
             .hello(pid: 42, now: 10),
             .helloRejected(reason: .badToken),
             .detachStream(stream: 5, now: 10),

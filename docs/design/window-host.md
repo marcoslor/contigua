@@ -227,137 +227,30 @@ The owner confirmed these four on 2026-12-08; none is open.
 
 ## WindowHostWire v1
 
+**Shipped in [PROTOCOL.md](../PROTOCOL.md) §"Local: window host" (PR 3).** That
+chapter is the wire's contract: the socket, the three authentication layers, the
+frame kinds, the `0x05` input subkinds and every `0x01` control message with its
+fields. This page keeps the design's reasoning; the tables below are only a
+summary and the protocol chapter wins if they disagree.
+
 A local Mac-to-Mac wire between `Contigua.app` and its shims. It never leaves the
-machine and never reaches the phone; the phone's wire ([PROTOCOL.md](../PROTOCOL.md))
-is unchanged. PR 3 moves this section into PROTOCOL.md as a "Local: window host"
-chapter when it ships.
+machine and never reaches the phone; the phone's wire is unchanged.
 
-### Socket
-
-- Path: `<profileSupportDir>/windowhost.sock` — `~/Library/Application
-  Support/Contigua/windowhost.sock` for the default profile,
-  `…/Contigua-<profile>/windowhost.sock` otherwise, beside `mcp.sock`.
-- The folder is `0700`, the socket `0600`, `AF_UNIX` `SOCK_STREAM`. The path's
-  UTF-8 bytes must fit `sun_path` (104 bytes with its NUL) or the server refuses to
-  start and hosts in process — the same guard as `MCPServer.swift` and
-  `FilesBridge.swift`.
-- One listening socket per profile, one connection per shim; streams are
-  multiplexed by stream id on that connection.
-
-### Authentication (three layers)
-
-1. **uid.** `getpeereid` must return the host's own `geteuid()` (as MCP-2), or the
-   connection is closed before a byte is read.
-2. **Executable.** `LOCAL_PEERPID` names the peer; its executable must be inside the
-   canonicalized `DockApps.folder` and end in `/Contents/MacOS/ContiguaShim`.
-3. **`hello`.** The first frame must be a `hello` control message carrying `v: 1`,
-   `deviceId`, `pkg`, `pid` (equal to `LOCAL_PEERPID`), `token`, `automatic: Bool`
-   and `agent: Bool`. The token is checked against the one stored for that bundle
-   with `DockToken.matches` (sec L-8). The host answers **`welcome`** — `v: 1`,
-   `hostPid`, `phoneName`, `online`, `linkPhase`, `maxWindows`, `displayId?` (the
-   e2e background mode's virtual display) — or **`reject`** with `reason` one of
-   `"bad_version" | "bad_token" | "unknown_bundle" | "shutting_down"`, and closes.
-
-The token sits in a world-readable `Info.plist`, so the real boundary is the uid and
-the socket's mode; the token binds a pid to one bundle. The host sends a stream's
-video **only** to the shim bound to that stream's `(deviceId, pkg)`, and checks the
-stream id of every frame the shim sends back against the streams it attached to
-that connection — a frame naming any other stream closes the connection.
-
-### Framing
-
-Big-endian, on the stream socket:
-
-```
-[4 B payloadLength: UInt32][1 B kind: UInt8][payloadLength bytes]
-```
-
-`maxPayloadBytes = 16 * 1024 * 1024` (16 MiB, the WIN-33 picture cap). An unknown
-`kind` or a larger `payloadLength` is a protocol error: the reader stops and the
-connection closes.
-
-| kind | Name | Direction | Payload |
-|---|---|---|---|
-| `0x01` | `.control(Data)` | both | one UTF-8 JSON object with a string discriminator `"t"` |
-| `0x02` | `.videoConfig(stream: UInt32, picture: PictureRect, config: VideoConfig)` | host → shim | `[4 B stream][4 B x: Int32][4 B y: Int32][4 B w: Int32][4 B h: Int32][VideoConfig.payload]` |
-| `0x03` | `.videoData(stream: UInt32, seq: UInt64, receivedAtUs: UInt64, frame: VideoFrameData)` | host → shim | `[4 B stream][8 B seq][8 B receivedAtUs][VideoFrameData.payload]` |
-| `0x04` | `.videoChunkIncomplete(stream: UInt32)` | host → shim | `[4 B stream]` |
-| `0x05` | `.inputEvent(stream: UInt32, event: WindowHostInputEvent)` | shim → host | `[4 B stream][1 B subkind][payload]` |
-
-- `VideoConfig.payload` and `VideoFrameData.payload` are the phone wire's own
-  `VIDEO_CONFIG` and `VIDEO_DATA` encodings (`Protocol.swift`), after the host's
-  chunk assembler: one whole access unit per `0x03`. `PictureRect` is the crop
-  (`PictureCrop.swift`).
-- `seq` is the window's count of frames the Mac received (MCP's `frame.seq`);
-  `receivedAtUs` is the host's continuous-clock microseconds when the access unit was
-  assembled — one clock for both processes, so the shim's stale-picture and latency
-  numbers mean what they mean today.
-- `0x04` tells the shim a chunk was lost: its ChainGuard drops deltas until the next
-  keyframe, as in process.
-- `0x05` subkinds, each payload the phone wire's own encoding: `1` touch
-  (`TouchEvent.payload`), `2` key (`KeyEvent.payload`), `3` scroll
-  (`ScrollEvent.payload`), `4` hover (`HoverEvent.payload`), `5` nav (`UInt8`: Back,
-  Home, Recents), `6` text (UTF-8 bytes). The host re-stamps the stream and sends it
-  on the session exactly as the in-process `InputMapper` does, so WIN-15's chord
-  rules and the frozen-mode "zero input" rule (docs/NFR.md) are evaluated in the shim
-  before a frame is ever written.
-
-### Control messages (`kind = 0x01`)
-
-Every message has `"t"`; `stream` is the phone's stream id. Fields beyond those
-listed are ignored, so a later version may add them.
-
-**Shim → host**
-
-| `t` | Fields | Meaning |
-|---|---|---|
-| `hello` | `v`, `deviceId`, `pkg`, `pid`, `token`, `automatic`, `agent` | first frame (layer 3 above); `automatic` = launched by the host for a window it is opening, `agent` = launched for an MCP window (launch without activating, MCP-125) |
-| `window.openedAck` | `stream` | the window for an `attach` exists and is ready for video |
-| `window.closed` | `stream`, `cause` (`"person"` \| `"quit"`) | the person closed it (⌘W, the light, the cover's Close); the host sends the phone `window.close` (WIN-12) |
-| `window.focused` / `window.resigned` | `stream` | the window became / stopped being key, so the host's "key stream window" (MCP, ClipboardSync, Phone menu state) follows |
-| `window.occluded` | `stream`, `occluded` | AppKit occlusion changed; the host pauses or resumes the stream |
-| `window.resize` | `stream`, `w`, `h`, `density` | the shim's `ResizeCoalescer` asks once; the host sends the phone's `window.resize` |
-| `window.keyframe` | `stream` | ChainGuard or a fresh layer needs an IDR |
-| `window.pause` / `window.resume` | `stream` | minimised, hidden or back |
-| `window.openAdditional` | `stream` | New <App> Window (⌘N, the "+"); the host checks WIN-25/WIN-27 and the cap, then `window.open` with `newInstance` |
-| `window.continueOnPhone` | `stream` | ⇧⌘↩ (WIN-83); the host sends `task.release` |
-| `window.pageFront` | `stream` | Open Page on Mac (WIN-84, ⌥⌘O or the capsule) |
-| `window.pasteIntent` | `stream` | ⌘V: the host reads its pasteboard and sends text, or consumes a file copy (SHARE-2) |
-| `window.dropFiles` | `stream`, `urls`, `x`, `y` | files dropped on the window; the host's `FileDrop` sends them |
-| `window.dropDrag` | `stream`, `phase` (`enter`/`update`/`exit`), `x`, `y` | a drag over the window, for the drop target |
-| `window.frameDiscarded` | `stream`, `count` | ChainGuard/discard counters, numbers only |
-| `window.chromeState` | `stream`, `style`, `density`, `onTop`, `liveText`, `fullScreen`, `hideDelay` | the window's own choices; the host stores them in the profile's defaults (`chrome.style.<pkg>`, `chrome.onTop.<pkg>`, …), because the shim's own defaults domain is not the profile's |
-| `menu.pick` | `item`, `stream?` | a forwarded menu item (The shim's menu bar) |
-| `app.reopen` | — | a Dock click or manual launch with no window: open or raise the app (WIN-2's one function) |
-| `app.quit` | — | Dock ▸ Quit or ⌘Q: the host closes every stream of this shim |
-| `pong` | `n` | answer to `ping` |
-
-**Host → shim**
-
-| `t` | Fields | Meaning |
-|---|---|---|
-| `welcome` / `reject` | as in Authentication | |
-| `window.attach` | `stream`, `kind` (`app`/`link`), `title`, `label`, `style`, `density`, `onTop`, `frame?`, `key`, `agent`, `displayId?` | make a window; followed by `0x02` and the buffered GOP. `key: false` for MCP-125's raise-without-key; `agent: true` for WIN-90 |
-| `window.detach` | `stream`, `reason` | the stream ended phone-side (closed, app exited, phone gone); the shim closes that window without asking the phone again |
-| `window.raise` | `stream`, `key` | WIN-2's raise: order front, then activate (or, with `key: false`, `orderFrontRegardless()` only) |
-| `window.close` | `stream` | close it as the person would (MCP `close_window`, Close All from the host) |
-| `window.retitle` | `stream`, `title`, `label` | WIN-3/WIN-28 titles from `window.title` |
-| `window.still` | `stream`, `still` | the phone says the window is still, so silence is not a stall |
-| `window.resizeAck` | `stream`, `w`, `h` | the size the phone applied |
-| `window.pageFrontReply` | `stream`, `ok`, `reason?` | answer to `window.pageFront` |
-| `window.continueOnPhoneRefused` | `stream`, `reason` | WIN-83's refusal sentence |
-| `window.agentHold` | `stream`, `held`, `kept` | WIN-90's marker; MCP-126 hand-over |
-| `window.dropPill` | `stream`, `phase`, `done`, `total` | the drop pill's progress, counts only |
-| `window.dropFailure` | `stream`, `code` | |
-| `window.clipImageDone` | `stream` | a clipboard image finished sending |
-| `window.setContentSize` | `stream`, `w`, `h` | the host resizes the window (MCP shapes, MCP-100/MCP-121) |
-| `session.state` | `linkPhase`, `phoneName`, `maxWindows`, `online`, `capabilities`, `frontApp`, `recentPages` | everything the shim's menus and covers read from the session |
-| `settings.sync` | `defaultDensity`, `pkgDensity`, `showTouches`, `revealDelay`, `hover`, `secondaryClick`, `streamStrategy` | the profile's settings the window reads |
-| `menu.state` | the menu snapshot's host-owned values | enablement and titles of forwarded items |
-| `icon.update` | `png` (base64, 1024 px) | A4's live icon |
-| `debug.verb` | `verb`, `args` | e2e `--debug-control` builds only; refused otherwise |
-| `ping` | `n` | every `pingInterval` |
-| `host.shutdown` | — | the host is quitting: close every window and exit |
+- One `AF_UNIX` `SOCK_STREAM` listener per profile at
+  `<profileSupportDir>/windowhost.sock`, folder `0700`, socket `0600`; one
+  connection per shim; streams multiplexed by stream id.
+- Three authentication layers: our own uid (`getpeereid`), the peer's executable
+  inside the canonicalized `DockApps.folder` ending in
+  `/Contents/MacOS/ContiguaShim` (`LOCAL_PEERPID` + `proc_pidpath`), and the first
+  frame's `hello` (`v`, `pid`, bundle, token via `DockToken.matches`), answered
+  by `welcome` or `reject`.
+- Framing `[u32 payloadLength][u8 kind][payload]`, big-endian, 16 MiB cap, kinds
+  `0x01` control (JSON with `"t"`), `0x02` video config, `0x03` video data,
+  `0x04` incomplete chunk, `0x05` input event.
+- Each end enforces the kinds' directions (video host → shim, input shim →
+  host). The host validates the `stream` of every shim frame against the streams
+  it attached to that connection: any other stream closes the connection, a late
+  frame of a detached one is dropped.
 
 ## Host GOP buffer and bounded writer
 
@@ -369,9 +262,18 @@ the first IDR, or after a `chunkIncomplete` or a truncation, is ignored. Past
 `needsKeyframe = true`, so the host asks the phone for an IDR when the shim
 attaches. This is what lets `window.open` and the shim launch run in parallel: the
 phone's first frames wait in the host, and the shim starts from a decodable point.
+The buffer keeps filling after `window.attach` and is drained once, at the shim's
+`window.openedAck`: under one lock the snapshot is taken, the stream is marked
+live and the GOP is queued on the connection, so no live frame can overtake it or
+be sent twice. A stream that ends drops its buffer and route at once; a late
+frame for it recreates nothing.
 
 **`WindowHostWriteQueue`** (one per shim; `maxVideoBytes = 8 * 1024 * 1024`,
 `maxControlFrames = 1024`). The session's reader never blocks on a shim:
+
+A frame stays in the queue until every byte before it reached the kernel (the
+connection encodes one batch at a time), so the bounds hold against a shim that
+stops reading.
 
 - **Control lane** never drops a message. More than 1024 queued control frames
   returns `.fatalOverflow`: the shim is not reading, and the host closes the
@@ -403,8 +305,9 @@ States: `.idle`, `.launching(since:, pendingStreams:)`,
 | `.idle` | `.openStream(s)` | `.launching(now, [s])` | `bufferStream(s)`, `ensureShim` (launch, or build with the best icon then launch) |
 | `.launching` | `.openStream(s)` | pending + `s` | `bufferStream(s)` |
 | `.launching` | `.launched(pid)` | `.awaitingHello(pid, now, pending)` | — |
+| `.launching` | `.launchFailed` (the bundle could not be built or opened) | `.idle` | `hostInProcess(pending)` at once, not after the timeout |
 | `.launching` / `.awaitingHello` | `.pingTick(now)`, `now − since ≥ launchTimeout` | `.idle` | `hostInProcess(pending)` (the window opens in `Contigua.app`; it never fails because its shim did) |
-| `.awaitingHello` | `.hello` valid (pid, token, `v`) | `.connected(pid, pending, now, false)` | `sendWelcome`, `attach(s)` + buffered GOP for each pending `s`, `requestKeyframe(s)` where a buffer has `needsKeyframe` |
+| `.awaitingHello` | `.hello` valid (pid, token, `v`) | `.connected(pid, pending, now, false)` | `sendWelcome`, `attach(s)` for each pending `s` (GOP drain and `requestKeyframe` happen at `window.openedAck`) |
 | `.awaitingHello` | `.hello` invalid | unchanged | `reject(reason)`, `closeConnection` |
 | `.idle` | `.hello` valid (a shim the person launched, or a late one) | `.connected(pid, [], now, false)` | `sendWelcome` |
 | `.connected` | `.openStream(s)` | streams + `s` | `attach(s)` |
@@ -510,7 +413,8 @@ The Dock tile's secondary-click menu (WIN-26) is the shim's own
 | Shim quits or crashes | The host sees EOF (and `didTerminateApplication` for the pid): `.shimExited` → the phone's `window.close` for each of its streams. The Deck, the session and every other app's windows are untouched. |
 | Shim hangs | `ping` every 1 s; after 5 s with no `pong` the host pauses that shim's streams (phone power) and logs only the pid and the state. macOS shows "not responding" for that one app; killing it stays the person's choice. A `pong` resumes. |
 | Shim not reading | The control lane's 1024-frame bound closes the connection; the video lane drops to the next IDR. The session's reader never blocks. |
-| Launch fails or no `hello` within 15 s | The window opens in `Contigua.app` (`hostInProcess`); one log line with the pid and the state. |
+| Launch fails | The window opens in `Contigua.app` at once (`launchFailed` → `hostInProcess`); one log line with the state. The phone already has the stream: no second `window.open`, its GOP replays into the window, one IDR when it had none. |
+| No `hello` within 15 s | The same fallback after the timeout. A launch callback that arrives after the host gave it up (the fallback, a shutdown's `stopLaunch`) is ignored. |
 | Occlusion, stale picture | `FrameWatchdog` (`stale_picture_ms`) moves into the shim, because occlusion and AppKit's throttling are per process; the shim reports `window.occluded`, the host pauses and resumes, and MEDIA-8's "unpaused window" reads that state. |
 | ⌘W on an app's last window | A2: the shim stays active and windowless, then quits when it resigns active. Closing one of several windows is native: AppKit promotes that app's next window. |
 | `CloseFocusHold` | Narrowed to the host-owned windows (Deck, Settings, panel, Phone Mirror, Handoff, link windows that stayed in the host); a shim never needs it. `DockWindowFollow` ("the identity follows the window that is left") retires: the shim owns its windows. |
@@ -565,7 +469,7 @@ Each PR goes through a branch and a review; the risky ones carry emulator proof.
 | **1A** | Pure-AppKit `GlassPillView` (`NSGlassEffectView`) in place of `GlassHosting.swift`'s SwiftUI; drop SwiftUI from the stream-window path; introduce the `StreamWindowHosting` / `StreamSessionSink` seam with `InProcessWindowHost` only. **No behaviour change.** | K2 (`StreamWindowHostingTests` + full suite), `App bundle`, `strict-concurrency`, Tier-0 checks |
 | **1B** | Extract `ContiguaWindowHost` as a `.dynamic` product (moving `PhoneInfo` to `ContiguaCore`, decoupling `LaunchOptions` and `StreamMenuState`/`MenuMarks`, marking `StreamWindowController` subclass points `open`), embedded and signed by `bundle.sh` as `libContiguaWindowHost.dylib` (statically linked into the host target by SwiftPM, ready for shims to `dlopen`). **No behaviour change.** | every K1/K2 tier, `nfr.sh`, bundle signature and `otool -L` checks |
 | **2** | Pure `ContiguaCore`: the wire codec (frames `0x01`–`0x05`, control messages), `WindowHostGopBuffer`, `WindowHostWriteQueue`, `WindowHostServerMachine`, `WindowHostShimMachine`. | K2: every transition, the codec's round trips and refusals (unknown kind, oversize), the buffer and queue rules |
-| **3** | The remote adapter behind a flag, off by default, app windows only: socket and auth, video, input, resize, close, `hello`/`attach`, the GOP buffer, the writer, DOCK-19, the thin launcher. | e2e `nfr` (`first_frame_ms`, stale picture, input latency) and `dock` `[DOCK-19]` in both modes; emulator proof |
+| **3** | The remote adapter behind a flag, off by default, a person's app windows only (an agent's, a hidden or a shaped window stays in `Contigua.app` until PR 4, keeping MCP-124/MCP-125/WIN-90): socket and auth, video, input, resize, close, `hello`/`attach`, the GOP buffer, the writer, DOCK-19, the thin launcher. | e2e `nfr` (`first_frame_ms`, stale picture, input latency) and `dock` `[DOCK-19]` in both modes; emulator proof |
 | **4** | Parity: the shim's menu bar, Live Text, FileDrop and paste intent, styles, density, Keep on Top, full screen, multi-window and ⌘`, WIN-88 per process, agent windows, MCP over the host's tap, the background-mode display, A4's live icon. | e2e `multiwin`, `menus`, `dock`, `zoom`, `density`, `mcp` in both modes; shim-side `WindowMemoryTests` |
 | **5** | Default on; A3's link deadline measured and set; A1's setting retired; the dead in-process app-window path removed (host-owned windows and the fallback stay); `CloseFocusHold` narrowed, `DockWindowFollow` removed; docs rewritten. | the full gate, the emulator and the real phone |
 

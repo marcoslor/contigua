@@ -40,7 +40,7 @@ final class DeckAgentsTests: XCTestCase {
     private func agentsWindow(_ app: AppInfo = MultiWindowFixture.chrome,
                               client: MCPClientID? = nil) -> AppWindowController {
         let window = manager.opening(by: .client(client ?? c1)) {
-            manager.openOrRaise(pkg: app.pkg)
+            manager.openOrRaise(pkg: app.pkg)!
         }
         window.noteFirstFrame()
         return window

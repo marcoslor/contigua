@@ -128,6 +128,11 @@ jobs:
             echo "unexpected SwiftUI/NIO dependency in $lib" >&2; exit 1
           fi
           nm -gU "$lib" | grep -q '_contigua_window_host_abi_version' || { echo "missing ABI entry in $lib" >&2; exit 1; }
+          # The launcher is a 35 KB `dlopen` stub: no AppKit, no SwiftUI
+          # (docs/design/window-host.md §"The split").
+          if otool -L "$app/Contents/MacOS/ContiguaShim" | grep -Eq 'AppKit|SwiftUI'; then
+            echo "ContiguaShim links AppKit or SwiftUI" >&2; exit 1
+          fi
           codesign --verify --strict "$lib"
           codesign --verify --strict "$app"
   strict-concurrency:

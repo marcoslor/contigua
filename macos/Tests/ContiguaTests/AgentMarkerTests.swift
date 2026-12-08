@@ -28,7 +28,7 @@ final class AgentMarkerTests: XCTestCase {
     /// A Chrome window an agent opened, with its first frame.
     private func agentsWindow() -> AppWindowController {
         let window = fixture.manager.opening(by: .client(c1)) {
-            fixture.manager.openOrRaise(pkg: MultiWindowFixture.chrome.pkg)
+            fixture.manager.openOrRaise(pkg: MultiWindowFixture.chrome.pkg)!
         }
         window.noteFirstFrame()
         return window

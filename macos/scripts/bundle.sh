@@ -480,12 +480,12 @@ if [ "$WITH_CONTROLS" = 1 ]; then
     codesign --force --sign "$SIGN_ID" --entitlements Extensions/Controls/Controls.entitlements "$CONTROLS_APPEX"
 fi
 
-# Dock app executable (docs/design/dock.md): copied into each per-app shim bundle.
-# AppWindows.swift is the window-menu rule the shim renders (WIN-26), shared with
-# the host so the two cannot disagree.
+# Dock app executable (docs/design/dock.md, docs/design/window-host.md §"The
+# split"): a thin launcher that `dlopen`s ContiguaWindowHost from the host's
+# Contents/Frameworks and calls its one entry. It holds no logic, so its bytes
+# rarely change; compiling it alone also keeps AppKit out of the 35 KB stub.
 swiftc -O -module-name ContiguaShim -target "$(uname -m)-apple-macos26.0" -swift-version 5 \
-    Shim/main.swift Sources/ContiguaCore/DockMessages.swift Sources/ContiguaCore/AppWindows.swift \
-    -o "$APP/Contents/MacOS/ContiguaShim"
+    Shim/main.swift -o "$APP/Contents/MacOS/ContiguaShim"
 
 # MCP stdio shim (docs/design/mcp.md): MCP clients launch this, and it relays to
 # the app's private socket. It is signed before the bundle so signing the app

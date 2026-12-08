@@ -29,4 +29,16 @@ final class FrameClockTests: XCTestCase {
         // A stale timestamp is not a frame going backwards: the age clamps.
         XCTAssertEqual(clock.age(now: 4.0), 0)
     }
+
+    /// A window hosted in its shim keeps the host's `seq` and arrival time
+    /// (MCP-20): both processes name the same frame; a seq that does not
+    /// move forward still counts one.
+    func testAWireStampKeepsTheHostsSeqAndTime() {
+        let store = FrameClockStore()
+        XCTAssertEqual(store.note(seq: 3, at: 10), FrameStamp(seq: 3, at: 10))
+        XCTAssertEqual(store.note(seq: 7, at: 11), FrameStamp(seq: 7, at: 11))
+        XCTAssertEqual(store.note(seq: 7, at: 12).seq, 8)
+        XCTAssertEqual(store.newest, 8)
+        XCTAssertEqual(store.lastFrame, 12)
+    }
 }

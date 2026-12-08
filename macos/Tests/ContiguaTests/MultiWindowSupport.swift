@@ -43,7 +43,7 @@ final class MultiWindowFixture {
     @discardableResult
     func open(_ app: AppInfo = chrome, taskLabel: String? = nil,
               firstFrame: Bool = true) -> AppWindowController {
-        let window = manager.openOrRaise(pkg: app.pkg)
+        let window = manager.openOrRaise(pkg: app.pkg)!
         if let taskLabel { manager.setTaskLabel(taskLabel, stream: window.stream) }
         if firstFrame { window.noteFirstFrame() }
         return window
