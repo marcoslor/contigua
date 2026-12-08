@@ -552,6 +552,8 @@ struct PhoneDeckView: View {
     private var sections: [DeckSection] { sections(for: query) }
 
     var body: some View {
+        // [DECK-36] Read once: the section and its animation see one value.
+        let agentRows = controller.deckAgentRows
         VStack(spacing: 0) {
             if let banner = controller.banner {
                 BannerView(banner: banner)
@@ -573,6 +575,16 @@ struct PhoneDeckView: View {
                     .padding(.top, 8)
                     .transition(deckRowTransition(reduceMotion: reduceMotion))
             }
+            // [DECK-36] Above the start page while an agent owns a window;
+            // absent otherwise, and never dimmed with the page.
+            if !agentRows.isEmpty {
+                DeckAgentsSection(rows: agentRows, icons: controller.icons) { action, stream in
+                    controller.deckAgentAct(action, stream: stream)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .transition(deckRowTransition(reduceMotion: reduceMotion))
+            }
             AppGrid(sections: sections, query: query, navigator: navigator)
                 .opacity(controller.presentation.deckInteractive ? 1 : 0.5)
                 .allowsHitTesting(controller.presentation.deckInteractive)
@@ -586,6 +598,8 @@ struct PhoneDeckView: View {
                    value: controller.apkInstaller.phase)
         .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
                    value: controller.filesDomain.needsSwitch)
+        .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
+                   value: agentRows)
         .navigationTitle(DeckTitle.isMenu(phoneCount: controller.rememberedPhones.count)
                          ? "" : controller.activePhone.map { controller.displayName(for: $0) } ?? "Contigua")
         .searchable(text: $query, placement: .toolbar, prompt: "Search apps")

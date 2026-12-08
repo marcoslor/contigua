@@ -78,9 +78,9 @@ struct MCPToolHost {
                 return .answer(await phoneStatus())
             case .listApps(let query, let limit):
                 return .answer(try await listApps(query: query, limit: limit))
-            case .openApp(let query, let newWindow, let shape, let wait, let observe):
-                return .answer(try await openApp(query, newWindow: newWindow, shape: shape, wait: wait,
-                                                 observe: observe))
+            case .openApp(let query, let newWindow, let shape, let hidden, let wait, let observe):
+                return .answer(try await openApp(query, newWindow: newWindow, shape: shape, hidden: hidden,
+                                                 wait: wait, observe: observe))
             case .listWindows:
                 return .answer(listWindows())
             case .screenshot(let window, let ref, let wait, let ocr, let grid):
@@ -121,11 +121,11 @@ struct MCPToolHost {
                 return .answer(try closeWindow(window, force: force))
             case .askPerson(let window, let reason):
                 return .answer(try await askPerson(window, reason: reason))
-            case .sendLink(let url, let shape, let window, let wait, let observe):
+            case .sendLink(let url, let shape, let hidden, let window, let wait, let observe):
                 if let window {
                     return .answer(try await navigateLink(url, window: window, wait: wait, observe: observe))
                 }
-                return .answer(try await sendLink(url, shape: shape, wait: wait, observe: observe))
+                return .answer(try await sendLink(url, shape: shape, hidden: hidden, wait: wait, observe: observe))
             case .sendFile(let path):
                 return .answer(try await sendFile(path))
             }

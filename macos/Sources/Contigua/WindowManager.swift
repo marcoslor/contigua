@@ -539,7 +539,7 @@ final class WindowManager {
         controller.setDropFailure(dropFailure)
         controller.present()
         controller.sendOpen()
-        noteFront(stream)
+        noteOpened(controller)
         refreshTitles()
         syncStatsSubscription()
         onChange?()
@@ -622,7 +622,7 @@ final class WindowManager {
         markLinkDown(controller)
         controller.present()
         controller.sendOpen(newInstance: true)
-        noteFront(stream)
+        noteOpened(controller)
         refreshTitles()
         onChange?()
         onAppWindowOpened?(pkg, controller.stream)
@@ -671,7 +671,8 @@ final class WindowManager {
             // the phone's task label names what it shows now.
             guard let window = target ?? existing.first else { return nil }
             if target != nil { setTaskLabel(label, stream: window.stream) }
-            raise(window, activate: activate)
+            // MCP-127: nobody asked for this window; a hidden one stays hidden.
+            raise(window, activate: activate, implicit: true)
             return window
         case .adoptAnother:
             return adoptAdditional(sourceStream: stream, taskId: taskId, pkg: pkg, label: label,
@@ -881,15 +882,22 @@ final class WindowManager {
     /// first, which is their front-to-back order before anyone raises one. The
     /// raises themselves would reorder the list on every press, so a cycle
     /// read from the live order would bounce between the top two windows.
+    /// An agent's hidden window is not in the cycle (MCP-127).
     @discardableResult
     func cycleWindows(pkg: String, deviceId: String? = nil) -> AppWindowController? {
-        let windows = appWindows(pkg: pkg, deviceId: deviceId)
+        let windows = cycleCandidates(pkg: pkg, deviceId: deviceId)
         guard windows.count > 1, let front = windows.first else { return nil }
         let order = windows.sorted { $0.stream > $1.stream }
         guard let index = order.firstIndex(where: { $0.stream == front.stream }) else { return nil }
         let next = order[(index + 1) % order.count]
-        raise(next)
+        raise(next, implicit: true)
         return next
+    }
+
+    /// The app's windows ⌘` goes through: every one but an agent's hidden
+    /// window (MCP-127).
+    private func cycleCandidates(pkg: String, deviceId: String? = nil) -> [AppWindowController] {
+        appWindows(pkg: pkg, deviceId: deviceId).filter { !$0.isAgentHidden }
     }
 
     /// Window ▸ Next Window from the keyboard or the menu: the key app's.
@@ -902,7 +910,7 @@ final class WindowManager {
     /// Whether ⌘` has somewhere to go: two or more windows of the key app.
     var canCycleWindows: Bool {
         guard let pkg = keyApp else { return false }
-        return appWindows(pkg: pkg).count > 1
+        return cycleCandidates(pkg: pkg).count > 1
     }
 
     /// The Dock shim's and the Deck cell's menu for an app (WIN-26).
@@ -995,12 +1003,60 @@ final class WindowManager {
 
     /// Bring an open window front: out of the Dock, and to its Space when it
     /// lives in one of its own (a full-screen window).
-    private func raise(_ controller: StreamWindowController, activate: Bool = true) {
-        guard let window = controller.window else { return }
-        bringFront(controller, steps: WindowFront.steps(asker: frontAsker, miniaturized: window.isMiniaturized,
-                                                        activate: activate))
-        noteFront(controller.stream)
-        onRaise?(controller.stream)
+    ///
+    /// `implicit` is a raise nobody asked for by this window (a task the app
+    /// started, the close-focus raise, ⌘`): it leaves an agent's hidden window
+    /// hidden (MCP-127).
+    private func raise(_ controller: StreamWindowController, activate: Bool = true, implicit: Bool = false) {
+        let event: AgentWindowVisibility.Event
+        if frontAsker == .agent {
+            event = .agentRaise(hidden: openHidden)
+        } else {
+            event = implicit ? .appRaise : .personRaise
+        }
+        runVisibility(controller, event, activate: activate)
+    }
+
+    /// The person's explicit raise of one open window from outside the
+    /// manager (a Dock click, DOCK-10): WIN-2's steps, front then activate,
+    /// and an agent's hidden window comes on screen (MCP-127).
+    func raiseByPerson(stream: UInt32) {
+        guard let controller = controller(for: stream) else { return }
+        runVisibility(controller, .personRaise)
+    }
+
+    /// MCP-127: one window's visibility event, and its steps: a hidden window
+    /// takes none until Show (or a raise that shows it).
+    func runVisibility(_ controller: StreamWindowController, _ event: AgentWindowVisibility.Event,
+                               activate: Bool = true) {
+        let was = controller.agentVisibility
+        let (next, actions) = AgentWindowVisibility.next(was, event)
+        controller.agentVisibility = next
+        for action in actions {
+            switch action {
+            case .front(let asker):
+                guard let window = controller.window else { continue }
+                bringFront(controller, steps: WindowFront.steps(asker: asker, miniaturized: window.isMiniaturized,
+                                                                activate: activate))
+                noteFront(controller.stream)
+                onRaise?(controller.stream)
+            case .reevaluatePause:
+                controller.reevaluatePause()
+            }
+        }
+        // DECK-36: the Agents row says where the window is.
+        if next != was { onChange?() }
+    }
+
+    /// A window just opened goes to the front of the order, unless it opened
+    /// hidden (MCP-127): then to the back, so a person's raise of its app
+    /// finds their own window first.
+    private func noteOpened(_ controller: StreamWindowController) {
+        guard controller.isAgentHidden else { return noteFront(controller.stream) }
+        lock.lock()
+        frontOrder.removeAll { $0 == controller.stream }
+        frontOrder.append(controller.stream)
+        lock.unlock()
     }
 
     // MARK: Bringing a window front (WIN-2, MCP-125)
@@ -1082,7 +1138,9 @@ final class WindowManager {
             subject = .app(pkg: app.pkg, deviceId: app.deviceId)
             siblings = appWindows(pkg: app.pkg, deviceId: app.deviceId)
                 .filter { sibling in
-                    guard sibling.stream != stream, !sibling.hasClosed, let window = sibling.window else { return false }
+                    // An agent's hidden window is never a candidate (MCP-127).
+                    guard sibling.stream != stream, !sibling.hasClosed, !sibling.isAgentHidden,
+                          let window = sibling.window else { return false }
                     return window.isVisible && !window.isMiniaturized
                 }
                 .map(\.stream)
@@ -1101,7 +1159,7 @@ final class WindowManager {
         for action in actions {
             switch action {
             case .focus(let stream):
-                if let sibling = controller(for: stream) { raise(sibling) }
+                if let sibling = controller(for: stream) { raise(sibling, implicit: true) }
             case .holdKeyPromotion:
                 MainActor.assumeIsolated { CloseFocusHold.setHolding(true) }
             case .releaseKeyPromotion:
@@ -1427,7 +1485,7 @@ final class WindowManager {
     let handOvers = HandOverWaits()
 
     /// MCP-126: a hand-over began or ended; the menu bar's waiting marker
-    /// and the Deck's Agents section (#460) follow it.
+    /// and the Deck's Agents section (DECK-36) follow it.
     var onHandOversChanged: (() -> Void)?
 
     /// Who the open in progress is for: the person unless a caller says
@@ -1438,14 +1496,20 @@ final class WindowManager {
     /// every person's open, the MCP call's `shape` for an agent's.
     private(set) var openShape: MCPWindowShape = .window
 
-    /// Run `body` with `opener` naming who opens (MCP-51) and `shape` the
-    /// shape a window it creates takes (MCP-100, MCP-121).
-    func opening<T>(by opener: MCPWindowLedger.Opener, shape: MCPWindowShape = .window,
+    /// MCP-127: the open in progress keeps a new window off screen, and a
+    /// raise of a hidden window leaves it hidden.
+    private(set) var openHidden = false
+
+    /// Run `body` with `opener` naming who opens (MCP-51), `shape` the shape a
+    /// window it creates takes (MCP-100, MCP-121) and `hidden` whether it
+    /// stays off screen (MCP-127).
+    func opening<T>(by opener: MCPWindowLedger.Opener, shape: MCPWindowShape = .window, hidden: Bool = false,
                     _ body: () throws -> T) rethrows -> T {
-        let before = (self.opener, openShape)
+        let before = (self.opener, openShape, openHidden)
         self.opener = opener
         openShape = shape
-        defer { (self.opener, openShape) = before }
+        openHidden = hidden
+        defer { (self.opener, openShape, openHidden) = before }
         return try body()
     }
 
@@ -1486,6 +1550,59 @@ final class WindowManager {
         // WIN-90: the marker stays only while the agent still holds it.
         controller(for: stream)?.refreshHeaderActions()
         Log.app.notice("stream \(stream, privacy: .public): kept by the person")  // log-ok: an id only
+        // DECK-36: the Deck's Agents section drops the window.
+        onChange?()
+    }
+
+    // MARK: The Deck's Agents section (DECK-36)
+
+    /// Every window an agent's task owns, in the order the windows opened.
+    func agentWindowRows() -> [DeckAgentRow] {
+        DeckAgents.rows(allControllers().filter { !$0.hasClosed }.map { controller in
+            DeckAgents.Window(stream: controller.stream, owned: ledger.canKeep(controller.stream),
+                              label: agentRowLabel(controller), package: Self.ledgerPackage(controller),
+                              hidden: controller.isAgentHidden, waiting: personHas(controller.stream))
+        })
+    }
+
+    /// A row's name: the app's label; a link window that has not learnt its
+    /// app yet is "Link".
+    private func agentRowLabel(_ controller: StreamWindowController) -> String {
+        if let pkg = Self.ledgerPackage(controller), !pkg.isEmpty { return appLabel(for: pkg) }
+        if controller is LinkWindowController { return DeckAgents.linkLabel }
+        return controller.window?.title ?? DeckAgents.linkLabel
+    }
+
+    /// A row's button (DECK-36). Acts only on a window the section lists (an
+    /// agent still owns it, or a hand-over waits on it): a row the section
+    /// has just dropped does nothing. While a hand-over waits the row offers
+    /// Show, Done and Close, and Keep does nothing (the person has it).
+    func agentAct(_ action: DeckAgentAction, stream: UInt32) {
+        let waiting = personHas(stream)
+        guard ledger.canKeep(stream) || waiting, let controller = controller(for: stream) else { return }
+        switch action {
+        case .show where waiting:
+            // The hand-over's steps: in front with the keyboard (MCP-126).
+            runVisibility(controller, .handOver)
+        case .show:
+            // MCP-125's steps: in front, never key, never activating; a
+            // hidden window comes on screen (MCP-127).
+            runVisibility(controller, .show, activate: false)
+        case .keep:
+            guard !waiting else { return }
+            // A hidden window comes on screen first, so a kept window is
+            // never out of sight (MCP-127).
+            runVisibility(controller, .keep, activate: false)
+            keep(stream)
+        case .done:
+            // The strip's Done (MCP-126).
+            guard waiting else { return }
+            handOverDone(stream)
+        case .close:
+            // The person's ⌘W: MCP-52's `closed` by `person`.
+            controller.closedBy = nil
+            controller.window?.close()
+        }
     }
 
     /// MCP-124: an MCP connection ended. Every window it opened and still owns

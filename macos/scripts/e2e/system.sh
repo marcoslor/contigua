@@ -315,30 +315,13 @@ PY
     fi
     ok "MCP the setting on creates the private socket"
     # Every suite in macos/scripts/mcp/, in name order, through the driver: a
-    # later suite needs no edit here.
-    local suite name line
+    # later suite needs no edit here. A suite with a check of its own
+    # (MCP_OWN_CHECK) runs there instead.
+    local suite name
     for suite in "$MACOS"/scripts/mcp/suite_*.py; do
         name="$(basename "$suite" .py)"; name="${name#suite_}"
-        if "$FAKE_PY" "$MACOS/scripts/mcp/driver.py" --suite "$name" \
-                --shim "$shim" --profile "$PROFILE" --events "$WORK/events.jsonl" \
-                --file "$WORK/mcp-1mb.bin" --link "https://example.com/mcp" \
-                --control "$WORK-control" \
-                > "$WORK/mcp-suite-$name.log" 2>&1; then
-            :
-        else
-            say "mcp suite $name output:"; cat "$WORK/mcp-suite-$name.log"
-        fi
-        while IFS= read -r line; do
-            case "$line" in
-                PASS\ *) ok "${line#PASS }" ;;
-                FAIL\ *) bad "${line#FAIL }" ;;
-                DRIVER\ passed*) : ;;
-                DRIVER\ *) say "MCP ${line#DRIVER }" ;;
-            esac
-        done < "$WORK/mcp-suite-$name.log"
-        if ! grep -q '^DRIVER passed=' "$WORK/mcp-suite-$name.log"; then
-            bad "MCP the $name suite never completed"
-        fi
+        case " $MCP_OWN_CHECK " in *" $name "*) continue ;; esac
+        mcp_run_suite "$name" "$shim"
     done
     ! grep -qiE "fatal|protocol error" "$WORK/app.log" 2>/dev/null \
         && ok "MCP the app logged no fatal/protocol error" \
@@ -347,6 +330,63 @@ PY
     stop_fakephone
     wait_until 5 no_fakephone
     skip "MCP a second uid" "needs another local account; the peer uid check is unit-tested"
+}
+
+# The suites of macos/scripts/mcp/ that run as their own e2e check, not
+# inside check_mcp: `hidden` is check_mcp_hidden.
+MCP_OWN_CHECK="hidden"
+
+# mcp_run_suite <name> <shim> — one suite through the driver, against the app
+# and fake phone already running; its PASS/FAIL lines become ok/bad.
+mcp_run_suite() {
+    local name="$1" shim="$2" line
+    if "$FAKE_PY" "$MACOS/scripts/mcp/driver.py" --suite "$name" \
+            --shim "$shim" --profile "$PROFILE" --events "$WORK/events.jsonl" \
+            --file "$WORK/mcp-1mb.bin" --link "https://example.com/mcp" \
+            --control "$WORK-control" \
+            > "$WORK/mcp-suite-$name.log" 2>&1; then
+        :
+    else
+        say "mcp suite $name output:"; cat "$WORK/mcp-suite-$name.log"
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            PASS\ *) ok "${line#PASS }" ;;
+            FAIL\ *) bad "${line#FAIL }" ;;
+            DRIVER\ passed*) : ;;
+            DRIVER\ *) say "MCP ${line#DRIVER }" ;;
+        esac
+    done < "$WORK/mcp-suite-$name.log"
+    if ! grep -q '^DRIVER passed=' "$WORK/mcp-suite-$name.log"; then
+        bad "MCP the $name suite never completed"
+    fi
+}
+
+# check_mcp_hidden — MCP-127 on its own: a hidden open_app sends window.open,
+# its screenshot answers, and window.pause follows once the agent hold ends
+# (macos/scripts/mcp/suite_hidden.py).
+check_mcp_hidden() {
+    local shim="$E2E_BUNDLE/Contents/Helpers/contigua-mcp"
+    local support="$HOME/Library/Application Support/Contigua-$PROFILE"
+    local sock="$support/mcp.sock"
+    if [ ! -x "$shim" ]; then
+        bad "MCP the bundle has no Contents/Helpers/contigua-mcp"
+        return 1
+    fi
+    clean
+    start_fake || return 1
+    rm -f "$sock"
+    rm -rf "$WORK-control"; mkdir -p "$WORK-control"
+    launch --mcp-enable --connect "127.0.0.1:$PORT" --quit-after 120 --debug-control "$WORK-control"
+    if ! wait_until 30 test -S "$sock"; then
+        bad "MCP --mcp-enable did not create $sock"
+        stop_app
+        return 1
+    fi
+    mcp_run_suite hidden "$shim"
+    stop_app
+    stop_fakephone
+    wait_until 5 no_fakephone
 }
 
 # --- Focus → phone Do Not Disturb (docs/design/focus.md) -------------------

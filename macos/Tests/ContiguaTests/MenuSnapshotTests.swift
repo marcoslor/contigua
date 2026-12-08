@@ -158,7 +158,8 @@ final class StreamPauseTests: XCTestCase {
     private func pause(miniaturized: Bool = false, key: Bool = false, main: Bool = false,
                        visible: Bool = false, menu: Bool = false) -> Bool {
         StreamPause.shouldPause(miniaturized: miniaturized, key: key, main: main,
-                                occludedVisible: visible, menuTracking: menu, agentHold: false)
+                                occludedVisible: visible, menuTracking: menu, agentHold: false,
+                                hidden: false)
     }
 
     func testACoveredWindowPauses() {
@@ -185,13 +186,34 @@ final class StreamPauseTests: XCTestCase {
     func testAnAgentHoldKeepsACoveredWindowLive() {
         XCTAssertFalse(StreamPause.shouldPause(miniaturized: false, key: false, main: false,
                                                occludedVisible: false, menuTracking: false,
-                                               agentHold: true))
+                                               agentHold: true, hidden: false))
+    }
+
+    func testAHiddenWindowPausesLikeACoveredOne_MCP127() {
+        XCTAssertTrue(StreamPause.shouldPause(miniaturized: false, key: false, main: false,
+                                              occludedVisible: true, menuTracking: false,
+                                              agentHold: false, hidden: true),
+                      "[MCP-127] a hidden window is fully covered (WIN-18), whatever AppKit reports")
+    }
+
+    func testTheAgentHoldKeepsAHiddenWindowLive_MCP127() {
+        XCTAssertFalse(StreamPause.shouldPause(miniaturized: false, key: false, main: false,
+                                               occludedVisible: false, menuTracking: false,
+                                               agentHold: true, hidden: true),
+                       "[MCP-127] the agent hold (MCP-22) does not keep a hidden window live")
+    }
+
+    func testAHiddenWindowPausesUnderAMenu_MCP127() {
+        XCTAssertTrue(StreamPause.shouldPause(miniaturized: false, key: false, main: false,
+                                              occludedVisible: false, menuTracking: true,
+                                              agentHold: false, hidden: true),
+                      "[MCP-127] a menu is not what hides a hidden window")
     }
 
     // [MCP-22]
     func testAnAgentHoldKeepsAMinimisedWindowLive() {
         XCTAssertFalse(StreamPause.shouldPause(miniaturized: true, key: false, main: false,
                                                occludedVisible: false, menuTracking: false,
-                                               agentHold: true))
+                                               agentHold: true, hidden: false))
     }
 }

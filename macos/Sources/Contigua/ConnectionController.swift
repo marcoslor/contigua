@@ -797,6 +797,8 @@ final class ConnectionController {
         windows.onHandOversChanged = { [weak self] in
             guard let self else { return }
             mcp.handOversWaiting = windows.handOversWaiting.count
+            // DECK-36: a waiting row comes and goes with the hand-over.
+            openWindowsRevision += 1
         }
         mcp.onCallCancelled = { [weak self] call in
             self?.windowActs.cancel(call)
@@ -1291,6 +1293,18 @@ final class ConnectionController {
         _ = openWindowsRevision
         var seen = Set<String>()
         return windows.appWindows().map(\.pkg).filter { seen.insert($0).inserted }
+    }
+
+    /// The windows an agent's task owns, and those a hand-over waits on, in
+    /// open order: the Deck's Agents section (DECK-36). Empty hides it.
+    var deckAgentRows: [DeckAgentRow] {
+        _ = openWindowsRevision
+        return windows.agentWindowRows()
+    }
+
+    /// An Agents row's Show, Keep, Done or Close (DECK-36).
+    func deckAgentAct(_ action: DeckAgentAction, stream: UInt32) {
+        windows.agentAct(action, stream: stream)
     }
 
     /// This phone's pins, in pin order (DECK-28). Per phone: another phone in
@@ -2092,8 +2106,9 @@ final class ConnectionController {
         }
     }
 
-    /// A Dock app was launched, clicked or ⌘-Tabbed to: its window opens or comes forward.
-    private func openFromDock(deviceId: String, pkg: String, pid: Int) {
+    /// A Dock app was launched, clicked or ⌘-Tabbed to: its window opens or
+    /// comes forward. Internal for the tests (DockApps.onOpen lands here).
+    func openFromDock(deviceId: String, pkg: String, pid: Int) {
         if let stream = dockApps.stream(forPid: pid), let window = windows.controller(for: stream)?.window {
             dockApps.acknowledge(pid: pid)
             focusWindow(stream: stream)
@@ -2124,12 +2139,11 @@ final class ConnectionController {
     }
 
     private func focusWindow(stream: UInt32) {
-        guard let window = windows.controller(for: stream)?.window else { return }
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        // Front first, then activate: single-window activation raises this
-        // window, never the one the app last had key (WIN-2, DOCK-10).
-        window.makeKeyAndOrderFront(nil)
-        BackgroundMode.activateApp()
+        // The person's raise, through the window's visibility (an agent's
+        // hidden window comes on screen and live, MCP-127) and WIN-2's steps:
+        // front first, then activate, so single-window activation raises this
+        // window, never the one the app last had key (DOCK-10, #465).
+        windows.raiseByPerson(stream: stream)
     }
 
     private func openPendingDock(readyPhone id: String) {

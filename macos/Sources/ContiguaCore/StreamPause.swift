@@ -16,10 +16,13 @@ public enum StreamPause {
                             main: Bool,
                             occludedVisible: Bool,
                             menuTracking: Bool,
-                            agentHold: Bool) -> Bool {
+                            agentHold: Bool,
+                            hidden: Bool) -> Bool {
         // MCP-22: an agent's hold wins over every other rule, so a covered or
         // minimised window keeps streaming while an agent uses it.
         if agentHold { return false }
+        // MCP-127: an agent's hidden window is never on screen: fully covered.
+        if hidden { return true }
         // A minimised window is really gone, whatever is tracking.
         if miniaturized { return true }
         // `occlusionState` can spuriously report !visible for the frontmost

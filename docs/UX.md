@@ -71,6 +71,16 @@ work is disabled, never hidden.
      Pair again) and the phone's name (its nickname when one is set; with 2+ phones that name is a menu of the
      remembered phones, the one in use checked, and **Phone Settings…** opens that phone's Settings page) — and one at the right: **Phone** button, the Settings gear (⌘,), then the
      search field (macOS keeps a toolbar search at the trailing end); nothing floats in the middle between them.
+     While an AI agent owns a window (it opened it, and its end would close it), an **Agents** section heads the page:
+     one row per such window, in the order they opened — the app's icon and name ("Link" until a link window knows its
+     app), where it is ("On screen", or "Hidden" for a window the agent opened off screen for background work), and
+     **Show** (brings it to the front without taking the keyboard; a hidden window appears for the first time),
+     **Keep** (the window becomes yours and stays open when the agent is done, as the window's agent marker does; a
+     hidden one is shown first) and **Close** (as ⌘W). A window an agent handed to you (`ask_person`) is listed as
+     "Waiting for you", even after the agent left, with **Show** (brings it front with the keyboard), **Done** (as the
+     window's Your turn strip) and **Close**; it has no Keep, since it is already yours. The section goes when no agent
+     owns a window and none waits for you; it stays while searching and is not dimmed while the phone is
+     away.
      The start page, top to bottom: **Open on this Mac** (the apps with a Mac window, front window first; a click
      raises it; a small Mac-window mark on the tile), **Pinned** (up to eight, kept on this Mac per phone, from the
      tile's context menu **Pin** / **Unpin**), then **All Apps** sorted by name. Every section sits on All Apps'
@@ -123,7 +133,12 @@ work is disabled, never hidden.
    and **Done**. The marker becomes a raised hand (help "An AI agent is waiting for you"; its menu's first line "An AI
    agent is waiting for you to finish here and press Done."), and the menu bar's agent dot becomes a ring while any
    hand-over waits. Until Done, no agent can read, type into or close the window; only Done or closing the window ends
-   it, and it never ends on its own. If the agent disconnects meanwhile, the window stays open and is the person's. A click on the picture of a window that is not key (another window or app had the keyboard)
+   it, and it never ends on its own. If the agent disconnects meanwhile, the window stays open and is the person's. A
+   window an agent opened hidden comes on screen when it is handed over. A window an agent opens hidden (MCP-127) never appears on its own: it is
+   listed in the Deck's Agents section as "Hidden" until someone asks for that window: Show there, the person's own
+   raise of it (its app's Deck tile, its Dock icon, its row in the app's window menu), which brings it front as any
+   window of theirs, or the agent's raise without `hidden`. A task the app starts in it, ⌘` and a closing window's
+   hand-off of the keyboard pass it by. A click on the picture of a window that is not key (another window or app had the keyboard)
    only brings the window forward and gives it the keyboard; it is never a tap on the phone, and the next click is.
    ⌘+ / ⌘− / ⌘0 and View ▸ Density
    answer on the window with a glass pill, **Density 125 %**, for 1.5 s — also at 75 % and 150 %, where the key cannot go further — and

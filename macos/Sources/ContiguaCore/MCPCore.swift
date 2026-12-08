@@ -116,7 +116,9 @@ public enum MCPCall: Equatable {
     /// MCP-34: `query` keeps the matches, at most `limit`.
     case listApps(query: String? = nil, limit: Int? = nil)
     /// An open answers like an action: first frame, settle, tree (MCP-41).
-    case openApp(String, newWindow: Bool, shape: MCPWindowShape = .phone, wait: MCPWait = .settle, observe: MCPObserve = .tree)
+    /// MCP-127: `hidden` opens a window that streams but is not put on screen.
+    case openApp(String, newWindow: Bool, shape: MCPWindowShape = .phone, hidden: Bool = false,
+                 wait: MCPWait = .settle, observe: MCPObserve = .tree)
     case listWindows
     /// `wait: settle` settles the window first (MCP-64). `ocr` reads the
     /// picture's text on this Mac, `grid` draws the 0..1 overlay (MCP-117).
@@ -160,8 +162,9 @@ public enum MCPCall: Equatable {
     case askPerson(window: Int, reason: String)
     /// MCP-114: with `window`, the link opens inside that open window
     /// (`link.navigate`) instead of a new one.
-    case sendLink(String, shape: MCPWindowShape = .phone, window: Int? = nil, wait: MCPWait = .settle,
-                  observe: MCPObserve = .tree)
+    /// MCP-127: `hidden` opens the new window off screen (not with `window`).
+    case sendLink(String, shape: MCPWindowShape = .phone, hidden: Bool = false, window: Int? = nil,
+                  wait: MCPWait = .settle, observe: MCPObserve = .tree)
     case sendFile(String)
 }
 
@@ -171,7 +174,7 @@ extension MCPCall {
         switch self {
         case .phoneStatus, .listApps, .openApp, .listWindows, .sendFile:
             return nil
-        case .sendLink(_, _, let window, _, _):
+        case .sendLink(_, _, _, let window, _, _):
             return window
         case .screenshot(let window, _, _, _, _), .uiTree(let window, _, _, _, _), .closeWindow(let window, _),
              .askPerson(let window, _), .wait(let window, _, _, _),
@@ -304,6 +307,12 @@ public enum MCPTools {
         "description": "phone (the default) opens a new window at the phone's portrait shape and its own dp width, at most 1280 px on the long side; tall opens it at the phone's dp width and twice its height, at most 2560 px on the long side, for about twice the rows of a list per read; window opens it as a person's window. A raised window keeps the shape it has.",
     ]
 
+    /// MCP-127: `hidden` on `open_app` and `send_link`.
+    public static let hidden: [String: Any] = [
+        "type": "boolean",
+        "description": "true opens the new window without putting it on screen, for background work: it streams while you call tools on it (screenshot and ui_tree work as on any window) and pauses between calls; the person sees it in the Deck's Agents section and shows it from there. Raising a window already on screen ignores it.",
+    ]
+
     /// MCP-81: `wait` on a tool that acts or reads.
     public static let wait: [String: Any] = [
         "type": "string", "enum": MCPWait.allCases.map(\.rawValue),
@@ -350,13 +359,13 @@ public enum MCPTools {
                               "description": "List at most this many apps (1 to \(maxAppsLimit); default 20 with query, every app without)."],
                 ], required: [])),
         MCPTool(name: .openApp,
-                description: "Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. A new window is yours: it closes when you disconnect, unless the person keeps it.",
+                description: "Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. hidden: true keeps a new window off screen for background work (it streams while you use it and pauses between calls; the person can show it from the Deck). A new window is yours: it closes when you disconnect, unless the person keeps it.",
                 schema: object([
                     "app": ["type": "string", "minLength": 1, "maxLength": 200,
                             "description": "Package name or app label (or a unique prefix)."],
                     "newWindow": ["type": "boolean",
                                   "description": "Open another window of an app that opens several at a time, instead of raising its window; with no window of the app open it opens the first one, as without the flag. An app that opens one window at a time has its window raised instead; at the phone's window cap the call fails too_many_windows, and while the app's window is still opening, not_ready."],
-                    "shape": shape, "wait": wait, "observe": observe,
+                    "shape": shape, "hidden": hidden, "wait": wait, "observe": observe,
                 ], required: ["app"])),
         MCPTool(name: .listWindows,
                 description: "Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs.",
@@ -494,13 +503,13 @@ public enum MCPTools {
                                "description": "What the person should do, in your own words: one line of at most \(MCPHandOver.maxReason) characters, shown to them in quotes as yours."],
                 ], required: ["window", "reason"])),
         MCPTool(name: .sendLink,
-                description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\". The new window is yours: it closes when you disconnect, unless the person keeps it. Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window.",
+                description: "Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The window has the phone's shape unless shape is \"tall\" (the phone's width, twice its height) or \"window\". hidden: true keeps it off screen for background work (it streams while you use it and pauses between calls; the person can show it from the Deck). The new window is yours: it closes when you disconnect, unless the person keeps it. Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape and hidden do not go with window.",
                 schema: object([
                     "url": ["type": "string", "minLength": 1, "maxLength": 8192,
                             "description": "The link to open on the phone."],
                     "window": ["type": "integer", "minimum": 1, "maximum": 1_000_000,
                                "description": "Window id from list_windows: open the link inside that window instead of a new one. Not with shape."],
-                    "shape": shape, "wait": wait, "observe": observe,
+                    "shape": shape, "hidden": hidden, "wait": wait, "observe": observe,
                 ], required: ["url"])),
         MCPTool(name: .sendFile,
                 description: "Copy one file from this Mac to the phone's Download/Contigua folder and wait until the phone has it. Nothing on the phone is replaced or removed.",
@@ -1162,7 +1171,8 @@ public enum MCPArguments {
         case .openApp:
             return .openApp(try string(args, "app", maximum: 200),
                             newWindow: try boolean(args, "newWindow", default: false),
-                            shape: try shape(args), wait: try wait(args), observe: try observe(args))
+                            shape: try shape(args), hidden: try boolean(args, "hidden", default: false),
+                            wait: try wait(args), observe: try observe(args))
         case .listWindows:
             return .listWindows
         case .screenshot:
@@ -1220,7 +1230,12 @@ public enum MCPArguments {
             if args["window"] != nil, args["shape"] != nil {
                 throw MCPArgumentError(message: "“shape” cannot go with “window”: the window keeps its own shape")
             }
+            // MCP-127: an open window is already where it is.
+            if args["window"] != nil, args["hidden"] != nil {
+                throw MCPArgumentError(message: "“hidden” cannot go with “window”: the window is already open")
+            }
             return .sendLink(try string(args, "url", maximum: 8192), shape: try shape(args),
+                             hidden: try boolean(args, "hidden", default: false),
                              window: args["window"] == nil ? nil : try integer(args, "window", minimum: 1,
                                                                                maximum: 1_000_000),
                              wait: try wait(args), observe: try observe(args))

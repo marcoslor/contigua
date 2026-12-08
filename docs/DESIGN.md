@@ -92,6 +92,17 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
   tag "You can pin up to eight apps."). While the search field has text the sections collapse to the results.
   With 2+ phones the title is a menu of the remembered phones (the one in use checked; **Phone Settings…** opens
   Settings) and the window's own title is empty; with one phone it is the phone's name as before.
+- **Agents (DECK-36):** while an agent owns a window or a hand-over waits, above the start page and outside its scroll: the section
+  header ("Agents", the sections' 11 pt semibold `.secondary`, 6 pt to the rows) at the 16 pt inset the banner uses,
+  10 pt under the toolbar or banner, then the rows in `GlassEffectContainer(spacing: 8)`: HStack(spacing 12) the
+  app's icon 22 pt (5 pt continuous corners; `sparkles` `.secondary` with none) · the name `.body` (one line, middle
+  truncation) over where it is (`.subheadline .secondary`: "On screen", or "Hidden" for a window an agent opened with
+  `hidden: true`, MCP-127, or "Waiting for you" while a hand-over waits, MCP-126) · Spacer · **Show**, **Keep**,
+  **Close** (**Show**, **Done**, **Close** while waiting; Done's help tag is the strip's), each
+  `.glass .controlSize(.small)` with a help tag. Row padding 12 × 8, ≥ 44 pt,
+  `.glassEffect(.regular, in: .rect(cornerRadius: 14))`. No accent, badge or animation of its own; it appears and goes
+  with the Deck's row transition. VoiceOver reads a row as one element ("Chrome, On screen", hint "Opened by an AI
+  agent") whose actions are the row's three buttons. Never dimmed with the page.
 - **A–Z rail (D):** a 26 pt column beside the grid's last column, 18 pt to its right (the grid block and the rail are
   centred together, so the margin past the rail grows with a wider window); A–Z + `#` at 9 pt in an 11 pt rest box on a
   rest pitch of at most 20 pt, giving way down to 18 pt (and then to every other or every third letter) before the rail
@@ -316,7 +327,7 @@ using the phone with fingers.
 connected, plus lock while locked and the battery glyph + % — then the phone's own name (not the model)), one at the
 right (**Phone**, the Settings `gearshape` opening Settings, ⌘,, then the search field with caret) · nothing between
 the groups ·
-grid ≤ 56 pt icons (generated initial tile when the phone has none), one-line labels, equal 20 pt side insets, the scroll bar never over a tile · at most one cell highlighted in accent tint · offline/reconnecting: dimmed grid + chip, banner only when action is needed · one cell per launch target: a package with two launcher activities is two cells, each keyed by its activity, and a cell with no label falls back to the package's last part (a repeated key draws nothing).
+grid ≤ 56 pt icons (generated initial tile when the phone has none), one-line labels, equal 20 pt side insets, the scroll bar never over a tile · at most one cell highlighted in accent tint · while an agent owns a window or a hand-over waits, an **Agents** section above the page (one glass row per window: icon, name, where it is, **Show** · **Keep** · **Close**, or **Show** · **Done** · **Close** for "Waiting for you"), and none otherwise · offline/reconnecting: dimmed grid + chip, banner only when action is needed · one cell per launch target: a package with two launcher activities is two cells, each keyed by its activity, and a cell with no label falls back to the package's last part (a repeated key draws nothing).
 **Mac — Banner:** one line, one trailing button at most, never a reason code.
 **Mac — App window:** three styles (View ▸ Window Style, ⌥⌘F cycles them; remembered per app package; no stored choice, or one this build does not know, = Framed): **Framed** (default) = the stream inside a 38/5 pt frame (a 21 pt window radius, a 12 pt picture radius, a 0.5 pt hairline, a 1 pt rim, a 10 pt top highlight, the system material, the app's name and the phone's in the system label colour, our traffic lights and controls); **Compact** = a standard window: the stream under AppKit's own opaque title bar, the system's title "<App> (<phone>)" (the phone's name alone in the Phone Mirror) and lights, our controls in its trailing accessory (Phone Mirror: Back · Home · Recents and Live Text); **Immersive** = the stream alone, the lights and controls in a clear-glass pill that fades in after a rest in the top-left hot zone; switching grows or shrinks the window by the difference, the stream keeps its place; full screen looks the same in every style — the stream fills the screen and the window's own native title bar comes down with the menu bar; · the **disconnection overlay** above over the whole window while the picture is stalled or the link is down.
 **Mac — Settings:** one source list (Phones first, then General · Input · Automation; no tabs) · the chosen page is the detail · General ends with what this copy can do · Forget is red and last.
