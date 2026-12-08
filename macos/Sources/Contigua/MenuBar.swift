@@ -13,6 +13,9 @@ enum MenuBarGlyph {
     /// The menu bar's standard symbol metrics.
     static let configuration = NSImage.SymbolConfiguration(textStyle: .body)
     static let dotDiameter: CGFloat = 4
+    /// The slot both marks share: the dot sits in its centre, the waiting
+    /// ring (MCP-126) fills it, so the ring's centre stays hollow.
+    static let slotDiameter: CGFloat = 6
     static let dotGap: CGFloat = 2
     /// The reconnecting pulse's off frame: the same template image at reduced
     /// alpha, which template rendering turns into the mask, so the system still
@@ -26,21 +29,39 @@ enum MenuBarGlyph {
         }
     }
 
-    static func image(link: ContiguaCore.Link, dot: Bool, dimmed: Bool = false) -> NSImage {
+    /// The waiting marker's line (MCP-126): a ring in the dot's own slot.
+    static let ringWidth: CGFloat = 1.2
+
+    /// `waiting`: a hand-over waits for the person (MCP-126): the slot draws
+    /// a ring instead of the dot, with or without an agent connected.
+    static func image(link: ContiguaCore.Link, dot: Bool, waiting: Bool = false, dimmed: Bool = false) -> NSImage {
         let glyph = glyph(for: link)
-        let layout = layout(link: link, dot: dot)
+        let layout = layout(link: link, dot: dot, waiting: waiting)
         let fraction = dimmed ? dimFraction : 1
         let image = NSImage(size: layout.imageSize, flipped: false) { rect in
             glyph.draw(in: layout.glyphRect, from: .zero, operation: .sourceOver, fraction: fraction)
             if let dotRect = layout.dotRect {
-                NSColor.black.withAlphaComponent(fraction).setFill()
-                NSBezierPath(ovalIn: dotRect).fill()
+                NSColor.black.withAlphaComponent(fraction).set()
+                if layout.ring {
+                    let slot = dotRect.insetBy(dx: (dotDiameter - slotDiameter) / 2, dy: (dotDiameter - slotDiameter) / 2)
+                    let ring = NSBezierPath(ovalIn: slot.insetBy(dx: ringWidth / 2, dy: ringWidth / 2))
+                    ring.lineWidth = ringWidth
+                    ring.stroke()
+                } else {
+                    NSBezierPath(ovalIn: dotRect).fill()
+                }
             }
             return true
         }
         image.isTemplate = true
         image.accessibilityDescription = "Contigua"
         return image
+    }
+
+    /// The item's VoiceOver label: the drawing's meaning (PANEL-25, MCP-126).
+    static func accessibilityLabel(dot: Bool, waiting: Bool) -> String {
+        if waiting { return "Contigua, an AI agent is waiting for you" }
+        return dot ? "Contigua, an AI agent is connected" : "Contigua"
     }
 
     /// The glyph itself, at the menu bar's standard symbol metrics.
@@ -53,17 +74,17 @@ enum MenuBarGlyph {
     /// One layout for both frames: the image's size, the glyph's box and, when
     /// the dot shows, its slot. The slot is reserved in both states, so an
     /// agent connecting never widens the image or moves the glyph (PANEL-25).
-    static func layout(link: ContiguaCore.Link, dot: Bool) -> MenuBarGlyphLayout {
+    static func layout(link: ContiguaCore.Link, dot: Bool, waiting: Bool = false) -> MenuBarGlyphLayout {
         let glyph = glyph(for: link)
-        let size = NSSize(width: glyph.size.width + dotGap + dotDiameter,
+        let size = NSSize(width: glyph.size.width + dotGap + slotDiameter,
                           height: glyph.size.height)
         let glyphRect = NSRect(x: 0, y: 0, width: glyph.size.width, height: glyph.size.height)
-        let dotRect = dot
-            ? NSRect(x: glyph.size.width + dotGap,
+        let dotRect = dot || waiting
+            ? NSRect(x: glyph.size.width + dotGap + (slotDiameter - dotDiameter) / 2,
                      y: (size.height - dotDiameter) / 2,
                      width: dotDiameter, height: dotDiameter)
             : nil
-        return MenuBarGlyphLayout(imageSize: size, glyphRect: glyphRect, dotRect: dotRect)
+        return MenuBarGlyphLayout(imageSize: size, glyphRect: glyphRect, dotRect: dotRect, ring: waiting)
     }
 }
 
@@ -73,6 +94,8 @@ struct MenuBarGlyphLayout: Equatable {
     let imageSize: NSSize
     let glyphRect: NSRect
     let dotRect: NSRect?
+    /// MCP-126: the slot draws the waiting ring, not the dot.
+    var ring = false
 }
 
 /// The reconnecting pulse: two template frames swapped on a timer. One machine

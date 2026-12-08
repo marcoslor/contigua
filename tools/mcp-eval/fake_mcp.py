@@ -102,6 +102,10 @@ TOOL_SPECS = {
         ("window", "integer", True, None),
         ("force", "boolean", False, None),
     ],
+    "ask_person": [
+        ("window", "integer", True, None),
+        ("reason", "string", True, None),
+    ],
     "screenshot": [
         ("window", "integer", True, None),
         ("ref", "string", False, "ref"),
@@ -199,6 +203,16 @@ TOOL_DESCRIPTIONS = {
         "display; the app is not uninstalled and its data (a browser's tabs, a "
         "document) stays. A window the person opened or kept needs force: true. The "
         "windows you opened close by themselves when you disconnect.",
+    "ask_person":
+        "Hand a window to the person for a step only they should do, such as logging in "
+        "or entering a card number or a code. The window comes to the front with the "
+        'keyboard, and its bar shows "Your turn" with your reason in quotes and a Done '
+        "button. Until they press Done the window is theirs: every other call on it, "
+        "reads and close_window included, fails person_has_it, and you cannot end the "
+        "hand-over. answer is done when they press Done, closed when the window closed, "
+        "or still_waiting after about 50 s: call ask_person again on the window to keep "
+        "waiting. If you disconnect meanwhile, the window stays open and becomes the "
+        "person's.",
     "screenshot":
         "A PNG of the window, from a frame the phone sends after this call (never an "
         "older one), longest side at most 1280 px. A window that is not moving answers "
@@ -264,6 +278,7 @@ ANSWER_PROPERTIES = {
     "send_file": ["bytes", "state"],
     "list_windows": ["windows", "recentlyClosed"],
     "close_window": ["window", "closed"],
+    "ask_person": ["window", "answer", "waitedMs"],
     "screenshot": ["window", "state", "frame", "image", "size", "crop", "settle"],
     "ui_tree": ["window", "ok", "snapshot", "state", "frame", "size", "omitted",
                 "layers", "nodes", "matched", "total", "truncated", "note", "loading",
@@ -281,7 +296,7 @@ ANSWER_PROPERTIES = {
 }
 
 TOOL_ORDER = ["phone_status", "list_apps", "open_app", "send_link", "send_file",
-              "list_windows", "close_window", "screenshot", "ui_tree", "wait", "tap",
+              "list_windows", "close_window", "ask_person", "screenshot", "ui_tree", "wait", "tap",
               "swipe", "type_text", "press_key"]
 
 KEYS = ("back", "home", "recents", "enter", "delete", "tab", "escape",
@@ -406,6 +421,13 @@ def _range_checks(name, arguments):
             raise RPCError(-32602, "settle takes no ms or text")
         if not arguments.get("settle") and not has:
             raise RPCError(-32602, "wait needs ms, text or settle")
+    if name == "ask_person":
+        # MCP-126: one line of plain text, 1 to 120 code points.
+        reason = arguments["reason"]
+        if not reason.strip() or len(reason) > 120:
+            raise RPCError(-32602, "reason must be 1 to 120 characters")
+        if any(mark in reason for mark in "\n\r\x0b\x0c\x85\u2028\u2029"):
+            raise RPCError(-32602, "reason must be one line: no line breaks")
     if name == "send_link" and "window" in arguments and "shape" in arguments:
         raise RPCError(-32602, "shape cannot go with window")
     if name in ("open_app", "send_link") and "shape" in arguments:
@@ -1176,6 +1198,12 @@ class FakeMCPServer:
                 "anyway." % window.id, window=window.id)
         self._close(window.id, "closed", "you")
         return {"window": window.id, "closed": {"reason": "closed", "closedBy": "you"}}
+
+    def _tool_ask_person(self, arguments):
+        # MCP-126: the fake's person does the step and presses Done at once.
+        self._tick()
+        window = self._window(arguments["window"])
+        return {"window": window.id, "answer": "done", "waitedMs": 1000}
 
     def _tool_screenshot(self, arguments):
         self._tick()

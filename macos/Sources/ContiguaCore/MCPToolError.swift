@@ -18,6 +18,8 @@ public enum MCPErrorCode: String, CaseIterable {
     case locked
     /// MCP-120: a window whose display shows a secure screen (#410).
     case secure
+    /// MCP-126: the window is handed to the person (`ask_person`) until Done.
+    case personHasIt = "person_has_it"
     case notFound = "not_found"
     case ambiguous
     case tooManyWindows = "too_many_windows"
@@ -169,6 +171,14 @@ extension MCPToolError {
         return MCPToolError(.secure,
                             "Window \(id) shows a secure screen the app hides from capture, so nothing was read, pressed or typed there. Ask the person to do this step on the phone.",
                             fields)
+    }
+
+    /// MCP-126: an agent's call on a window handed to the person: nothing
+    /// was read, pressed, typed or closed, and nothing reached the phone.
+    public static func personHasIt(window id: Int) -> MCPToolError {
+        MCPToolError(.personHasIt,
+                     "Window \(id) is the person's until they press Done, so nothing was read, pressed, typed or closed there. Call ask_person on it to wait for them.",
+                     ["window": id])
     }
 
     public static func failed(_ sentence: String, window: Int? = nil) -> MCPToolError {

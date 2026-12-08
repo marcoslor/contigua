@@ -69,6 +69,10 @@ extension MCPToolHost {
         guard let stream = window?.stream else {
             throw MCPToolError.failed("The app couldn't open a window. Call list_windows, then try open_app again.")
         }
+        // MCP-126: a raise of a window the person has reads nothing of it.
+        if before.contains(stream), controller.windows.personHas(stream) {
+            throw MCPToolError.personHasIt(window: Int(stream))
+        }
         return try await opened(stream, kind: .app, opened: before.contains(stream) ? .raised : .new,
                                 wait: wait, observe: observe)
     }

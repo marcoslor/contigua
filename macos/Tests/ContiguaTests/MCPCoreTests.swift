@@ -98,7 +98,7 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertEqual(tools.compactMap { $0["name"] as? String }, [
             "phone_status", "list_apps", "open_app", "list_windows", "screenshot", "ui_tree",
             "wait", "tap", "swipe", "type_text", "press_key",
-            "close_window", "send_link", "send_file",
+            "close_window", "ask_person", "send_link", "send_file",
         ])
         for tool in tools {
             XCTAssertFalse((tool["description"] as? String ?? "").isEmpty)
@@ -179,6 +179,8 @@ final class MCPCoreTests: XCTestCase {
              .inputProbe(window: 3, x: 0.5, y: 0.5, width: 0.4, height: 0.4)),
             ("close_window", ["window": 3], .closeWindow(window: 3)),
             ("close_window", ["window": 3, "force": true], .closeWindow(window: 3, force: true)),
+            ("ask_person", ["window": 3, "reason": "Log in, then press Done."],
+             .askPerson(window: 3, reason: "Log in, then press Done.")),
             ("send_link", ["url": "https://example.com"], .sendLink("https://example.com")),
             ("send_file", ["path": "/tmp/a.bin"], .sendFile("/tmp/a.bin")),
         ]
@@ -686,6 +688,7 @@ final class MCPCoreTests: XCTestCase {
             .inputProbe: ["ok": true, "window": 3, "frames": 4, "sent_ms": 1823344.2,
                           "changed_ms": 48.1, "state": state, "frame": frame],
             .closeWindow: ["window": 3, "closed": ["reason": "closed", "closedBy": "you"]],
+            .askPerson: ["window": 3, "answer": "still_waiting", "waitedMs": 50000],
             .sendFile: ["bytes": 1_048_576, "state": "delivered"],
         ]
     }
@@ -979,6 +982,30 @@ final class MCPCoreTests: XCTestCase {
         }
     }
 
+    /// [MCP-126] `ask_person`'s reason is one line of plain text of 1 to 120
+    /// Unicode code points: longer, a line break of any kind, or spaces
+    /// alone is `-32602`. The call names its window (MCP-14, MCP-22).
+    func testMCP126_TheReasonIsOneLineOfAtMost120CodePoints() async throws {
+        let longest = String(repeating: "é", count: 120)
+        XCTAssertEqual(try MCPArguments.call("ask_person", ["window": 4, "reason": longest]),
+                       .askPerson(window: 4, reason: longest))
+        XCTAssertEqual(MCPCall.askPerson(window: 4, reason: "x").window, 4)
+        let refused = [String(repeating: "a", count: 121), String(repeating: "👍🏽", count: 61),
+                       "Log in\nthen press Done", "Log in\rthen", "Log in\u{2028}then", "Log in\u{2029}then",
+                       "Log in\u{85}then", "Log in\u{0B}then", "", "   "]
+        for reason in refused {
+            XCTAssertThrowsError(try MCPArguments.call("ask_person", ["window": 4, "reason": reason]),
+                                 reason.debugDescription) { XCTAssertTrue($0 is MCPArgumentError) }
+            let data = await MCPDispatcher.handle(line: callRequest("ask_person", ["window": 4, "reason": reason]),
+                                                  client: MCPClientID(1), perform: { _, _ in .answer([:]) })
+            XCTAssertEqual(try errorCode(data), -32602, reason.debugDescription)
+        }
+        XCTAssertThrowsError(try MCPArguments.call("ask_person", ["window": 4]))
+        XCTAssertThrowsError(try MCPArguments.call("ask_person", ["reason": "Log in"]))
+        let schema = try XCTUnwrap(MCPTools.tool("ask_person")?.schema["properties"] as? [String: Any])
+        XCTAssertEqual((schema["reason"] as? [String: Any])?["maxLength"] as? Int, 120)
+    }
+
     /// [MCP-114] `send_link` takes an optional `window`, a window id like any
     /// other, and never with `shape` (`-32602`): the window keeps its own
     /// shape. The call names its window for the log line and the hold
@@ -1113,7 +1140,7 @@ final class MCPCoreTests: XCTestCase {
     // [MCP-99] input_probe exists only while the app runs with --mcp-dev-tools.
     func testInputProbeIsListedOnlyWithDevTools() async throws {
         let without = try await listedTools(devTools: false).compactMap { $0["name"] as? String }
-        XCTAssertEqual(without.count, 14, "\(without)")
+        XCTAssertEqual(without.count, 15, "\(without)")
         XCTAssertFalse(without.contains("input_probe"))
         let probe = ["window": 3, "x": 0.5, "y": 0.5] as [String: Any]
         let refused = await MCPDispatcher.handle(line: callRequest("input_probe", probe), client: MCPClientID(1),
@@ -1123,7 +1150,7 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertEqual(message, "Unknown tool: input_probe")
 
         let with = try await listedTools(devTools: true).compactMap { $0["name"] as? String }
-        XCTAssertEqual(with.count, 15, "\(with)")
+        XCTAssertEqual(with.count, 16, "\(with)")
         XCTAssertTrue(with.contains("input_probe"))
         let recorder = Recorder()
         let accepted = try decode(await MCPDispatcher.handle(

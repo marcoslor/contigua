@@ -166,6 +166,7 @@ that names the next step. Extra fields depend on the code:
 | `no_field` | `type_text` needs a focused field and none has input focus (MCP-109) | Window <id> has no focused text field. Tap the field first. | `window` |
 | `locked` | `ui_tree`, `tap` by ref, `type_text`, `swipe` by ref (a page or `toRef`), `wait` with `text` or an `observe: "tree"` read on the Phone Mirror while the phone is locked: it shows only the lock screen, and nothing was read, pressed or typed (MCP-119) | The phone is locked: the Phone Mirror (window <id>) shows only its lock screen, so nothing was read, pressed or typed there. Use an app window (open_app works while the phone is locked), or ask the person to unlock the phone. | `window`, `ref` for a tap or a swipe |
 | `secure` | the same calls on a window whose display shows a secure window (`FLAG_SECURE`), whose picture reaches the Mac black: nothing was read, pressed or typed (MCP-120) | Window <id> shows a secure screen the app hides from capture, so nothing was read, pressed or typed there. Ask the person to do this step on the phone. | `window`, `ref` for a tap or a swipe |
+| `person_has_it` | any call naming a window the person has (an `ask_person` hand-over, until Done or the window's close), `ask_person` itself aside; `open_app` that would raise it; a read or an input already running when the hand-over began, at its next tree read or its turn: nothing was read, pressed, typed or closed and nothing reached the phone (MCP-126) | Window <id> is the person's until they press Done, so nothing was read, pressed, typed or closed there. Call ask_person on it to wait for them. | `window` |
 | `not_found` | no app matches | No app on the phone matches "<query>". Call list_apps with a query to find it. | — |
 | `ambiguous` | several apps match | Several apps match "<query>". Pass one of these packages as app. — or, where no list is at hand: Several apps match "<query>". Call list_apps with a query to see them. | `matches: [{label, package}]` (empty in the second form) |
 | `too_many_windows` | the phone's window cap is reached (`open_app` with `newWindow`: whether the Mac or the phone finds it) | The phone allows <n> app windows at once. Close one with close_window, then try again. | `maxWindows` |
@@ -213,7 +214,7 @@ The contract holds five rules; each tool below follows them.
    screenshot crops to a ref; `swipe` takes a direction; an off-screen match
    names the scrollable that holds it. A model never scales, diffs or counts
    to act.
-5. **Fewer tools, clear arguments.** 14 tools for an agent (`long_press` folded
+5. **Fewer tools, clear arguments.** 15 tools for an agent (`long_press` folded
    into `tap`, `wait` added); `input_probe`, a measurement tool, is listed only
    when the app runs with `--mcp-dev-tools` (MCP-99).
 
@@ -248,6 +249,7 @@ already open (MCP-114, "A link inside an open window" below); `window` with
 | `list_apps` | `query`?, `limit`? (1–500, default 20 with `query`) | Apps on the phone that can be opened, as label and package. query keeps only the apps whose label or package contains it, ignoring case and accents, those whose label starts with it first; total says how many matched, and at most limit (default 20) are listed. |
 | `open_app` | `app`, `newWindow`?, `shape`? (`"phone"`/`"tall"`/`"window"`), `wait`?, `observe`? | Open a phone app in a window on this Mac, or bring its window to the front if it has one, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The app opens on whatever screen it last showed. A new window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window"; a window brought to the front keeps its shape, and size says what it is. newWindow: true opens a second window of an app that allows it. A new window is yours: it closes when you disconnect, unless the person keeps it. |
 | `send_link` | `url`, `window`? or `shape`?, `wait`?, `observe`? | Open a link (http, https, geo, tel or mailto) on the phone in a new window, in the app the phone picks, and return that window and the screen it shows. It comes to the front without taking the keyboard from what the person is typing in. The window has the phone's shape unless shape is "tall" (the phone's width, twice its height) or "window". The new window is yours: it closes when you disconnect, unless the person keeps it. Pass window to open the link inside that open window instead, with no new window (opened: navigated); shape does not go with window. |
+| `ask_person` | `window`, `reason` (one line, 1–120 code points) | Hand a window to the person for a step only they should do, such as logging in or entering a card number or a code. The window comes to the front with the keyboard, and its bar shows "Your turn" with your reason in quotes and a Done button. Until they press Done the window is theirs: every other call on it, reads and close_window included, fails person_has_it, and you cannot end the hand-over. answer is done when they press Done, closed when the window closed, or still_waiting after about 50 s: call ask_person again on the window to keep waiting. If you disconnect meanwhile, the window stays open and becomes the person's. |
 | `send_file` | `path` | Copy one file from this Mac to the phone's Download/Contigua folder and wait until the phone has it. Nothing on the phone is replaced or removed. |
 | `list_windows` | — | Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs. |
 | `close_window` | `window`, `force`? | Close a window. On the phone this ends the app's screen on that window's own display; the app is not uninstalled and its data (a browser's tabs, a document) stays. A window the person opened or kept needs force: true. The windows you opened close by themselves when you disconnect. |
@@ -334,7 +336,9 @@ key and Contigua is not activated, so a terminal or a chat the person is typing
 in keeps the keys. A minimised window comes back the same way. The agent needs
 no keyboard focus: `type_text` and `press_key` go straight to the window's
 display. Every way a person opens a window (the Deck, Find Apps, the Dock, a
-link) still raises it, makes it key and activates Contigua (WIN-2).
+link) still raises it, makes it key and activates Contigua (WIN-2). The one
+agent call that does take the keyboard is `ask_person` (MCP-126): it hands the
+window to the person, who is meant to type now.
 
 #### A link inside an open window (MCP-114)
 
@@ -536,8 +540,8 @@ removes nothing. A window the person took with **Keep** (WIN-90), a window the
 person or the app opened, and another connection's window stay open. The
 person's input alone changes no owner: a window the person typed in but did not
 keep still closes, and an agent may close it earlier with `close_window`. A
-window handed over to the person at that moment (#459) will stay open too; it
-is not built yet. `kind`: `app`, `link`, `handoff`, `mirror`. `openedBy`: `you`, `another_agent`,
+window the person has at that moment (an `ask_person` hand-over, MCP-126) stays
+open and becomes the person's. `kind`: `app`, `link`, `handoff`, `mirror`. `openedBy`: `you`, `another_agent`,
 `person`, `app`. `label` is the app's own label — null for the Phone Mirror and
 an app the phone has not named yet; `title` is the phone's task title, null
 before one arrives. `reason`: `closed`, `app_exited`, `moved_to_phone`,
@@ -562,6 +566,9 @@ before one arrives. `reason`: `closed`, `app_exited`, `moved_to_phone`,
 
 // close_window (MCP-54)
 {"window": 3, "closed": {"reason": "closed", "closedBy": "you"}}
+
+// ask_person (MCP-126): done, closed or still_waiting
+{"window": 3, "answer": "done", "waitedMs": 41200}
 
 // input_probe (MCP-99; listed only with --mcp-dev-tools)
 {"ok": true, "window": 3, "frames": 4, "sent_ms": 1823344.2, "changed_ms": 48.1,
@@ -717,6 +724,47 @@ records its close like any other: every close answers `recentlyClosed`. Its
 `package` is the app the window was showing when it closed, which for a link or
 handoff window is the one its `window.title` adopted after it opened — never the
 nil it was created with.
+
+## Handing a window to the person (MCP-126)
+
+Some steps are the person's alone: logging in, a card number, a one-time code.
+`ask_person(window, reason)` hands the window to the person and waits.
+
+- **What the person sees.** The window comes to the front, takes the keyboard
+  and activates Contigua: the one agent call that may (MCP-125's exception).
+  A glass strip hangs from the window's band over the top of the picture:
+  **Your turn**, then the agent's reason as its own words,
+  `AI agent: “<reason>”`, and **Done**. The reason is one line of plain text of
+  at most 120 code points (longer, or with a line break, is `-32602`); it is
+  always quoted and attributed, so an agent cannot make Contigua itself appear
+  to ask for a password, and it is never logged (MCP-14). The bar's agent marker
+  becomes the waiting marker (`hand.raised`, "An AI agent is waiting for
+  you"), and the menu bar's agent dot becomes a ring while any hand-over waits.
+- **The agent is locked out.** Until Done or the window's close, every other
+  call naming the window, from any connection — every input, `ui_tree`,
+  `screenshot`, `wait`, `send_link` with `window`, `input_probe` and
+  `close_window` (with `force` too) — and an `open_app` that would raise it
+  fail `person_has_it` and send nothing to the phone. A read or an input
+  already running when the hand-over began fails the same way at its next read
+  or its turn. The tree masks only fields marked as passwords; a card-number
+  field often is not, so nothing of the window is read while the person types.
+- **The answer.** `{"window", "answer", "waitedMs"}`: `done` when the person
+  presses Done (the window is the agents' again), `closed` when the window
+  closes, `still_waiting` after 50 s, under an MCP client's 60 s timeout
+  (#428). Call `ask_person` on the window again to keep waiting: a further
+  call waits on the same hand-over and the band keeps its first reason.
+- **It never ends on its own.** Only Done or a close ends it. No bound, no
+  `notifications/cancelled` and no connection end does, and no tool can.
+- **A disconnect** while the person has the window leaves it open, and it
+  becomes the person's (`openedBy: "person"`; MCP-124 never closes it). The
+  strip stays until Done or a close.
+- **For the Deck.** `WindowManager.handOversWaiting` names the windows a
+  hand-over waits on, in id order; `onHandOversChanged` fires when the set
+  changes (the Deck's Agents section, #460).
+
+Who has a window is one pure machine per window (`MCPHandOver`, ContiguaCore):
+`Agent` → `Person(reason)` on `ask`, back to `Agent` on Done, `Closed` on the
+window's close; the spec's "Who has a window" table lists every pair.
 
 ## A window an agent opens (MCP-100, MCP-101, MCP-121)
 
@@ -1029,7 +1077,8 @@ author can update in one pass.
 * **Visible while in use.** The menu bar shows an indicator and a Disconnect
   action; the bar of a window an agent owns or is using shows the agent marker
   (while the agent owns it or the agent hold lasts), and its **Keep** makes the window the person's
-  (WIN-90); every call is logged by name, duration, outcome code and window id.
+  (WIN-90); a hand-over (`ask_person`, MCP-126) shows "Your turn" with the agent's quoted reason
+  and Done in the window, and a ring in the menu bar while it waits; every call is logged by name, duration, outcome code and window id.
   No arguments, text, labels, URLs, file names or pixels are recorded, so the
   log itself is not a transcript of what the agent did.
 * **What an agent can do.** Read the app list and phone state, including the
@@ -1038,7 +1087,8 @@ author can update in one pass.
   frame and the accessibility tree of any window; wait for a window to settle;
   inject pointer and keyboard input into any window, and set the text of the
   focused field of a window it types into; close windows (a person's only with
-  `force`); send an http/https/geo/tel/mailto link; send one readable
+  `force`); hand a window to the person (`ask_person`), after which it cannot
+  read, type into or close that window until the person presses Done; send an http/https/geo/tel/mailto link; send one readable
   regular file the Mac's user can read (up to the existing drop cap) to the
   phone. That is equivalent to a person at the Mac with the same windows open,
   plus the ability to read a screenshot. The agent hold keeps a window's

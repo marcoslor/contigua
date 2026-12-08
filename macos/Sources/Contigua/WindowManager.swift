@@ -1270,6 +1270,7 @@ final class WindowManager {
         frontOrder.removeAll { $0 == stream }
         lock.unlock()
         if removed { openWatchesClosed(stream) }
+        if removed { handOverWindowClosed(stream) }  // MCP-126: waiting calls answer `closed`
         if removed { onStreamClosed?(stream) }
         if removed { syncStatsSubscription() }
         refreshTitles()
@@ -1292,6 +1293,7 @@ final class WindowManager {
         lock.unlock()
         for controller in controllers {
             openWatchesClosed(controller.stream)
+            handOverWindowClosed(controller.stream)  // MCP-126
             onStreamClosed?(controller.stream)
             controller.closeFromRemote(cause: .bulk)  // WIN-88: moves no focus
         }
@@ -1421,6 +1423,13 @@ final class WindowManager {
     /// The windows ledger (MCP-50…53): who opened each window, why it closed.
     private(set) var ledger = MCPWindowLedger()
 
+    /// MCP-126: each window's hand-over and the `ask_person` calls waiting on it.
+    let handOvers = HandOverWaits()
+
+    /// MCP-126: a hand-over began or ended; the menu bar's waiting marker
+    /// and the Deck's Agents section (#460) follow it.
+    var onHandOversChanged: (() -> Void)?
+
     /// Who the open in progress is for: the person unless a caller says
     /// otherwise (an MCP connection's `open_app`, the app's own task).
     var opener: MCPWindowLedger.Opener = .person
@@ -1483,7 +1492,11 @@ final class WindowManager {
     /// closes as its `close_window` would (MCP-52's `closed`, by that
     /// connection; one `window.close`); the rest stay open.
     func agentGone(_ client: MCPClientID) {
-        let closing = ledger.clientGone(client)
+        // MCP-126: a window the person has stays open and becomes theirs.
+        let handedOver = Set(handOvers.waiting)
+        handOvers.clientGone(client)
+        let closing = ledger.clientGone(client, handedOver: handedOver)
+        for stream in handedOver { controller(for: stream)?.refreshHeaderActions() }
         guard !closing.isEmpty else { return }
         Log.app.notice("mcp client gone: closing \(closing.count, privacy: .public) window(s)")  // log-ok: a count only
         for stream in closing {

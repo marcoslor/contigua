@@ -116,7 +116,14 @@ work is disabled, never hidden.
    done." and **Keep**, which takes the window out of the agent's task so it stays open; any other window says "This window is
    yours. It stays open when the agent is done." and offers no Keep. A frozen picture or a phone that is away never dims the marker, and it never blocks
    anything: the person's clicks and keys still reach the phone (WIN-90). A window an agent opens or raises comes to the
-   front without taking the keyboard (MCP-125). A click on the picture of a window that is not key (another window or app had the keyboard)
+   front without taking the keyboard (MCP-125). When an agent hands a window to the person for a step only they should
+   do (a login, a card number, a code: `ask_person`, MCP-126), the window comes to the front with the keyboard and its
+   band shows the **Your turn** strip over the top of the picture: **Your turn**, the agent's reason as its own words
+   (`AI agent: “Log in with your account, then press Done.”`, always quoted and attributed, never Contigua's sentence)
+   and **Done**. The marker becomes a raised hand (help "An AI agent is waiting for you"; its menu's first line "An AI
+   agent is waiting for you to finish here and press Done."), and the menu bar's agent dot becomes a ring while any
+   hand-over waits. Until Done, no agent can read, type into or close the window; only Done or closing the window ends
+   it, and it never ends on its own. If the agent disconnects meanwhile, the window stays open and is the person's. A click on the picture of a window that is not key (another window or app had the keyboard)
    only brings the window forward and gives it the keyboard; it is never a tap on the phone, and the next click is.
    ⌘+ / ⌘− / ⌘0 and View ▸ Density
    answer on the window with a glass pill, **Density 125 %**, for 1.5 s — also at 75 % and 150 %, where the key cannot go further — and

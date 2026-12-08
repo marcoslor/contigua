@@ -75,13 +75,13 @@ struct HeaderAction {
     let perform: () -> Void
 
     /// The symbol and tooltip come from the kind; `custom` passes its own.
-    init(kind: HeaderActionKind, customSymbol: String? = nil, help: String? = nil,
+    init(kind: HeaderActionKind, customSymbol: String? = nil, help: String? = nil, label: String? = nil,
          unavailableReason: String? = nil, perform: @escaping () -> Void) {
         self.kind = kind
         let resolvedHelp = help ?? HeaderBar.help(for: kind)
         self.symbol = customSymbol ?? HeaderBar.symbol(for: kind) ?? "circle"
         self.help = resolvedHelp
-        self.label = HeaderBar.label(for: kind) ?? resolvedHelp
+        self.label = label ?? HeaderBar.label(for: kind) ?? resolvedHelp
         self.unavailableReason = unavailableReason
         self.perform = perform
     }
@@ -121,8 +121,12 @@ struct HeaderAction {
     /// second click sends nothing.
     /// The agent marker (WIN-90): first in the bar while an agent holds the
     /// window; a click opens its menu.
-    static func agent(_ perform: @escaping () -> Void) -> HeaderAction {
-        HeaderAction(kind: .agent, perform: perform)
+    /// While a hand-over waits for the person (MCP-126) it is the waiting
+    /// marker: `hand.raised`, "An AI agent is waiting for you".
+    static func agent(waiting: Bool = false, _ perform: @escaping () -> Void) -> HeaderAction {
+        guard waiting else { return HeaderAction(kind: .agent, perform: perform) }
+        return HeaderAction(kind: .agent, customSymbol: HandOverCopy.waitingSymbol, help: HandOverCopy.waitingHelp,
+                            label: HandOverCopy.waitingLabel, perform: perform)
     }
 
     static func openPage(busy: Bool, perform: @escaping () -> Void) -> HeaderAction {

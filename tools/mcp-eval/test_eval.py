@@ -60,8 +60,8 @@ class FakeWireTest(unittest.TestCase):
 
     def test_tools_list_declares_every_tool_with_both_schemas(self):
         expected = {"phone_status", "list_apps", "open_app", "send_link", "send_file",
-                    "list_windows", "close_window", "screenshot", "ui_tree", "wait",
-                    "tap", "swipe", "type_text", "press_key"}
+                    "list_windows", "close_window", "ask_person", "screenshot", "ui_tree",
+                    "wait", "tap", "swipe", "type_text", "press_key"}
         self.assertEqual(set(self.tools), expected)
         for name, tool in self.tools.items():
             self.assertEqual(tool["inputSchema"]["type"], "object", name)
@@ -253,7 +253,7 @@ class StdioTransportTest(unittest.TestCase):
             handshake = process.initialize()
             self.assertEqual(handshake["serverInfo"]["name"], "Contigua")
             tools = process.list_tools()
-            self.assertEqual(len(tools), 14)
+            self.assertEqual(len(tools), 15)
             settings = process.call("open_app", {"app": "Settings"})
             self.assertTrue(settings.ok)
             self.assertIn("nodes", settings.answer["tree"])

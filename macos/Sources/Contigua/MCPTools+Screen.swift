@@ -36,6 +36,9 @@ extension MCPToolHost {
     func screenshot(_ id: Int, ref: String?, ocr: Bool = false, grid: Bool = false)
         async throws -> MCPToolResult {
         let window = try requireWindow(id)
+        // MCP-126: no picture of a window the person has (a settle that began
+        // before the hand-over ends here).
+        if controller.windows.personHas(window.stream) { throw MCPToolError.personHasIt(window: id) }
         // MCP-61: an offline phone fails before its ref is judged.
         guard controller.link.isOnline else { throw MCPToolError.phoneOffline(phoneName) }
         // MCP-50/62/63: the display's pixels, the space of the tree's boxes.

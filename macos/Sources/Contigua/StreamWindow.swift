@@ -318,6 +318,7 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         chrome.onLiveTextToggle = { [weak self] in self?.toggleLiveText() }
         chrome.liveTextDragProvider = { [weak self] in self?.liveText.dragFileURL() }
         chrome.setActions(barActions())
+        chrome.handOverStrip.onDone = { [weak self] in self?.handOverDone() }
         refreshBarTitle()
         // The drop target and its hint ride over the picture (SHARE-11); z
         // above the stream, below the chrome's own controls.
@@ -520,9 +521,25 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// What the bar shows: the agent marker first while an agent owns the
     /// window (so Keep is reachable for as long as the agent's end would close
     /// it) or holds it (WIN-90), then the window kind's own actions.
+    /// While a hand-over waits for the person (MCP-126) the marker is the
+    /// waiting marker, whoever owns the window.
     func barActions() -> [HeaderAction] {
-        guard AgentHold.isHeld(agentHold) || manager.ledger.canKeep(stream) else { return headerActions() }
-        return [.agent { [weak self] in self?.showAgentMenu() }] + headerActions()
+        let waiting = manager.handOverReason(stream) != nil
+        guard waiting || AgentHold.isHeld(agentHold) || manager.ledger.canKeep(stream) else { return headerActions() }
+        return [.agent(waiting: waiting) { [weak self] in self?.showAgentMenu() }] + headerActions()
+    }
+
+    /// MCP-126: the band's "Your turn" strip and the bar's marker follow the
+    /// window's hand-over.
+    func refreshHandOver() {
+        guard !hasClosed else { return }
+        chrome.setHandOver(manager.handOverReason(stream))
+        refreshHeaderActions()
+    }
+
+    /// The strip's Done: the person gives the window back (MCP-126).
+    func handOverDone() {
+        manager.handOverDone(stream)
     }
 
     /// The agent marker's menu (WIN-90). On a window an agent owns: what
@@ -532,7 +549,8 @@ class StreamWindowController: NSWindowController, NSWindowDelegate {
         let menu = NSMenu(title: "AI agent")
         menu.autoenablesItems = false
         let owned = manager.ledger.canKeep(stream)
-        for title in [AgentMarker.usingLine, owned ? AgentMarker.closesLine : AgentMarker.yoursLine] {
+        let first = manager.handOverReason(stream) != nil ? HandOverCopy.waitingLine : AgentMarker.usingLine
+        for title in [first, owned ? AgentMarker.closesLine : AgentMarker.yoursLine] {
             let line = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             line.isEnabled = false
             menu.addItem(line)

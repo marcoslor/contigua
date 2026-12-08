@@ -21,6 +21,41 @@ final class MenuBarIconTests: XCTestCase {
         }
     }
 
+    /// [MCP-126] While a hand-over waits, the dot's slot draws a ring, with or
+    /// without an agent connected: the same slot, the same image size, the
+    /// glyph in place, a hollow centre, and the item's label says so.
+    func testMCP126_AWaitingHandOverDrawsTheRingInTheDotsSlot() throws {
+        for state in MenuBarPulseTestLink.allCases {
+            let dotted = MenuBarGlyph.layout(link: link(state), dot: true)
+            for dot in [false, true] {
+                let waiting = MenuBarGlyph.layout(link: link(state), dot: dot, waiting: true)
+                XCTAssertEqual(waiting.imageSize, dotted.imageSize, "\(state)")
+                XCTAssertEqual(waiting.glyphRect, dotted.glyphRect, "\(state)")
+                XCTAssertEqual(waiting.dotRect, dotted.dotRect, "\(state): the ring sits in the dot's slot")
+                XCTAssertTrue(waiting.ring, "\(state)")
+            }
+            XCTAssertFalse(dotted.ring)
+        }
+        func alpha(_ image: NSImage, at point: NSPoint) throws -> CGFloat {
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+            let scale = CGFloat(rep.pixelsWide) / image.size.width
+            let x = Int(point.x * scale)
+            let y = rep.pixelsHigh - 1 - Int(point.y * scale)
+            return try XCTUnwrap(rep.colorAt(x: x, y: y)).alphaComponent
+        }
+        let slot = try XCTUnwrap(MenuBarGlyph.layout(link: .online(phone), dot: true).dotRect)
+        let centre = NSPoint(x: slot.midX, y: slot.midY)
+        let dot = MenuBarGlyph.image(link: .online(phone), dot: true)
+        let ring = MenuBarGlyph.image(link: .online(phone), dot: true, waiting: true)
+        XCTAssertGreaterThan(try alpha(dot, at: centre), 0.5, "the dot is filled")
+        XCTAssertLessThan(try alpha(ring, at: centre), 0.5, "[MCP-126] the ring is hollow")
+        XCTAssertTrue(ring.isTemplate)
+        XCTAssertEqual(MenuBarGlyph.accessibilityLabel(dot: false, waiting: true),
+                       "Contigua, an AI agent is waiting for you")
+        XCTAssertEqual(MenuBarGlyph.accessibilityLabel(dot: true, waiting: false), "Contigua, an AI agent is connected")
+        XCTAssertEqual(MenuBarGlyph.accessibilityLabel(dot: false, waiting: false), "Contigua")
+    }
+
     func testTheSymbolFollowsTheLink() {
         for state in MenuBarPulseTestLink.allCases {
             XCTAssertEqual(MenuBarGlyph.symbol(for: link(state)),
