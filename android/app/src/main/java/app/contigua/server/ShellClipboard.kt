@@ -30,6 +30,11 @@ internal class ShellClipboard(
     private val service: ClipboardService? = BinderClipboardService(log),
     /** The shell-user reader for a root process; null when there is none. */
     private val helper: ClipboardHelperPort? = null,
+    /**
+     * The device a read names (SHARE-19, #472): Contigua's window device while
+     * it shares the phone's clipboard, else the phone's own.
+     */
+    private val readDevice: ClipReadDevice = ClipReadDevice { DEVICE_ID_DEFAULT },
 ) : ClipboardPort, ClipboardImagePort, ClipKeeper {
 
     /** The one live registration; only its handle may stop it (ISS-13). */
@@ -57,7 +62,7 @@ internal class ShellClipboard(
 
     private fun directText(): ClipText? {
         val svc = service ?: return null
-        val clip = svc.getPrimaryClip(SHELL_PACKAGE, callerUid) ?: return null
+        val clip = svc.getPrimaryClip(SHELL_PACKAGE, callerUid, readDeviceId()) ?: return null
         if (clip.itemCount == 0) return null
         // The person's typing's own clip (WIN-80): never shared (SHARE-1).
         if (isTypingClip(clip.description)) return null
@@ -77,12 +82,14 @@ internal class ShellClipboard(
      * Only the shell user reads the clip whole: root reads through the helper,
      * which hands back text or an image, never the clip itself. A read the
      * system answers with no clip is not "there was none": on a locked phone
-     * the clipboard hides its clip from every reader, so null is unreadable.
+     * the clipboard hides its clip from a read naming the phone's own device
+     * (the read names the window device while one exists, SHARE-19), so null
+     * is unreadable.
      */
     override fun saveClip(): ClipData? {
         if (reader() != ClipReader.Direct) return null
         val svc = service ?: return null
-        return svc.readPrimaryClip(SHELL_PACKAGE, callerUid)
+        return svc.readPrimaryClip(SHELL_PACKAGE, callerUid, readDeviceId())
     }
 
     override fun putBack(clip: ClipData): Boolean {
@@ -121,11 +128,11 @@ internal class ShellClipboard(
      */
     private fun directImage(): ClipImage? {
         val svc = service ?: return null
-        val description = svc.getPrimaryClipDescription(SHELL_PACKAGE, callerUid) ?: return null
+        val description = svc.getPrimaryClipDescription(SHELL_PACKAGE, callerUid, readDeviceId()) ?: return null
         // filterMimeTypes answers null, not an empty array, when no type
         // matches (every text copy); a throw here killed the helper (ISS-27).
         val probe = description.filterMimeTypes("image/*")?.firstOrNull() ?: return null
-        val clip = svc.getPrimaryClip(SHELL_PACKAGE, callerUid) ?: return null
+        val clip = svc.getPrimaryClip(SHELL_PACKAGE, callerUid, readDeviceId()) ?: return null
         if (clip.itemCount == 0) return null
         val item = clip.getItemAt(0)
         if (item.text != null) return null
@@ -145,6 +152,18 @@ internal class ShellClipboard(
 
     private fun reader(): ClipReader = clipReader(callerUid, helper?.available == true)
 
+    /** The last device a read named, so a change is logged once (an id, never a clip). */
+    @Volatile private var lastReadDevice = DEVICE_ID_DEFAULT
+
+    private fun readDeviceId(): Int {
+        val id = runCatching { readDevice.id() }.getOrDefault(DEVICE_ID_DEFAULT)
+        if (id != lastReadDevice) {
+            lastReadDevice = id
+            log("clipboard: reads as device $id")
+        }
+        return id
+    }
+
     /** A Paste from Phone reads only where the sync may (SHARE-19, SHARE-21). */
     override val readable: Boolean
         get() = service != null && reader() !is ClipReader.Off
@@ -155,7 +174,7 @@ internal class ShellClipboard(
      */
     override fun primaryIsSensitive(): Boolean {
         val svc = service ?: return false
-        val description = runCatching { svc.getPrimaryClipDescription(SHELL_PACKAGE, callerUid) }.getOrNull()
+        val description = runCatching { svc.getPrimaryClipDescription(SHELL_PACKAGE, callerUid, readDeviceId()) }.getOrNull()
         return isSensitive(description)
     }
 
@@ -268,13 +287,13 @@ internal fun interface ClipChangeListener {
  * checks.
  */
 internal interface ClipboardService {
-    fun getPrimaryClip(packageName: String, uid: Int): ClipData?
-    fun getPrimaryClipDescription(packageName: String, uid: Int): ClipDescription?
+    fun getPrimaryClip(packageName: String, uid: Int, deviceId: Int): ClipData?
+    fun getPrimaryClipDescription(packageName: String, uid: Int, deviceId: Int): ClipDescription?
     fun setPrimaryClip(clip: ClipData, packageName: String, uid: Int)
 
     /** The whole primary clip, or null when there is none to read or the read failed. */
-    fun readPrimaryClip(packageName: String, uid: Int): ClipData? =
-        runCatching { getPrimaryClip(packageName, uid) }.getOrNull()
+    fun readPrimaryClip(packageName: String, uid: Int, deviceId: Int): ClipData? =
+        runCatching { getPrimaryClip(packageName, uid, deviceId) }.getOrNull()
 
     /** Sets [clip]; false when the system refused it (a URI the caller may not hand on). */
     fun putPrimaryClip(clip: ClipData, packageName: String, uid: Int): Boolean =
@@ -312,6 +331,11 @@ internal fun imageClip(uri: Uri, mime: String): ClipData =
     ClipData(ClipDescription(CLIP_LABEL, arrayOf(mime)), imageClipItem(uri))
 
 internal const val IFACE = "android.content.IClipboard"
+
+/** Which device a clipboard read names; asked at every read, never cached. */
+internal fun interface ClipReadDevice {
+    fun id(): Int
+}
 internal const val LISTENER_IFACE = "android.content.IOnPrimaryClipChangedListener"
 internal const val SHELL_PACKAGE = "com.android.shell"
 private const val CLIP_LABEL = "Contigua"
@@ -339,18 +363,18 @@ internal class BinderClipboardService(private val log: (String) -> Unit) : Clipb
     private val api: ClipboardApi.Calls by lazy { ClipboardApi.calls(log) }
     private val proxies = java.util.concurrent.ConcurrentHashMap<ClipChangeListener, Any>()
 
-    override fun getPrimaryClip(packageName: String, uid: Int): ClipData? {
+    override fun getPrimaryClip(packageName: String, uid: Int, deviceId: Int): ClipData? {
         val svc = binder ?: return null
         val get = api.get ?: return null
-        return runCatching { get.invoke(svc, *argsFor(get, null, null, packageName)) }
+        return runCatching { get.invoke(svc, *argsFor(get, null, null, packageName, deviceId)) }
             .onFailure { log("clipboard: getPrimaryClip failed: ${failureClasses(it)}") }
             .getOrNull() as? ClipData
     }
 
-    override fun getPrimaryClipDescription(packageName: String, uid: Int): ClipDescription? {
+    override fun getPrimaryClipDescription(packageName: String, uid: Int, deviceId: Int): ClipDescription? {
         val svc = binder ?: return null
         val description = api.description ?: return null
-        return runCatching { description.invoke(svc, *argsFor(description, null, null, packageName)) }
+        return runCatching { description.invoke(svc, *argsFor(description, null, null, packageName, deviceId)) }
             .onFailure { log("clipboard: getPrimaryClipDescription failed: ${failureClasses(it)}") }
             .getOrNull() as? ClipDescription
     }
@@ -471,10 +495,18 @@ private object ClipboardApi {
 /**
  * Arguments for a probed call. [value] fills the parameter of [valueType]; the
  * first String is the calling [packageName], later Strings are the null
- * attribution tag; ints are user 0 and device 0.
+ * attribution tag; the first int is user 0 and the second, where the layout has
+ * one (API 34 on), is [deviceId].
  */
-private fun argsFor(m: Method, valueType: Class<*>?, value: Any?, packageName: String): Array<Any?> {
+private fun argsFor(
+    m: Method,
+    valueType: Class<*>?,
+    value: Any?,
+    packageName: String,
+    deviceId: Int = DEVICE_ID_DEFAULT,
+): Array<Any?> {
     var strings = 0
+    var ints = 0
     var valueUsed = false
     return Array(m.parameterCount) { i ->
         val p = m.parameterTypes[i]
@@ -484,7 +516,7 @@ private fun argsFor(m: Method, valueType: Class<*>?, value: Any?, packageName: S
                 value
             }
             p == String::class.java -> if (strings++ == 0) packageName else null
-            else -> 0
+            else -> if (ints++ == 0) 0 else deviceId
         }
     }
 }
