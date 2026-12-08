@@ -94,10 +94,15 @@ final class AskPersonTests: XCTestCase {
         let fixture = self.fixture!
         let host = self.host
         let before = windows.handOvers.waiterCount(window.stream)
+        let asked = clock.bounds.count
         let arguments: [String: Any] = ["window": Int(window.stream), "reason": reason ?? self.reason]
         let call = Task { await fixture.call("ask_person", arguments, client: client ?? c1, host: host) }
         let waiting = await fixture.wait { self.windows.handOvers.waiterCount(window.stream) > before }
         XCTAssertTrue(waiting, "ask_person never started waiting")
+        // The bound's timer is its own task: on a slow runner it starts after
+        // the waiter is queued, so a fire() before it would be missed.
+        let timing = await fixture.wait { self.clock.bounds.count > asked }
+        XCTAssertTrue(timing, "ask_person's bound never started")
         return call
     }
 
