@@ -45,6 +45,8 @@ class AndroidLauncherLogTest {
         log = { logs.add(it) },
         // Only the multi app claims the property; Robolectric cannot answer it.
         multiProperty = { ai -> ai.packageName == multiPkg },
+        // The shadow only stores the test's drawables here (DECK-36 checks the real source).
+        appIcon = { pkg -> ctx.packageManager.getApplicationIcon(pkg) },
     )
 
     @Test

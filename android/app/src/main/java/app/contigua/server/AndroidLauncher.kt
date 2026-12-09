@@ -35,6 +35,11 @@ internal class AndroidLauncher(
      * Robolectric has no shadow for the property.
      */
     private val multiProperty: (ActivityInfo) -> Boolean = { ai -> platformMultiInstance(ctx.packageManager, ai) },
+    /**
+     * An app's icon drawable (DECK-36). The default reads it from the app's own
+     * resources; a test passes its own drawables.
+     */
+    private val appIcon: (String) -> Drawable = { pkg -> resourceIcon(ctx.packageManager, pkg) },
 ) : Launcher, AppCatalog {
 
     private val activityManager: Any? = Hidden.proxy("android.app.IActivityManager", "activity")
@@ -130,7 +135,7 @@ internal class AndroidLauncher(
         val key = "$pkg@$flatSize"
         synchronized(iconCache) { iconCache[key]?.let { return it } }
         return try {
-            val drawable = pm.getApplicationIcon(pkg)
+            val drawable = appIcon(pkg)
             val bitmap = Bitmap.createBitmap(flatSize, flatSize, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, flatSize, flatSize)
@@ -154,7 +159,7 @@ internal class AndroidLauncher(
         val key = "$pkg@$size"
         synchronized(layersCache) { layersCache[key]?.let { return it } }
         val layers = try {
-            val drawable = pm.getApplicationIcon(pkg) as? AdaptiveIconDrawable
+            val drawable = appIcon(pkg) as? AdaptiveIconDrawable
                 ?: return null
             val fg = renderLayer(drawable.foreground, size) ?: return null
             val bg = renderLayer(drawable.background, size) ?: return null
@@ -281,6 +286,19 @@ internal class AndroidLauncher(
  * API 35+, and false on a phone that cannot answer (the property is the
  * app's own claim, not the platform's decision).
  */
+/**
+ * The app's icon from its own resources, as AOSP's `PackageItemInfo.loadIcon`
+ * does, but without `getApplicationIcon`: on One UI that runs the app's
+ * live-icon code (Samsung Calendar draws text) in this shell process, which has
+ * no default typeface, and libhwui aborts it (DECK-36, #486). A live icon shows
+ * its static drawable; an app with no icon shows the system default.
+ */
+internal fun resourceIcon(pm: PackageManager, pkg: String): Drawable {
+    val info = pm.getApplicationInfo(pkg, 0)
+    if (info.icon == 0) return pm.defaultActivityIcon
+    return pm.getResourcesForApplication(info).getDrawable(info.icon, null)
+}
+
 private fun platformMultiInstance(pm: PackageManager, ai: ActivityInfo): Boolean {
     if (Build.VERSION.SDK_INT < 35) return false
     return runCatching {

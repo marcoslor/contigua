@@ -1,6 +1,7 @@
 package app.contigua.server
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -12,6 +13,7 @@ import android.graphics.drawable.Drawable
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -28,7 +30,12 @@ import org.robolectric.annotation.Config
 class AndroidLauncherIconTest {
 
     private val ctx: Context = ApplicationProvider.getApplicationContext()
-    private val launcher = AndroidLauncher(ctx, log = {})
+    private val icons = HashMap<String, Drawable>()
+
+    /** Renders the drawables the tests hand it; DECK-36 checks the real source. */
+    private val launcher = AndroidLauncher(ctx, log = {}, appIcon = { pkg ->
+        icons[pkg] ?: throw PackageManager.NameNotFoundException()
+    })
 
     private fun pngSize(base64: String): Int {
         val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
@@ -116,8 +123,33 @@ class AndroidLauncherIconTest {
         assertNull(launcher.iconLayers("com.test.nope"))
     }
 
+    /**
+     * DECK-36 (#486): the icon is the app's own resource drawable, never what
+     * `getApplicationIcon` gives, which on One UI runs the app's live-icon code
+     * in this process. The shadow's application icon stands in for that hook.
+     */
+    @Test
+    fun deck36IconComesFromTheAppsResourcesNotTheLiveIconHook() {
+        val pkg = ctx.packageName
+        Shadows.shadowOf(ctx.packageManager).setApplicationIcon(pkg, ColorDrawable(Color.GREEN))
+        val launcher = AndroidLauncher(ctx, log = {})
+
+        val flat = launcher.iconPng(pkg, null)
+        assertNotNull(flat)
+        assertNotEquals(Color.GREEN, pngPixel(flat!!, 48, 48))
+        // Robolectric's real AdaptiveIconDrawable from our manifest's mipmap.
+        val layers = launcher.iconLayers(pkg)
+        assertNotNull(layers)
+        assertNotEquals(Color.GREEN, pngPixel(layers!!.bg, 108, 108))
+    }
+
+    @Test
+    fun deck36UnknownPackageSendsNoFlatIcon() {
+        assertNull(AndroidLauncher(ctx, log = {}).iconPng("com.test.nope", null))
+    }
+
     private fun icon(pkg: String, drawable: Drawable) {
-        Shadows.shadowOf(ctx.packageManager).setApplicationIcon(pkg, drawable)
+        icons[pkg] = drawable
     }
 
     private fun adaptively(pkg: String, fg: Drawable, bg: Drawable) {
