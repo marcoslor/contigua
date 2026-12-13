@@ -87,6 +87,7 @@ public enum ShimMenuCommand: Equatable {
     case density(Double?)
     case adjustDensity(Double)
     case resetDensity
+    case navigateBack
     case continueOnPhone
     case openPage
     case keepOnTop
@@ -444,12 +445,16 @@ public final class ShimMenuBar: NSObject {
 
     private func navigateMenu(_ s: ShimMenuSnapshot) -> NSMenu {
         let enabled = s.navigateEnabled
-        let back = system("Back", #selector(StreamWindowController.navigateBack(_:)), key: "[")
+        let back = item("Back", .navigateBack, key: "[", enabled: enabled, symbol: "chevron.backward")
+        // MENU-6 / MENU-S4: Home and Recents act only in a phone-mode window
+        // (`PhoneWindowController` stays in `Contigua.app`), so an app-window
+        // shim keeps them visible and disabled rather than calling missing
+        // responder selectors.
         let home = system("Home", Selector(("navigateHome:")), key: "h", modifiers: [.command, .shift])
         let up = String(UnicodeScalar(NSUpArrowFunctionKey).map(Character.init) ?? "↑")
         let recents = system("Recents", Selector(("navigateRecents:")), key: up)
-        for (entry, symbol) in [(back, "chevron.backward"), (home, "house"), (recents, "square.stack")] {
-            entry.isEnabled = enabled
+        for (entry, symbol) in [(home, "house"), (recents, "square.stack")] {
+            entry.isEnabled = false
             entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }
         return menu("Navigate", [back, home, recents])

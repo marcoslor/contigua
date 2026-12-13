@@ -14,6 +14,7 @@
 
 import AppKit
 import ContiguaCore
+import ImageIO
 import os
 
 private let shimLog = Logger(subsystem: "app.contigua.mac", category: "windowhost")
@@ -35,7 +36,9 @@ final class RemoteChannel: @unchecked Sendable {
     func send(_ frame: WindowHostFrame) {
         lock.lock()
         let current = connection
+        let frameTap = self.frameTap
         lock.unlock()
+        frameTap?(frame)
         current?.send(frame)
     }
 
@@ -50,10 +53,18 @@ final class RemoteChannel: @unchecked Sendable {
 
     /// K2's view of every control message the shim sends.
     private var tap: (@Sendable (WindowHostControl) -> Void)?
+    /// K2's view of every raw frame (including `0x05` input) the shim sends.
+    private var frameTap: (@Sendable (WindowHostFrame) -> Void)?
 
     func setTap(_ tap: (@Sendable (WindowHostControl) -> Void)?) {
         lock.lock()
         self.tap = tap
+        lock.unlock()
+    }
+
+    func setFrameTap(_ tap: (@Sendable (WindowHostFrame) -> Void)?) {
+        lock.lock()
+        self.frameTap = tap
         lock.unlock()
     }
 }
@@ -194,7 +205,8 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
     private var remoteClosing: Set<UInt32> = []
     private var retryTimer: Timer?
     private var hostWatch: DispatchSourceProcess?
-    private var occlusionObservers: [NSObjectProtocol] = []
+    private var windowObservers: [UInt32: [NSObjectProtocol]] = [:]
+    var windowObserverCount: Int { windowObservers.values.reduce(0) { $0 + $1.count } }
     private var discardCounts: [UInt32: Int] = [:]
     private var hostSeen = false
 
@@ -605,7 +617,7 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
                 self.channel.send(.occluded(WindowHostOccluded(stream: stream, occluded: !visible)))
             }
         }
-        occlusionObservers.append(observer)
+        windowObservers[stream, default: []].append(observer)
     }
 
     private func noteDiscard(stream: UInt32) {
@@ -646,6 +658,9 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
         attaches.removeValue(forKey: stream)
         video.set(nil, stream: stream)
         discardCounts[stream] = nil
+        for observer in windowObservers.removeValue(forKey: stream) ?? [] {
+            NotificationCenter.default.removeObserver(observer)
+        }
         if remoteClosing.remove(stream) != nil {
             apply(.detach(stream: stream))
         } else {
@@ -733,8 +748,9 @@ extension WindowHostShimDriver {
     /// and the secondary click are read live.
     func applySettings(_ sync: WindowHostSettingsSync) {
         let before = settings
+        let hadShowTouches = showTouches
         settings = sync
-        if before.showTouches != sync.showTouches { applyShowTouches(sync.showTouches) }
+        if hadShowTouches != sync.showTouches { applyShowTouches(sync.showTouches) }
         if before.revealDelay != sync.revealDelay, let delay = RevealDelay(rawValue: sync.revealDelay) {
             chromeDefaults.set(delay.rawValue, forKey: RevealDelay.key)
             for window in windows.values { window.setRevealDelay(delay) }
@@ -750,12 +766,14 @@ extension WindowHostShimDriver {
 
     private var densityStore: WindowDensityStore { WindowDensityStore(defaults: chromeDefaults) }
 
-    /// View ▸ Show Touches in this shim: its windows only; the host's own
-    /// setting arrives with `settings.sync`.
+    /// View ▸ Show Touches in this shim: applies immediately and syncs with
+    /// the host so all windows and menus agree (MENU-17).
     var showTouches: Bool { showTouchesValue ?? settings.showTouches }
 
     func setShowTouches(_ on: Bool) {
+        guard on != showTouches else { return }
         applyShowTouches(on)
+        channel.send(.menuPick(WindowHostMenuPick(item: .toggleShowTouches)))
     }
 
     private func applyShowTouches(_ on: Bool) {
@@ -858,6 +876,8 @@ extension WindowHostShimDriver {
             key?.adjustDensity(delta)
         case .resetDensity:
             key?.resetDensity()
+        case .navigateBack:
+            key?.navigateBack(nil)
         case .continueOnPhone:
             key?.requestContinueOnPhone()
         case .openPage:
@@ -1028,16 +1048,25 @@ extension WindowHostShimDriver {
                 [weak host] _ in
                 MainActor.assumeIsolated { host?.reportChrome() }
             }
-            occlusionObservers.append(observer)
+            windowObservers[host.stream, default: []].append(observer)
         }
     }
 
     // MARK: A4's live icon (DOCK-11)
 
+    static let maxIconDimension = 4096
+
     /// The 1296 px icon arrived while this shim runs: it shows at once; the
     /// bundle's `.icns` is the host's to rebuild after this process exits.
     func applyIcon(_ update: WindowHostIconUpdate) {
-        guard let data = update.pngData, let image = NSImage(data: data) else {
+        guard let data = update.pngData,
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight] as? Int,
+            width > 0, height > 0, width <= Self.maxIconDimension, height <= Self.maxIconDimension,
+            let image = NSImage(data: data)
+        else {
             shimLog.notice("window host shim: an icon update did not decode")
             return
         }

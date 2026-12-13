@@ -476,6 +476,7 @@ final class WindowManager {
             frames.set(newValue, forKey: Self.showTouchesKey)
             for controller in allControllers() { controller.videoView.showsTouches = newValue }
             StreamMenuState.shared.showTouches = newValue
+            remoteHost?.syncSessionState()
         }
     }
 

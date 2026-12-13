@@ -23,6 +23,7 @@ final class WindowHostParityMessagesTests: XCTestCase {
     static let messages: [(WindowHostControl, WindowHostControlType)] = [
         (.menuPick(WindowHostMenuPick(item: .findApps)), .menuPick),
         (.menuPick(WindowHostMenuPick(item: .recentPage, stream: 4, url: "https://example.com/")), .menuPick),
+        (.menuPick(WindowHostMenuPick(item: .toggleShowTouches)), .menuPick),
         (.pasteIntent(WindowHostPasteIntent(stream: 4, share: true)), .windowPasteIntent),
         (.dropFiles(WindowHostDropFiles(stream: 4, urls: ["file:///tmp/a.pdf"], x: 10, y: 20)), .windowDropFiles),
         (
@@ -104,9 +105,13 @@ final class WindowHostParityMessagesTests: XCTestCase {
             WindowHostDropFiles(stream: 1, urls: ["file:///tmp/a", "https://x/y", "nonsense"]).fileURLs.map(\.path),
             ["/tmp/a"])
         XCTAssertNil(WindowHostDropDrag(stream: 1, phase: .drop, image: "!!").imageData)
+        let overImage = String(repeating: "A", count: ((WindowHostDropDrag.maxImageBytes + 2) / 3) * 4 + 1)
+        XCTAssertNil(WindowHostDropDrag(stream: 1, phase: .drop, image: overImage).imageData)
         XCTAssertEqual(WindowHostDropDrag(stream: 1, phase: .drop, image: "AAEC").imageData, Data([0, 1, 2]))
         XCTAssertNil(WindowHostIconUpdate(pngData: Data()))
         XCTAssertNil(WindowHostIconUpdate(pngData: Data(count: WindowHostIconUpdate.maxPNGBytes + 1)))
+        let overIcon = String(repeating: "A", count: ((WindowHostIconUpdate.maxPNGBytes + 2) / 3) * 4 + 1)
+        XCTAssertNil(WindowHostIconUpdate(png: overIcon).pngData)
         XCTAssertEqual(WindowHostIconUpdate(pngData: Data([7]))?.pngData, Data([7]))
         let reply = WindowHostPageFrontReply(stream: 3, ok: false, code: "no_page").reply(seq: 12)
         XCTAssertEqual(reply, PageFrontReply(seq: 12, stream: 3, ok: false, code: "no_page"))

@@ -103,7 +103,8 @@ final class ShimMenuBarTests: XCTestCase {
         func enabled(_ s: ShimMenuSnapshot) -> [Bool] {
             submenu(shimBar.build(s), "Navigate")!.items.map(\.isEnabled)
         }
-        XCTAssertEqual(enabled(snapshot()), [true, true, true])
+        // Home and Recents stay visible and disabled in an app-window shim (MENU-6 / MENU-S4).
+        XCTAssertEqual(enabled(snapshot()), [true, false, false])
         XCTAssertEqual(enabled(snapshot(key: StreamMenuValues(stream: 3, frozen: true))), [false, false, false])
         XCTAssertEqual(enabled(snapshot(online: false)), [false, false, false])
         XCTAssertEqual(enabled(snapshot(key: StreamMenuValues(stream: 3, phoneOffline: true))), [false, false, false])
@@ -246,7 +247,8 @@ final class ShimMenuBarTests: XCTestCase {
         let rows = shim.dockMenuRows()
         XCTAssertEqual(rows.first?.title, "New Notes Window")
         XCTAssertEqual(rows.first?.action, .newWindow)
-        XCTAssertEqual(Set(rows.dropFirst().compactMap(\.stream)), [11, 12])
+        XCTAssertEqual(rows.dropFirst().compactMap(\.stream), [12, 11])
+        XCTAssertEqual(rows.dropFirst().map(\.checked), [true, false])
         XCTAssertEqual(rows.filter(\.checked).count, 1, "only the front window is checked")
 
         let menu = try XCTUnwrap(shim.applicationDockMenu(NSApp))
@@ -277,5 +279,63 @@ final class ShimMenuBarTests: XCTestCase {
         sent.update { $0.removeAll() }
         shim.dockPick(menu.items[0])
         XCTAssertFalse(sent.value.contains { if case .streamControl = $0 { return true } else { return false } })
+    }
+
+    /// Navigate ▸ Back sends `0x05` nav("back") while the picture is live and
+    /// does nothing while frozen or offline; Home and Recents stay disabled in
+    /// an app-window shim and send nothing (MENU-6).
+    func testNavigateBackSendsNavFrameAndHomeRecentsStayDisabled_MENU6() throws {
+        let shim = driver()
+        let frames = LockedBox<[WindowHostFrame]>([])
+        shim.channel.setFrameTap { frame in frames.update { $0.append(frame) } }
+        shim.openWindowForTesting(attach(3, title: "Notes"))
+        defer { shim.controller(for: 3)?.window?.close() }
+        let controller = try XCTUnwrap(shim.controller(for: 3))
+        controller.noteFirstFrame()
+        shim.performMenuKey(.streamBecameKey(StreamMenuValues(stream: 3, style: .compact, densityPackage: "com.example.notes")))
+        shim.refreshMenuBar()
+
+        let navigate = try XCTUnwrap(submenu(shim.menuBar!.current!, "Navigate"))
+        XCTAssertEqual(navigate.items.map(\.isEnabled), [true, false, false])
+        navigate.performActionForItem(at: 0)
+        XCTAssertEqual(frames.value, [.inputEvent(stream: 3, event: .nav(WindowHostNav.back))])
+
+        navigate.performActionForItem(at: 1)
+        navigate.performActionForItem(at: 2)
+        XCTAssertEqual(frames.value.count, 1, "Home and Recents never send in an app-window shim")
+
+        XCTAssertTrue(controller.enterLiveText())
+        navigate.performActionForItem(at: 0)
+        XCTAssertEqual(frames.value.count, 1, "Back does nothing while frozen in Live Text")
+        controller.exitLiveText(.menu)
+
+        shim.receiveControl(
+            .sessionState(WindowHostSessionState(linkPhase: "offline", phoneName: "Pixel", maxWindows: 4, online: false)))
+        shim.refreshMenuBar()
+        let offlineNav = try XCTUnwrap(submenu(shim.menuBar!.current!, "Navigate"))
+        XCTAssertEqual(offlineNav.items.map(\.isEnabled), [false, false, false])
+        offlineNav.performActionForItem(at: 0)
+        XCTAssertEqual(frames.value.count, 1, "Back does nothing while offline")
+    }
+
+    /// View ▸ Show Touches updates the shim's windows immediately and notifies
+    /// the host without yielding activation (MENU-17).
+    func testShowTouchesTogglesLocallyAndNotifiesHost_MENU17() throws {
+        let shim = driver()
+        let sent = LockedBox<[WindowHostControl]>([])
+        shim.channel.setTap { control in sent.update { $0.append(control) } }
+        var yields = 0
+        shim.yieldToHost = { yields += 1 }
+        shim.openWindowForTesting(attach(4, title: "Notes"))
+        defer { shim.controller(for: 4)?.window?.close() }
+        shim.refreshMenuBar()
+
+        XCTAssertTrue(shim.showTouches)
+        let view = try XCTUnwrap(submenu(shim.menuBar!.current!, "View"))
+        view.performActionForItem(at: view.indexOfItem(withTitle: "Show Touches"))
+        XCTAssertFalse(shim.showTouches)
+        XCTAssertEqual(shim.controller(for: 4)?.videoView.showsTouches, false)
+        XCTAssertEqual(picks(sent), [WindowHostMenuPick(item: .toggleShowTouches)])
+        XCTAssertEqual(yields, 0)
     }
 }

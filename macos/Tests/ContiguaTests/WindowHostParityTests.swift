@@ -104,6 +104,8 @@ final class WindowHostParityTests: XCTestCase {
     private var picks: [WindowHostMenuPick] = []
     private var rebuilt: [WindowHostServer.Key] = []
     private var dockIcon = false
+    private var bundleDockIcon: Bool?
+    private var rebuildOutcome = true
     private let board = StubBoard()
     private let token = DockToken.make()
     private var manager: WindowManager { fixture.manager }
@@ -129,8 +131,12 @@ final class WindowHostParityTests: XCTestCase {
         server.pasteboard = board
         server.onMenuPick = { [weak self] pick, _ in self?.picks.append(pick) }
         server.hasDockIcon = { [weak self] _ in self?.dockIcon ?? false }
+        server.bundleHasDockIcon = { [weak self] _ in self?.bundleDockIcon ?? self?.dockIcon ?? false }
         server.dockIconPNG = { _ in Data([1, 2, 3]) }
-        server.rebuildIcon = { [weak self] key in self?.rebuilt.append(key) }
+        server.rebuildIcon = { [weak self] key, done in
+            self?.rebuilt.append(key)
+            done(self?.rebuildOutcome ?? true)
+        }
         try server.start()
         manager.remoteHost = server
     }
@@ -368,6 +374,75 @@ final class WindowHostParityTests: XCTestCase {
         XCTAssertNil(server.pendingIconRebuild[WindowHostServer.Key(deviceId: deviceId, pkg: pkg)])
     }
 
+    /// A skipped rebuild (e.g. a fast reopen raced it) keeps `pendingIconRebuild`
+    /// armed until a later exit completes the rebuild cleanly (DOCK-11).
+    func testASkippedIconRebuildStaysPendingUntilTheNextExit_DOCK11() throws {
+        let (_, shim) = try liveRemoteWindow()
+        let key = WindowHostServer.Key(deviceId: deviceId, pkg: pkg)
+        dockIcon = true
+        bundleDockIcon = false
+        rebuildOutcome = false
+        server.dockIconArrived(deviceId: deviceId, pkg: pkg)
+        waitUntil("icon.update 1") { shim.icons.count == 1 }
+        shim.connection.close()
+        waitUntil("rebuilt 1") { rebuilt == [key] }
+        XCTAssertEqual(server.pendingIconRebuild[key], true, "skipped rebuild stays armed")
+
+        let (_, shim2) = try liveRemoteWindow()
+        waitUntil("icon.update 2") { shim2.icons.count == 1 }
+        XCTAssertEqual(server.pendingIconRebuild[key], true)
+        rebuildOutcome = true
+        shim2.connection.close()
+        waitUntil("rebuilt 2") { rebuilt == [key, key] }
+        XCTAssertNil(server.pendingIconRebuild[key])
+    }
+
+    /// A manually launched shim whose bundle on disk lacks the Dock icon still
+    /// upgrades live when connected from `.idle` and rebuilds on exit (DOCK-11).
+    func testAManuallyLaunchedStaleShimUpgradesItsIcon_DOCK11() throws {
+        dockIcon = true
+        bundleDockIcon = false
+        let key = WindowHostServer.Key(deviceId: deviceId, pkg: pkg)
+        let shim = try XCTUnwrap(ParityShim(path: server.path))
+        shims.append(shim)
+        shim.hello(deviceId: deviceId, pkg: pkg, token: token)
+        waitUntil("icon.update") { shim.icons.count == 1 }
+        XCTAssertEqual(shim.icons.first?.pngData, Data([1, 2, 3]))
+        XCTAssertEqual(server.pendingIconRebuild[key], true)
+        shim.connection.close()
+        waitUntil("rebuilt") { rebuilt == [key] }
+        XCTAssertNil(server.pendingIconRebuild[key])
+    }
+
+    /// Closing one stream while another remains on the same shim purges only
+    /// that stream's pending paste and page-front state.
+    func testClosingAStreamPurgesPendingPasteAndPageFrontState() throws {
+        let (stream1, shim) = try liveRemoteWindow()
+        let frame = VideoFrameData(ptsUs: 1, flags: 1, annexB: [0, 0, 1, 0x65])
+        manager.handleVideo(.frame(stream: stream1, frame: frame, path: "test"), from: fixture.session)
+        XCTAssertNil(manager.openAdditional(pkg: pkg))
+        let stream2 = try XCTUnwrap(manager.openStreams.last)
+        waitUntil("attach 2") { shim.attaches == [stream1, stream2] }
+        shim.connection.send(.openedAck(WindowHostOpenedAck(stream: stream2)))
+        waitUntil("live 2") { server.isLive(stream: stream2) }
+
+        board.picture = (Data([0x89, 0x50, 0x4E, 0x47]), "image/png")
+        shim.connection.send(.pasteIntent(WindowHostPasteIntent(stream: stream1)))
+        shim.connection.send(.oneStream(.windowPageFront, stream: stream1))
+        waitUntil("requests out") {
+            !fixture.session.sent("clip.image.start").isEmpty && !fixture.session.sent("page.front").isEmpty
+        }
+        let clipId = try XCTUnwrap(shim.clipImages.first?.id)
+        let seq = try XCTUnwrap(fixture.session.sent("page.front").last?["seq"] as? Int)
+
+        server.end(stream: stream1, notifyShim: true)
+        waitUntil("stream1 ended") { !server.holds(stream: stream1) }
+        XCTAssertTrue(server.isLive(stream: stream2))
+        XCTAssertFalse(server.clipImageDone(id: clipId, ok: true))
+        XCTAssertFalse(
+            server.pageFrontReplied(PageFrontReply(seq: seq, stream: stream1, ok: true, url: "https://example.com/")))
+    }
+
     // MARK: The shim's driver
 
     private func driver() -> WindowHostShimDriver {
@@ -447,6 +522,10 @@ final class WindowHostParityTests: XCTestCase {
         XCTAssertEqual(controller.pasteFlow?.phase, .awaitingConfirmation(7))
         shim.receiveControl(.clipImageDone(WindowHostClipImageDone(stream: 51, id: 7, phase: .done, ok: true)))
         XCTAssertEqual(controller.pasteFlow?.phase, .pasted)
+
+        shim.receiveControl(.clipImageDone(WindowHostClipImageDone(stream: 51, id: 8, phase: .started)))
+        shim.receiveControl(.clipImageDone(WindowHostClipImageDone(stream: 51, id: 8, phase: .failed, ok: false)))
+        XCTAssertEqual(controller.pasteFlow?.phase, .failed)
     }
 
     /// WIN-84 in the shim: the host's reply meets the window's own request,
@@ -495,5 +574,30 @@ final class WindowHostParityTests: XCTestCase {
         XCTAssertEqual(NSApp.applicationIconImage?.size, icon.size)
         shim.receiveControl(.iconUpdate(WindowHostIconUpdate(png: "not base64")))
         XCTAssertTrue(shim.liveIcon === icon, "a bad PNG changes nothing")
+
+        let oversizedRep = try XCTUnwrap(
+            NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: WindowHostShimDriver.maxIconDimension + 1, pixelsHigh: 1,
+                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let oversizedPNG = try XCTUnwrap(oversizedRep.representation(using: .png, properties: [:]))
+        shim.receiveControl(.iconUpdate(try XCTUnwrap(WindowHostIconUpdate(pngData: oversizedPNG))))
+        XCTAssertTrue(shim.liveIcon === icon, "a PNG over the dimension bound changes nothing")
+    }
+
+    func testClosingAWindowRemovesItsObservers() throws {
+        let shim = driver()
+        shim.openWindowForTesting(attach(81))
+        XCTAssertGreaterThan(shim.windowObserverCount, 0)
+        shim.controller(for: 81)?.window?.close()
+        XCTAssertEqual(shim.windowObserverCount, 0)
+    }
+
+    func testDropPillCancelSendsCancelDropPick_FILES14() throws {
+        let shim = driver()
+        let sent = LockedBox<[WindowHostControl]>([])
+        shim.channel.setTap { control in sent.update { $0.append(control) } }
+        let pill = try XCTUnwrap(shim.dropPillState(WindowHostDropPill(stream: 62, phase: .sending, text: "Sending…")))
+        pill.button?.action()
+        XCTAssertEqual(sent.value, [.menuPick(WindowHostMenuPick(item: .cancelDrop, stream: 62))])
     }
 }

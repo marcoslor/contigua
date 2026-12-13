@@ -2325,7 +2325,8 @@ never while a menu tracks. `menu.pick`'s `item` is a closed token: `settings`,
 `findApps`, `phoneMirror`, `addPhone`, `installApk`, `exportDiagnostics` (the
 shim yields activation to the host before posting these), `continueOnMac`,
 `pasteFromPhone`, `toggleDnd`, `ringPhone`, `recentPage` and `openPage` (both
-with `url`), `clearRecentPages` and `cancelDrop` (the drop pill's Cancel). The
+with `url`), `clearRecentPages`, `cancelDrop` (the drop pill's Cancel) and
+`toggleShowTouches`. The
 host runs the same action its own bar runs. A `stream`, when present, must be
 one of that connection's (the stream rule above); an unknown `item` does not
 decode.
@@ -2345,8 +2346,8 @@ which the shim receives into a `Contigua-drop-*` folder first) arrive as
 `phase: drop`. The host ignores `enter`, `update` and `exit`. Both go to the host's
 drop path aimed at the shim's app; its pill and any refusal token reach every
 shim window as `window.dropPill` and `window.dropFailure`. `text` is the
-pill's line (it may name the file); `done` and `total` are byte counts when
-known, else 0.
+pill's line (it may name the file); `done` and `total` are reserved for transfer
+byte counts and are always 0 in this version.
 
 **Replies (PR 4A).** The host remembers the seq of each `page.front` it sent
 for a shim's `window.pageFront`; the phone's answer goes back as

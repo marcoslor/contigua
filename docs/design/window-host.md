@@ -380,11 +380,11 @@ applied when tracking ends.
   (Phone), Hide Others, Show All, Quit <App> (Phone) ⌘Q — which closes every window
   of this app (today's quit ↔ close).
 - **Local items** (the window lives here): Close ⌘W and Close All ⌥⌘W (this app's
-  windows), Minimise ⌘M, Zoom, the system's window group and full screen, ⌘` (native
+  windows), Minimize ⌘M, Zoom, the system's window group and full screen, ⌘` (native
   per-app cycling, replacing WIN-29's own Next Window for app windows), the window
   list (this app's windows only), Keep on Top ⌥⌘T, the style group ⌥⌘F, Hide
   Controls, Show Touches, Live Text ⇧⌘T, Density ⌘+/⌘−/⌘0 (one `window.resize`
-  through the host), Navigate's Back ⌘[ / Home / Recents (input frames), and Edit's
+  through the host), Navigate's Back ⌘[ (input frame; Home and Recents stay visible and disabled in an app-window shim, MENU-6), and Edit's
   standard items. `VideoLayerView+TextInput` (`NSTextInputClient`) runs in the shim,
   so IME and dictation are native; ⌘V sends `window.pasteIntent`.
 - **Forwarded items** post `menu.pick`; the host runs the same action function its

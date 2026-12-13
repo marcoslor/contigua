@@ -72,10 +72,13 @@ final class WindowHostServer {
     var pasteboard: PasteboardReader = SystemPasteboardReader()
     /// Whether the profile already holds the app's 1296 px Dock icon (A4).
     var hasDockIcon: (Key) -> Bool
+    /// Whether the shim bundle on disk already carries the 1296 px Dock icon.
+    var bundleHasDockIcon: (Key) -> Bool
     /// The app's 1024 px Dock icon as PNG, for `icon.update`.
     var dockIconPNG: (Key) -> Data?
-    /// Rebuilds an idle shim's bundle with the Dock icon (`.icns`).
-    var rebuildIcon: (Key) -> Void
+    /// Rebuilds an idle shim's bundle with the Dock icon (`.icns`), reporting
+    /// whether the bundle on disk now carries it.
+    var rebuildIcon: (Key, @escaping (Bool) -> Void) -> Void
 
     // MARK: Main-thread state
 
@@ -103,6 +106,7 @@ final class WindowHostServer {
     private var pastes: [UInt32: UInt32] = [:]
     /// A4: shims launched with a lower-tier icon; true once the Dock icon came.
     private(set) var pendingIconRebuild: [Key: Bool] = [:]
+    private var rebuildingIcons: Set<Key> = []
 
     // MARK: The video path's state (under `lock`)
 
@@ -133,11 +137,14 @@ final class WindowHostServer {
                 newWindowHelp: item.help, isBrowser: manager.appsByPkg[key.pkg]?.browser == true)
         }
         hasDockIcon = { key in DockApps.hasDockIcon(deviceId: key.deviceId, pkg: key.pkg) }
+        bundleHasDockIcon = { [dockApps] key in
+            dockApps.records().first { $0.deviceId == key.deviceId && $0.pkg == key.pkg }?.iconDock ?? false
+        }
         dockIconPNG = { key in DockApps.dockIconPNG(deviceId: key.deviceId, pkg: key.pkg) }
-        rebuildIcon = { [weak manager, dockApps] key in
+        rebuildIcon = { [weak manager, dockApps] key, done in
             dockApps.rebuildIcon(
                 deviceId: key.deviceId, pkg: key.pkg, label: manager?.appLabel(for: key.pkg) ?? key.pkg,
-                phoneName: manager?.phoneName ?? "")
+                phoneName: manager?.phoneName ?? "", done: done)
         }
         launch = { [weak self] key, launched in self?.launchShim(key: key, launched: launched) }
         requestKeyframe = { [weak manager] stream in manager?.session.requestKeyframe(stream: stream) }
@@ -333,6 +340,8 @@ final class WindowHostServer {
     @discardableResult
     private func drop(stream: UInt32) -> Key? {
         let info = streams.removeValue(forKey: stream)
+        pageFrontRequests = pageFrontRequests.filter { $0.value != stream }
+        pastes = pastes.filter { $0.value != stream }
         lock.lock()
         let route = routes.removeValue(forKey: stream)
         buffers[stream] = nil
@@ -465,12 +474,19 @@ final class WindowHostServer {
     }
 
     /// The shim is gone: its `.icns` is rebuilt while idle, never under a
-    /// running process.
+    /// running process. `pendingIconRebuild[key]` stays armed if the rebuild is
+    /// skipped (for example a fast reopen raced it) until a rebuild succeeds.
     private func rebuildPendingIcon(_ key: Key) {
-        guard pendingIconRebuild[key] == true else { return }
-        pendingIconRebuild[key] = nil
+        guard pendingIconRebuild[key] == true, !rebuildingIcons.contains(key) else { return }
+        rebuildingIcons.insert(key)
         Log.app.notice("window host: rebuilding an idle shim's icon")  // log-ok: a state only
-        rebuildIcon(key)
+        rebuildIcon(key) { [weak self] rebuilt in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.rebuildingIcons.remove(key)
+                if rebuilt { self.pendingIconRebuild[key] = nil }
+            }
+        }
     }
 
     // MARK: Connections and the handshake
@@ -923,9 +939,7 @@ final class WindowHostServer {
     /// A4: a shim launched before the 1296 px icon was cached wears the Deck's
     /// icon or the plate; it upgrades when the icon arrives.
     func noteLaunchIcon(_ key: Key) {
-        if hasDockIcon(key) {
-            pendingIconRebuild[key] = nil
-        } else if pendingIconRebuild[key] == nil {
+        if !hasDockIcon(key), pendingIconRebuild[key] == nil {
             pendingIconRebuild[key] = false
         }
     }
@@ -947,7 +961,16 @@ final class WindowHostServer {
         lastSessionState[key] = state
         lastSettings[key] = sync
         lastMenuState[key] = menu
-        // A4: a Dock icon that came while the shim was launching shows now.
+        // A4: reconcile the bundle on disk so a Dock icon that arrived while
+        // the shim launched, a manual launch of an older bundle, or a previously
+        // skipped rebuild shows live now and stays armed until rebuilt.
+        if bundleHasDockIcon(key) {
+            pendingIconRebuild[key] = nil
+        } else if pendingIconRebuild[key] == nil {
+            pendingIconRebuild[key] = hasDockIcon(key)
+        } else if hasDockIcon(key) {
+            pendingIconRebuild[key] = true
+        }
         if pendingIconRebuild[key] == true, let png = dockIconPNG(key),
             let update = WindowHostIconUpdate(pngData: png)
         {

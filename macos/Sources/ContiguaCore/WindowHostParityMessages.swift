@@ -34,6 +34,8 @@ public enum WindowHostMenuItem: String, Codable, CaseIterable, Equatable, Sendab
     case openPage
     /// The drop pill's Cancel in a shim's window (FILES-14).
     case cancelDrop
+    /// View ▸ Show Touches toggled in a shim, synced across host and shims (MENU-17).
+    case toggleShowTouches
 
     /// Items that bring one of `Contigua.app`'s windows forward: the shim
     /// yields activation to the host before it posts them (DOCK-10). The rest
@@ -43,7 +45,7 @@ public enum WindowHostMenuItem: String, Codable, CaseIterable, Equatable, Sendab
         case .settings, .findApps, .phoneMirror, .addPhone, .installApk, .exportDiagnostics:
             return true
         case .continueOnMac, .pasteFromPhone, .toggleDnd, .ringPhone, .recentPage,
-            .clearRecentPages, .openPage, .cancelDrop:
+            .clearRecentPages, .openPage, .cancelDrop, .toggleShowTouches:
             return false
         }
     }
@@ -230,7 +232,8 @@ public struct WindowHostDropDrag: Codable, Equatable, Sendable {
 
     /// The image bytes, when present, decodable and within the cap.
     public var imageData: Data? {
-        guard let image, let data = Data(base64Encoded: image), !data.isEmpty,
+        guard let image, image.utf8.count <= ((Self.maxImageBytes + 2) / 3) * 4,
+            let data = Data(base64Encoded: image), !data.isEmpty,
             data.count <= Self.maxImageBytes
         else { return nil }
         return data
@@ -621,7 +624,9 @@ public struct WindowHostIconUpdate: Codable, Equatable, Sendable {
 
     /// The PNG's bytes when they decode and fit the cap.
     public var pngData: Data? {
-        guard let data = Data(base64Encoded: png), !data.isEmpty, data.count <= Self.maxPNGBytes else {
+        guard png.utf8.count <= ((Self.maxPNGBytes + 2) / 3) * 4,
+            let data = Data(base64Encoded: png), !data.isEmpty, data.count <= Self.maxPNGBytes
+        else {
             return nil
         }
         return data

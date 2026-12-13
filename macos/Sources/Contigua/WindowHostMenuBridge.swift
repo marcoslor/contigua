@@ -80,6 +80,8 @@ extension ConnectionController {
             windows.openPhonePage(url)
         case .cancelDrop:
             cancelDrop()
+        case .toggleShowTouches:
+            windows.showTouches.toggle()
         }
     }
 
