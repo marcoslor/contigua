@@ -63,6 +63,10 @@ public enum DockMessage {
     /// from a flat icon on the plate (false). Layers arriving later make a
     /// plate-built shim stale, so it is rebuilt the next time it is followed.
     public static let plistIconLayers = "PDIconLayers"
+    /// Whether the bundle's `AppIcon.icns` came from the Dock icon
+    /// (`sizeClass: .dock`), so a bundle built earlier without it upgrades once
+    /// the Dock icon reaches the cache (A4 / DOCK-11).
+    public static let plistIconDock = "PDIconDock"
     /// e2e only: where the shim dumps its built window menu and reads a press
     /// (a `--debug-control` directory; never written by a normal run).
     public static let plistMenuDebugDir = "PDMenuDebugDir"

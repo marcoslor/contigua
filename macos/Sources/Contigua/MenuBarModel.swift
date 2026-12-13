@@ -124,46 +124,9 @@ struct MenuSnapshot: Equatable {
 // MARK: - When a new snapshot may reach the commands
 
 /// The rule that keeps SwiftUI from rebuilding menu items while a menu tracks:
-/// a change waits for the menu to close, and only the latest one is kept.
-struct MenuSnapshotGate {
-    private(set) var applied: MenuSnapshot?
-    private(set) var deferred: MenuSnapshot?
-    private(set) var tracking = false
-
-    /// The value the commands are about to be built from, with no change to
-    /// publish: the launch state, so the first build is the only one.
-    mutating func begin(from snapshot: MenuSnapshot) {
-        applied = snapshot
-        deferred = nil
-    }
-
-    /// A state change arrived. Returns the snapshot to publish now, if any.
-    mutating func update(_ snapshot: MenuSnapshot) -> MenuSnapshot? {
-        guard snapshot != applied else {
-            // Back to what the commands hold: a value that was waiting is
-            // pointless now, and must not land when the menu closes.
-            deferred = nil
-            return nil
-        }
-        guard !tracking else {
-            deferred = snapshot
-            return nil
-        }
-        applied = snapshot
-        return snapshot
-    }
-
-    /// A menu began or finished tracking. Ending publishes the change that
-    /// waited, if it still differs from what the commands hold.
-    mutating func tracking(_ began: Bool) -> MenuSnapshot? {
-        tracking = began
-        guard !began, let waiting = deferred else { return nil }
-        deferred = nil
-        guard waiting != applied else { return nil }
-        applied = waiting
-        return waiting
-    }
-}
+/// a change waits for the menu to close, and only the latest one is kept. The
+/// shim's AppKit bar runs the same gate (`MenuValueGate`, ContiguaWindowHost).
+typealias MenuSnapshotGate = MenuValueGate<MenuSnapshot>
 
 // MARK: - The model
 

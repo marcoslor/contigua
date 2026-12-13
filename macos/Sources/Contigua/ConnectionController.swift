@@ -944,6 +944,7 @@ final class ConnectionController {
                 manager: windows, dockApps: dockApps, profile: profile,
                 hostPath: Bundle.main.bundleURL.path,
                 profileSupportDir: profile.supportDirectoryUrl.path)
+            bindWindowHostMenus(server)
             do {
                 try server.start()
                 windows.remoteHost = server
@@ -3815,6 +3816,10 @@ final class ConnectionController {
                 if let id = link.phone?.id {
                     IconCache.shared.store(png, fg: fg, bg: bg, mono: mono, pkg: pkg, deviceId: id,
                                            px: askedPx ?? 216)
+                    // A4: a shim that launched without the Dock's icon shows it now.
+                    if let askedPx, IconSizeClass.forRequest(askedPx) == .dock {
+                        windowHostDockIconArrived(pkg: pkg, deviceId: id)
+                    }
                 }
                 // A layered icon lands only when it decodes whole; without
                 // layers the entry is cleared, so a flat icon from a phone

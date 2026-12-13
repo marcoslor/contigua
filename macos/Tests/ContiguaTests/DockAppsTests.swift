@@ -553,6 +553,21 @@ final class DockAppsTests: XCTestCase {
         XCTAssertTrue(apps.boundStreams.isEmpty, "the shim is told to exit with no window")
     }
 
+    func testIconDockFlagRoundTripsInShimBundle() throws {
+        let bin = try binary()
+        let dockProfile = try makeIsolatedProfile(prefix: "icondock")
+        _ = try DockShimBuilder.build(
+            spec(pkg: "com.default", label: "Default", profile: dockProfile), in: folder, shimBinary: bin,
+            icon: cgImage())
+        var withDock = spec(pkg: "com.dock", label: "Dock", profile: dockProfile)
+        withDock.iconDock = true
+        _ = try DockShimBuilder.build(withDock, in: folder, shimBinary: bin, icon: cgImage())
+        let built = DockShimBuilder.records(in: folder, profile: dockProfile)
+        XCTAssertEqual(built.count, 2)
+        XCTAssertEqual(built.first { $0.pkg == "com.default" }?.iconDock, false)
+        XCTAssertEqual(built.first { $0.pkg == "com.dock" }?.iconDock, true)
+    }
+
     func testDockAutoSettingIsOnUntilTurnedOff() {
         let defaults = makeIsolatedDefaults("dockautotests")
         XCTAssertTrue(DockAutoSetting.isEnabled(in: defaults))

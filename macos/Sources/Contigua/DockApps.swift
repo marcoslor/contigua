@@ -267,6 +267,8 @@ struct DockShimSpec: Equatable {
     /// the phone's adaptive layers (docs/design/dock.md §Icons).
     var iconVersion = PhoneAppIcon.version
     var iconLayers = false
+    /// Whether that icon came from the Dock's own cache tier (`sizeClass: .dock`).
+    var iconDock = false
     /// e2e only: a directory this shim writes its built Dock menu to and reads
     /// a press from (`--debug-control`'s, so a quiet run can read the menu the
     /// Dock would show and press one of its items).
@@ -331,6 +333,7 @@ struct DockShimSpec: Equatable {
             DockMessage.plistToken: token,
             DockMessage.plistIconVersion: iconVersion,
             DockMessage.plistIconLayers: iconLayers,
+            DockMessage.plistIconDock: iconDock,
         ].merging(agent ? ["LSUIElement": true] : [:]) { current, _ in current }
             .merging(menuDebugDir.map { [DockMessage.plistMenuDebugDir: $0] } ?? [:]) { current, _ in current }
             .merging(listenDelay.map { [DockMessage.plistListenDelay: $0] } ?? [:]) { current, _ in current }
@@ -356,6 +359,8 @@ struct DockShimRecord: Equatable {
     var iconVersion = 0
     /// Whether that icon was drawn from the phone's adaptive layers.
     var iconLayers = false
+    /// Whether that icon came from the Dock's own cache tier (`sizeClass: .dock`).
+    var iconDock = false
     /// SHA-256 of the shim executable it was built from (empty in a bundle
     /// written before the key existed, which the next refresh replaces).
     var shimHash = ""
@@ -382,6 +387,7 @@ enum DockShimBuilder {
         var used = spec
         used.iconVersion = PhoneAppIcon.version
         used.iconLayers = icon != nil && spec.iconLayers
+        used.iconDock = icon != nil && spec.iconDock
         let plist = try PropertyListSerialization.data(fromPropertyList: used.infoPlist, format: .xml, options: 0)
         try plist.write(to: contents.appendingPathComponent("Info.plist"))
         if let icon, let icns = icns(from: icon) {
@@ -415,7 +421,7 @@ enum DockShimBuilder {
         return file
     }
 
-    private static func png(_ image: CGImage) -> Data? {
+    static func png(_ image: CGImage) -> Data? {
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
         else { return nil }
@@ -451,6 +457,7 @@ enum DockShimBuilder {
                                   token: plist[DockMessage.plistToken] as? String ?? "",
                                   iconVersion: plist[DockMessage.plistIconVersion] as? Int ?? 0,
                                   iconLayers: plist[DockMessage.plistIconLayers] as? Bool ?? false,
+                                  iconDock: plist[DockMessage.plistIconDock] as? Bool ?? false,
                                   shimHash: plist[DockMessage.plistShimHash] as? String ?? "")
         }.sorted { $0.url.path < $1.url.path }
     }
@@ -833,7 +840,8 @@ final class DockApps: NSObject {
             }
             var url = record.url
             let origins = record.origins.union(.window)
-            if origins != record.origins || record.shimHash != Self.bundledShimHash(),
+            let needsDockIcon = !record.iconDock && Self.hasDockIcon(deviceId: deviceId, pkg: pkg)
+            if origins != record.origins || record.shimHash != Self.bundledShimHash() || needsDockIcon,
                let rebuilt = add(deviceId: deviceId, pkg: pkg, label: label, phoneName: phoneName,
                                  launch: false, origins: origins) {
                 url = rebuilt
@@ -857,14 +865,10 @@ final class DockApps: NSObject {
             // the same rule: its 864 px copy in the Dock's slot, not the Deck's
             // 288 px one (docs/design/dock.md §Icons). One 1024 px render feeds
             // every .icns size.
-            let dockLayers = IconCache.shared.loadLayerData(pkg: spec.pkg, deviceId: spec.deviceId,
-                                                            sizeClass: .dock)
-            let layers = dockLayers ?? IconCache.shared.loadLayerData(pkg: spec.pkg, deviceId: spec.deviceId)
-            let flat = IconCache.shared.loadData(pkg: spec.pkg, deviceId: spec.deviceId, sizeClass: .dock)
-                ?? IconCache.shared.loadData(pkg: spec.pkg, deviceId: spec.deviceId)
-            let icon = PhoneAppIcon.render(fg: layers?.fg, bg: layers?.bg, flat: flat, px: 1024)
+            let (icon, hasLayers) = Self.bestIcon(deviceId: spec.deviceId, pkg: spec.pkg)
             var withIcon = spec
-            withIcon.iconLayers = layers != nil
+            withIcon.iconLayers = hasLayers
+            withIcon.iconDock = icon != nil && Self.hasDockIcon(deviceId: spec.deviceId, pkg: spec.pkg)
             withIcon.listenDelay = listenDelay
             withIcon.shimHash = Self.bundledShimHash() ?? ""
             let url = try DockShimBuilder.build(withIcon, in: folder, shimBinary: shellBinary, icon: icon)
@@ -878,6 +882,50 @@ final class DockApps: NSObject {
         } catch {
             Log.app.error("dock: could not create \(spec.fileName, privacy: .private): \(String(describing: error), privacy: .private)")
             return nil
+        }
+    }
+
+    /// The best cached icon, rendered once at 1024 px: the Dock's 1296 px
+    /// layers or 864 px flat when the phone answered that request, else the
+    /// Deck's (A4: a first launch never waits for the Dock's).
+    static func bestIcon(deviceId: String, pkg: String) -> (image: CGImage?, layers: Bool) {
+        let dockLayers = IconCache.shared.loadLayerData(pkg: pkg, deviceId: deviceId, sizeClass: .dock)
+        let layers = dockLayers ?? IconCache.shared.loadLayerData(pkg: pkg, deviceId: deviceId)
+        let flat = IconCache.shared.loadData(pkg: pkg, deviceId: deviceId, sizeClass: .dock)
+            ?? IconCache.shared.loadData(pkg: pkg, deviceId: deviceId)
+        return (PhoneAppIcon.render(fg: layers?.fg, bg: layers?.bg, flat: flat, px: 1024), layers != nil)
+    }
+
+    /// A4: whether the Dock's own icon (its 1296 px layers or 864 px flat) is
+    /// cached, so a shim built now wears it.
+    static func hasDockIcon(deviceId: String, pkg: String) -> Bool {
+        IconCache.shared.loadLayerData(pkg: pkg, deviceId: deviceId, sizeClass: .dock) != nil
+            || IconCache.shared.loadData(pkg: pkg, deviceId: deviceId, sizeClass: .dock) != nil
+    }
+
+    /// A4's `icon.update`: the Dock icon as a 1024 px PNG, nil until it is cached.
+    static func dockIconPNG(deviceId: String, pkg: String) -> Data? {
+        guard hasDockIcon(deviceId: deviceId, pkg: pkg),
+              let image = bestIcon(deviceId: deviceId, pkg: pkg).image else { return nil }
+        return DockShimBuilder.png(image)
+    }
+
+    /// A4: rebuilds an idle shim's bundle so its `.icns` carries the Dock icon
+    /// the running process showed live. Off the main thread; the caller knows
+    /// the process is gone, so no running bundle is re-signed.
+    func rebuildIcon(
+        deviceId: String, pkg: String, label: String, phoneName: String, done: ((Bool) -> Void)? = nil
+    ) {
+        workQueue.async { [self] in // gcd: the file work runs on DockApps' serial utility queue
+            guard let record = records().first(where: { $0.deviceId == deviceId && $0.pkg == pkg }),
+                  !isRunning(record.url) else {
+                if let done { DispatchQueue.main.async { done(false) } } // gcd: report skip on main
+                return
+            }
+            let rebuilt = add(deviceId: deviceId, pkg: pkg, label: label, phoneName: phoneName, launch: false,
+                              origins: record.origins)
+            let ok = rebuilt != nil && Self.hasDockIcon(deviceId: deviceId, pkg: pkg)
+            if let done { DispatchQueue.main.async { done(ok) } } // gcd: report completion on main
         }
     }
 
