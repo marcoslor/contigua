@@ -255,7 +255,11 @@ class DeckService internal constructor(
         val shell = ShellContext(base)
         val display = AndroidDisplayLayer(shell, ::log)
         this.display = display
-        val clip = ShellClipboard(shell, ::log, helper = ClipHelper(shell, ::log))
+        val clip = ShellClipboard(
+            shell, ::log,
+            helper = ClipHelper(shell, ::log),
+            readDevice = VirtualClipReadDevice(::log),
+        )
         val injector = AndroidInjector(::log, clipboard = clip, fields = uiTreeSource.get())
         val launcher = AndroidLauncher(shell, ::log)
         val power = AndroidPower(base, ::log)

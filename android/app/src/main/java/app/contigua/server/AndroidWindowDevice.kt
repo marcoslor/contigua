@@ -40,7 +40,7 @@ internal class AndroidWindowDevice(
         private const val PARAMS = "android.companion.virtual.VirtualDeviceParams"
 
         /** The device's name in the platform's own lists; never shown to the person. */
-        const val NAME = "Contigua"
+        const val NAME = WINDOW_DEVICE_NAME
 
         /** `VirtualDeviceParams.POLICY_TYPE_RECENTS`, `POLICY_TYPE_CLIPBOARD` and `DEVICE_POLICY_CUSTOM`. */
         const val POLICY_TYPE_RECENTS = 2
@@ -126,6 +126,41 @@ internal class AndroidWindowDevice(
             call()
         } catch (e: InvocationTargetException) {
             throw e.targetException ?: e
+        }
+    }
+}
+
+/**
+ * The production [ClipReadDevice] (SHARE-19, #472): asks the virtual device
+ * service at every read which devices exist, and [clipReadDevice] picks
+ * Contigua's window device while it shares the phone's clipboard. It works in
+ * the server and in the root helper's shell-user process alike, because it
+ * needs no handle on the device, only its id. Any failure names the phone's own
+ * device, the read this process made before.
+ */
+internal class VirtualClipReadDevice(private val log: (String) -> Unit) : ClipReadDevice {
+
+    private val manager: Any? by lazy {
+        Hidden.proxy("android.companion.virtual.IVirtualDeviceManager", "virtualdevice")
+    }
+
+    override fun id(): Int {
+        val vdm = manager ?: return DEVICE_ID_DEFAULT
+        return runCatching {
+            val devices = vdm.javaClass.getMethod("getVirtualDevices").invoke(vdm) as? List<*> ?: emptyList<Any>()
+            val policy = vdm.javaClass.getMethod("getDevicePolicy", Hidden.T_INT, Hidden.T_INT)
+            clipReadDevice(devices.mapNotNull { device ->
+                device ?: return@mapNotNull null
+                val id = device.javaClass.getMethod("getDeviceId").invoke(device) as Int
+                val name = runCatching { device.javaClass.getMethod("getName").invoke(device) as? String }.getOrNull()
+                val shared = policy.invoke(vdm, id, AndroidWindowDevice.POLICY_TYPE_CLIPBOARD) as Int ==
+                    AndroidWindowDevice.DEVICE_POLICY_CUSTOM
+                ClipDeviceCandidate(id, name, shared)
+            })
+        }.getOrElse {
+            val line = "clipboard: no virtual device list (${failureClasses(it)})"
+            if (Hidden.firstTime(line)) log(line)
+            DEVICE_ID_DEFAULT
         }
     }
 }

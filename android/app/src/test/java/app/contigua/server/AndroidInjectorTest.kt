@@ -92,12 +92,12 @@ class AndroidInjectorTest {
 
         fun text(): String? = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
 
-        override fun getPrimaryClip(packageName: String, uid: Int): ClipData? {
+        override fun getPrimaryClip(packageName: String, uid: Int, deviceId: Int): ClipData? {
             gets.incrementAndGet()
             return clip
         }
 
-        override fun getPrimaryClipDescription(packageName: String, uid: Int): ClipDescription? = clip?.description
+        override fun getPrimaryClipDescription(packageName: String, uid: Int, deviceId: Int): ClipDescription? = clip?.description
 
         override fun setPrimaryClip(clip: ClipData, packageName: String, uid: Int) {
             if (refuseUris && (0 until clip.itemCount).any { clip.getItemAt(it).uri != null }) {

@@ -569,7 +569,12 @@ internal object ClipHelperMain {
             threadClass.getMethod("getSystemContext").invoke(thread) as Context
         }.getOrNull()
         if (ctx == null) android.util.Log.w(TAG, "no system context; images unavailable")
-        val clipboard = ShellClipboard(ctx, { code -> android.util.Log.i(TAG, code) }, callerUid = AndroidProcess.myUid())
+        val helperLog: (String) -> Unit = { code -> android.util.Log.i(TAG, code) }
+        val clipboard = ShellClipboard(
+            ctx, helperLog,
+            callerUid = AndroidProcess.myUid(),
+            readDevice = VirtualClipReadDevice(helperLog),
+        )
         val out = BufferedOutputStream(FileOutputStream(FileDescriptor.out))
         val registration = clipboard.listen {
             runCatching { ClipHelperFrames.write(out, ClipHelperFrames.CHANGED, 0) }
