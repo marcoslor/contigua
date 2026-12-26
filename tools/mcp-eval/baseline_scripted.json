@@ -8,11 +8,11 @@
     "pass_rate": 1.0,
     "passed": 7,
     "total": 7,
-    "total_input_tokens": 4618,
+    "total_input_tokens": 17028,
     "total_output_tokens": 417,
-    "total_tokens": 5035,
+    "total_tokens": 17445,
     "total_tool_calls": 27,
-    "total_wall_ms": 279
+    "total_wall_ms": 4525
   },
   "tasks": [
     {
@@ -20,7 +20,7 @@
       "errors": [],
       "final_answer": "Dark theme is on.",
       "id": "settings_toggle",
-      "input_tokens": 410,
+      "input_tokens": 885,
       "output_tokens": 44,
       "passed": true,
       "reason": "Dark theme is on (check: true, desc On)",
@@ -28,16 +28,16 @@
       "title": "Switch a Settings toggle and prove the phone changed",
       "token_source": "estimated",
       "tool_calls": 3,
-      "total_tokens": 454,
+      "total_tokens": 929,
       "turns": 3,
-      "wall_ms": 41
+      "wall_ms": 630
     },
     {
       "error_codes": [],
       "errors": [],
       "final_answer": "Searched for café — naïve résumé.",
       "id": "unicode_search_type",
-      "input_tokens": 436,
+      "input_tokens": 1026,
       "output_tokens": 51,
       "passed": true,
       "reason": "the results row and the field both read 'café — naïve résumé'",
@@ -45,9 +45,9 @@
       "title": "Type a unicode query and submit it",
       "token_source": "estimated",
       "tool_calls": 3,
-      "total_tokens": 487,
+      "total_tokens": 1077,
       "turns": 3,
-      "wall_ms": 40
+      "wall_ms": 840
     },
     {
       "error_codes": [
@@ -63,7 +63,7 @@
       ],
       "final_answer": "Dismissed the banner and checked out.",
       "id": "recover_covered_control",
-      "input_tokens": 576,
+      "input_tokens": 1677,
       "output_tokens": 55,
       "passed": true,
       "reason": "the banner is gone and Checkout placed the order",
@@ -71,9 +71,9 @@
       "title": "Dismiss an overlay that covers the button, then press it",
       "token_source": "estimated",
       "tool_calls": 4,
-      "total_tokens": 631,
+      "total_tokens": 1732,
       "turns": 4,
-      "wall_ms": 41
+      "wall_ms": 769
     },
     {
       "error_codes": [
@@ -89,7 +89,7 @@
       ],
       "final_answer": "Re-read the tree and opened the relabelled Monday row.",
       "id": "recover_stale_ref",
-      "input_tokens": 951,
+      "input_tokens": 3141,
       "output_tokens": 68,
       "passed": true,
       "reason": "the relabelled row opened its detail after a fresh ui_tree",
@@ -97,9 +97,9 @@
       "title": "Recover from a screen that changed after the read",
       "token_source": "estimated",
       "tool_calls": 5,
-      "total_tokens": 1019,
+      "total_tokens": 3209,
       "turns": 5,
-      "wall_ms": 39
+      "wall_ms": 479
     },
     {
       "error_codes": [
@@ -115,7 +115,7 @@
       ],
       "final_answer": "Opened Item 21.",
       "id": "scroll_offscreen_item",
-      "input_tokens": 1638,
+      "input_tokens": 9063,
       "output_tokens": 118,
       "passed": true,
       "reason": "Item 21 opened after the list was swiped into view",
@@ -123,9 +123,9 @@
       "title": "Reach an item below the fold and open it",
       "token_source": "estimated",
       "tool_calls": 7,
-      "total_tokens": 1756,
+      "total_tokens": 9181,
       "turns": 7,
-      "wall_ms": 41
+      "wall_ms": 731
     },
     {
       "error_codes": [
@@ -141,7 +141,7 @@
       ],
       "final_answer": "Opened Calendar (com.example.calendar).",
       "id": "disambiguate_app_open",
-      "input_tokens": 171,
+      "input_tokens": 228,
       "output_tokens": 30,
       "passed": true,
       "reason": "com.example.calendar opened and shows Today",
@@ -149,16 +149,16 @@
       "title": "Resolve an ambiguous app name to one package",
       "token_source": "estimated",
       "tool_calls": 2,
-      "total_tokens": 201,
+      "total_tokens": 258,
       "turns": 2,
-      "wall_ms": 38
+      "wall_ms": 763
     },
     {
       "error_codes": [],
       "errors": [],
       "final_answer": "Read 'How Contigua works' and closed the window.",
       "id": "send_link_and_close",
-      "input_tokens": 436,
+      "input_tokens": 1008,
       "output_tokens": 51,
       "passed": true,
       "reason": "the heading was read and the window closed by this connection",
@@ -166,10 +166,10 @@
       "title": "Open a link, read its heading, close the window",
       "token_source": "estimated",
       "tool_calls": 3,
-      "total_tokens": 487,
+      "total_tokens": 1059,
       "turns": 3,
-      "wall_ms": 39
+      "wall_ms": 313
     }
   ],
-  "timestamp": "2026-11-30T14:59:44+00:00"
+  "timestamp": "2026-12-26T23:33:24+00:00"
 }

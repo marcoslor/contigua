@@ -319,6 +319,18 @@ class TasksEndToEndTest(unittest.TestCase):
                 self.assertIsInstance(run.ctx.get("window"), int)
 
 
+class TokenAccountingTest(unittest.TestCase):
+    """The scripted agent counts the whole answer, not its first characters."""
+
+    def test_a_larger_answer_costs_more_tokens(self):
+        def tokens(observe):
+            task = tasks.Task("t", "t", "t", [
+                tasks.Step("open_app", {"app": "Browser", "observe": observe}),
+                tasks.Step("list_windows")], lambda client, run: (True, ""))
+            return providers.ScriptedEvalAgent().run(_inprocess_client(), task).input_tokens
+        self.assertGreater(tokens("tree"), tokens("none") + 500)
+
+
 class FailureAccountingTest(unittest.TestCase):
     """A failed or truncated run is scored honestly: false, with its counts."""
 

@@ -145,9 +145,9 @@ def _remember_tree(ctx, tree):
 
 
 def _summary(result):
-    if not result.ok:
-        return "error %s" % result.code
-    return result.text[:200]
+    """The answer as a client puts it in the model's context: the whole text
+    block, an error's included, so the count sees how large answers are."""
+    return result.text
 
 
 def resolve_args(args, ctx):
