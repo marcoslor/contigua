@@ -5955,7 +5955,7 @@ class Session(object):
         text = node.get("text")
         if mode_on(self.phone.args, "relabel") and node.get("text") == "Continue":
             text = "Continue later"
-        now = text or node.get("desc") or ""
+        now = "Continue later" if text != node.get("text") else self._press_label(node)
         expect = msg.get("expect")
         if expect is not None and expect != now:
             refuse("changed", "That element now reads differently.", now=now)
@@ -5976,6 +5976,27 @@ class Session(object):
         if node.get("desc") is not None:
             body["desc"] = node["desc"]
         answer(body)
+
+    def _press_label(self, node):
+        """The label `expect` is checked against (item 8): a field's description,
+        else its view id, never its text; any other row's text, else its
+        description, else the first on-screen row under it with either, where a
+        field and the rows under it give none."""
+        if node.get("edit"):
+            return node.get("desc") or node.get("id") or ""
+        own = node.get("text") or node.get("desc")
+        if own:
+            return own
+        under, fields = {node["i"]}, set()
+        for row in sorted(self._tree_latest.values(), key=lambda n: n["i"]):
+            if row.get("p") not in under:
+                continue
+            under.add(row["i"])
+            if row.get("edit") or row.get("p") in fields:
+                fields.add(row["i"])
+            elif not row.get("off") and (row.get("text") or row.get("desc")):
+                return row.get("text") or row.get("desc")
+        return ""
 
     # -- ui.scroll (docs/PROTOCOL.md "UI tree" item 11): an accessibility scroll.
     LIST_ROWS = 8
