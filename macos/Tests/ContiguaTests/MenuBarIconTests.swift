@@ -1,10 +1,11 @@
-// The status item's drawing (MenuBar.swift): the symbol each link state draws,
+// The status item's drawing (MenuBar.swift): the mark each link state draws,
 // the template image the button owns, the agent dot drawn into that image, and
 // every transition of the reconnecting pulse.
 
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 final class MenuBarIconTests: XCTestCase {
     private let phone = PhoneRef(id: "phone-a", name: "Test Phone", model: "Pixel 9")
@@ -56,12 +57,41 @@ final class MenuBarIconTests: XCTestCase {
         XCTAssertEqual(MenuBarGlyph.accessibilityLabel(dot: false, waiting: false), "Contigua")
     }
 
-    func testTheSymbolFollowsTheLink() {
+    /// [PANEL-1] The phone's O rests on the C only while connected, and is gone
+    /// only while offline.
+    func testTheMarkFollowsTheLink() {
+        let expected: [MenuBarPulseTestLink: CoMarkState] = [
+            .idle: .apart, .connecting: .apart, .online: .joined, .reconnecting: .apart,
+            .offline: .gone, .needsPairing: .apart, .pairing: .apart,
+        ]
         for state in MenuBarPulseTestLink.allCases {
-            XCTAssertEqual(MenuBarGlyph.symbol(for: link(state)),
-                           state == .offline ? "iphone.slash" : "apps.iphone",
-                           "\(state)")
+            XCTAssertEqual(MenuBarGlyph.mark(for: link(state)), expected[state], "\(state)")
         }
+    }
+
+    /// [PANEL-25] The three marks look different by shape alone, and every one
+    /// is as high as the others, so the C never moves up or down.
+    func testTheMarksDifferByShapeAndShareOneHeight() {
+        let size = Dictionary(uniqueKeysWithValues: CoMarkState.allCases.map {
+            ($0, CoMark.path($0, height: 15, strokeWidth: 9))
+        })
+        XCTAssertEqual(Set(size.values.map(\.size.height)), [15])
+        XCTAssertLessThan(size[.gone]!.size.width, size[.joined]!.size.width)
+        XCTAssertLessThan(size[.joined]!.size.width, size[.apart]!.size.width)
+        for (state, mark) in size {
+            let box = CGRect(origin: .zero, size: mark.size).insetBy(dx: -0.01, dy: -0.01)
+            XCTAssertTrue(box.contains(mark.path.boundingBoxOfPath), "\(state): the ink stays in its box")
+        }
+    }
+
+    /// The O keeps its hole at the menu bar's size, joined or apart.
+    func testThePhonesOKeepsItsHole() {
+        let joined = CoMark.outline(.joined, strokeWidth: 9)
+        let apart = CoMark.outline(.apart, strokeWidth: 9)
+        XCTAssertFalse(joined.contains(CGPoint(x: 69, y: 57)))
+        XCTAssertFalse(apart.contains(CGPoint(x: 98, y: 44)))
+        XCTAssertTrue(joined.contains(CGPoint(x: 69, y: 71)), "the O rests on the C's foot")
+        XCTAssertFalse(CoMark.outline(.gone, strokeWidth: 9).contains(CGPoint(x: 69, y: 43)))
     }
 
     func testTheImageIsAlwaysTheButtonsOwnTemplate() {

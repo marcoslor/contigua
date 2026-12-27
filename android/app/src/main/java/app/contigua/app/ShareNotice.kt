@@ -37,7 +37,7 @@ object ShareNotice {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, DeckForegroundService.CHANNEL_ONGOING)
-            .setSmallIcon(R.drawable.ic_deck)
+            .setSmallIcon(R.drawable.ic_mark)
             .setContentTitle(ShareIntent.FAILED_TITLE)
             .setContentText(text)
             .setContentIntent(open)

@@ -116,6 +116,24 @@ if [ -n "$HOST_LIB_LOAD" ]; then
         install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Contigua"
 fi
 
+# The app icon: actool compiles the Icon Composer package into the layered icon
+# (Assets.car) the system lights itself, and the flat .icns older readers use.
+ACTOOL="$(xcrun --find actool 2>/dev/null || true)"
+if [ -n "$ACTOOL" ]; then
+    ICON_WORK="$(mktemp -d)"
+    "$ACTOOL" Resources/AppIcon.icon --compile "$APP/Contents/Resources" \
+        --app-icon AppIcon --platform macosx --target-device mac \
+        --minimum-deployment-target 26.0 \
+        --output-partial-info-plist "$ICON_WORK/icon.plist" > "$ICON_WORK/actool.log" 2>&1 ||
+        { cat "$ICON_WORK/actool.log" >&2; echo "bundle.sh: actool failed on Resources/AppIcon.icon" >&2; exit 1; }
+    for made in Assets.car AppIcon.icns; do
+        [ -f "$APP/Contents/Resources/$made" ] || { echo "bundle.sh: actool made no $made" >&2; exit 1; }
+    done
+    rm -rf "$ICON_WORK"
+else
+    echo "bundle.sh: warning: no actool (install Xcode); the app will have no icon" >&2
+fi
+
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -125,6 +143,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<string>en</string>
 	<key>CFBundleExecutable</key>
 	<string>Contigua</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>app.contigua.mac</string>
 	<key>CFBundleInfoDictionaryVersion</key>

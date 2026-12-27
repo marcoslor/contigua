@@ -1,0 +1,34 @@
+{
+  "fill": {
+    "solid": "srgb:0.16471,0.16863,0.92157,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "o.svg",
+          "name": "o"
+        },
+        {
+          "glass": true,
+          "image-name": "c.svg",
+          "name": "c"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

@@ -176,7 +176,7 @@ object RingController {
             Intent(ACTION_STOP).setPackage(context.packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_mark)
             .setContentTitle(context.getString(R.string.ring_title))
             .setContentText(
                 macName?.let { context.getString(R.string.ring_asked_by, it) }

@@ -9,10 +9,12 @@ import SwiftUI
 /// bar's inactive-display treatment to it; a SwiftUI view layered over the
 /// button got neither (the person's padding, off-centre glyph and bright icon on
 /// the secondary display). So every frame here is one template image: the
-/// symbol, plus the agent dot drawn into the same image (it widens it).
+/// mark (`CoMark`), plus the agent dot drawn into the same image.
 enum MenuBarGlyph {
-    /// The menu bar's standard symbol metrics.
-    static let configuration = NSImage.SymbolConfiguration(textStyle: .body)
+    /// The mark's height, beside the menu bar's own symbols.
+    static let glyphHeight: CGFloat = 15
+    /// Thinner than the icon's line, so the O keeps its hole at this size.
+    static let markStroke: CGFloat = 9
     static let dotDiameter: CGFloat = 4
     /// The slot both marks share: the dot sits in its centre, the waiting
     /// ring (MCP-126) fills it, so the ring's centre stays hollow.
@@ -23,10 +25,13 @@ enum MenuBarGlyph {
     /// dims this frame with the rest of the menu bar.
     static let dimFraction: CGFloat = 0.45
 
-    static func symbol(for link: ContiguaCore.Link) -> String {
+    /// Where the phone's O sits: on the C while connected, beside it while
+    /// looking or when something is needed, and nowhere while offline.
+    static func mark(for link: ContiguaCore.Link) -> CoMarkState {
         switch link {
-        case .offline: "iphone.slash"
-        case .idle, .connecting, .online, .reconnecting, .needsPairing, .pairing: "apps.iphone"
+        case .online: .joined
+        case .idle, .connecting, .reconnecting, .needsPairing, .pairing: .apart
+        case .offline: .gone
         }
     }
 
@@ -65,11 +70,17 @@ enum MenuBarGlyph {
         return dot ? "Contigua, an AI agent is connected" : "Contigua"
     }
 
-    /// The glyph itself, at the menu bar's standard symbol metrics.
+    /// The glyph itself: the mark in the state's shape.
     static func glyph(for link: ContiguaCore.Link) -> NSImage {
-        NSImage(systemSymbolName: symbol(for: link), accessibilityDescription: "Contigua")?
-            .withSymbolConfiguration(configuration)
-            ?? NSImage(size: NSSize(width: 14, height: 16))
+        let mark = CoMark.path(mark(for: link), height: glyphHeight, strokeWidth: markStroke)
+        // The mark's y points down, as in a flipped image.
+        return NSImage(size: mark.size, flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.addPath(mark.path)
+            context.setFillColor(.black)
+            context.fillPath()
+            return true
+        }
     }
 
     /// One layout for both frames: the image's size, the glyph's box and, when

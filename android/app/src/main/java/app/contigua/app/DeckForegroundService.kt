@@ -452,7 +452,7 @@ class DeckForegroundService : Service() {
 
     private fun ongoingNotification(ui: OngoingUi): Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_ONGOING)
-            .setSmallIcon(R.drawable.ic_deck)
+            .setSmallIcon(R.drawable.ic_mark)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(ongoingText(ui))
             .setContentIntent(mainIntent())
@@ -527,7 +527,7 @@ class DeckForegroundService : Service() {
         val allow = serviceAction(ACTION_ALLOW, requestId, requestId.hashCode())
         val deny = serviceAction(ACTION_DENY, requestId, requestId.hashCode() + 1)
         val notification = NotificationCompat.Builder(this, CHANNEL_PAIRING)
-            .setSmallIcon(R.drawable.ic_deck)
+            .setSmallIcon(R.drawable.ic_mark)
             .setContentTitle(getString(R.string.pairing_title, macName))
             .setContentText(getString(R.string.pairing_text, formatPairingCode(code)))
             .setStyle(

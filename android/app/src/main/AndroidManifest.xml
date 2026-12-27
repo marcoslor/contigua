@@ -168,7 +168,7 @@
         <service
             android:name=".app.ConnectionsTileService"
             android:exported="true"
-            android:icon="@drawable/ic_deck"
+            android:icon="@drawable/ic_mark"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
