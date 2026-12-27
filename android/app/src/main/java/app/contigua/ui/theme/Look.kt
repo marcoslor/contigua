@@ -142,10 +142,11 @@ private val phoneLine: Path by lazy {
 /**
  * The mark, the C at the left edge so it stays put while the O moves. The O
  * drifts towards the C while [looking]. The words beside it say the same, so
- * it carries no description of its own.
+ * it carries no description of its own. [parts] pulls a joined O away by hand,
+ * 0 to 1, while the person is being asked whether to part.
  */
 @Composable
-fun CoMark(state: CoMarkState, ink: Color, height: Dp, looking: Boolean, modifier: Modifier = Modifier) {
+fun CoMark(state: CoMarkState, ink: Color, height: Dp, looking: Boolean, modifier: Modifier = Modifier, parts: () -> Float = { 0f }) {
     val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val apart by animateFloatAsState(if (state == CoMarkState.JOINED) 0f else 1f, spec, label = "markApart")
     val there by animateFloatAsState(
@@ -168,7 +169,7 @@ fun CoMark(state: CoMarkState, ink: Color, height: Dp, looking: Boolean, modifie
         scale(size.height / MARK_HEIGHT, pivot = Offset.Zero) {
             translate(-MARK_LEFT, -MARK_TOP) {
                 drawPath(macLine, ink, style = stroke)
-                val away = apart * (1 - drift)
+                val away = maxOf(apart * (1 - drift), parts())
                 translate(APART_X * away, APART_Y * away) {
                     drawPath(phoneLine, ink, alpha = there, style = stroke)
                 }

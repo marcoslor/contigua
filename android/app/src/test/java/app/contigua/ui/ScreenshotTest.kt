@@ -429,7 +429,7 @@ class ScreenshotTest {
         // Cross-OS Skia/FreeType rounding between macOS and Linux CI is at most
         // 2/255 per channel (~0.008); allow up to 3/255 (0.012f) per pixel with
         // zero pixel-count slack so any real visual change still fails.
-        private val VERIFY_OPTIONS = RoborazziOptions(
+        internal val VERIFY_OPTIONS = RoborazziOptions(
             compareOptions = RoborazziOptions.CompareOptions(
                 changeThreshold = 0f,
                 imageComparator = SimpleImageComparator(maxDistance = 0.012f),

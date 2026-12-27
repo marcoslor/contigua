@@ -4,14 +4,15 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.text.format.DateUtils
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,15 +22,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -58,8 +64,10 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,15 +75,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -96,8 +107,13 @@ import app.contigua.app.formatResumeTime
 import app.contigua.ui.theme.CoLook
 import app.contigua.ui.theme.CoMark
 import app.contigua.ui.theme.CoShape
+import app.contigua.ui.theme.Rise
+import app.contigua.ui.theme.RiseBackHandler
 import app.contigua.ui.theme.WideFamily
 import app.contigua.ui.theme.coGround
+import app.contigua.ui.theme.dims
+import app.contigua.ui.theme.recedes
+import app.contigua.ui.theme.rememberRise
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -130,10 +146,16 @@ fun HomeScreen(
     /** PHONE-29: "Back at <time>"; null formats in the phone's own locale and zone. */
     resumeTime: ((Long) -> String)? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    /** How far something outside this screen, the pairing card, pushes it back. */
+    behind: () -> Float = { 0f },
 ) {
     val scope = rememberCoroutineScope()
     val look = homeLook(state.status)
     var showsMacs by rememberSaveable { mutableStateOf(false) }
+    // A page that was up before the screen turned is up at once.
+    val page = rememberRise(open = showsMacs)
+    val question = rememberRise()
+    val homeScroll = rememberScrollState()
     var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
     val undoLabel = stringResource(R.string.undo)
     SystemBarIcons(dark = look.groundIsLight)
@@ -148,67 +170,110 @@ fun HomeScreen(
         }
     }
 
+    // The page rises and the home steps back by the same amount. The spring
+    // has no bounce: past its end the page would leave a gap at the bottom.
+    val slide = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    LaunchedEffect(showsMacs) {
+        if (showsMacs) page.back.snapTo(0f)
+        animate(page.open, if (showsMacs) 1f else 0f, animationSpec = slide) { value, _ -> page.open = value.coerceIn(0f, 1f) }
+        if (!showsMacs) page.back.snapTo(0f)
+    }
+    val pageCovers by remember { derivedStateOf { page.open == 1f && page.back.value == 0f } }
+    val pageIsUp by remember { derivedStateOf { page.open > 0f } }
+    val still = sheet != null || showsMacs
+
     Scaffold(
-        // A question blurs the home; where the phone turns blur off it stays plain.
-        modifier = Modifier
-            .coGround(look, moves = look == CoLook.LOOKING && sheet == null)
-            .then(if (sheet == null) Modifier else Modifier.blur(20.dp)),
+        // The ground stays; only what is on it steps back.
+        modifier = Modifier.coGround(look, moves = look == CoLook.LOOKING && !still),
         containerColor = Color.Transparent,
         contentColor = look.ink,
+        contentWindowInsets = WindowInsets(0),
         snackbarHost = {
-            SnackbarHost(snackbarHostState) {
+            SnackbarHost(snackbarHostState, Modifier.navigationBarsPadding()) {
                 Snackbar(it, containerColor = look.ink, contentColor = look.ground, actionColor = look.ground)
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (showsMacs) {
-                BackHandler { showsMacs = false }
-                MacsPage(
-                    state = state,
-                    look = look,
-                    relativeTime = relativeTime,
-                    onBack = { showsMacs = false },
-                    onForget = onForget,
-                    onUndoForget = onUndoForget,
-                    onForgetAll = { sheet = HomeSheet.FORGET_ALL },
-                    snackbarHostState = snackbarHostState,
-                    scope = scope,
-                )
-            } else {
-                HomePage(
-                    state = state,
-                    look = look,
-                    resumeTime = resumeTime,
-                    onOpenMacs = { showsMacs = true },
-                    onPause = { sheet = HomeSheet.PAUSE },
-                    onStatusAction = onStatusAction,
-                    onToggleEnabled = onToggleEnabled,
-                    onOpenBatterySettings = onOpenBatterySettings,
-                    onToggleAllowPairings = onToggleAllowPairings,
-                    onToggleAllowPageRead = onToggleAllowPageRead,
-                    onExportDiagnostics = onExportDiagnostics,
-                )
+            // Under a page that covers it the home is not there at all: nothing
+            // to draw, and nothing for a screen reader to find.
+            if (!pageCovers) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .dims { maxOf(question.depth, page.depth) }
+                        .recedes { maxOf(behind(), question.depth, page.depth) }
+                        .safeDrawingPadding(),
+                ) {
+                    HomePage(
+                        state = state,
+                        look = look,
+                        scroll = homeScroll,
+                        // To pause is to part: the O leaves as the question rises.
+                        parts = { if (sheet == HomeSheet.PAUSE) question.depth else 0f },
+                        resumeTime = resumeTime,
+                        onOpenMacs = { showsMacs = true },
+                        onPause = { sheet = HomeSheet.PAUSE },
+                        onStatusAction = onStatusAction,
+                        onToggleEnabled = onToggleEnabled,
+                        onOpenBatterySettings = onOpenBatterySettings,
+                        onToggleAllowPairings = onToggleAllowPairings,
+                        onToggleAllowPageRead = onToggleAllowPageRead,
+                        onExportDiagnostics = onExportDiagnostics,
+                    )
+                }
+            }
+            if (pageIsUp || showsMacs) {
+                RiseBackHandler(page, enabled = showsMacs) { showsMacs = false }
+                // A drawer as tall as the screen: it leaves downwards like the
+                // sheets, so one gesture means one movement from either edge.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationY = (1 - page.depth) * size.height
+                            val corner = 32.dp * ((1 - page.depth) * 8).coerceAtMost(1f)
+                            shape = RoundedCornerShape(topStart = corner, topEnd = corner)
+                            clip = true
+                        }
+                        .coGround(look, moves = false)
+                        .dims { question.depth },
+                ) {
+                    Box(Modifier.fillMaxSize().recedes { maxOf(behind(), question.depth) }.safeDrawingPadding()) {
+                        MacsPage(
+                            state = state,
+                            look = look,
+                            relativeTime = relativeTime,
+                            onBack = { showsMacs = false },
+                            onForget = onForget,
+                            onUndoForget = onUndoForget,
+                            onForgetAll = { sheet = HomeSheet.FORGET_ALL },
+                            snackbarHostState = snackbarHostState,
+                            scope = scope,
+                        )
+                    }
+                }
             }
         }
     }
 
     when (sheet) {
         // A pause is offered only while connections are on (PHONE-29).
-        HomeSheet.PAUSE -> if (state.allowConnections) {
-            QuestionSheet(stringResource(R.string.home_pause), look, onDismiss = { sheet = null }) {
-                CoButton(stringResource(R.string.home_pause_hour), look, onInk = true) {
-                    sheet = null
-                    onPause(PauseLength.ONE_HOUR)
-                }
-                CoButton(stringResource(R.string.home_pause_tomorrow), look, onInk = true) {
-                    sheet = null
-                    onPause(PauseLength.UNTIL_TOMORROW)
-                }
-                CoButton(stringResource(R.string.home_pause_open), look, onInk = true, outlined = true) {
-                    sheet = null
-                    turnOff()
-                }
+        HomeSheet.PAUSE -> QuestionSheet(
+            stringResource(R.string.home_pause),
+            look,
+            question,
+            onDismiss = { sheet = null },
+            stands = state.allowConnections,
+        ) { answer ->
+            CoButton(stringResource(R.string.home_pause_hour), look, onInk = true) {
+                answer { onPause(PauseLength.ONE_HOUR) }
+            }
+            CoButton(stringResource(R.string.home_pause_tomorrow), look, onInk = true) {
+                answer { onPause(PauseLength.UNTIL_TOMORROW) }
+            }
+            CoButton(stringResource(R.string.home_pause_open), look, onInk = true, outlined = true) {
+                answer { turnOff() }
             }
         }
 
@@ -217,16 +282,18 @@ fun HomeScreen(
         HomeSheet.FORGET_ALL -> QuestionSheet(
             stringResource(R.string.home_forget_all_title),
             CoLook.NEEDS_YOU,
+            question,
             onDismiss = { sheet = null },
             line = stringResource(R.string.home_forget_all_body),
-        ) {
+        ) { answer ->
             CoButton(stringResource(R.string.home_forget_all_confirm), CoLook.NEEDS_YOU, onInk = true) {
-                sheet = null
-                showsMacs = false
-                onForgetAll()
+                answer {
+                    showsMacs = false
+                    onForgetAll()
+                }
             }
             CoButton(stringResource(R.string.home_forget_all_keep), CoLook.NEEDS_YOU, onInk = true, outlined = true) {
-                sheet = null
+                answer {}
             }
         }
 
@@ -238,6 +305,8 @@ fun HomeScreen(
 private fun HomePage(
     state: DeckUiState,
     look: CoLook,
+    scroll: ScrollState,
+    parts: () -> Float,
     resumeTime: ((Long) -> String)?,
     onOpenMacs: () -> Unit,
     onPause: () -> Unit,
@@ -256,7 +325,7 @@ private fun HomePage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .heightIn(min = maxHeight)
                 .padding(horizontal = inset)
                 .padding(bottom = 16.dp),
@@ -272,7 +341,13 @@ private fun HomePage(
                     )
                 }
                 Spacer(Modifier.height(24.dp))
-                CoMark(homeMark(state.status), look.ink, height = 104.dp, looking = look == CoLook.LOOKING)
+                CoMark(
+                    homeMark(state.status),
+                    look.ink,
+                    height = 104.dp,
+                    looking = look == CoLook.LOOKING,
+                    parts = parts,
+                )
                 Spacer(Modifier.height(28.dp))
                 StatusWords(statusTitle(state), statusLine(state, formatResume), look)
                 Spacer(Modifier.height(32.dp))
@@ -549,22 +624,62 @@ private fun CoButton(
     }
 }
 
+/**
+ * A question over the home. [rise] follows the sheet wherever it is, dragged,
+ * animated or pulled by the back gesture, and the home behind reads it. An
+ * answer acts at once, and only once, while the sheet is on its way down.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QuestionSheet(
     title: String,
     look: CoLook,
+    rise: Rise,
     onDismiss: () -> Unit,
     line: String? = null,
-    answers: @Composable () -> Unit,
+    /** Whether the question still makes sense; when it stops, the sheet leaves. */
+    stands: Boolean = true,
+    answers: @Composable (answer: (() -> Unit) -> Unit) -> Unit,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    var sheetHeight by remember { mutableIntStateOf(0) }
+    val currentDismiss by rememberUpdatedState(onDismiss)
+    var leaving by remember { mutableStateOf(false) }
+    fun leave() {
+        if (leaving) return
+        leaving = true
+        scope.launch { sheetState.hide() }.invokeOnCompletion { currentDismiss() }
+    }
+    LaunchedEffect(sheetState, windowHeight) {
+        rise.back.snapTo(0f)
+        snapshotFlow {
+            // No offset until the sheet is first laid out.
+            val top = runCatching { sheetState.requireOffset() }.getOrDefault(windowHeight.toFloat())
+            if (sheetHeight == 0) 0f else ((windowHeight - top) / sheetHeight).coerceIn(0f, 1f)
+        }.collect { rise.open = it }
+    }
+    DisposableEffect(rise) { onDispose { rise.open = 0f } }
+    LaunchedEffect(stands) { if (!stands) leave() }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         containerColor = look.ink,
         contentColor = look.ground,
         dragHandle = null,
+        // The home dims itself, so the dark lifts with the gesture as well.
+        scrimColor = Color.Transparent,
+        // The gesture is followed below, where the home can follow it too.
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+        modifier = Modifier
+            .onSizeChanged { sheetHeight = it.height }
+            .graphicsLayer {
+                // The library moves the sheet by [Rise.open]; the gesture lowers it further.
+                translationY = (rise.open - rise.depth) * size.height
+            },
     ) {
+        RiseBackHandler(rise) { leave() }
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -576,7 +691,12 @@ private fun QuestionSheet(
             )
             if (line != null) Text(line, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(4.dp))
-            answers()
+            answers { act ->
+                if (!leaving && stands) {
+                    act()
+                    leave()
+                }
+            }
         }
     }
 }
