@@ -385,7 +385,8 @@ final class UITreeTextTests: XCTestCase {
             ["i": 1, "k": 33, "p": 0, "role": "TextView", "text": "Row 50", "off": true,
              "where": "below"],
         ]
-        let (found, _) = await fixture.call("ui_tree", ["window": Int(window.stream), "find": "row 50"])
+        let (found, _) = await fixture.call("ui_tree", ["window": Int(window.stream), "find": "row 50",
+                                                        "format": "tree"])
         XCTAssertEqual(found["isError"] as? Bool, false, "ui_tree failed: \(found)")
         let reads = fixture.sent("ui.tree")
         XCTAssertEqual(reads.count, 1, "one ui.tree: \(fixture.sentTypes())")
@@ -522,7 +523,8 @@ final class UITreeTextTests: XCTestCase {
              "box": [0, 600, 1080, 700], "at": [0.5, 0.2]],
         ]
         let (answer, _) = await fixture.call("ui_tree", ["window": Int(window.stream),
-                                                         "root": "e21", "find": "row"])
+                                                         "root": "e21", "find": "row",
+                                                         "format": "tree"])
         XCTAssertEqual(answer["isError"] as? Bool, false, "ui_tree failed: \(answer)")
         let structured = try XCTUnwrap(answer["structuredContent"] as? [String: Any])
         let nodes = try XCTUnwrap(structured["nodes"] as? [[String: Any]])
@@ -548,7 +550,8 @@ final class UITreeTextTests: XCTestCase {
             ["i": 2, "k": 24, "role": "TextView", "text": "Outside",
              "box": [0, 600, 1080, 700], "at": [0.5, 0.2]],
         ]
-        let (treeAnswer, _) = await fixture.call("ui_tree", ["window": Int(window.stream), "root": "e21"])
+        let (treeAnswer, _) = await fixture.call("ui_tree", ["window": Int(window.stream), "root": "e21",
+                                                             "format": "tree"])
         XCTAssertEqual(treeAnswer["isError"] as? Bool, false, "ui_tree failed: \(treeAnswer)")
         let tree = try XCTUnwrap(treeAnswer["structuredContent"] as? [String: Any])
         XCTAssertEqual((tree["nodes"] as? [[String: Any]])?.compactMap { $0["ref"] as? String }, ["e21"])
@@ -574,9 +577,11 @@ final class UITreeTextTests: XCTestCase {
         XCTAssertEqual(try MCPArguments.call("ui_tree", ["window": 3, "format": "text"]),
                        .uiTree(window: 3, format: .text))
         XCTAssertEqual(try MCPArguments.call("ui_tree", ["window": 3, "find": "Ada"]),
-                       .uiTree(window: 3, find: "Ada"))
+                       .uiTree(window: 3, format: .text, find: "Ada"))
         XCTAssertEqual(try MCPArguments.call("ui_tree", ["window": 3]),
-                       .uiTree(window: 3, format: .tree, find: nil))
+                       .uiTree(window: 3, format: .text, find: nil))
+        XCTAssertEqual(try MCPArguments.call("ui_tree", ["window": 3, "format": "tree"]),
+                       .uiTree(window: 3, format: .tree))
         XCTAssertThrowsError(try MCPArguments.call("ui_tree", ["window": 3, "format": "xml"]))
         XCTAssertThrowsError(try MCPArguments.call("ui_tree", ["window": 3, "find": ""]))
     }

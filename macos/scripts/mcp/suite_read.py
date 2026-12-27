@@ -51,7 +51,7 @@ def suite(args):
                "[MCP-34] MCP list_apps without query answers every app and total; limit caps the rows only")
 
         # [MCP-74] [MCP-104] [MCP-106] The text view names what the tree holds.
-        plain = client.text("ui_tree", {"window": window})
+        plain = client.text("ui_tree", {"window": window, "format": "tree"})
         button = by_text(plain, "Continue") or {}
         lists = [n for n in plain.get("nodes") or [] if n.get("scroll")]
         listing = lists[0] if lists else {}
@@ -71,7 +71,7 @@ def suite(args):
         # [MCP-75] [MCP-106] find reaches a row below the display and names
         # the list to swipe; a plain read never asks for off-screen rows.
         reads_before = len(tree_reads(args.events, window))
-        found = client.text("ui_tree", {"window": window, "find": "row 7"})
+        found = client.text("ui_tree", {"window": window, "find": "row 7", "format": "tree"})
         time.sleep(0.3)
         reads = tree_reads(args.events, window)[reads_before:]
         nodes = found.get("nodes") or []
@@ -86,7 +86,7 @@ def suite(args):
                and reads[0] > len(plain.get("nodes") or []),
                "[MCP-106] MCP find reads the off-screen rows too (%s nodes, a plain read %d)"
                % (reads, len(plain.get("nodes") or [])))
-        none = client.tool("ui_tree", {"window": window, "find": "nowhere at all"})
+        none = client.tool("ui_tree", {"window": window, "find": "nowhere at all", "format": "tree"})
         answer = none.get("structuredContent") or {}
         report(not none.get("isError") and answer.get("nodes") == [] and answer.get("matched") == 0,
                "[MCP-75] MCP ui_tree {find} with no match answers nodes [] and matched 0, not an error")
@@ -95,7 +95,7 @@ def suite(args):
         # a root the read does not name is stale, and one that is no key is an
         # argument error.
         listing_ref = listing.get("ref")
-        scoped = client.text("ui_tree", {"window": window, "root": listing_ref})
+        scoped = client.text("ui_tree", {"window": window, "root": listing_ref, "format": "tree"})
         scoped_refs = [n.get("ref") for n in scoped.get("nodes") or []]
         report(scoped_refs == [listing_ref, "e12", "e13", "e14"],
                "[MCP-116] MCP ui_tree {root} keeps the list and its rows only (%s)" % scoped_refs)
@@ -104,18 +104,18 @@ def suite(args):
         report(len(scoped_lines) == 4 and scoped_lines[1] == "Row 1 [e12 TextView]"
                and not any("Continue" in line for line in scoped_lines),
                "[MCP-116] MCP ui_tree {root, format: text} reads the subtree only (%s)" % scoped_lines)
-        inside = client.text("ui_tree", {"window": window, "root": listing_ref, "find": "row 3"})
+        inside = client.text("ui_tree", {"window": window, "root": listing_ref, "find": "row 3", "format": "tree"})
         # find reads the off-screen rows too (MCP-106), so the subtree's total
         # is its on-screen 4 rows plus the list's hidden ones.
         subtree_total = 4 + hidden[0] + hidden[1]
         report([n.get("ref") for n in inside.get("nodes") or []] == ["e14"]
                and inside.get("matched") == 1 and inside.get("total") == subtree_total,
                "[MCP-116] MCP ui_tree {root, find} searches only the subtree and counts it")
-        outside = client.text("ui_tree", {"window": window, "root": listing_ref, "find": "continue"})
+        outside = client.text("ui_tree", {"window": window, "root": listing_ref, "find": "continue", "format": "tree"})
         report(outside.get("nodes") == [] and outside.get("matched") == 0
                and outside.get("total") == subtree_total,
                "[MCP-116] MCP ui_tree {root, find} never reaches a row outside the subtree")
-        missing_root = client.tool("ui_tree", {"window": window, "root": "e999"})
+        missing_root = client.tool("ui_tree", {"window": window, "root": "e999", "format": "tree"})
         failure = json.loads(((missing_root.get("content") or [{}])[0].get("text")) or "{}").get("error") or {}
         report(missing_root.get("isError") and failure.get("code") == "stale_ref"
                and "e999" in (failure.get("message") or "")
@@ -132,7 +132,7 @@ def suite(args):
         # [MCP-116] A partly clipped row says clipped; a whole one does not, and
         # the text view prints the state.
         mode(args, "clipped-tree")
-        marked = client.text("ui_tree", {"window": window})
+        marked = client.text("ui_tree", {"window": window, "format": "tree"})
         marked_view = client.text("ui_tree", {"window": window, "format": "text"})
         mode(args)
         clipped = [n for n in marked.get("nodes") or [] if n.get("clipped")]

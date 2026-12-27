@@ -126,7 +126,7 @@ def suite(args):
 
         # [WIN-79] The accessibility tree: a label, the button with its tap
         # point, and a password field that carries no text.
-        tree = client.text("ui_tree", {"window": window})
+        tree = client.text("ui_tree", {"window": window, "format": "tree"})
         nodes = tree.get("nodes") or []
         button = next((n for n in nodes if n.get("text") == "Continue"), None)
         report(bool(button and button.get("click")),
@@ -203,7 +203,7 @@ def suite(args):
                    "[MCP-71] MCP tap by a ref that is no key fails -32602")
         # [MCP-6] A failure is a closed code a program switches on, with the
         # sentence for a model beside it.
-        missing = client.tool("ui_tree", {"window": 999})
+        missing = client.tool("ui_tree", {"window": 999, "format": "tree"})
         try:
             failure = json.loads(missing["content"][0]["text"]).get("error") or {}
         except (KeyError, IndexError, ValueError):

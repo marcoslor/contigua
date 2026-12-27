@@ -131,7 +131,7 @@ final class MCPCoreTests: XCTestCase {
                 "wait": ["type": "string", "enum": ["settle", "none"],
                          "description": "settle (the default for an action) waits until the window's accessibility tree has not changed for 300 ms and nothing on it is loading, at most 2 s; none answers at once."],
                 "observe": ["type": "string", "enum": ["tree", "text", "none"],
-                            "description": "tree (the default) returns the ui_tree answer read after the settle; text returns that screen as ui_tree's text view; none returns no screen."],
+                            "description": "text (the default) returns the screen read after the settle, as ui_tree's text; tree returns it as ui_tree's nodes; none returns no screen."],
             ],
         ]
         XCTAssertEqual(tap.schema as NSDictionary, expected as NSDictionary)
@@ -163,7 +163,7 @@ final class MCPCoreTests: XCTestCase {
             ("screenshot", ["window": 3, "ref": "e1"], .screenshot(window: 3, ref: "e1")),
             ("ui_tree", ["window": 3], .uiTree(window: 3)),
             ("wait", ["window": 3, "ms": 1000],
-             .wait(window: 3, mode: .clock(ms: 1000), timeoutMs: 10000, observe: .tree)),
+             .wait(window: 3, mode: .clock(ms: 1000), timeoutMs: 10000, observe: .text)),
             ("tap", ["window": 3, "x": 0.25, "y": 1], .tap(window: 3, x: 0.25, y: 1)),
             ("tap", ["window": 3, "x": 0, "y": 0.5, "holdMs": 3000],
              .tap(window: 3, x: 0, y: 0.5, holdMs: 3000)),
@@ -564,7 +564,10 @@ final class MCPCoreTests: XCTestCase {
                 out.append("\(at) answers “\(key)”, which its schema does not declare")
             }
             for (key, sub) in properties {
-                if let held = object[key], let declared = sub as? [String: Any] {
+                // An observed `tree` is declared by name only (MCP-5): it is
+                // held to `ui_tree`'s own rows and keys here.
+                let nested = key == "tree" ? MCPOutputSchemas.nestedTree : sub as? [String: Any]
+                if let held = object[key], let declared = nested {
                     out += schemaProblems(held, declared, "\(at).\(key)")
                 }
             }
@@ -949,11 +952,14 @@ final class MCPCoreTests: XCTestCase {
     }
 
     /// The tools table of docs/design/mcp.md: name → description cell.
-    private func designDocDescriptions() throws -> [String: String] {
-        let root = URL(fileURLWithPath: #filePath)
+    private var designDocURL: URL {
+        URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let text = try String(contentsOf: root.appendingPathComponent("docs/design/mcp.md"), encoding: .utf8)
+            .deletingLastPathComponent().appendingPathComponent("docs/design/mcp.md")
+    }
+
+    private func designDocDescriptions() throws -> [String: String] {
+        let text = try String(contentsOf: designDocURL, encoding: .utf8)
         var rows: [String: String] = [:]
         var inTools = false
         for line in text.components(separatedBy: "\n") {
@@ -981,6 +987,51 @@ final class MCPCoreTests: XCTestCase {
         for (name, description) in doc {
             XCTAssertEqual(listed[name], description, name)
         }
+    }
+
+    /// [MCP-5] What every session pays for before its first call: the list
+    /// stays under 48 KB as a client is sent it, without the dev tools.
+    func testToolsListStaysUnder48KB_MCP5() {
+        let line = MCPDispatcher.list(id: .number(1), devTools: false)
+        XCTAssertLessThanOrEqual(line.count, 48 * 1024)
+    }
+
+    /// [MCP-5] An observed `tree` is named, not spelled out; `ui_tree` spells it.
+    func testTheObservedTreeIsDeclaredByName_MCP5() throws {
+        for tool: MCPToolName in [.tap, .swipe, .typeText, .pressKey, .openApp, .sendLink, .wait] {
+            let properties = try XCTUnwrap(MCPOutputSchemas.schema(for: tool)["properties"] as? [String: Any])
+            XCTAssertEqual(properties["tree"] as? NSDictionary,
+                           ["type": "object", "description": "With observe: tree: ui_tree's answer object."],
+                           tool.rawValue)
+        }
+        let own = try XCTUnwrap(MCPOutputSchemas.schema(for: .uiTree)["properties"] as? [String: Any])
+        let nested = try XCTUnwrap(MCPOutputSchemas.nestedTree["properties"] as? [String: Any])
+        for (key, schema) in nested {
+            XCTAssertEqual(schema as? NSDictionary, own[key] as? NSDictionary, key)
+        }
+    }
+
+    /// [MCP-130] The instructions a client gets are the design doc's, word for word.
+    func testInstructionsMatchTheDesignDoc_MCP130() async throws {
+        let response = try decode(await MCPDispatcher.handle(
+            line: request(1, "initialize", [:]), client: MCPClientID(1), perform: { _, _ in .answer([:]) }))
+        let sent = try XCTUnwrap((response["result"] as? [String: Any])?["instructions"] as? String)
+        let doc = try String(contentsOf: designDocURL, encoding: .utf8)
+        let section = try XCTUnwrap(doc.components(separatedBy: "\n### Instructions\n").dropFirst().first)
+        let fenced = section.components(separatedBy: "```")
+        XCTAssertGreaterThan(fenced.count, 2)
+        XCTAssertEqual(sent, fenced[1].trimmingCharacters(in: .newlines))
+    }
+
+    /// [MCP-130] Only the tools that change nothing say so.
+    func testOnlyReadsAreMarkedReadOnly_MCP130() async throws {
+        var marked: Set<String> = []
+        for tool in try await listedTools(devTools: true) {
+            guard let annotations = tool["annotations"] as? [String: Any] else { continue }
+            XCTAssertEqual(annotations as NSDictionary, ["readOnlyHint": true] as NSDictionary)
+            marked.insert(tool["name"] as? String ?? "?")
+        }
+        XCTAssertEqual(marked, ["phone_status", "list_apps", "list_windows", "ui_tree", "screenshot", "wait"])
     }
 
     /// [MCP-126] `ask_person`'s reason is one line of plain text of 1 to 120
@@ -1193,20 +1244,20 @@ final class MCPCoreTests: XCTestCase {
                                               client: MCPClientID(1), perform: { _, _ in .answer([:]) })
         XCTAssertEqual(try errorCode(long), -32602)
         XCTAssertEqual(try MCPArguments.call("wait", ["window": 3, "ms": 5000]),
-                       .wait(window: 3, mode: .clock(ms: 5000), timeoutMs: 10000, observe: .tree))
+                       .wait(window: 3, mode: .clock(ms: 5000), timeoutMs: 10000, observe: .text))
         XCTAssertEqual(try MCPArguments.call("wait", ["window": 3, "text": "Continue", "gone": true,
                                                       "timeoutMs": 1500]),
-                       .wait(window: 3, mode: .text("Continue", gone: true), timeoutMs: 1500, observe: .tree))
+                       .wait(window: 3, mode: .text("Continue", gone: true), timeoutMs: 1500, observe: .text))
         XCTAssertThrowsError(try MCPArguments.call("wait", ["window": 3, "text": "a", "timeoutMs": 30001]))
     }
 
     // [MCP-112] `id` and `any` parse, and the selectors stay exclusive.
     func testWaitTakesIdOrAnyAlone_MCP112() async throws {
         XCTAssertEqual(try MCPArguments.call("wait", ["window": 3, "id": "continue"]),
-                       .wait(window: 3, mode: .id("continue", gone: false), timeoutMs: 10000, observe: .tree))
+                       .wait(window: 3, mode: .id("continue", gone: false), timeoutMs: 10000, observe: .text))
         XCTAssertEqual(try MCPArguments.call("wait", ["window": 3, "id": "spinner", "gone": true,
                                                       "timeoutMs": 2500]),
-                       .wait(window: 3, mode: .id("spinner", gone: true), timeoutMs: 2500, observe: .tree))
+                       .wait(window: 3, mode: .id("spinner", gone: true), timeoutMs: 2500, observe: .text))
         XCTAssertEqual(try MCPArguments.call(
             "wait", ["window": 3, "any": [["text": "Continue"], ["id": "continue"],
                                           ["id": "spinner", "gone": true]]]),
@@ -1214,7 +1265,7 @@ final class MCPCoreTests: XCTestCase {
                   mode: .any([MCPWaitCondition(text: "Continue"),
                               MCPWaitCondition(id: "continue"),
                               MCPWaitCondition(id: "spinner", gone: true)]),
-                  timeoutMs: 10000, observe: .tree))
+                  timeoutMs: 10000, observe: .text))
 
         let refused: [[String: Any]] = [
             ["window": 3, "id": "a", "ms": 500],
@@ -1305,19 +1356,19 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertEqual(try errorCode(data), -32602)
         XCTAssertThrowsError(try MCPArguments.call("wait", ["window": 3, "settle": true, "text": "a"]))
         XCTAssertEqual(try MCPArguments.call("wait", ["window": 3, "settle": true]),
-                       .wait(window: 3, mode: .settle, timeoutMs: 10000, observe: .tree))
+                       .wait(window: 3, mode: .settle, timeoutMs: 10000, observe: .text))
     }
 }
 
 // MARK: - T5: wait and observe on every action (MCP-64, MCP-80, MCP-82)
 
 final class MCPActArgumentTests: XCTestCase {
-    func testObserveDefaultsToTree_MCP82() throws {
+    func testObserveDefaultsToText_MCP82() throws {
         XCTAssertEqual(try MCPArguments.call("tap", ["window": 3, "x": 0.5, "y": 0.5]),
-                       .tap(window: 3, x: 0.5, y: 0.5, wait: .settle, observe: .tree))
+                       .tap(window: 3, x: 0.5, y: 0.5, wait: .settle, observe: .text))
         XCTAssertEqual(try MCPArguments.call("press_key", ["window": 3, "key": "back"]),
-                       .pressKey(window: 3, key: .back, wait: .settle, observe: .tree))
-        XCTAssertEqual(try MCPArguments.call("ui_tree", ["window": 3]), .uiTree(window: 3, wait: .none))
+                       .pressKey(window: 3, key: .back, wait: .settle, observe: .text))
+        XCTAssertEqual(try MCPArguments.call("ui_tree", ["window": 3]), .uiTree(window: 3, wait: .none, format: .text))
         XCTAssertEqual(try MCPArguments.call("screenshot", ["window": 3]),
                        .screenshot(window: 3, ref: nil, wait: .none))
     }

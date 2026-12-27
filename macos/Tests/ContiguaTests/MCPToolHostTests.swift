@@ -209,7 +209,7 @@ final class MCPToolHostTests: XCTestCase {
 
     /// [MCP-5] [MCP-82] The tree an act, an open or a wait observes is the
     /// `ui_tree` answer object itself: `state` and `frame` describe the outer
-    /// envelope only, so the nested tree validates against `observedTree`
+    /// envelope only, so the nested tree validates against `nestedTree`
     /// (whose `additionalProperties` is false).
     @MainActor
     func testObservedTreeOmitsStateAndFrame_MCP5_MCP82() async throws {
@@ -221,9 +221,9 @@ final class MCPToolHostTests: XCTestCase {
         await fixture.sendApps([["pkg": "com.android.settings", "label": "Settings"]])
         let id = Int(window.stream)
         let calls: [(String, [String: Any])] = [
-            ("tap", ["window": id, "x": 0.5, "y": 0.5]),
-            ("open_app", ["app": "Settings"]),
-            ("wait", ["window": id, "ms": 1]),
+            ("tap", ["window": id, "x": 0.5, "y": 0.5, "observe": "tree"]),
+            ("open_app", ["app": "Settings", "observe": "tree"]),
+            ("wait", ["window": id, "ms": 1, "observe": "tree"]),
         ]
         for (tool, arguments) in calls {
             let (answer, _) = await fixture.call(tool, arguments)
@@ -704,7 +704,7 @@ final class MCPToolHostTests: XCTestCase {
         XCTAssertEqual(body["kind"] as? String, "link")
         XCTAssertEqual(body["package"] as? String, "com.android.settings")
         XCTAssertEqual((body["settle"] as? [String: Any])?["state"] as? String, "settled")
-        XCTAssertNotNil(body["tree"])
+        XCTAssertNotNil(body["text"], "the screen after it, as text by default")
         XCTAssertEqual(body["state"] as? String, "live")
         // Every key the answer carries is one send_link's outputSchema names (MCP-5).
         let declared = MCPOutputSchemas.schema(for: .sendLink)["properties"] as? [String: Any] ?? [:]
@@ -861,7 +861,7 @@ final class MCPToolHostTests: XCTestCase {
         XCTAssertEqual(structured["steps"] as? Int, 2)
         XCTAssertNil(structured["match"])
         XCTAssertEqual(fixture.sent("ui.tree").count, 2, "one read per step: \(fixture.sentTypes())")
-        XCTAssertNotNil(structured["tree"], "observe tree (the default) shows the last read")
+        XCTAssertNotNil(structured["text"], "observe text (the default) shows the last read")
     }
 
     // MARK: press_key and close_window (plan T2)

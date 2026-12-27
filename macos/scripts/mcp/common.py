@@ -72,9 +72,10 @@ def _schema_type_ok(value, kind):
     return True
 
 
-def schema_problems(value, schema, where="answer"):
+def schema_problems(value, schema, where="answer", nested=None):
     """The ways `value` breaks a JSON Schema subset (type, properties,
-    required, items): what a strict MCP client checks structuredContent with."""
+    required, items): what a strict MCP client checks structuredContent with.
+    `nested` is the schema an observed `tree` is held to."""
     problems = []
     kinds = schema.get("type")
     if kinds is not None:
@@ -86,11 +87,13 @@ def schema_problems(value, schema, where="answer"):
             if key not in value:
                 problems.append("%s lacks required %r" % (where, key))
         for key, sub in schema.get("properties", {}).items():
+            if key == "tree" and nested is not None:
+                sub = nested  # MCP-5: declared by name only; held to ui_tree's schema
             if key in value:
-                problems += schema_problems(value[key], sub, "%s.%s" % (where, key))
+                problems += schema_problems(value[key], sub, "%s.%s" % (where, key), nested)
     if isinstance(value, list) and isinstance(schema.get("items"), dict):
         for index, item in enumerate(value):
-            problems += schema_problems(item, schema["items"], "%s[%d]" % (where, index))
+            problems += schema_problems(item, schema["items"], "%s[%d]" % (where, index), nested)
     return problems
 
 
@@ -191,7 +194,10 @@ class MCP:
             if schema is None:
                 problems.append("tools/list declares no outputSchema")
             else:
-                problems += schema_problems(answer, schema)
+                # An observed tree is ui_tree's answer without what sits on the
+                # outer envelope.
+                own = dict(self.schemas.get("ui_tree") or {}, required=["window"])
+                problems += schema_problems(answer, schema, nested=own)
         ANSWERS_CHECKED += 1
         if problems:
             ANSWERS_BROKEN += 1

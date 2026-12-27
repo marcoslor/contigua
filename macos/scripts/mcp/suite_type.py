@@ -69,7 +69,7 @@ def suite(args):
 
         # [MCP-113] A ref presses its field first, then types: one ui.press of
         # the ref's key and one ui.type, and did carries the ref.
-        tree = client.text("ui_tree", {"window": window})
+        tree = client.text("ui_tree", {"window": window, "format": "tree"})
         field = next((n for n in (tree.get("nodes") or []) if n.get("ref") == "e9"), None)
         start = time.time()
         reply = client.tool("type_text", {"window": window, "ref": "e9", "text": "abc",
@@ -89,6 +89,12 @@ def suite(args):
         report(len(presses) == 1 and presses[0]["msg"].get("k") == 9 and len(types) == 1,
                "[MCP-113] MCP type_text with a ref presses its field once, then types once "
                "(%d press, %d type)" % (len(presses), len(types)))
+
+        # [MCP-134] The field is read back after the settle: a fact, no text.
+        reply = client.tool("type_text", {"window": window, "ref": "e9", "text": "readback", "clear": True}, timeout=30)
+        did = (reply.get("structuredContent") or {}).get("did") or {}
+        report(did.get("field") in ("matches", "differs") and "readback" not in json.dumps(did),
+               "[MCP-134] MCP type_text says whether the field reads what was typed (%s)" % did.get("field"))
 
         # [MCP-113] A ref the phone no longer has fails stale_ref and types
         # nothing.

@@ -196,7 +196,7 @@ try:
     package = pick[0]["package"]
 
     started = time.time()
-    reply = client.tool("open_app", {"app": package}, timeout=60)
+    reply = client.tool("open_app", {"app": package, "observe": "tree"}, timeout=60)
     took = time.time() - started
     body = reply.get("structuredContent") or {}
     settle = body.get("settle") or {}
@@ -211,7 +211,7 @@ try:
            % (len(nodes), len(labelled), body.get("state"), body.get("size")))
     window = body.get("window")
 
-    again = client.tool("open_app", {"app": package}, timeout=60)
+    again = client.tool("open_app", {"app": package, "observe": "tree"}, timeout=60)
     body2 = again.get("structuredContent") or {}
     report(not again.get("isError") and body2.get("opened") == "raised" and body2.get("window") == window,
            "[MCP-41] a second open_app answers opened raised on window %s" % body2.get("window"))
