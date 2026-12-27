@@ -345,7 +345,7 @@ private struct DeckAppRow: View {
         let pins = controller.deckPins
         let column = GridItem(.fixed(GridMetrics.cellWidth), spacing: GridMetrics.columnGap)
         return LazyVGrid(columns: Array(repeating: column, count: columns), spacing: 8) {
-            ForEach(section.apps) { app in
+            ForEach(section.apps, id: \.id) { app in
                 DeckPageCellView(section: section.kind, app: app, zoom: Self.zoom,
                                  selection: navigator.selection,
                                  shortcutDigit: digits[DeckPageCell(section: section.kind, app: app).id],
