@@ -9,8 +9,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension NewPhoto {
-    /// Each photo keeps one of the gentle shapes. A screenshot has none: its
-    /// words reach its edges.
+    /// Each picture keeps one of the gentle shapes.
     var shape: CoShape {
         let gentle: [CoShape] = [.cookie, .clover, .puff, .flower]
         let sum = path.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 }
@@ -105,12 +104,13 @@ private struct PhotoTile: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var hovering = false
     @State private var pressed = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         let picture = controller.newPhotos.thumbs[photo.id]
         let opening = controller.newPhotos.opening.contains(photo.id)
         // Half the swell: enough to be a shape, too little to hide a face.
-        let shape = LookShape(shape: photo.shape, swell: 0.55, open: hovering || opening || photo.kind == .screenshot ? 1 : 0,
+        let shape = LookShape(shape: photo.shape, swell: 0.55, open: hovering || opening || focused ? 1 : 0,
                               turn: photo.shape == .clover ? .pi / 4 : 0)
         // The keyboard and VoiceOver press the button; the pointer's click and
         // drag belong to the AppKit view over it.
@@ -136,9 +136,15 @@ private struct PhotoTile: View {
                 .clipShape(shape)
                 // Our own screens are the window's colour: the edge keeps them apart.
                 .overlay { shape.stroke(look.inkColor, lineWidth: 2.5) }
+                .overlay { shape.stroke(look.inkColor, lineWidth: 2).padding(-4).opacity(focused ? 1 : 0) }
                 .padding(1.5)
+                // The picture reaches far outside its shape; what can be hit does not.
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        // The system's ring goes round the whole picture, cut-off parts included.
+        .focusEffectDisabled()
+        .focused($focused)
         .scaleEffect(pressed ? 0.95 : 1)
         .overlay {
             DragSource(help: "Open the original, or drag it out",
@@ -160,7 +166,7 @@ private struct PhotoTile: View {
             controller.newPhotos.prepare(photo)
         }
         .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: pressed)
-        .animation(Motion.animation(.smooth(duration: 0.28), system: systemReduceMotion), value: hovering)
+        .animation(Motion.animation(.smooth(duration: 0.28), system: systemReduceMotion), value: hovering || focused)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: picture == nil)
         .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: opening)
         .accessibilityLabel(photo.spokenKind)

@@ -89,7 +89,7 @@ work is disabled, never hidden.
      eight, from an app's context menu **Pin** / **Unpin**) then the last ones opened from this Mac, with **Pick up <App>**
      at its end and, before it, a globe for the phone's browser: the page open there now and the ones before it, each a
      click away from this Mac's browser, or dragged out as a link. A dot marks an app with a Mac window, here and in the list, and a click raises it; an app dragged
-     to the Dock or the desktop stays there as its own Mac app; a file dropped on one is shared with it. With nothing to list, the mark stands large
+     to the Dock or the desktop stays there as its own Mac app; a file dropped on one is shared with it, or with one of its chats while **Chats when sharing** is on. With nothing to list, the mark stands large
      in the middle.
      A click in the search field, ⌘K or typing lists **every app by name**; Back, esc, a click on the empty bar or opening one returns. **Single
      click opens, arrows move, ↩ opens, esc clears; typing filters and the first app is selected; ⌘1–⌘9 open the page's
@@ -211,7 +211,7 @@ work is disabled, never hidden.
    the signature and whether macOS keeps its Local Network access after updates, ending with **How to sign or build
    Contigua…** while anything is restricted), **Input** (**Secondary click**, **Hover over Android apps**) and **AI agents**. A phone opens its page in the detail:
    a header with its icon, name, state and **In Use** or **Use This Phone** (**Pair Again…** when it no longer
-   trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**, **Warn when the battery is low**, on by default, **New photos**, off by default), **Notifications** (**Share notifications
+   trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**, **Warn when the battery is low**, on by default, **New photos** and **Chats when sharing**, both off by default), **Notifications** (**Share notifications
    and Now Playing**, **When I click a notification** with **Open on this Mac** / **Open on the phone** / **Do
    nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column), **Browser**
    (**Read the page open in the phone's browser**, off by default: the phone's own switch, mirrored — the phone's Home

@@ -107,7 +107,8 @@ enum SessionEvent {
     /// nil when nothing continuable was in front.
     /// `browser`: `task.front` says a browser is in front (#443, PANEL-30).
     /// The screens of an app that take a file (SHARE-27).
-    case shareWays(seq: Int, ways: [ShareWay])
+    case shareWays(seq: Int, offer: ShareOffer)
+    case chatIcon(id: String, png: Data)
     case frontApp(seq: Int, pkg: String?, browser: Bool = false)
     /// `page.front` (docs/PROTOCOL.md "Current webpage", WIN-84): the page a
     /// browser window shows, or why the phone could not read it. `seq` echoes
@@ -1810,11 +1811,10 @@ final class Session {
             emit(.frontApp(seq: message.int("seq") ?? 0, pkg: message.string("pkg"),
                            browser: message.bool("browser") == true))
         case "share.ways":
-            let ways = (message.raw["ways"] as? [[String: Any]] ?? []).compactMap { way -> ShareWay? in
-                guard let id = way["id"] as? String, let label = way["label"] as? String, !id.isEmpty else { return nil }
-                return ShareWay(id: id, label: label)
-            }
-            emit(.shareWays(seq: message.int("seq") ?? 0, ways: ways))
+            emit(.shareWays(seq: message.int("seq") ?? 0, offer: ShareOffer(json: message.raw)))
+        case "chat.icon":
+            guard let id = message.string("id"), let png = Data(base64Encoded: message.string("png") ?? "") else { return }
+            emit(.chatIcon(id: id, png: png))
         case "page.front":
             if let reply = PageFrontReply(message: message) { emit(.pageFront(reply)) }
         case "page.state":
@@ -2384,9 +2384,16 @@ final class Session {
     nonisolated static func releaseRequest(stream: UInt32) -> [String: Any] {
         ["t": "task.release", "stream": Int(stream)]
     }
-    /// `share.ways` (SHARE-27): which of the app's screens take these files.
-    func shareWays(seq: Int, pkg: String, mime: String, many: Bool) {
-        sendJSON(["t": "share.ways", "seq": seq, "pkg": pkg, "mime": mime, "many": many])
+    /// `share.ways` (SHARE-27): which of the app's screens take these files, and
+    /// which of its chats once the person lets them be named (SHARE-29).
+    func shareWays(seq: Int, pkg: String, mime: String, many: Bool, chats: Bool) {
+        var message: [String: Any] = ["t": "share.ways", "seq": seq, "pkg": pkg, "mime": mime, "many": many]
+        if chats { message["chats"] = true }
+        sendJSON(message)
+    }
+    /// `chat.icon` (SHARE-29): the picture of a chat the picker shows.
+    func requestChatIcon(_ chat: ShareChat, pkg: String, px: Int) {
+        sendJSON(["t": "chat.icon", "pkg": pkg, "id": chat.id, "px": px])
     }
     /// `task.front`: one read of the app in front on the phone's own screen
     /// (docs/PROTOCOL.md "Foreground app"); the reply echoes `seq`.
@@ -2559,11 +2566,12 @@ final class Session {
     func setVolume(_ level: Int) { sendJSON(["t": "phone.volume", "level": level]) }
     func sendApkData(id: UInt32, bytes: [UInt8], sent: @escaping @Sendable (Bool) -> Void) { sendData(.apkData, id: id, bytes: bytes, sent: sent) }
     func dropStart(id: UInt32, name: String, mime: String, size: Int, sha256: String, resume: Int = 0,
-                   target: String? = nil, way: String? = nil, index: Int = 1, count: Int = 1) {
+                   target: String? = nil, pick: SharePick = SharePick(), index: Int = 1, count: Int = 1) {
         var message: [String: Any] = ["t": "drop.start", "id": Int(id), "name": name, "mime": mime, "size": size, "sha256": sha256]
         if resume > 0 { message["resume"] = resume }
         if let target { message["target"] = target }
-        if let way { message["way"] = way }
+        if let way = pick.way { message["way"] = way }
+        if let chat = pick.chat { message["chat"] = chat }
         // The batch position always rides the wire: the phone shares once,
         // after the last file (SHARE-17).
         message["index"] = index

@@ -59,6 +59,7 @@ struct PhoneSettingsPage: View {
     @State private var shareOn = false
     @State private var lowBatteryOn = true
     @State private var newPhotosOn = false
+    @State private var shareChatsOn = false
     @State private var mutedOpen = false
     @State private var query = ""
     @State private var apps: [AppInfo] = []
@@ -120,6 +121,14 @@ struct PhoneSettingsPage: View {
                 },
             ))
             .help("Show this phone's newest photos and screenshots in the Mac window.")
+            Toggle("Chats when sharing", isOn: Binding(
+                get: { shareChatsOn },
+                set: {
+                    shareChatsOn = $0
+                    controller.setShareChats($0, for: phone.ref)
+                },
+            ))
+            .help("Drop a file on an app to choose one of its chats.")
         } header: {
             Text(PhonePageSection.phone.rawValue)
         }
@@ -410,6 +419,7 @@ struct PhoneSettingsPage: View {
         shareOn = controller.notificationsEnabled(deviceId: deviceId)
         lowBatteryOn = controller.lowBatteryWarningOn(deviceId: deviceId)
         newPhotosOn = controller.newPhotosOn(deviceId: deviceId)
+        shareChatsOn = controller.shareChatsOn(deviceId: deviceId)
         muted = controller.mutedPackages(deviceId: deviceId)
         mutedOpen = DevicesPreview.openMutedList
         if mutedOpen { loadMutedApps() }
@@ -478,6 +488,7 @@ struct PhoneSettingsPage: View {
         lines.append("share=\(shareOn ? 1 : 0)")
         lines.append("lowBattery=\(lowBatteryOn ? 1 : 0)")
         lines.append("newPhotos=\(newPhotosOn ? 1 : 0)")
+        lines.append("shareChats=\(shareChatsOn ? 1 : 0)")
         let page = pageSetting(phone)
         lines.append("pageRead=\(page.isOn ? 1 : 0)")
         lines.append("pageReadEnabled=\(page.isEnabled ? 1 : 0)")

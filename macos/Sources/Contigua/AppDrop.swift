@@ -1,32 +1,25 @@
 // A file dropped on an app's icon (docs/specs/share-clipboard.md SHARE-27): the
-// phone says which of the app's screens take it, the person picks one here when
-// there are several, the app's window opens and the file is shared to it.
+// phone says which of the app's screens and chats take it, the person picks one
+// here when there are several, the app's window opens and the file is shared to it.
 // `AppDropMachine` decides; `ConnectionController` runs its actions.
 
 import ContiguaCore
 import ContiguaWindowHost
 import SwiftUI
 
-/// One of an app's own screens that take a shared file.
-struct ShareWay: Identifiable, Equatable, Sendable {
-    /// `package/class`, given back to the phone as it came.
-    let id: String
-    let label: String
-}
-
 struct AppDropMachine: Equatable {
     enum State: Equatable {
         case idle
         case asking(pkg: String)
-        case choosing(pkg: String, ways: [ShareWay])
+        case choosing(pkg: String, offer: ShareOffer)
         /// The app's window is on its way; the file goes once it is open.
-        case opening(pkg: String, way: String?)
+        case opening(pkg: String, pick: SharePick)
     }
 
     enum Event: Equatable {
         case dropped(pkg: String)
-        case answered([ShareWay])
-        case picked(String)
+        case answered(ShareOffer)
+        case picked(SharePick)
         case dismissed
         case windowReady(pkg: String)
         case timedOut
@@ -37,7 +30,7 @@ struct AppDropMachine: Equatable {
     enum Action: Equatable {
         case ask(pkg: String)
         case open(pkg: String)
-        case share(pkg: String, way: String?)
+        case share(pkg: String, pick: SharePick)
         case wait(seconds: Double)
         case stopWaiting
         case takesNoFile(pkg: String)
@@ -71,25 +64,23 @@ struct AppDropMachine: Equatable {
             return [.ask(pkg: pkg), .wait(seconds: Self.answerWait)]
         case (.asking, .dropped), (.choosing, .dropped), (.opening, .dropped):
             return [.busy]
-        case (.asking(let pkg), .answered(let ways)):
-            guard let first = ways.first else {
+        case (.asking(let pkg), .answered(let offer)):
+            guard !offer.isEmpty else {
                 state = .idle
                 return [.stopWaiting, .takesNoFile(pkg: pkg), .discard]
             }
-            if ways.count > 1 {
-                state = .choosing(pkg: pkg, ways: ways)
-                return [.stopWaiting]
-            }
-            return open(pkg, way: first.id)
+            if let only = offer.only { return open(pkg, only) }
+            state = .choosing(pkg: pkg, offer: offer)
+            return [.stopWaiting]
         case (.asking(let pkg), .timedOut):
-            return open(pkg, way: nil)
-        case (.choosing(let pkg, let ways), .picked(let id)):
-            guard ways.contains(where: { $0.id == id }) else { return [] }
-            return open(pkg, way: id)
-        case (.opening(let pkg, let way), .windowReady(let ready)):
+            return open(pkg, SharePick())
+        case (.choosing(let pkg, let offer), .picked(let pick)):
+            guard offer.has(pick) else { return [] }
+            return open(pkg, pick)
+        case (.opening(let pkg, let pick), .windowReady(let ready)):
             guard ready == pkg else { return [] }
             state = .idle
-            return [.stopWaiting, .share(pkg: pkg, way: way)]
+            return [.stopWaiting, .share(pkg: pkg, pick: pick)]
         case (.opening(let pkg, _), .timedOut):
             state = .idle
             return [.didNotOpen(pkg: pkg), .discard]
@@ -104,8 +95,8 @@ struct AppDropMachine: Equatable {
         }
     }
 
-    private mutating func open(_ pkg: String, way: String?) -> [Action] {
-        state = .opening(pkg: pkg, way: way)
+    private mutating func open(_ pkg: String, _ pick: SharePick) -> [Action] {
+        state = .opening(pkg: pkg, pick: pick)
         return [.wait(seconds: Self.openWait), .open(pkg: pkg)]
     }
 }
@@ -136,6 +127,7 @@ extension ConnectionController {
 
     func appDropped(_ event: AppDropMachine.Event) {
         for action in appDrop.handle(event) { perform(action) }
+        if appDrop.choosing == nil { forgetChatPictures() }
         syncAppDropPill()
     }
 
@@ -156,8 +148,10 @@ extension ConnectionController {
         }
     }
 
-    func shareWaysReplied(seq: Int, ways: [ShareWay]) {
-        if seq == shareWaysSeq { appDropped(.answered(ways)) }
+    func shareWaysReplied(seq: Int, offer: ShareOffer) {
+        guard seq == shareWaysSeq else { return }
+        // The switch may have gone off since the question.
+        appDropped(.answered(asksForChats ? offer : ShareOffer(ways: offer.ways)))
     }
 
     private func perform(_ action: AppDropMachine.Action) {
@@ -170,10 +164,10 @@ extension ConnectionController {
             openApp(app)
             // Already open: no `window.opened` will follow.
             Task { @MainActor [weak self] in self?.appDropWindowOpened() }
-        case .share(let pkg, let way):
+        case .share(let pkg, let pick):
             let files = appDropFiles
             appDropFiles = []
-            shareAppDrop(files, target: pkg, way: way)
+            shareAppDrop(files, target: pkg, pick: pick)
         case .wait(let seconds):
             appDropWait?.cancel()
             appDropWait = Task { @MainActor [weak self] in
@@ -230,10 +224,11 @@ struct AppHandle: ViewModifier {
                     .accessibilityHidden(true)
             }
             .popover(isPresented: chooses, arrowEdge: .top) {
-                if case .choosing(_, let ways) = controller.appDrop.state {
-                    ShareWayPicker(app: app, ways: ways, look: controller.link.look) {
+                if case .choosing(_, let offer) = controller.appDrop.state {
+                    SharePicker(app: app, offer: offer, look: controller.link.look) {
                         controller.appDropped(.picked($0))
                     }
+                    .environment(controller)
                 }
             }
     }
@@ -244,67 +239,5 @@ struct AppHandle: ViewModifier {
         } set: { shown in
             if !shown { controller.appDropChooserClosed() }
         }
-    }
-}
-
-/// The app's own share screens, by their own names.
-struct ShareWayPicker: View {
-    let app: AppInfo
-    let ways: [ShareWay]
-    let look: CoLook
-    let pick: (String) -> Void
-
-    @State private var selected = 0
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Share with \(app.displayLabel)")
-                .font(.system(size: 12, weight: .semibold))
-                .opacity(0.85)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 6)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(Array(ways.enumerated()), id: \.element.id) { index, way in
-                Button { pick(way.id) } label: {
-                    HStack {
-                        Text(way.label).font(.system(size: 14.5, weight: .bold)).lineLimit(1)
-                        Spacer(minLength: 12)
-                        if index == selected {
-                            Image(systemName: "return").font(.system(size: 12, weight: .bold)).accessibilityHidden(true)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 38)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(AppLineStyle(look: look, selected: index == selected))
-                .onHover { if $0 { selected = index } }
-                .accessibilityAddTraits(index == selected ? .isSelected : AccessibilityTraits())
-            }
-        }
-        .padding(12)
-        .frame(minWidth: 220, maxWidth: 320)
-        .foregroundStyle(look.inkColor)
-        .environment(\.coLook, look)
-        .environment(\.colorScheme, look.scheme)
-        // It stands on the window's own colour: the ink's edge sets it apart.
-        .background { RoundedRectangle(cornerRadius: 13).strokeBorder(look.inkColor, lineWidth: 2).padding(3) }
-        .presentationBackground(look.groundColor)
-        .focusable()
-        .focusEffectDisabled()
-        .focused($focused)
-        .onAppear { focused = true }
-        .onKeyPress(.downArrow) { move(1) }
-        .onKeyPress(.upArrow) { move(-1) }
-        .onKeyPress(.return) {
-            pick(ways[selected].id)
-            return .handled
-        }
-    }
-
-    private func move(_ step: Int) -> KeyPress.Result {
-        selected = min(max(selected + step, 0), ways.count - 1)
-        return .handled
     }
 }

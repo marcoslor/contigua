@@ -521,7 +521,8 @@ final class NewPhotosShelfTests: XCTestCase {
 
     func testAPhotoKeepsOneShapeAndNeverTheCircle() {
         for index in 0..<40 {
-            let photo = NewPhoto(path: "\(camera)/\(index).jpg", etag: "e", size: 1, takenAt: now, kind: .photo)
+            let photo = NewPhoto(path: "\(camera)/\(index).jpg", etag: "e", size: 1, takenAt: now,
+                                 kind: index.isMultiple(of: 2) ? .photo : .screenshot)
             XCTAssertNotEqual(photo.shape, .circle, "[PHOTOS-10]")
             XCTAssertEqual(photo.shape, photo.shape, "[PHOTOS-10]")
         }

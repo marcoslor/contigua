@@ -18,10 +18,12 @@ private final class RecordingDropChannel: @unchecked Sendable, DropChannel {
 
     private let lock = NSLock()
     private(set) var starts: [Start] = []
+    private(set) var picks: [SharePick] = []
 
     func dropStart(id: UInt32, name: String, mime: String, size: Int, sha256: String,
-                   resume: Int, target: String?, way: String?, index: Int, count: Int) {
+                   resume: Int, target: String?, pick: SharePick, index: Int, count: Int) {
         lock.lock(); defer { lock.unlock() }
+        picks.append(pick)
         starts.append(Start(id: id, name: name, target: target, index: index, count: count))
     }
 
@@ -89,6 +91,25 @@ final class TargetedDropTests: XCTestCase {
         for _ in 0..<40 { await Task.yield() }
         try? await Task.sleep(nanoseconds: 20_000_000)  // real-time: the sender's async pump, bounded at 20 ms
         for _ in 0..<40 { await Task.yield() }
+    }
+
+    /// [SHARE-29] The picked chat goes with every file; one that is gone ends the
+    /// drop in its own words, and no other chat gets it.
+    func testAPickedChatGoesWithTheDropAndAGoneOneEndsIt() async {
+        let (dir, urls) = tinyFiles(2)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let sender = FileDropSender()
+        let channel = RecordingDropChannel()
+        let pick = SharePick(way: "com.example.app/.Send", chat: "c1")
+        sender.send(urls, session: channel, target: "com.example.app", pick: pick)
+        await settle()
+        XCTAssertEqual(channel.picks, [pick], "[SHARE-29]")
+        sender.result(DropResult(id: channel.starts[0].id, ok: false, code: "chat_gone"))
+        await settle()
+        XCTAssertEqual(channel.starts.count, 1, "[SHARE-29] the next file does not follow")
+        guard case .finished(let line, let ok) = sender.phase else { return XCTFail("[SHARE-29] \(sender.phase)") }
+        XCTAssertFalse(ok)
+        XCTAssertEqual(line, "That chat isn't there any more. Nothing was shared.", "[SHARE-29]")
     }
 
     func testTheSenderCarriesTargetAndBatchOnEveryDrop() async {

@@ -18,28 +18,28 @@ final class AppDropMachineTests: XCTestCase {
     func testOneWayOpensTheAppAndSharesOnceItsWindowIsOpen() {
         var machine = AppDropMachine()
         XCTAssertEqual(machine.handle(.dropped(pkg: app)), [.ask(pkg: app), .wait(seconds: 3)])
-        XCTAssertEqual(machine.handle(.answered([chat])), [.wait(seconds: 20), .open(pkg: app)])
+        XCTAssertEqual(machine.handle(.answered(ShareOffer(ways: [chat]))), [.wait(seconds: 20), .open(pkg: app)])
         XCTAssertEqual(machine.handle(.windowReady(pkg: "com.example.other")), [], "another app's window is not it")
-        XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, way: chat.id)])
+        XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, pick: SharePick(way: chat.id))])
         XCTAssertEqual(machine.state, .idle)
     }
 
     /// [SHARE-27] Several ways are the person's choice, and nothing opens before it.
     func testSeveralWaysAreChosenOnTheMac() {
         var machine = machine(.dropped(pkg: app))
-        XCTAssertEqual(machine.handle(.answered([story, chat])), [.stopWaiting])
-        XCTAssertEqual(machine.state, .choosing(pkg: app, ways: [story, chat]))
-        XCTAssertEqual(machine.handle(.picked("com.example.app/.Other")), [], "only what was offered")
-        XCTAssertEqual(machine.handle(.picked(story.id)), [.wait(seconds: 20), .open(pkg: app)])
-        XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, way: story.id)])
+        XCTAssertEqual(machine.handle(.answered(ShareOffer(ways: [story, chat]))), [.stopWaiting])
+        XCTAssertEqual(machine.state, .choosing(pkg: app, offer: ShareOffer(ways: [story, chat])))
+        XCTAssertEqual(machine.handle(.picked(SharePick(way: "com.example.app/.Other"))), [], "only what was offered")
+        XCTAssertEqual(machine.handle(.picked(SharePick(way: story.id))), [.wait(seconds: 20), .open(pkg: app)])
+        XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, pick: SharePick(way: story.id))])
     }
 
     /// [SHARE-27] What cannot work says so, and keeps no file.
     func testAnAppThatTakesNothingAndOneThatDoesNotOpen() {
         var none = machine(.dropped(pkg: app))
-        XCTAssertEqual(none.handle(.answered([])), [.stopWaiting, .takesNoFile(pkg: app), .discard])
+        XCTAssertEqual(none.handle(.answered(ShareOffer(ways: []))), [.stopWaiting, .takesNoFile(pkg: app), .discard])
         XCTAssertEqual(none.state, .idle)
-        var shut = machine(.dropped(pkg: app), .answered([chat]))
+        var shut = machine(.dropped(pkg: app), .answered(ShareOffer(ways: [chat])))
         XCTAssertEqual(shut.handle(.timedOut), [.didNotOpen(pkg: app), .discard])
         XCTAssertEqual(shut.state, .idle)
     }
@@ -48,14 +48,14 @@ final class AppDropMachineTests: XCTestCase {
     func testASilentPhoneStillShares() {
         var machine = machine(.dropped(pkg: app))
         XCTAssertEqual(machine.handle(.timedOut), [.wait(seconds: 20), .open(pkg: app)])
-        XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, way: nil)])
+        XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, pick: SharePick())])
     }
 
     /// [SHARE-27] Closing the picker, Cancel and a lost phone end it at every step.
     func testEveryStepCanEnd() {
         for end in [AppDropMachine.Event.dismissed, .lost] {
-            for var machine in [machine(.dropped(pkg: app)), machine(.dropped(pkg: app), .answered([story, chat])),
-                                machine(.dropped(pkg: app), .answered([chat]))] {
+            for var machine in [machine(.dropped(pkg: app)), machine(.dropped(pkg: app), .answered(ShareOffer(ways: [story, chat]))),
+                                machine(.dropped(pkg: app), .answered(ShareOffer(ways: [chat])))] {
                 XCTAssertEqual(machine.handle(.dropped(pkg: app)), [.busy], "one drop at a time")
                 XCTAssertEqual(machine.handle(end), [.stopWaiting, .discard])
                 XCTAssertEqual(machine.state, .idle)
@@ -66,10 +66,10 @@ final class AppDropMachineTests: XCTestCase {
     /// Late and stray events change nothing.
     func testStrayEventsChangeNothing() {
         let stray: [(AppDropMachine, [AppDropMachine.Event])] = [
-            (machine(), [.answered([chat]), .picked(chat.id), .dismissed, .windowReady(pkg: app), .timedOut, .lost]),
-            (machine(.dropped(pkg: app)), [.picked(chat.id), .windowReady(pkg: app)]),
-            (machine(.dropped(pkg: app), .answered([story, chat])), [.answered([chat]), .windowReady(pkg: app), .timedOut]),
-            (machine(.dropped(pkg: app), .answered([chat])), [.answered([story]), .picked(chat.id)]),
+            (machine(), [.answered(ShareOffer(ways: [chat])), .picked(SharePick(way: chat.id)), .dismissed, .windowReady(pkg: app), .timedOut, .lost]),
+            (machine(.dropped(pkg: app)), [.picked(SharePick(way: chat.id)), .windowReady(pkg: app)]),
+            (machine(.dropped(pkg: app), .answered(ShareOffer(ways: [story, chat]))), [.answered(ShareOffer(ways: [chat])), .windowReady(pkg: app), .timedOut]),
+            (machine(.dropped(pkg: app), .answered(ShareOffer(ways: [chat]))), [.answered(ShareOffer(ways: [story])), .picked(SharePick(way: chat.id))]),
         ]
         for (machine, events) in stray {
             for event in events {
@@ -86,7 +86,7 @@ final class AppDropTakerTests: XCTestCase {
     func testTheAppIsMarkedFromTheDropToTheShare() {
         var machine = AppDropMachine()
         XCTAssertNil(machine.pkg)
-        for event in [AppDropMachine.Event.dropped(pkg: "a"), .answered([ShareWay(id: "1", label: "1"), ShareWay(id: "2", label: "2")]), .picked("2")] {
+        for event in [AppDropMachine.Event.dropped(pkg: "a"), .answered(ShareOffer(ways: [ShareWay(id: "1", label: "1"), ShareWay(id: "2", label: "2")])), .picked(SharePick(way: "2"))] {
             _ = machine.handle(event)
             XCTAssertEqual(machine.pkg, "a", "[SHARE-27] \(event)")
         }

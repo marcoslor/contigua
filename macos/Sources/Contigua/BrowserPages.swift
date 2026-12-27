@@ -100,8 +100,12 @@ struct PagesPopover: View {
         let rows = controller.pageRows
         VStack(alignment: .leading, spacing: 8) {
             if rows.isEmpty {
-                Text("No pages yet").font(.system(size: 14.5, weight: .bold))
-                    .frame(maxWidth: .infinity, minHeight: 72)
+                VStack(spacing: 3) {
+                    Text("Start browsing").font(.system(size: 14.5, weight: .bold))
+                    Text("Pages from your phone appear here").font(.system(size: 12.5, weight: .medium)).opacity(0.85)
+                }
+                .frame(maxWidth: .infinity, minHeight: 72)
+                .accessibilityElement(children: .combine)
                     .transition(.opacity)
             } else {
                 ScrollViewReader { scroll in
@@ -114,6 +118,7 @@ struct PagesPopover: View {
                             }
                         }
                     }
+                    .scrollIndicators(.never)
                     .frame(height: min(CGFloat(rows.count) * Self.rowHeight, Self.mostHeight))
                     .onChange(of: selected) { _, id in scroll.scrollTo(id) }
                 }
@@ -130,9 +135,7 @@ struct PagesPopover: View {
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: rows)
         .environment(\.coLook, look)
         .environment(\.colorScheme, look.scheme)
-        // It stands on the window's own colour: the ink's edge sets it apart.
-        .background { RoundedRectangle(cornerRadius: 13).strokeBorder(look.inkColor, lineWidth: 2).padding(3) }
-        .presentationBackground(look.groundColor)
+        .presentationBackground(look.panelColor)
         .focusable()
         .focusEffectDisabled()
         .focused($focused)

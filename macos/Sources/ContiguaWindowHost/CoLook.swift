@@ -65,6 +65,12 @@ public enum CoShape: CaseIterable, Sendable {
         allCases[(digit.wholeNumberValue ?? 0) % allCases.count]
     }
 
+    /// One name keeps one shape, never the circle: that one means at rest.
+    public static func standing(for name: String) -> CoShape {
+        let alive = allCases.filter { $0 != .circle }
+        return alive[name.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 } % alive.count]
+    }
+
     /// The shape inside a circle of `radius` around `centre`, turned by `turn`.
     /// A `swell` under 1 is that far from the plain circle to the shape; `open`
     /// is how far it has opened into a rounded square, which cuts nothing off.
