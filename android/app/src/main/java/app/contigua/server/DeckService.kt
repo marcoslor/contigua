@@ -464,7 +464,7 @@ class DeckService internal constructor(
         }
         apply(AppLink.Event.AppPushed(fingerprint, certPem, keyP8, list))
         log("paired clients: ${list.size}, device=$deviceId, self=${fingerprint.isNotEmpty()}")
-        // PHONE-24: Forget All Macs removes Contigua's companion association.
+        // PHONE-24: Forget all removes Contigua's companion association.
         // Off the binder thread: the shell command takes a moment, and the
         // push's own reconcile (the dropped session) must not wait for it.
         if (Json.bool(obj["forgetAssociation"]) == true) {

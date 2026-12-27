@@ -123,8 +123,8 @@ icons_section() { # icons_section <port> <state> <outdir> <layers-dir> <log>
 
 # --- the paired-Mac row -----------------------------------------------------
 # One live session (deckctl authenticates and holds it) must turn the paired row
-# at the top of the list into "Connected now"; after the session drops the same
-# row must read "Last connected ...". uiautomator reads the Compose text the
+# at the top of the list into "In touch"; after the session drops the same
+# row must read a relative time ("... ago"). uiautomator reads the Compose text the
 # person sees, and uirows.py picks the row by its bounds: the dump only holds
 # the rows that are drawn, so the position is the check.
 ui_text() { # ui_text <dump-file> -> the dump's text nodes
@@ -175,11 +175,19 @@ paired_row_section() { # paired_row_section <port> <state> <log>
   emu shell cmd statusbar collapse >/dev/null 2>&1 || true
   emu shell am start -n app.contigua/.app.MainActivity >/dev/null 2>&1 || true
   sleep 3
-  if ! wait_for_text "$dump" 'Paired Macs' 15; then
+  if ! wait_for_text "$dump" 'Your Macs' 15; then
     echo "paired-row: the home screen is not on top"
     ui_text "$dump" > "$log.ui" 2>/dev/null || true
     return 1
   fi
+
+  # The rows are on the Your Macs page, one tap on the home's chip away.
+  ui_text "$dump" > "$log.ui" 2>/dev/null || true
+  local chip
+  chip="$("$PYTHON" tools/emulator/uirows.py tap "$log.ui" 'Your Macs' 2>/dev/null || true)"
+  [ -n "$chip" ] || { echo "paired-row: the home has no Your Macs chip"; return 1; }
+  emu shell input tap $chip >/dev/null 2>&1 || true
+  sleep 1
 
   # A live session, without a window: `state` messages alone say it authenticated.
   PYTHONUNBUFFERED=1 "$PYTHON" tools/fakephone/deckctl.py --host 127.0.0.1 --port "$port" \
@@ -190,24 +198,24 @@ paired_row_section() { # paired_row_section <port> <state> <log>
     grep -q ' state #' "$watch" && { live=1; break; }
     sleep 1
   done
-  if [ "$live" -eq 1 ] && top="$(wait_top_row "$dump" "$log.ui" 'Connected now' 10)"; then
-    echo "paired-row: the row at the top says Connected now ($top)"
+  if [ "$live" -eq 1 ] && top="$(wait_top_row "$dump" "$log.ui" 'In touch' 10)"; then
+    echo "paired-row: the row at the top says In touch ($top)"
   else
-    echo "paired-row: the top paired row is not Connected now (session live=$live, top=$top)"
+    echo "paired-row: the top paired row is not In touch (session live=$live, top=$top)"
     ui_text "$dump" > "$log.ui" 2>/dev/null || true
     rc=1
   fi
 
   wait "$pid" 2>/dev/null || true
-  if top="$(wait_top_row "$dump" "$log.ui" 'Last connected' 15)"; then
-    echo "paired-row: after the session the row at the top says Last connected ($top)"
+  if top="$(wait_top_row "$dump" "$log.ui" ' ago' 15)"; then
+    echo "paired-row: after the session the row at the top says when it was ($top)"
   else
-    echo "paired-row: the top row after the session is not Last connected (top=$top)"
+    echo "paired-row: the top row after the session does not say when it was (top=$top)"
     ui_text "$dump" > "$log.ui" 2>/dev/null || true
     rc=1
   fi
-  if ui_text "$dump" | grep -q 'Connected now'; then
-    echo "paired-row: the row still says Connected now after the session ended"
+  if ui_text "$dump" | grep -q 'In touch'; then
+    echo "paired-row: the row still says In touch after the session ended"
     rc=1
   fi
   return "$rc"

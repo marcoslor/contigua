@@ -36,7 +36,6 @@ fun DeckApp(deck: DeckViewModel) {
             state = state,
             onToggleEnabled = deck::setEnabled,
             onOpenBatterySettings = deck::openBatterySettings,
-            onToggleAllowConnections = deck::setAllowConnections,
             onToggleAllowPairings = deck::setAllowPairings,
             onToggleAllowPageRead = deck::setAllowPageRead,
             onStatusAction = { kind ->

@@ -319,12 +319,11 @@ root manager you use. If that fails, the **Home** card says
 Wireless debugging or adb instead.
 
 Shizuku stops when the phone restarts. Start it again the same way. The
-**Home** card says **Shizuku not running** when that happens, and **Shizuku
+**Home** card says **Shizuku stopped** when that happens, and **Shizuku
 isn't answering** (button **Try again**) when it runs but the shell service
 keeps timing out.
 
-Finish the onboarding. On **Home**, **Allow connections** is on by default;
-leave it on. Turn on **Keep running in the background** if you want the service to
+Finish the onboarding. **Home** says **Ready**. Turn on **Keep running** if you want the service to
 survive swiping the app away and start when the phone restarts.
 
 ## 5. Build and run the Mac app
@@ -671,21 +670,21 @@ the VM, with the reason.
   healthy.** After an `adb install -r` the old server process can still hold
   the listener. Reinstall with `tools/phone_install.sh <apk> [serial]` (step
   3), which restarts it and checks the new process runs the new APK.
-- **Phone card says "Shizuku not running" or "Shizuku isn't installed".**
+- **Phone card says "Shizuku stopped" or "Shizuku isn't installed".**
   Start or install it (step 4). Shizuku has to be started again after every
   phone restart.
-- **Phone card says "Shizuku permission needed".** Tap **Allow** and accept
+- **Phone card says "Allow Shizuku".** Tap **Allow** and accept
   Shizuku's prompt.
 - **Phone card says "Shizuku isn't answering".** Tap **Try again**. If it
   persists, restart Shizuku.
-- **Phone card says "Shizuku is running as root".** Shizuku was started with
+- **Phone card says "Shizuku runs as root".** Shizuku was started with
   root and Contigua could not switch to the shell user through `su` (no `su`,
   or the root manager refused UID 2000). Start Shizuku with Wireless debugging
   or adb instead (step 4).
-- **The phone never asks to pair.** Turn on **Allow connections** (and **Allow
-  new pairings**) on the phone's Home, and allow notifications: the pairing
-  prompt is a notification ("Notifications are off" on the card means it
-  cannot show).
+- **The phone never asks to pair.** Turn Contigua on, and **New Macs**,
+  on the phone's Home, and allow notifications: the pairing
+  prompt is a notification ("Can't show pairing requests" on the Home means
+  it cannot show).
 - **"Contigua needs Local Network access" on the Mac.** System Settings,
   Privacy & Security, Local Network, switch Contigua on.
 - **macOS will not open a downloaded Contigua ("Apple could not verify" or

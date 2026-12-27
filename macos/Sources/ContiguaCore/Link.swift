@@ -391,7 +391,7 @@ extension Link {
                           lastSeen: lastSeen)
         case .offline(let p, .connectionsOff):
             return Banner(text: "Connections are turned off on \(naming(p)).", action: nil,
-                          detail: "Turn on Allow connections in Contigua on your phone.",
+                          detail: "Open Contigua on your phone and tap Turn on.",
                           lastSeen: lastSeen)
         case .offline(let p, .notFound):
             return Banner(text: "Can't find \(naming(p)) on this network.", action: nil,

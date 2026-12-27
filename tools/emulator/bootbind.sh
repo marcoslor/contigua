@@ -33,7 +33,7 @@ cd "$REPO_ROOT"
 
 PKG=app.contigua
 DUMP=/data/local/tmp/pd-bootbind.xml
-PERMISSION_CARD='Allow Contigua to use Shizuku'
+PERMISSION_CARD='Allow Shizuku'
 SHIZUKU_PKG=moe.shizuku.privileged.api
 
 app_pid() { emu shell "pidof $PKG" 2>/dev/null | tr -d '\r' || true; }

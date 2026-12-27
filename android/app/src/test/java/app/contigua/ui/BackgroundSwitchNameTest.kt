@@ -6,6 +6,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -67,7 +68,6 @@ class BackgroundSwitchNameTest {
                             ),
                             onToggleEnabled = {},
                             onOpenBatterySettings = {},
-                            onToggleAllowConnections = {},
                             onToggleAllowPairings = {},
                             onStatusAction = {},
                             onForget = { "" },
@@ -81,7 +81,9 @@ class BackgroundSwitchNameTest {
         }
         compose.waitForIdle()
 
-        compose.onAllNodesWithText(name).assertCountEquals(2)
+        // Onboarding prints the name; the home's tile is called by it.
+        compose.onAllNodesWithText(name).assertCountEquals(1)
+        compose.onAllNodesWithContentDescription(name).assertCountEquals(1)
         compose.onNodeWithText("Let Contigua run in the background").assertDoesNotExist()
     }
 }

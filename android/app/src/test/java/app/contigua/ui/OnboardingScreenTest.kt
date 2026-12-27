@@ -46,7 +46,6 @@ class OnboardingScreenTest {
                             state = state.copy(onboardingDone = true),
                             onToggleEnabled = {},
                             onOpenBatterySettings = {},
-                            onToggleAllowConnections = {},
                             onToggleAllowPairings = {},
                             onStatusAction = {},
                             onForget = { "" },
@@ -103,7 +102,7 @@ class OnboardingScreenTest {
         compose.waitForIdle()
 
         // Home, not another onboarding page: the card and the switches are there.
-        compose.onNodeWithText("Paired Macs").fetchSemanticsNode()
+        compose.onNodeWithText("Your Macs").fetchSemanticsNode()
         compose.onNodeWithText(skip).assertDoesNotExist()
     }
 
@@ -114,7 +113,7 @@ class OnboardingScreenTest {
         compose.onNodeWithText(skip).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
 
-        compose.onNodeWithText("Paired Macs").fetchSemanticsNode()
+        compose.onNodeWithText("Your Macs").fetchSemanticsNode()
         compose.onNodeWithText(skip).assertDoesNotExist()
     }
 

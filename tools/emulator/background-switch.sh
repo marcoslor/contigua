@@ -44,8 +44,9 @@ tap_text() { # tap_text <dump-file> <text it contains>
 import re, sys
 want = sys.argv[2]
 for tag in re.findall(r"<node\b[^>]*>", open(sys.argv[1], "r", errors="replace").read()):
-    t = re.search(r"\btext=\"([^\"]*)\"", tag)
-    if not t or want not in t.group(1):
+    # The switches on the home are tiles: the full name is the description.
+    names = re.findall(r"\b(?:text|content-desc)=\"([^\"]*)\"", tag)
+    if not any(want in name for name in names):
         continue
     m = re.search(r"\bbounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
     if m:
@@ -211,10 +212,15 @@ seed_prefs true true
 restart_app
 wait_for_text /data/local/tmp/pd-bg.xml 'Keep running in the background' 30 ||
   die "the home never appeared"
-if ui_text /data/local/tmp/pd-bg.xml | grep -q 'Keeps running after you swipe it away and starts when the phone restarts.'; then
-  pass "on: the home says what the switch survives"
+if ui_text /data/local/tmp/pd-bg.xml | tr '>' '\n' | grep 'content-desc="Keep running in the background"' | grep -q 'checked="true"'; then
+  pass "on: the home shows the switch on"
 else
-  fail "on: the home does not say what the switch survives"
+  fail "on: the home does not show the switch on"
+fi
+if ui_text /data/local/tmp/pd-bg.xml | grep -q 'Fix battery limits'; then
+  fail "on: the home asks for the battery exemption it already has"
+else
+  pass "on: the home asks for nothing with the exemption"
 fi
 shot phone-reset-7-home-on
 

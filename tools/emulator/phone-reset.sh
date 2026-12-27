@@ -12,7 +12,7 @@
 # B  pm clear -> the live session closes within 5 s (PAIR-20)
 # C  with the app dead, a reconnect is refused (no stale identity served)
 # D  the relaunched app lists no Macs
-# E  pair again, then Paired Macs > Forget All Macs... with its confirmation:
+# E  pair again, then Your Macs > Forget all with its confirmation:
 #    the session closes, the app does not ANR, and the Mac must pair again
 #    (PAIR-18/PAIR-20)
 set -euo pipefail
@@ -155,8 +155,17 @@ dc --pair --code-file "$CODE" --name "Studio Mac" apps > "$CACHE_DIR/phone-reset
   { cat "$CACHE_DIR/phone-reset-pair.log" >&2; die "deckctl could not pair"; }
 step "paired"
 
-wait_for_text /data/local/tmp/pd-reset.xml 'Paired Macs' 20 ||
+wait_for_text /data/local/tmp/pd-reset.xml 'Your Macs' 20 ||
   die "the home screen is not on top after pairing"
+open_macs() { # the home's chip leads to the list
+  local at
+  ui_text /data/local/tmp/pd-reset.xml > "$CACHE_DIR/phone-reset-chip.xml"
+  at="$("$PYTHON" tools/emulator/uirows.py tap "$CACHE_DIR/phone-reset-chip.xml" 'Your Macs')" ||
+    die "the home has no Your Macs chip"
+  emu shell input tap $at >/dev/null
+  sleep 1
+}
+open_macs
 wait_for_text /data/local/tmp/pd-reset.xml 'Studio Mac' 20 ||
   die "the paired list does not show the Mac after pairing"
 shot phone-reset-1-paired >/dev/null
@@ -210,7 +219,9 @@ start_app
 wait_app_push 45 || die "the app never pushed after the relaunch"
 wait_server_port 60 >/dev/null || die "no listening port after the relaunch"
 ensure_forward >/dev/null || die "adb forward failed after the relaunch"
-if wait_for_text /data/local/tmp/pd-reset.xml 'No Macs paired yet.' 20; then
+wait_for_text /data/local/tmp/pd-reset.xml 'Your Macs' 20 || die "the home never came back"
+open_macs
+if wait_for_text /data/local/tmp/pd-reset.xml 'None yet' 20; then
   if ui_text /data/local/tmp/pd-reset.xml | grep -q 'Studio Mac'; then
     fail "relaunch: the home still lists the Mac after Clear data"
   else
@@ -221,7 +232,7 @@ else
   fail "relaunch: the home never showed the empty paired list"
 fi
 
-# --- E: the Mac must pair again; Forget All Macs ends a live session --------
+# --- E: the Mac must pair again; Forget all ends a live session --------
 STATE="$CACHE_DIR/phone-reset-$RUN-b.json"
 step "pairing the fake Mac again (fresh Mac identity)"
 dc --pair --code-file "$CODE" --name "Studio Mac" apps > "$CACHE_DIR/phone-reset-pair2.log" 2>&1 ||
@@ -239,9 +250,11 @@ for _ in $(seq 1 20); do
 done
 [ "$LIVE" = 1 ] || { cat "$WATCH" >&2; die "the second live session never reported a state"; }
 
-# The real control: Paired Macs > Forget All Macs... then its confirmation.
-wait_for_text /data/local/tmp/pd-reset.xml 'Forget All Macs' 20 ||
-  die "the home has no Forget All Macs action"
+# The real control: Your Macs > Forget all, then its confirmation. A live
+# session names the chip after its Mac, whose description stays "Your Macs".
+open_macs
+wait_for_text /data/local/tmp/pd-reset.xml 'Forget all' 20 ||
+  die "the home has no Forget all action"
 TAP="$(ui_text /data/local/tmp/pd-reset.xml | "$PYTHON" -c '
 import re, sys
 want = sys.argv[1]
@@ -254,8 +267,8 @@ for tag in re.findall(r"<node\b[^>]*>", sys.stdin.read()):
         a, b, c, d = map(int, m.groups())
         print((a + c) // 2, (b + d) // 2)
         break
-' "Forget All Macs…")"
-[ -n "$TAP" ] || die "could not find the Forget All Macs button's bounds"
+' "Forget all")"
+[ -n "$TAP" ] || die "could not find the Forget all button's bounds"
 emu shell input tap $TAP >/dev/null
 wait_for_text /data/local/tmp/pd-reset.xml 'Forget all Macs?' 10 ||
   die "the confirmation did not appear"
@@ -272,7 +285,7 @@ for tag in re.findall(r"<node\b[^>]*>", sys.stdin.read()):
         a, b, c, d = map(int, m.groups())
         print((a + c) // 2, (b + d) // 2)
         break
-' "Forget All")"
+' "Forget all")"
 [ -n "$TAP" ] || die "could not find the confirm button's bounds"
 # Only the tap's own consequences from here: an ANR line must be this run's.
 emu logcat -c >/dev/null 2>&1 || true
@@ -304,7 +317,8 @@ if [ "$ANR" = 1 ]; then
 else
   pass "forget all: no ANR in app.contigua in the 8s after the tap"
 fi
-if wait_for_text /data/local/tmp/pd-reset.xml 'No Macs paired yet.' 10; then
+open_macs
+if wait_for_text /data/local/tmp/pd-reset.xml 'None yet' 10; then
   pass "forget all: the list is empty"
 else
   fail "forget all: the list still shows a Mac"

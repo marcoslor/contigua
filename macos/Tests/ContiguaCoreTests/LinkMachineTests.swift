@@ -571,7 +571,7 @@ final class LinkMachineTests: XCTestCase {
         XCTAssertEqual(machine.link, .offline(phone, .connectionsOff))
         XCTAssertEqual(machine.link.banner,
                        Banner(text: "Connections are turned off on Pixel 9.", action: nil,
-                              detail: "Turn on Allow connections in Contigua on your phone."))
+                              detail: "Open Contigua on your phone and tap Turn on."))
         // A new advertisement retries now, then the next failure waits again.
         XCTAssertEqual(machine.handle(.reachability(advertised: true, hasAddress: true, changed: true),
                                       at: at(6)), [.attempt(after: 0)])

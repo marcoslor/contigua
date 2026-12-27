@@ -177,7 +177,7 @@ class StatusActionTest {
 
             val message = vm.disconnect()
 
-            assertEquals("Disconnected. Allow connections is off.", message)
+            assertEquals("Turned off", message)
             assertFalse(Prefs.isAllowConnections(ctx))
             assertEquals(0L, Prefs.connectionsOffUntil(ctx))
             assertTrue("the pin stays", Prefs.paired(ctx).any { it.clientId == mac.clientId && it.macFp == mac.macFp })

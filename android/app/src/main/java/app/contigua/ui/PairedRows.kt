@@ -2,7 +2,7 @@ package app.contigua.ui
 
 /**
  * The paired-Mac list as the home screen renders it: the row of the Mac with a
- * live session is marked, so it says "Connected now" instead of a stale time.
+ * live session is marked, so it says "In touch" instead of a stale time.
  *
  * The live Mac is first, then the most recently connected; a Mac that has never
  * connected (0) is last. A phone that has paired with many Macs otherwise hides

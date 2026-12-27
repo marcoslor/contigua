@@ -39,7 +39,7 @@ SVC_PROCESS="app.contigua:contigua"
 DUMP=/data/local/tmp/pd-shizuku.xml
 # The app's card while it thinks the permission is missing, and the manager's
 # own dialog package: either one means the app asked again (PHONE-20).
-PERMISSION_CARD='Allow Contigua to use Shizuku'
+PERMISSION_CARD='Allow Shizuku'
 SHIZUKU_PKG=moe.shizuku.privileged.api
 
 app_pid() { emu shell "pidof $PKG" 2>/dev/null | tr -d '\r'; }

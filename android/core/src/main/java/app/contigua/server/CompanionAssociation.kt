@@ -101,7 +101,7 @@ class ShellAssociations(
         return id
     }
 
-    /** Forget All Macs: removes Contigua's association if there is one (PHONE-24). */
+    /** Forget all: removes Contigua's association if there is one (PHONE-24). */
     fun remove(): Boolean {
         val listed = list() ?: return false
         val id = CompanionAssociation.find(listed) ?: run {

@@ -1,6 +1,6 @@
 # One look for both apps
 
-> **Status: accepted direction, not built** (2026-12-26). The living contracts stay
+> **Status: accepted direction, partly built** (2026-12-26): the colours, logo, icons, window covers and the phone home are; the rest is not. The living contracts stay
 > [docs/specs/](../specs/README.md), [UX.md](../UX.md) and [DESIGN.md](../DESIGN.md): they describe
 > the app as it is. Each piece below rewrites its rows there in the commit that builds it.
 
@@ -151,7 +151,8 @@ check. No wire message changes.
 
 ## Open questions
 
-- `[NEEDS CLARIFICATION]` **Switches on the phone.** Notification sharing is owned by the Mac today
+- `[NEEDS CLARIFICATION]` **Switches on the phone.** The home shows the three the phone owns today (keep
+  running, new Macs, web page), not the six in the mockup. Notification sharing is owned by the Mac today
   (PHONE-5). Showing it on the phone too needs one owner and a rule for when the two disagree.
 - `[NEEDS CLARIFICATION]` **Pins and the A–Z rail** in the new Mac window (DECK-28, #295): the mockups
   show neither.
