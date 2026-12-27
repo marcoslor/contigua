@@ -307,8 +307,9 @@ using the phone with fingers.
 
 - One column, inset 24 dp (32 dp ≥ 600 dp), its top half at the top and its switches and button at the bottom; it scrolls when it does not fit. Top row 64 dp: the Macs chip (40 dp cookie badge, `titleMedium`, chevron) and the overflow. Mark 104 dp; headline 42 sp, or 32 sp when a word is longer than 9 letters; an optional `titleMedium` line.
 - Switch tiles: 72 dp badge, icon 42 % of it, `labelLarge` name; on = the switch's own shape filled with ink, off = a circle at 18 % ink. The whole tile toggles; the full name and the hint are its semantics.
-- `CoButton`: full width, ≥ 56 dp, a pill, ink on ground; swapped on a sheet, outlined 2 dp for the quieter answer. A question is a `Drawer` in the ink colour, at most 640 dp wide.
-- Your Macs: rows with a 64 dp cookie badge, `titleLarge` name and one line, in a `SwipeToDismissBox` (end-to-start); **Forget all** outlined at the bottom. Forget → `Snackbar` with **Undo** (4 s) before the key is deleted.
+- The grain moves about eight times a second in every state but those whose mark is gone, and only in front.
+- `CoButton`: full width, ≥ 56 dp, a pill, **Pause** with `ic_pause` 20 dp before the word, ink on ground; swapped on a sheet, outlined 2 dp for the quieter answer. A question is a `Drawer` in the ink colour, at most 640 dp wide.
+- Your Macs: rows with a 64 dp cookie badge, `titleLarge` name and one line (**In touch** is bold, after the 20 dp mark), in a `SwipeToDismissBox` (end-to-start); **Forget all** outlined at the bottom. Forget → `Snackbar` with **Undo** (4 s) before the key is deleted.
 - The system bars' icons are dark on every ground but blue (`SystemBarIcons`), whatever the phone's theme.
 - Quick Settings tile (PHONE-27): `ConnectionsTileService`, icon `ic_mark`, label "Contigua", `Tile.STATE_ACTIVE` with subtitle "Connections on", `STATE_INACTIVE` with "Connections off" or "Back on at *time*"; the subtitle is also the state description.
 - No floating action button: a pairing starts on the Mac and arrives as the prompt (#384).

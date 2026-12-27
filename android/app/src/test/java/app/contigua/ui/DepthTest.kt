@@ -3,6 +3,7 @@ package app.contigua.ui
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedDispatcher
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -60,8 +62,8 @@ class DepthTest {
     }
     private var pauses = 0
 
-    private fun home() {
-        compose.setContent {
+    private fun home(set: (@Composable () -> Unit) -> Unit = { compose.setContent(it) }) {
+        set {
             ContiguaTheme(darkTheme = false, dynamicColor = false) {
                 CompositionLocalProvider(LocalHapticFeedback provides hand) {
                     HomeScreen(
@@ -352,6 +354,18 @@ class DepthTest {
         compose.waitForIdle()
         assertEquals(1, pauses)
         assertEquals(HapticFeedbackType.ContextClick, felt.last())
+    }
+
+    @Test
+    fun `PHONE-33 a sheet the app was put away with is up from the first frame`() {
+        val restore = StateRestorationTester(compose)
+        home { restore.setContent(it) }
+        tap("Pause")
+        val rest = compose.onNodeWithText("An hour").fetchSemanticsNode().positionInRoot.y
+        compose.mainClock.autoAdvance = false
+        restore.emulateSavedInstanceStateRestore()
+        assertEquals(rest, compose.onNodeWithText("An hour").fetchSemanticsNode().positionInRoot.y, 1f)
+        compose.mainClock.autoAdvance = true
     }
 
     @Test

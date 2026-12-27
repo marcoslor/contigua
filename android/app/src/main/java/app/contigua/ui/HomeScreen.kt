@@ -106,6 +106,7 @@ import app.contigua.app.PauseLength
 import app.contigua.app.formatResumeTime
 import app.contigua.ui.theme.CoLook
 import app.contigua.ui.theme.CoMark
+import app.contigua.ui.theme.CoMarkState
 import app.contigua.ui.theme.CoShape
 import app.contigua.ui.theme.Drawer
 import app.contigua.ui.theme.ScallopedPill
@@ -152,11 +153,11 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val look = homeLook(state.status)
     var showsMacs by rememberSaveable { mutableStateOf(false) }
-    // A page that was up before the screen turned is up at once.
+    // What was up before the screen turned, or the app was put away, is up at once.
     val page = rememberRise(open = showsMacs)
-    val question = rememberRise()
-    val homeScroll = rememberScrollState()
     var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
+    val question = rememberRise(open = sheet != null)
+    val homeScroll = rememberScrollState()
     val undoLabel = stringResource(R.string.undo)
     SystemBarIcons(dark = look.groundIsLight)
 
@@ -181,10 +182,12 @@ fun HomeScreen(
     }
     val pageCovers by remember { derivedStateOf { page.depth >= 1f } }
     val still = sheet != null || showsMacs
+    // The grain stops only where the O is gone: no Mac can reach this phone.
+    val alive = homeMark(state.status) != CoMarkState.GONE
 
     Scaffold(
         // The ground stays; only what is on it steps back.
-        modifier = Modifier.coGround(look, moves = look == CoLook.LOOKING && !still),
+        modifier = Modifier.coGround(look, moves = alive && !pageCovers),
         containerColor = Color.Transparent,
         contentColor = look.ink,
         contentWindowInsets = WindowInsets(0),
@@ -230,7 +233,7 @@ fun HomeScreen(
                 title = stringResource(R.string.home_paired_title),
                 onLeave = { showsMacs = false },
                 full = true,
-                surface = { it.coGround(look, moves = false).dims { question.depth } },
+                surface = { it.coGround(look, moves = alive).dims { question.depth } },
             ) {
                 Box(
                     Modifier
@@ -395,7 +398,7 @@ private fun HomePage(
                 }
                 Spacer(Modifier.height(24.dp))
                 if (pausesFromButton) {
-                    CoButton(stringResource(R.string.home_pause), look, onClick = onPause)
+                    CoButton(stringResource(R.string.home_pause), look, icon = R.drawable.ic_pause, onClick = onPause)
                 } else {
                     val action = statusActionLabel(state.status.attention, state.shizuku, state.status.pausedUntilMs != null)
                     if (action != 0) {
@@ -637,6 +640,7 @@ private fun CoButton(
     modifier: Modifier = Modifier,
     onInk: Boolean = false,
     outlined: Boolean = false,
+    icon: Int? = null,
     onClick: () -> Unit,
 ) {
     val front = if (onInk) look.ground else look.ink
@@ -653,7 +657,13 @@ private fun CoButton(
         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
         onClick()
     }
-    val label = @Composable { Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+    val label = @Composable {
+        if (icon != null) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    }
     if (outlined) {
         OutlinedButton(
             onClick = click,
@@ -918,7 +928,12 @@ private fun PairedMacRow(
             Column(Modifier.weight(1f)) {
                 Text(mac.name, style = MaterialTheme.typography.titleLarge)
                 when {
-                    mac.connected -> Text(stringResource(R.string.status_connected))
+                    // The mark, joined: the same sign as the home's for a Mac in touch.
+                    mac.connected -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_mark), contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.status_connected), fontWeight = FontWeight.Bold)
+                    }
                     // now is read so the row recomposes on the minute tick.
                     mac.lastConnected in 1..now -> Text(stringResource(R.string.home_last_connected, relativeTime(mac.lastConnected)))
                 }
