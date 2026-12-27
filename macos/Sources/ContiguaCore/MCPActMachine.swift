@@ -128,6 +128,9 @@ public struct MCPActMachine: Equatable {
         /// Answered (or abandoned) while sending: the turn is held until the
         /// input finishes (MCP-84), and nothing else is answered.
         case draining
+        /// The window's tree is being read to find the call's `target`
+        /// (MCP-133); nothing is on its way to the phone yet.
+        case resolving(Int)
         case pressing
         case typing
         /// `link.navigate` is out: the phone is starting the link on the
@@ -219,6 +222,10 @@ public struct MCPActMachine: Equatable {
         /// S1: the ref was checked against the window's latest tree and
         /// refused (`stale_ref`, `off_screen`); nothing is pressed.
         case refused(String)
+        /// The target is one element: press it (MCP-133).
+        case resolved(req: Int)
+        /// None or several matched (`not_found`, `ambiguous`), or the read failed.
+        case unresolved(req: Int, String)
         case pressOK
         case pressFailed(String)
         case typeOK(entry: String, via: String)
@@ -258,6 +265,8 @@ public struct MCPActMachine: Equatable {
 
     public enum Action: Equatable {
         case sendInput
+        /// Read the tree and find the target (MCP-133).
+        case resolveTarget(req: Int)
         case sendPress
         case sendType
         case sendNavigate
@@ -275,6 +284,8 @@ public struct MCPActMachine: Equatable {
 
     public var state: State
     public let path: Path
+    /// The press names its element by `target`, not by a ref (MCP-133).
+    public let target: Bool
     public let wait: MCPWait
     public let observe: MCPObserve
     public var alsoActed: [String] = []
@@ -293,9 +304,11 @@ public struct MCPActMachine: Equatable {
     public var sawWindowOpened = false
     public var sawFirstFrame = false
 
-    public init(path: Path, wait: MCPWait, observe: MCPObserve, until: MCPSwipeUntil? = nil) {
+    public init(path: Path, wait: MCPWait, observe: MCPObserve, until: MCPSwipeUntil? = nil,
+                target: Bool = false) {
         self.state = .queued
         self.path = path
+        self.target = target
         self.wait = wait
         self.observe = observe
         self.until = until
@@ -321,7 +334,7 @@ public struct MCPActMachine: Equatable {
         case .opening: return .opening
         case .sending, .draining, .pressing, .typing, .navigating, .scrolling, .sent: return .input
         case .settling, .closing: return .settle
-        case .observing, .refreshing: return .read
+        case .resolving, .observing, .refreshing: return .read
         case .done: return nil
         }
     }
@@ -364,7 +377,7 @@ public struct MCPActMachine: Equatable {
             case .scrolling where steps > 0:
                 // A loop past its first step: what it did stands (MCP-118).
                 return finish(answer(settle: Settle(state: "interrupted"), state: "offline"))
-            case .queued, .opening, .pressing, .typing, .navigating, .scrolling, .refreshing:
+            case .queued, .opening, .resolving, .pressing, .typing, .navigating, .scrolling, .refreshing:
                 return finish(.fail("phone_offline"))
             case .sending, .sent, .settling, .observing:
                 return finish(answer(settle: Settle(state: "interrupted"), state: "offline"))
@@ -378,7 +391,7 @@ public struct MCPActMachine: Equatable {
             case .scrolling where steps > 0:
                 return finish(answer(settle: Settle(state: "window_closed"), state: "closed",
                                      closed: Closed(reason: reason, by: by)))
-            case .queued, .opening, .pressing, .typing, .navigating, .scrolling, .refreshing:
+            case .queued, .opening, .resolving, .pressing, .typing, .navigating, .scrolling, .refreshing:
                 return finish(.fail("no_window"))
             case .sending, .sent, .settling, .observing, .closing:
                 return finish(answer(settle: Settle(state: "window_closed"), state: "closed",
@@ -395,6 +408,10 @@ public struct MCPActMachine: Equatable {
             switch condition {
             case .live:
                 switch path {
+                case .press where target, .pressThenType where target:
+                    let req = takeReq()
+                    state = .resolving(req)
+                    return [.resolveTarget(req: req)]
                 case .press, .pressThenType:
                     state = .pressing
                     return [.sendPress]
@@ -417,6 +434,12 @@ public struct MCPActMachine: Equatable {
             }
         case (.queued, .refused(let code)):
             return refuse(code)
+
+        case (.resolving(let req), .resolved(let got)) where got == req:
+            state = .pressing
+            return [.sendPress]
+        case (.resolving(let req), .unresolved(let got, let code)) where got == req:
+            return finish(.fail(code))
 
         case (.pressing, .pressOK):
             if path == .pressThenType {
@@ -549,7 +572,7 @@ public struct MCPActMachine: Equatable {
 
     private mutating func onDeadline(_ waitedMs: Int?) -> [Action] {
         switch state {
-        case .queued:
+        case .queued, .resolving:
             return finish(.fail("timeout"))
         case .pressing, .typing, .navigating:
             // The phone may still be pressing, typing or starting the link:

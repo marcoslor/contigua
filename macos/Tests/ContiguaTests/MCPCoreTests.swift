@@ -134,7 +134,11 @@ final class MCPCoreTests: XCTestCase {
                             "description": "text (the default) returns the screen read after the settle, as ui_tree's text; tree returns it as ui_tree's nodes; none returns no screen."],
             ],
         ]
-        XCTAssertEqual(tap.schema as NSDictionary, expected as NSDictionary)
+        var schema = tap.schema
+        var properties = try XCTUnwrap(schema["properties"] as? [String: Any])
+        XCTAssertNotNil(properties.removeValue(forKey: "target"), "its own test: testATargetIsOneOfTextOrId_MCP133")
+        schema["properties"] = properties
+        XCTAssertEqual(schema as NSDictionary, expected as NSDictionary)
     }
 
     func testTapTakesARefOrAPointButNotNeither() throws {
@@ -147,6 +151,39 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3]))
         XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3, "x": 0.5]))
         XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3, "ref": ""]))
+    }
+
+    /// [MCP-133] `target` names one element by text or by id, instead of a
+    /// ref or a point; anything else is refused before the phone is asked.
+    func testATargetIsOneOfTextOrId_MCP133() throws {
+        XCTAssertEqual(try MCPArguments.call("tap", ["window": 3, "target": ["text": "Buy"], "holdMs": 600]),
+                       .tapTarget(window: 3, target: .text("Buy"), holdMs: 600))
+        XCTAssertEqual(try MCPArguments.call("tap", ["window": 3, "target": ["id": "buy_button"]]),
+                       .tapTarget(window: 3, target: .id("buy_button")))
+        XCTAssertEqual(try MCPArguments.call("type_text", ["window": 3, "text": "a", "target": ["text": "Search"]]),
+                       .typeText(window: 3, text: "a", target: .text("Search")))
+        let refused: [(String, [String: Any], String)] = [
+            ("tap", ["target": ["text": "a"], "ref": "e1"], "target takes no ref: it names the element itself"),
+            ("tap", ["target": ["text": "a"], "x": 0.5, "y": 0.5], "target takes no x: it names the element itself"),
+            ("tap", ["target": "Buy"], "“target” must be an object with text or id"),
+            ("tap", ["target": [String: Any]()], "target takes exactly one of text or id"),
+            ("tap", ["target": ["text": "a", "id": "b"]], "target takes exactly one of text or id"),
+            ("tap", ["target": ["role": "Button"]], "unknown argument “target.role”: target takes text or id"),
+            ("tap", ["target": ["text": "  "]], "“text” must not be empty"),
+            ("type_text", ["text": "x", "target": ["text": "a"], "ref": "e1"],
+             "target takes no ref: it names the element itself"),
+        ]
+        for (tool, arguments, message) in refused {
+            XCTAssertThrowsError(try MCPArguments.call(tool, arguments.merging(["window": 3]) { a, _ in a }), message) {
+                XCTAssertEqual(($0 as? MCPArgumentError)?.message, message)
+            }
+        }
+        let long = String(repeating: "a", count: MCPTools.maxQuery + 1)
+        XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3, "target": ["text": long]]))
+        for name in ["tap", "type_text"] {
+            let properties = try XCTUnwrap(MCPTools.tool(name)?.schema["properties"] as? [String: Any])
+            XCTAssertEqual(properties["target"] as? NSDictionary, MCPTools.target as NSDictionary, name)
+        }
     }
 
     // MARK: argument validation, every tool
@@ -273,7 +310,7 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertThrowsError(try MCPArguments.call("tap",
             ["window": 1, "x": 0.5, "y": 0.5, "pressure": 2])) { error in
             XCTAssertEqual((error as? MCPArgumentError)?.message,
-                           "unknown argument “pressure”: tap takes holdMs, observe, ref, wait, window, x, y")
+                           "unknown argument “pressure”: tap takes holdMs, observe, ref, target, wait, window, x, y")
         }
     }
 
@@ -386,6 +423,12 @@ final class MCPCoreTests: XCTestCase {
                        .screenshot(window: 3, ref: "e7", ocr: true))
         XCTAssertEqual(try MCPArguments.call("screenshot", ["window": 3, "grid": false]),
                        .screenshot(window: 3, ref: nil, grid: false))
+        XCTAssertEqual(try MCPArguments.call("screenshot", ["window": 3, "ocr": true, "picture": false]),
+                       .screenshot(window: 3, ref: nil, ocr: true, picture: false))
+        XCTAssertThrowsError(try MCPArguments.call("screenshot", ["window": 3, "picture": false])) {
+            XCTAssertEqual(($0 as? MCPArgumentError)?.message,
+                           "picture: false needs ocr: true: the answer would hold nothing")
+        }
         for bad: Any in ["true", 1, 0] {
             XCTAssertThrowsError(try MCPArguments.call("screenshot", ["window": 3, "ocr": bad]),
                                  "ocr \(bad)") { error in
@@ -725,7 +768,8 @@ final class MCPCoreTests: XCTestCase {
                        ["id", "package", "size", "state", "frame"])
         let schema = MCPOutputSchemas.schema(for: .screenshot)
         let screenshot = schema["required"] as? [String] ?? []
-        XCTAssertEqual(Set(screenshot), ["window", "state", "frame", "image", "size"])
+        // MCP-117: `picture: false` answers no `image`.
+        XCTAssertEqual(Set(screenshot), ["window", "state", "frame", "size"])
         // MCP-62: `still` sits inside `frame`, where it explains that frame's own
         // age, and is optional, so a keyframe's frame still matches the schema
         // (additionalProperties: false).

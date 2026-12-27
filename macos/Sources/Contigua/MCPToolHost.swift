@@ -65,7 +65,7 @@ struct MCPToolHost {
         case .phoneStatus, .listApps, .openApp, .listWindows, .screenshot, .closeWindow,
              .sendLink, .sendFile, .wait, .askPerson:
             return result
-        case .tap, .tapRef, .swipe, .swipeDirection, .swipeShow, .typeText, .pressKey:
+        case .tap, .tapRef, .tapTarget, .swipe, .swipeDirection, .swipeShow, .typeText, .pressKey:
             // The envelope stamps itself: a window that closed during the call
             // keeps `state: closed` and the frame it last had (MCP-83).
             return result
@@ -84,8 +84,9 @@ struct MCPToolHost {
                                                  wait: wait, observe: observe))
             case .listWindows:
                 return .answer(listWindows())
-            case .screenshot(let window, let ref, let wait, let ocr, let grid):
-                return try await screenshot(window, ref: ref, wait: wait, ocr: ocr, grid: grid)
+            case .screenshot(let window, let ref, let wait, let ocr, let grid, let picture):
+                let shot = try await screenshot(window, ref: ref, wait: wait, ocr: ocr, grid: grid)
+                return picture ? shot : Screenshot.withoutPicture(shot)
             case .uiTree(let window, let wait, let format, let find, let root):
                 return .answer(try await uiTree(window, wait: wait, format: format, find: find, root: root))
             case .wait(let window, let mode, let timeoutMs, let observe):
@@ -96,6 +97,9 @@ struct MCPToolHost {
                                              wait: wait, observe: observe))
             case .tapRef(let window, let ref, let holdMs, let wait, let observe):
                 return .answer(try await tap(window: window, ref: ref, holdMs: holdMs,
+                                             wait: wait, observe: observe))
+            case .tapTarget(let window, let target, let holdMs, let wait, let observe):
+                return .answer(try await tap(window: window, target: target, holdMs: holdMs,
                                              wait: wait, observe: observe))
             case .swipe(let window, let x1, let y1, let x2, let y2, let ms, let until, let wait, let observe):
                 return .answer(try await swipe(window: window, x1: x1, y1: y1, x2: x2, y2: y2, ms: ms,
@@ -110,8 +114,8 @@ struct MCPToolHost {
                                                until: until, wait: wait, observe: observe))
             case .swipeShow(let window, let toRef, let wait, let observe):
                 return .answer(try await swipeShow(window: window, toRef: toRef, wait: wait, observe: observe))
-            case .typeText(let window, let text, let clear, let submit, let ref, let wait, let observe):
-                return .answer(try await typeText(window: window, text: text, ref: ref, clear: clear,
+            case .typeText(let window, let text, let clear, let submit, let ref, let target, let wait, let observe):
+                return .answer(try await typeText(window: window, text: text, ref: ref, target: target, clear: clear,
                                                   submit: submit, wait: wait, observe: observe))
             case .pressKey(let window, let key, let wait, let observe):
                 return .answer(try await pressKey(window: window, key: key, wait: wait, observe: observe))

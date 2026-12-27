@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The seven end-to-end phone tasks the eval measures (docs/design/mcp.md).
+"""The nine end-to-end phone tasks the eval measures (docs/design/mcp.md).
 
 Each task is three things: a `prompt` a model reads, a `script` the
 `ScriptedEvalAgent` follows for a zero-key deterministic run, and a `verify`
@@ -309,6 +309,30 @@ TASKS = [
         ],
         verify_send_link_and_close,
         report=lambda ctx: "Read %r and closed the window." % (ctx.get("heading") or ""),
+    ),
+    Task(
+        "tap_by_label",
+        "Tap a control whose words are known, without reading first",
+        "Open Settings on the phone and turn on the switch labelled Dark theme.",
+        [
+            Step("open_app", {"app": "Settings", "observe": "none"}),
+            Step("tap", {"window": "$window", "target": {"text": "Dark theme"}}),
+        ],
+        verify_settings_toggle,
+        report=lambda ctx: "Dark theme is on.",
+    ),
+    Task(
+        "type_by_label",
+        "Type into a field named by its hint, in one call",
+        "Open Notes, type exactly this text into the Search notes field and submit it:\n"
+        "\n    %s" % UNICODE_QUERY,
+        [
+            Step("open_app", {"app": "Notes", "observe": "none"}),
+            Step("type_text", {"window": "$window", "target": {"text": "Search notes"},
+                               "text": UNICODE_QUERY, "submit": True}),
+        ],
+        verify_unicode_search_type,
+        report=lambda ctx: "Searched for %s." % UNICODE_QUERY,
     ),
 ]
 

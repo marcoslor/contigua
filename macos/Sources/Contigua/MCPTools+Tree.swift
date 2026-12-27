@@ -84,6 +84,18 @@ extension MCPToolHost {
         return answer
     }
 
+    /// MCP-133: the ref of the one on-screen element `target` names, or the
+    /// refusal. Only that element's label becomes the client's `expect`
+    /// (MCP-86): it was shown none of the others.
+    func resolve(_ target: MCPTarget, window id: Int, until: ContinuousClock.Instant) async throws -> String {
+        let (tree, _) = try await readTree(id, until: until, offscreen: false)
+        let found = UITreeTarget.resolve(target, in: tree.nodes)
+        if let refusal = UITreeTarget.refusal(found, target: target, window: id) { throw refusal }
+        guard case .one(let node) = found else { throw MCPToolError.failed("No element to press.", window: id) }
+        controller.uiTreeAnswered(tree, client: client, only: Set([node.k].compactMap { $0 }))
+        return node.ref
+    }
+
     /// One `ui.tree` read and its encoded answer; a failed read throws.
     private func readTree(_ id: Int, until: ContinuousClock.Instant?,
                           offscreen: Bool) async throws -> (UITree, [String: Any]) {

@@ -131,6 +131,7 @@ TOOL_SPECS = {
     "tap": [
         ("window", "integer", True, None),
         ("ref", "string", False, "ref"),
+        ("target", "object", False, "target"),
         ("x", "number", False, None),
         ("y", "number", False, None),
         ("holdMs", "integer", False, None),
@@ -151,6 +152,7 @@ TOOL_SPECS = {
     ],
     "type_text": [
         ("window", "integer", True, None),
+        ("target", "object", False, "target"),
         ("text", "string", True, None),
         ("clear", "boolean", False, None),
         ("submit", "boolean", False, None),
@@ -329,6 +331,10 @@ def _input_schema(name):
             prop["pattern"] = "^e[0-9]+$"
             prop["description"] = ("a ref from ui_tree: it names one element for as "
                                    "long as it is on screen")
+        if note == "target":
+            prop.update({"properties": {"text": {"type": "string"}, "id": {"type": "string"}},
+                         "additionalProperties": False, "minProperties": 1, "maxProperties": 1,
+                         "description": "the element on screen to press, by exactly one of text or id"})
         if note == "shape":
             prop["enum"] = ["phone", "window"]
         if note == "direction":
@@ -364,6 +370,8 @@ def _type_ok(value, kind):
         return isinstance(value, (int, float)) and not isinstance(value, bool)
     if kind == "boolean":
         return isinstance(value, bool)
+    if kind == "object":
+        return isinstance(value, dict)
     return True
 
 
@@ -405,14 +413,21 @@ def _range_checks(name, arguments):
         if high is not None and value > high:
             raise RPCError(-32602, "%s.%s must be at most %s" % (name, key, high))
 
+    if "target" in arguments:
+        # MCP-133: exactly one of text or id, instead of a ref or a point.
+        target = arguments["target"]
+        if len(target) != 1 or next(iter(target)) not in ("text", "id"):
+            raise RPCError(-32602, "target takes exactly one of text or id")
+        if any(key in arguments for key in ("ref", "x", "y")):
+            raise RPCError(-32602, "target takes no ref or point: it names the element itself")
     if name == "list_apps":
         need("limit", 1, 500)
     if name == "tap":
         need("x", 0, 1)
         need("y", 0, 1)
         need("holdMs", 1, 3000)
-        if "ref" not in arguments and not ("x" in arguments and "y" in arguments):
-            raise RPCError(-32602, "tap needs ref or x and y")
+        if "ref" not in arguments and "target" not in arguments and not ("x" in arguments and "y" in arguments):
+            raise RPCError(-32602, "tap needs ref, target or x and y")
     if name == "swipe":
         for key in ("x1", "y1", "x2", "y2"):
             need(key, 0, 1)
@@ -1091,6 +1106,27 @@ class FakeMCPServer:
             % (ref, win.id, win.snapshot),
             window=win.id, ref=ref, snapshot=win.snapshot)
 
+    def _resolve_target(self, window, target):
+        """MCP-133: the ref of the one on-screen row the target names."""
+        rows = self._tree_answer(window)["nodes"]
+        kind, words = next(iter(target.items()))
+        if kind == "id":
+            found = [row for row in rows if row.get("id") == words]
+        else:
+            found = [row for row in rows if normalize(words.strip()) in
+                     [normalize(str(row[key]).strip()) for key in ("text", "desc", "hintText") if row.get(key)]]
+        if not found:
+            raise ToolError("not_found",
+                            'Nothing on window %d matches "%s", so nothing was pressed. Call ui_tree with find '
+                            "to look off screen, or screenshot with ocr: true if the screen has no labels."
+                            % (window.id, words), window=window.id)
+        if len(found) > 1:
+            raise ToolError("ambiguous",
+                            '%d elements on window %d match "%s", so nothing was pressed. Pass one of these '
+                            "refs as ref." % (len(found), window.id, words), window=window.id,
+                            matches=[{"ref": row["ref"], "label": self._label_of(row)} for row in found[:10]])
+        return found[0]["ref"]
+
     # --- tools ---
 
     def _tool_phone_status(self, arguments):
@@ -1308,9 +1344,11 @@ class FakeMCPServer:
     def _tap(self, arguments):
         self._tick()
         window = self._window(arguments["window"])
+        ref = arguments.get("ref")
+        if "target" in arguments:
+            ref = self._resolve_target(window, arguments["target"])
         before = self._rows(window) if window.snapshot else None
-        if "ref" in arguments:
-            ref = arguments["ref"]
+        if ref is not None:
             row = self._node_for_ref(window, ref)
             expected = window.ref_labels.get(ref)
             now = self._label_of(row)
@@ -1416,6 +1454,11 @@ class FakeMCPServer:
     def _tool_type_text(self, arguments):
         self._tick()
         window = self._window(arguments["window"])
+        pressed = None
+        if "target" in arguments:
+            # MCP-133: the press focuses the field, or is refused and types nothing.
+            pressed = self._tap({"window": window.id, "target": arguments["target"],
+                                 "observe": "none"})["did"]["ref"]
         visible, _ = self._decorate(window, window.app.screen(window))
         field = next((row for row in visible if row.get("focus") and row.get("edit")),
                      None)
@@ -1431,6 +1474,8 @@ class FakeMCPServer:
                "submit": bool(arguments.get("submit")),
                "entry": "replaced" if arguments.get("clear") else "inserted",
                "via": "keys" if all(ord(ch) < 128 for ch in text) else "set_text"}
+        if pressed is not None:
+            did["ref"] = pressed
         if not arguments.get("submit") and arguments.get("observe") != "none":
             # MCP-134: whether the focused field reads what was typed.
             now = next((row.get("text") for row in self._rows(window)

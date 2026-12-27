@@ -90,10 +90,21 @@ def suite(args):
                "[MCP-113] MCP type_text with a ref presses its field once, then types once "
                "(%d press, %d type)" % (len(presses), len(types)))
 
+        # [MCP-133] The same press and type, the field named by its view id.
+        start = time.time()
+        reply = client.tool("type_text", {"window": window, "target": {"id": "search"}, "text": "abc",
+                                          "observe": "none"}, timeout=30)
+        time.sleep(0.5)
+        did = (reply.get("structuredContent") or {}).get("did") or {}
+        sent = [e["msg"].get("t") for e in since(args.events, start, window) if e.get("ev") == "rx"
+                and isinstance(e.get("msg"), dict) and e["msg"].get("t") in ("ui.press", "ui.type")]
+        report(did.get("ref") == "e9" and sent == ["ui.press", "ui.type"],
+               "[MCP-133] MCP type_text presses the field its target names, then types (%s)" % sent)
+
         # [MCP-134] The field is read back after the settle: a fact, no text.
         reply = client.tool("type_text", {"window": window, "ref": "e9", "text": "readback", "clear": True}, timeout=30)
         did = (reply.get("structuredContent") or {}).get("did") or {}
-        report(did.get("field") in ("matches", "differs") and "readback" not in json.dumps(did),
+        report(did.get("field") == "matches" and "readback" not in json.dumps(did),
                "[MCP-134] MCP type_text says whether the field reads what was typed (%s)" % did.get("field"))
 
         # [MCP-113] A ref the phone no longer has fails stale_ref and types

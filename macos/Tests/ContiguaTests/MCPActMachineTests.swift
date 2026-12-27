@@ -990,6 +990,61 @@ final class MCPActMachineTests: XCTestCase {
         XCTAssertEqual(M.timeoutStage(.refreshing(1, "covered")), .read)
     }
 
+    // MARK: Resolving (a target, MCP-133)
+
+    private func targeted(_ state: M.State, path: M.Path = .press, nextReq: Int = 1) -> M {
+        var m = M(path: path, wait: .settle, observe: .text, target: true)
+        m.state = state
+        m.nextReq = nextReq
+        return m
+    }
+
+    /// [MCP-133] A target is looked for in the call's own turn, and the one
+    /// element found is pressed as a ref is.
+    func testATargetIsFoundThenPressed_MCP133() {
+        for path in [M.Path.press, .pressThenType] {
+            var (state, actions, m) = step(targeted(.queued, path: path), .turn(.live))
+            XCTAssertEqual(state, .resolving(1))
+            XCTAssertEqual(actions, [.resolveTarget(req: 1)])
+            (state, actions, m) = step(m, .resolved(req: 9))
+            XCTAssertEqual(state, .resolving(1), "another search's answer")
+            XCTAssertEqual(actions, [])
+            (state, actions, m) = step(m, .unresolved(req: 9, "not_found"))
+            XCTAssertEqual(state, .resolving(1), "another search's answer")
+            XCTAssertEqual(actions, [])
+            (state, actions, m) = step(m, .resolved(req: 1))
+            XCTAssertEqual(state, .pressing)
+            XCTAssertEqual(actions, [.sendPress])
+            (_, actions, m) = step(m, .pressFailed("covered"))
+            XCTAssertEqual(actions, [.sendTree(req: 2)], "the press is refused as a ref's is (MCP-131)")
+        }
+    }
+
+    /// [MCP-133] Whatever else ends the search presses nothing, and no match
+    /// or several read no second screen.
+    func testResolvingWalksItsRows_MCP133() {
+        let rows: [(M.Event, [M.Action])] = [
+            (.unresolved(req: 1, "not_found"), [.fail("not_found")]),
+            (.unresolved(req: 1, "ambiguous"), [.fail("ambiguous")]),
+            (.unresolved(req: 1, "timeout"), [.fail("timeout")]),
+            (.unresolved(req: 1, "person_has_it"), [.fail("person_has_it")]),
+            (.deadline(waitedMs: nil), [.fail("timeout")]),
+            (.windowClosed(reason: "app_exited", by: "phone"), [.fail("no_window")]),
+            (.linkLost, [.fail("phone_offline")]),
+            (.clientGone, []),
+        ]
+        for (event, expected) in rows {
+            let (state, actions, _) = step(targeted(.resolving(1)), event)
+            XCTAssertEqual(state, .done, "\(event)")
+            XCTAssertEqual(actions, expected, "\(event)")
+        }
+        let (state, actions, m) = step(targeted(.resolving(1)), .otherInput("person"))
+        XCTAssertEqual(state, .resolving(1))
+        XCTAssertEqual(actions, [])
+        XCTAssertEqual(m.alsoActed, ["person"])
+        XCTAssertEqual(M.timeoutStage(.resolving(1)), .read)
+    }
+
     // MARK: Navigating (send_link with window, MCP-114)
 
     /// [MCP-114] A turn on a live window sends `link.navigate`; the phone's

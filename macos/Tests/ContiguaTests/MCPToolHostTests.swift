@@ -591,6 +591,42 @@ final class MCPToolHostTests: XCTestCase {
         XCTAssertNil(error(unread)?["text"])
     }
 
+    /// [MCP-133] A target is found in one read and pressed as its ref; no
+    /// match and several press nothing, and no log line carries the words.
+    @MainActor
+    func testATargetIsPressedInOneCall_MCP133() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        func button(_ i: Int, _ text: String) -> [String: Any] {
+            ["i": i, "k": 12 + i, "role": "Button", "text": text, "click": true,
+             "box": [0, 100 * i, 100, 100 * i + 100], "at": [0.5, 0.5]]
+        }
+        fixture.treeNodes = [button(0, "Next"), button(1, "Skip"), button(2, "Skip")]
+        let (answer, logLines) = await fixture.call("tap", ["window": id, "target": ["text": "next"],
+                                                            "wait": "none", "observe": "none"])
+        XCTAssertNil(error(answer))
+        let body = try XCTUnwrap(answer["structuredContent"] as? [String: Any])
+        XCTAssertEqual((body["did"] as? [String: Any])?["ref"] as? String, "e12")
+        XCTAssertEqual(fixture.sentTypes().filter { $0.hasPrefix("ui.") }, ["ui.tree", "ui.press"])
+        for line in logLines { XCTAssertFalse(line.lowercased().contains("next"), line) }
+
+        let (none, noneLog) = await fixture.call("tap", ["window": id, "target": ["text": "Buy"]])
+        let missing = try XCTUnwrap(error(none))
+        XCTAssertEqual(missing["code"] as? String, "not_found")
+        XCTAssertEqual(missing["message"] as? String,
+                       "Nothing on window \(id) matches \"Buy\", so nothing was pressed. Call ui_tree with find to look off screen, or screenshot with ocr: true if the screen has no labels.")
+        for line in noneLog { XCTAssertFalse(line.contains("Buy"), line) }
+
+        let (many, _) = await fixture.call("type_text", ["window": id, "text": "x", "target": ["text": "Skip"]])
+        let several = try XCTUnwrap(error(many))
+        XCTAssertEqual(several["code"] as? String, "ambiguous")
+        XCTAssertEqual(several["matches"] as? NSArray,
+                       [["ref": "e13", "label": "Skip"], ["ref": "e14", "label": "Skip"]] as NSArray)
+        XCTAssertEqual(fixture.sentTypes().filter { $0.hasPrefix("ui.") }, ["ui.tree"],
+                       "several matches press and type nothing")
+    }
+
     /// [MCP-132] A tap that changed nothing says so; one that changed the
     /// screen, or had no read before it, says nothing.
     @MainActor

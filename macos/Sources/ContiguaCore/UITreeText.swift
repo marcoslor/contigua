@@ -150,7 +150,7 @@ public enum UITreeText {
     /// "36 reais com 69 centavos" as `desc` — so both are said, and neither
     /// the visible text nor what the page reads out is lost (MCP-74). A
     /// password field's text never is.
-    private static func label(_ node: UITree.Node) -> String? {
+    static func label(_ node: UITree.Node) -> String? {
         if node.hint, let hint = node.hintText, !hint.isEmpty { return hint + " (hint)" }
         if !node.password, let text = node.text, !text.isEmpty {
             if let desc = node.desc, !desc.isEmpty, desc != text { return text + " — " + desc }

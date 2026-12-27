@@ -4,7 +4,7 @@
     python3 -m unittest discover -s tools/mcp-eval -p 'test_*.py' -v
 
 They cover the fake server's wire contract and its closed error codes, all
-seven tasks end to end through the stdio client, accurate scoring of a failed
+nine tasks end to end through the stdio client, accurate scoring of a failed
 or truncated run, and the JSON/Markdown scorecards with their baseline deltas.
 """
 
@@ -271,7 +271,7 @@ class StdioTransportTest(unittest.TestCase):
 
 
 class TasksEndToEndTest(unittest.TestCase):
-    """All seven tasks, driven through stdio by the scripted policy."""
+    """All nine tasks, driven through stdio by the scripted policy."""
 
     def test_every_task_passes(self):
         agent = providers.ScriptedEvalAgent()
@@ -351,6 +351,21 @@ class ScreenAsTextTest(unittest.TestCase):
         self.assertIs(client.call("tap", {"window": window, "x": 0.0, "y": 1.0}).answer.get("treeChanged"), False)
         switch = _node(client, window, "Dark theme")
         self.assertNotIn("treeChanged", client.call("tap", {"window": window, "ref": switch["ref"]}).answer)
+
+
+class TargetTest(unittest.TestCase):
+    """MCP-133: one element by its words, or nothing is pressed."""
+
+    def test_a_target_is_pressed_or_nothing_is(self):
+        client = _inprocess_client()
+        window = _open(client, "Settings")["window"]
+        several = client.call("tap", {"window": window, "target": {"text": "Off"}})
+        self.assertEqual(several.error["code"], "ambiguous", "both switches read Off")
+        self.assertEqual([m["label"] for m in several.error["matches"]], ["Wi-Fi", "Dark theme"])
+        pressed = client.call("tap", {"window": window, "target": {"text": "dark theme"}})
+        self.assertEqual(pressed.answer["did"]["node"]["text"], "Dark theme")
+        missing = client.call("tap", {"window": window, "target": {"text": "Dark"}})
+        self.assertEqual(missing.error["code"], "not_found")
 
 
 class TokenAccountingTest(unittest.TestCase):

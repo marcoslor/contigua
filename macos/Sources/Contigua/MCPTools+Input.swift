@@ -44,6 +44,16 @@ extension MCPToolHost {
                       input: { _ in })
     }
 
+    /// MCP-133: the ref tap on the one element the target names, found in a
+    /// tree read inside the call's own turn.
+    func tap(window id: Int, target: MCPTarget, holdMs: Int?,
+             wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
+        try await act(id, wait: wait, observe: observe, target: target, path: .press, holdMs: holdMs,
+                      gestureMs: holdMs ?? 0,
+                      did: { MCPActDid(object: ["action": "tap"], snapshot: nil) },
+                      input: { _ in })
+    }
+
     /// Down, ~60 Hz interpolated moves for `ms`, up. The endpoints are exact;
     /// intermediate steps never overshoot either end. With `until` the swipe
     /// repeats, each step settled and read, inside one turn (MCP-118).
@@ -117,12 +127,13 @@ extension MCPToolHost {
     /// T13 (MCP-92, MCP-109): the text goes to the phone as `ui.type`, never
     /// as the `text` message, and neither clipboard is touched (MCP-110).
     /// With `ref` the element is pressed first, in the same call (MCP-113);
-    /// a refused press types nothing. `did` never carries the text: its
+    /// a refused press types nothing; `target` finds that element (MCP-133).
+    /// `did` never carries the text: its
     /// `ref`, length, `clear`, `submit`, and the phone's `entry` and `via`.
-    func typeText(window id: Int, text: String, ref: String?, clear: Bool, submit: Bool,
+    func typeText(window id: Int, text: String, ref: String?, target: MCPTarget? = nil, clear: Bool, submit: Bool,
                   wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
-        try await act(id, wait: wait, observe: observe, ref: ref,
-                      path: ref == nil ? .type : .pressThenType,
+        try await act(id, wait: wait, observe: observe, ref: ref, target: target,
+                      path: ref == nil && target == nil ? .type : .pressThenType,
                       typing: MCPTyping(text: text, clear: clear, submit: submit),
                       did: { MCPActDid.type(ref: ref, characters: text.unicodeScalars.count,
                                             clear: clear, submit: submit) },
@@ -169,18 +180,20 @@ extension MCPToolHost {
     /// is computed when the call's turn comes (from the window's latest tree
     /// then), `input` sends it.
     private func act(_ id: Int, wait: MCPWait, observe: MCPObserve, ref: String? = nil,
+                     target: MCPTarget? = nil,
                      path: MCPActMachine.Path = .input, typing: MCPTyping? = nil, holdMs: Int? = nil,
                      scroll: String? = nil, gestureMs: Int = 0, until: MCPSwipeUntil? = nil,
                      did: @escaping @MainActor () -> MCPActDid,
                      input: @escaping @MainActor (StreamWindowController) async -> Void) async throws -> [String: Any] {
         let client = self.client
         let acts = controller.windowActs
-        let env = MCPHostActEnvironment(host: self, id: id, ref: ref, holdMs: holdMs, typing: typing,
+        let env = MCPHostActEnvironment(host: self, id: id, ref: ref, target: target, holdMs: holdMs, typing: typing,
                                         scroll: scroll, client: client, did: did, input: input)
         // MCP-8: one step's bound, or `until`'s steps × that, at most 60 s (MCP-118).
         let deadline = until.map { Duration.milliseconds($0.boundMs(gestureMs: gestureMs)) }
             ?? Self.actDeadline(gestureMs: gestureMs)
-        let outcome = await MCPActRunner.run(MCPActMachine(path: path, wait: wait, observe: observe, until: until),
+        let outcome = await MCPActRunner.run(MCPActMachine(path: path, wait: wait, observe: observe, until: until,
+                                                           target: target != nil),
                                              window: UInt32(id), queue: acts,
                                              deadline: deadline, env: env,
                                              ref: ref != nil, client: client, call: callID)
@@ -257,7 +270,10 @@ extension MCPToolHost {
 final class MCPHostActEnvironment: MCPActEnvironment {
     private let host: MCPToolHost
     private let id: Int
-    private let ref: String?
+    /// The element to press: the call's ref, or the one its target was found
+    /// to be (MCP-133).
+    private var ref: String?
+    private let target: MCPTarget?
     private let holdMs: Int?
     private let typing: MCPTyping?
     /// MCP-114: the checked URL `link.navigate` opens in the window.
@@ -292,12 +308,13 @@ final class MCPHostActEnvironment: MCPActEnvironment {
 
     private let client: MCPClientID?
 
-    init(host: MCPToolHost, id: Int, ref: String?, holdMs: Int? = nil, typing: MCPTyping? = nil,
+    init(host: MCPToolHost, id: Int, ref: String?, target: MCPTarget? = nil, holdMs: Int? = nil, typing: MCPTyping? = nil,
          navigate: String? = nil, scroll: String? = nil, client: MCPClientID? = nil,
          did: @escaping () -> MCPActDid, input: @escaping (StreamWindowController) async -> Void) {
         self.host = host
         self.id = id
         self.ref = ref
+        self.target = target
         self.holdMs = holdMs
         self.typing = typing
         self.navigate = navigate
@@ -382,6 +399,21 @@ final class MCPHostActEnvironment: MCPActEnvironment {
             return .scrollFailed(code)
         }
         return .scrollOK(moved: reply.moved)
+    }
+
+    /// MCP-133: one read, one element; its label is this client's `expect` for
+    /// the press that follows (MCP-86).
+    func resolveTarget(until: ContinuousClock.Instant) async -> String? {
+        guard let target else { return "failed" }
+        do {
+            ref = try await host.resolve(target, window: id, until: until)
+            // The person may have taken the window during the read (MCP-126).
+            return personHasIt() ? "person_has_it" : nil
+        } catch {
+            let refusal = MCPToolError.mapping(error, phone: host.phoneName)
+            refusalError = refusal
+            return refusal.code.rawValue
+        }
     }
 
     func sendPress() async -> MCPActMachine.Event {

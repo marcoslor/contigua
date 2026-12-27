@@ -104,6 +104,20 @@ def suite(args):
                and "[e2 " not in failure["text"] and not downs_since(args.events, window, since),
                "[MCP-131] MCP a stale ref fails with the screen as text and presses nothing")
 
+        # [MCP-133] A target is found and pressed in one call; no match presses
+        # nothing.
+        since = time.time()
+        reply = client.tool("tap", {"window": window, "target": {"text": "accept offer"}, "observe": "none"},
+                            timeout=30)
+        report(error_of(reply).get("code") == "covered" and not downs_since(args.events, window, since),
+               "[MCP-133] MCP a target is pressed as its ref is: a covered one fails covered")
+        since = time.time()
+        reply = client.tool("tap", {"window": window, "target": {"text": "No such words"}, "observe": "none"},
+                            timeout=30)
+        time.sleep(0.5)
+        report(error_of(reply).get("code") == "not_found" and not downs_since(args.events, window, since),
+               "[MCP-133] MCP a target nothing matches fails not_found and presses nothing")
+
         # [MCP-89] The covered button is not pressed; the answer names its cover.
         since = time.time()
         covered = tap("e6")

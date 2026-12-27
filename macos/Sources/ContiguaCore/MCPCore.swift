@@ -139,8 +139,9 @@ public enum MCPCall: Equatable {
     case listWindows
     /// `wait: settle` settles the window first (MCP-64). `ocr` reads the
     /// picture's text on this Mac, `grid` draws the 0..1 overlay (MCP-117).
+    /// `picture: false` answers what OCR read without the PNG.
     case screenshot(window: Int, ref: String?, wait: MCPWait = .none,
-                    ocr: Bool = false, grid: Bool = false)
+                    ocr: Bool = false, grid: Bool = false, picture: Bool = true)
     /// WIN-79: the display's accessibility tree, for finding a node by its text.
     /// MCP-74, MCP-75: `format: text` answers the text view; `find` keeps the matches.
     /// MCP-116: `root` keeps only that node's subtree.
@@ -156,6 +157,9 @@ public enum MCPCall: Equatable {
     /// WIN-79: tap the element a `ui_tree` ref named.
     case tapRef(window: Int, ref: String, holdMs: Int? = nil,
                 wait: MCPWait = .settle, observe: MCPObserve = .text)
+    /// MCP-133: tap the one on-screen element the target names.
+    case tapTarget(window: Int, target: MCPTarget, holdMs: Int? = nil,
+                   wait: MCPWait = .settle, observe: MCPObserve = .text)
     /// MCP-118: `until` repeats the swipe until the screen shows a match.
     case swipe(window: Int, x1: Double, y1: Double, x2: Double, y2: Double, ms: Int,
                until: MCPSwipeUntil? = nil, wait: MCPWait = .settle, observe: MCPObserve = .text)
@@ -166,9 +170,11 @@ public enum MCPCall: Equatable {
                         wait: MCPWait = .settle, observe: MCPObserve = .text)
     /// MCP-118: bring the ref's element on screen in one step (`ui.scroll` show).
     case swipeShow(window: Int, toRef: String, wait: MCPWait = .settle, observe: MCPObserve = .text)
-    /// MCP-113: with `ref`, the element is pressed first, then typed into.
+    /// MCP-113, MCP-133: with `ref` or `target`, the element is pressed first,
+    /// then typed into.
     case typeText(window: Int, text: String, clear: Bool = false, submit: Bool = false,
-                  ref: String? = nil, wait: MCPWait = .settle, observe: MCPObserve = .text)
+                  ref: String? = nil, target: MCPTarget? = nil,
+                  wait: MCPWait = .settle, observe: MCPObserve = .text)
     case pressKey(window: Int, key: MCPKey, wait: MCPWait = .settle, observe: MCPObserve = .text)
     /// P0 (pmaxx): tap, then time the first displayed frame that changed.
     case inputProbe(window: Int, x: Double, y: Double, width: Double?, height: Double?)
@@ -193,12 +199,13 @@ extension MCPCall {
             return nil
         case .sendLink(_, _, _, let window, _, _):
             return window
-        case .screenshot(let window, _, _, _, _), .uiTree(let window, _, _, _, _), .closeWindow(let window, _),
+        case .screenshot(let window, _, _, _, _, _), .uiTree(let window, _, _, _, _), .closeWindow(let window, _),
              .askPerson(let window, _), .wait(let window, _, _, _),
              .tap(let window, _, _, _, _, _), .tapRef(let window, _, _, _, _),
+             .tapTarget(let window, _, _, _, _),
              .swipe(let window, _, _, _, _, _, _, _, _), .swipeDirection(let window, _, _, _, _, _, _, _),
              .swipeShow(let window, _, _, _),
-             .typeText(let window, _, _, _, _, _, _), .pressKey(let window, _, _, _),
+             .typeText(let window, _, _, _, _, _, _, _), .pressKey(let window, _, _, _),
              .inputProbe(let window, _, _, _, _):
             return window
         }
@@ -347,6 +354,18 @@ public enum MCPTools {
         "description": "text (the default) returns the screen read after the settle, as ui_tree's text; tree returns it as ui_tree's nodes; none returns no screen.",
     ]
 
+    /// MCP-133: `target` on `tap` and `type_text`.
+    public static let target: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "text": ["type": "string", "minLength": 1, "maxLength": maxQuery,
+                     "description": "Its whole text, description or hint (case and accents ignored)."],
+            "id": ["type": "string", "minLength": 1, "maxLength": maxQuery, "description": "Its view id, exactly."],
+        ] as [String: Any],
+        "additionalProperties": false, "minProperties": 1, "maxProperties": 1,
+        "description": "The element on screen to press, by exactly one of text or id. Not with ref or a point.",
+    ]
+
     private static func duration(_ maximum: Int, default fallback: Int) -> [String: Any] {
         ["type": "integer", "minimum": 1, "maximum": maximum,
          "description": "How long the gesture lasts, in milliseconds (at most \(maximum), default \(fallback))."]
@@ -394,7 +413,7 @@ public enum MCPTools {
                 description: "Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs.",
                 schema: object([:], required: [])),
         MCPTool(name: .screenshot,
-                description: "A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px (2560 px for a tall window). A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. ocr: true reads the picture's text on this Mac and answers every line in ocr with its box and at, a tap point in 0..1 of the window; grid: true draws a labelled 0.1-step grid on the returned picture, in the same 0..1 space tap takes.",
+                description: "A PNG of the window, from a frame the phone sends after this call (never an older one), longest side at most 1280 px (2560 px for a tall window). A window that is not moving answers the frame it shows, with frame.still: true and that frame's own age. ui_tree's box values are in the window's pixels (size), not the image's. Pass ref to get only that element. ocr: true reads the picture's text on this Mac and answers every line in ocr with its box and at, a tap point in 0..1 of the window; grid: true draws a labelled 0.1-step grid on the returned picture, in the same 0..1 space tap takes. picture: false with ocr: true answers the lines alone, without the picture.",
                 schema: object([
                     "window": window,
                     "ref": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
@@ -404,6 +423,8 @@ public enum MCPTools {
                             "description": "true recognizes the picture's text on this Mac (Apple Vision) and answers the ocr array: every line with its box in the window's pixels and at, a tap point in 0..1 of the window."],
                     "grid": ["type": "boolean",
                              "description": "true draws a labelled grid at 0.1 steps of both axes on the returned picture, in the same 0..1 space tap takes, so an unlabelled icon can be placed by eye."],
+                    "picture": ["type": "boolean",
+                                "description": "false (only with ocr: true) leaves the picture out: ocr's lines alone."],
                 ], required: ["window"])),
         MCPTool(name: .uiTree,
                 description: "What the window shows, as text in reading order: one line per label, # before a heading, [ref role states] after what can be acted on (checked or unchecked for a switch, #view-id when it has no label), a value whose description differs as text — description, and covered by, with the cover's ref or window, on a covered element. A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. clipped marks an element only partly on screen, (hint) a field showing its hint. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the elements whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off, then the way to it: above, below, left, right, hidden from swipes, or before/after its list, then in and the list to swipe), and says how many matched of the total. root keeps only that element's subtree. format: \"tree\" answers nodes instead, each with its box in the display's pixels (size) and its tap point (at, 0..1).",
@@ -445,11 +466,12 @@ public enum MCPTools {
                     "observe": observe,
                 ], required: ["window"])),
         MCPTool(name: .tap,
-                description: "Tap an element by its ref from ui_tree (preferred), or a point x, y (0..1 of the window); holdMs makes it a long press. A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. A ref whose element is off screen or covered is refused too, and nothing is pressed. The answer names what was pressed (its role and label). By default the call waits for the screen to settle and returns the new screen as text.",
+                description: "Tap an element by its ref from ui_tree (preferred), or a point x, y (0..1 of the window); holdMs makes it a long press. A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. A ref whose element is off screen or covered is refused too, and nothing is pressed. Or pass target, the exact text or view id of an element on screen, to find and press it in one call: when none or several match, nothing is pressed and several are listed with their refs. The answer names what was pressed (its role and label). By default the call waits for the screen to settle and returns the new screen as text.",
                 schema: object([
                     "window": window, "x": pointX, "y": pointY,
                     "ref": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
                             "description": "Element ref from ui_tree, e.g. \"e5\". Takes precedence over x and y."],
+                    "target": target,
                     "holdMs": ["type": "integer", "minimum": 1, "maximum": MCPTools.maxHoldMs,
                                "description": "Hold the press this many milliseconds (1 to 3000): a long press."],
                     "wait": wait, "observe": observe,
@@ -481,13 +503,14 @@ public enum MCPTools {
                     "ms": duration(2000, default: MCPTools.defaultSwipeMs), "wait": wait, "observe": observe,
                 ], required: ["window"])),
         MCPTool(name: .typeText,
-                description: "Type text into the window's focused field at the cursor: what is there stays, and entry in the answer says inserted. clear: true replaces the field's text instead (entry: replaced); submit: true presses Enter after. Pass ref to press that element first, in the same call: a ref whose element is gone, off screen or covered is refused and nothing is typed. The phone's clipboard is never used. Tap the field first if nothing is focused.",
+                description: "Type text into the window's focused field at the cursor: what is there stays, and entry in the answer says inserted. clear: true replaces the field's text instead (entry: replaced); submit: true presses Enter after. Pass ref to press that element first, in the same call: a ref whose element is gone, off screen or covered is refused and nothing is typed. target does the same for a field named by its exact text, hint or view id. The phone's clipboard is never used. Tap the field first if nothing is focused.",
                 schema: object([
                     "window": window,
                     "text": ["type": "string", "minLength": 1, "maxLength": 2000,
                              "description": "1 to 2000 characters, counted as Unicode code points (the phone's unit)."],
                     "ref": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
                             "description": "Element ref from ui_tree, e.g. \"e5\". Press that element first, then type into it."],
+                    "target": target,
                     "clear": ["type": "boolean",
                               "description": "Replace the field's text instead of inserting at the cursor."],
                     "submit": ["type": "boolean", "description": "Press Enter after the text."],
@@ -833,7 +856,7 @@ public enum MCPOutputSchemas {
                            "ocr": describing(
                                array(ocrLine),
                                "Present only when the call passed ocr: true: every recognized line in reading order (top to bottom, left to right), empty when none was found.")],
-                          required: ["window", "state", "frame", "image", "size"])
+                          required: ["window", "state", "frame", "size"])
         case .uiTree:
             // `format: text` answers `text` in place of the rows (MCP-74);
             // `find` adds `matched` and `total` (MCP-75).
@@ -1128,6 +1151,27 @@ public enum MCPArguments {
         return MCPSwipeUntil(condition, maxSteps: maxSteps)
     }
 
+    /// MCP-133: `target`, `{text}` or `{id}`; it names the element alone.
+    private static func target(_ args: [String: Any], not others: [String]) throws -> MCPTarget? {
+        guard let raw = args["target"] else { return nil }
+        if let other = others.first(where: { args[$0] != nil }) {
+            throw MCPArgumentError(message: "target takes no \(other): it names the element itself")
+        }
+        guard let object = raw as? [String: Any] else {
+            throw MCPArgumentError(message: "“target” must be an object with text or id")
+        }
+        if let extra = Set(object.keys).subtracting(["text", "id"]).sorted().first {
+            throw MCPArgumentError(message: "unknown argument “target.\(extra)”: target takes text or id")
+        }
+        guard object.count == 1 else { throw MCPArgumentError(message: "target takes exactly one of text or id") }
+        if object["id"] != nil { return .id(try string(object, "id", maximum: MCPTools.maxQuery)) }
+        let text = try string(object, "text", maximum: MCPTools.maxQuery)
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw MCPArgumentError(message: "“text” must not be empty")
+        }
+        return .text(text)
+    }
+
     /// MCP-126: the agent's reason, one line of plain text of at most 120
     /// code points; a line break (any of Unicode's) or a reason of spaces
     /// alone is refused, so the band shows exactly one line of the agent's words.
@@ -1210,9 +1254,13 @@ public enum MCPArguments {
         case .screenshot:
             let window = try integer(args, "window", minimum: 1, maximum: 1_000_000)
             let ref = args["ref"] != nil ? try key(args, "ref") : nil
-            return .screenshot(window: window, ref: ref, wait: try wait(args, default: .none),
-                               ocr: try boolean(args, "ocr", default: false),
-                               grid: try boolean(args, "grid", default: false))
+            let ocr = try boolean(args, "ocr", default: false)
+            let picture = try boolean(args, "picture", default: true)
+            guard picture || ocr else {
+                throw MCPArgumentError(message: "picture: false needs ocr: true: the answer would hold nothing")
+            }
+            return .screenshot(window: window, ref: ref, wait: try wait(args, default: .none), ocr: ocr,
+                               grid: try boolean(args, "grid", default: false), picture: picture)
         case .uiTree:
             return .uiTree(window: try integer(args, "window", minimum: 1, maximum: 1_000_000),
                            wait: try wait(args, default: .none),
@@ -1223,6 +1271,10 @@ public enum MCPArguments {
             return try waitCall(args)
         case .tap:
             let window = try integer(args, "window", minimum: 1, maximum: 1_000_000)
+            if let target = try target(args, not: ["ref", "x", "y"]) {
+                return .tapTarget(window: window, target: target, holdMs: try holdMs(args),
+                                  wait: try wait(args), observe: try observe(args))
+            }
             if args["ref"] != nil {
                 return .tapRef(window: window, ref: try key(args, "ref"), holdMs: try holdMs(args),
                                wait: try wait(args), observe: try observe(args))
@@ -1238,6 +1290,7 @@ public enum MCPArguments {
                              clear: try boolean(args, "clear", default: false),
                              submit: try boolean(args, "submit", default: false),
                              ref: args["ref"] != nil ? try key(args, "ref") : nil,
+                             target: try target(args, not: ["ref"]),
                              wait: try wait(args), observe: try observe(args))
         case .pressKey:
             let window = try integer(args, "window", minimum: 1, maximum: 1_000_000)
