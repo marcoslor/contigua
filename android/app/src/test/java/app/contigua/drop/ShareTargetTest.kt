@@ -35,6 +35,16 @@ class ShareTargetTest {
         assertEquals(listOf("share: target choices=1", "share offered for 1 file(s) to the target (image/png)"), logs)
     }
 
+    /** [SHARE-28] A chat goes with the screen it belongs to, and with nothing else. */
+    @Test
+    fun SHARE_28_aChatIsNamedToItsScreenOnly() {
+        for (way in listOf("$target/$target.Picker", null)) {
+            ShareTarget.offer(send, target, way, 1, "image/png", choices = { 1 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) }, shortcut = "ana")
+        }
+        assertEquals(listOf("ana", null), started.map { it.getStringExtra(Intent.EXTRA_SHORTCUT_ID) })
+        assertTrue(logs.none { it.contains("ana") })
+    }
+
     @Test
     fun aTargetThatDoesNotResolveFallsBackAndIsLoggedWithoutItsPackage() {
         val ok = ShareTarget.offer(send, target, null, 2, "*/*", choices = { 0 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })

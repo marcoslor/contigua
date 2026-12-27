@@ -41,7 +41,10 @@ class DropReceiverTest {
 
     private val landed = Collections.synchronizedList(mutableListOf<Landed>())
 
-    private val landing = DropReceiver.Landing { file, mime, target, way, index, count ->
+    private val shortcuts = Collections.synchronizedList(mutableListOf<String?>())
+
+    private val landing = DropReceiver.Landing { file, mime, target, way, shortcut, index, count ->
+        shortcuts += shortcut
         landed += Landed(file, mime, target, index, count)
     }
 
@@ -241,13 +244,26 @@ class DropReceiverTest {
         assertEquals(files, landed.map { it.file.name })
     }
 
+    /** [SHARE-28] The phone turns the Mac's chat into its own shortcut before the first byte. */
+    @Test
+    fun SHARE_28_aChatLandsAsItsShortcut() {
+        val app = "com.example.chat"
+        val bytes = generated(6)
+        val receiver = DropReceiver(landing, { frames += it }, shortcutOf = { "ana".takeIf { _ -> it.chat == ChatId.of(app, "ana") } })
+        receiver.begin(startWith("one.pdf", bytes, target = app) +
+            mapOf("way" to "$app/$app.Picker", "chat" to ChatId.of(app, "ana")))
+        receiver.data(7, bytes)
+        assertEquals(true, awaitResult()["ok"])
+        assertEquals(listOf<String?>("ana"), shortcuts.toList())
+    }
+
     /** The batch is shared once, after the third file lands and not before. */
     @Test
     fun onlyTheLastFileOfABatchTriggersTheShare() {
         val shared = mutableListOf<List<File>>()
-        val batch = ShareBatch { files, _, _, _ -> shared += files.map { it.first } }
-        val batchLanding = DropReceiver.Landing { file, mime, target, way, index, count ->
-            batch.landed(file, mime, target, way, index, count)
+        val batch = ShareBatch { files, _, _, _, _ -> shared += files.map { it.first } }
+        val batchLanding = DropReceiver.Landing { file, mime, target, way, shortcut, index, count ->
+            batch.landed(file, mime, target, way, index, count, shortcut = shortcut)
         }
         for (position in 1..3) {
             val bytes = generated(4)
@@ -293,7 +309,7 @@ class DropReceiverTest {
         // exception classes may reach the log.
         frames.clear()
         val failing = DropReceiver(
-            DropReceiver.Landing { file, _, _, _, _, _ ->
+            DropReceiver.Landing { file, _, _, _, _, _, _ ->
                 throw IOException("cannot hand over ${file.absolutePath}")
             },
             { frames += it },

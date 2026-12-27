@@ -22,11 +22,16 @@ internal object ShareTarget {
         start: (Intent) -> Unit,
         choose: (Intent) -> Unit,
         log: (String) -> Unit,
+        shortcut: String? = null,
     ): Boolean {
         val aimed = Intent(send).setPackage(target)
         // The person already chose on the Mac (SHARE-27).
         val picked = way?.let(ComponentName::unflattenFromString)
-        if (picked != null) aimed.component = picked
+        if (picked != null) {
+            aimed.component = picked
+            // SHARE-28: the chat, as Android's own share sheet names it to the app.
+            shortcut?.let { aimed.putExtra(Intent.EXTRA_SHORTCUT_ID, it) }
+        }
         val ways = if (picked != null) 1 else choices(aimed)
         log("share: target choices=$ways")
         if (ways == 0) return false

@@ -48,6 +48,10 @@ abstract class SessionFixture {
         displaySecure: DisplaySecureProbe? = null,
         /** SHARE-26: the page watch's debounce; the tests shorten it. */
         pageWatchDebounceMs: Long = PageWatch.DEBOUNCE_MS,
+        /** SHARE-28: the phone's share list and its chats. */
+        shareWays: ShareWays? = null,
+        shareChats: ShareChats? = null,
+        dropLanding: DropLanding? = null,
     ) {
         platform = FakePlatform()
         serverSocket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
@@ -92,6 +96,9 @@ abstract class SessionFixture {
                 appsPushTiming = appsPushTiming,
                 displaySecure = displaySecure,
                 pageWatchDebounceMs = pageWatchDebounceMs,
+                shareWays = shareWays,
+                shareChats = shareChats,
+                dropLanding = dropLanding,
             )
             session = sess
             sess.run()
