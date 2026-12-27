@@ -28,10 +28,42 @@ process's uid with `getpeereid(2)` and closes the connection unless it is our
 own uid. There is no TCP listener and no network exposure (MCP-1, MCP-2).
 
 A small stdio shim, `contigua-mcp`, ships inside the app as
-`Contents/Helpers/contigua-mcp` (compiled by `bundle.sh` with `swiftc`, like
-the Dock shim, and codesigned with the bundle). It relays bytes between its
-stdin/stdout and the socket without interpreting them. `--profile NAME` chooses
-the socket; without it the default profile is used.
+`Contents/Helpers/contigua-mcp` (built by SwiftPM over `ContiguaCore`, copied
+by `bundle.sh` and codesigned with the bundle). An MCP client runs one per
+session. `--profile NAME` chooses the socket; without it the default profile is
+used.
+
+**The shim outlives the app (MCP-128).** It answers `initialize`, `ping` and
+protocol errors itself, and `tools/list` too until it is linked. The first
+`tools/call` links it to the socket; from then on it relays lines both ways.
+So an MCP client starts whether or not Contigua is open, a failure is a tool
+result the model can read and not a dead server, and Contigua can be restarted
+under a running session. The shim never opens Contigua: a background check must
+not start an app. If the app's tool list is not the one the client was shown (another
+version, `--mcp-dev-tools`), it sends `notifications/tools/list_changed`.
+
+When the link ends, three rules hold:
+
+- **No call is sent twice.** A call in flight fails `connection_lost` with
+  `sent: "unknown"`: it may have happened, and a repeated tap can buy twice.
+- **An old window id never reaches a new window.** The windows the session
+  opened closed with the link (MCP-124), and a restarted app counts ids from 1
+  again. So the next call that links, and any the client wrote before it could
+  read that answer, fails `connection_lost` with `sent: false`. The call after
+  it goes through.
+- **"Disconnect agent" stays.** The session fails `disconnected` until its MCP
+  server is restarted. Turning Automation off and on again does allow a new
+  link.
+
+**Why it closed (MCP-129).** Before the app ends or refuses a connection it
+writes one line, which the shim consumes and never relays:
+
+```json
+{"jsonrpc":"2.0","method":"notifications/contigua/closing","params":{"reason":"disconnected"}}
+```
+
+`reason` is `disconnected`, `automation_off`, `quitting` or `too_many_clients`.
+A connection that ends without the line (a crash) is `connection_lost`.
 
 The shim's exits are part of the contract, because a harness that shells out
 reads only them (MCP-11, MCP-12):
@@ -40,16 +72,15 @@ reads only them (MCP-11, MCP-12):
 |---|---|---|---|
 | `--help` / `-h` | usage | — | 0 |
 | unknown argument, bad `--profile` | — | the reason, then usage | 1 |
-| socket missing or refused (setting off, stale file) | — | `Turn on Settings › AI agents in Contigua` | 1 |
-| stdin closed; the app answered every relayed request (or none was sent) | the replies | — | 0 |
-| stdin closed; requests were relayed and the connection ended with no byte back | — | `contigua-mcp: the app closed the connection with no reply` | 1 |
-| the app closed the connection (setting off, Disconnect agent, quit) | what had arrived | — | 0 |
+| stdin closed; no call failed for want of the link | the replies | — | 0 |
+| stdin closed; a call failed `automation_off`, `app_not_running`, `too_many_clients`, `disconnected` or `connection_lost` | the replies, that failure among them | `contigua-mcp: ` and the last such failure's sentence | 1 |
+| the app closed the connection, stdin still open | the replies | — | keeps running |
 
-On stdin EOF the shim half-closes its write side and keeps relaying until the
-app closes; the app, seeing EOF, finishes the requests it has read, writes
-every reply still owed, then closes (MCP-10). So
+On stdin EOF the shim waits for the replies still owed, then exits. So
 `printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | contigua-mcp`
-prints the `initialize` reply and exits 0.
+prints the `initialize` reply and exits 0, with Contigua open or not. The app,
+seeing a client's EOF, finishes the requests it has read, writes every reply
+still owed, then closes (MCP-10).
 
 The MCP client configuration is:
 
@@ -64,8 +95,8 @@ on, shows the number of agents connected with Disconnect (SET-WIN-12).
 ## Gate and visibility
 
 Settings › AI agents › "Allow AI agents to control your phone" is off by
-default. While it is off the socket does not exist and the shim's hint above is
-the only thing an agent sees.
+default. While it is off the socket does not exist and every call fails
+`automation_off`.
 
 While at least one client is connected, the menu bar extra shows a small
 indicator and the menu has "Disconnect agent", which closes every client. The
@@ -83,7 +114,8 @@ One request or notification per line; a line longer than 1 MiB is refused.
 `initialize`, `ping`, `tools/list` and `tools/call` are implemented;
 notifications (no `id`) get no reply. The implementation is hand-written in a
 pure `MCPCore` (parse, dispatch, schemas, argument validation) with unit tests;
-no third-party MCP SDK is used. Up to four clients may be connected at once.
+no third-party MCP SDK is used. Up to 16 clients may be connected at once;
+a 17th is refused `too_many_clients` (MCP-129).
 
 **One connection, many calls (MCP-123).** Clients send parallel `tools/call`s
 on one connection. Each line runs as soon as it is read, beside the
@@ -108,7 +140,7 @@ call it names. A cancel naming no running call of that connection (already
 answered, unknown, or another connection's) is ignored. Neither the cancel nor
 its `reason` is logged.
 
-`initialize` answers with protocol version `2025-06-18`, `tools: {}` and
+`initialize` answers with protocol version `2025-06-18`, `tools: {"listChanged": true}` and
 `serverInfo` naming Contigua. JSON-RPC errors are only for protocol faults:
 malformed JSON (`-32700`), an invalid request or oversized line (`-32600`), an
 unknown method (`-32601`), and an unknown tool or arguments that do not match
@@ -176,6 +208,18 @@ that names the next step. Extra fields depend on the code:
 | `not_supported` | this phone, the focused field or the element cannot do it (no tree, no foreground read, a field that takes no set text, a `swipe` page on what is no list, a `toRef` the app cannot bring on screen) | <phone> can't <read this window's accessibility tree \| …>. — or, for a `swipe` page: <ref> on window <id> is no list that scrolls. Use mode: "page" with the ref of a row marked scroll in ui_tree, or swipe without mode. — or, for `toRef`: <ref> on window <id> can't be brought on screen by toRef. Swipe its list with direction instead. — or, for `type_text`: The focused field on window <id> can't take this text: type only letters, digits and symbols a keyboard has, or pass clear: true to replace what is there. — and when the call already passed `clear: true`, never suggesting it again: The focused field on window <id> can't take non-keyboard characters: type only plain letters, digits and symbols a keyboard has (no accents or emoji). | `window` for a field |
 | `timeout` | the phone did not answer within the call's bound | <phone> did not answer in time. Try again; if it keeps failing, check phone_status. — or, for an open the phone itself timed out: Window <id> did not open in time. Call list_windows. | `stage` (always, below); `window` for an open |
 | `failed` | anything else, and `close_window` on the person's window without `force` | The phone's or the app's own sentence. — or: Window <id> was opened by the person. Pass force: true to close it anyway. | `window` when one is named |
+
+The shim's own codes (MCP-128) say the app never answered the call. Each carries
+`sent`: `false` when the call did not leave the Mac's side of the socket, so it
+is safe to make again, `"unknown"` when the link ended while it ran.
+
+| code | means | sentence |
+|---|---|---|
+| `automation_off` | the profile's setting is off | Turn on Settings › AI agents in Contigua on this Mac, then try again. |
+| `app_not_running` | the setting is on and nothing answers the socket | Contigua isn't answering on this Mac. Open Contigua, then try again. |
+| `too_many_clients` | 16 agents are connected (MCP-129) | Contigua already has 16 agents connected. Disconnect one, then try again. |
+| `disconnected` | the person chose "Disconnect agent"; lasts until the MCP server is restarted | The person disconnected agents in Contigua. Ask them before trying again: this session stays disconnected until its MCP server is restarted. |
+| `connection_lost` | the link ended: with the call in flight (`sent: "unknown"`), or before it (`sent: false`) | The connection to Contigua ended while this call ran, so it may or may not have happened. The windows this session opened were closed. Call list_windows and read the screen before repeating it. — or: The connection to Contigua had ended, so this call was not sent. The windows this session opened were closed and old window ids are not valid. Call list_windows, then open what you need. |
 
 A `stale_ref`, `off_screen` or `covered` from `tap`, `type_text` or a page or
 `toRef` `swipe` also carries the screen as it is now (MCP-131): the Mac reads
@@ -1105,6 +1149,10 @@ author can update in one pass.
 
 | Was | Now |
 |---|---|
+| The shim exited 1 at once when the socket was missing, and 0 when the app closed it | It keeps running, answers `initialize` and `tools/list` itself, links on the first `tools/call` and fails calls with a code (`automation_off`, `app_not_running`, `connection_lost`, …) |
+| Any reconnect meant restarting the MCP server | The shim links again by itself after a restart of Contigua; not after "Disconnect agent" |
+| A refused ref was a sentence and a second call to read the screen | The error carries the screen as `text`, unless `observe: "none"` |
+| The text view said `check` for a checked box and nothing for an unchecked one | `checked` or `unchecked` |
 | `long_press {window, x, y, ms}` | `tap {window, x, y, holdMs}` (or `ref`, `holdMs`); `long_press` is gone from `tools/list`. |
 | Input answers `{"ok": true, "window", …}` answered at once | The act envelope (no `ok`), answered after the settle (≤ ~2.3 s) with a tree by default: pass `wait: "none", observe: "none"` for the old timing. |
 | `tap` by ref answered `{ok, ref, snapshot, box, x, y}` | `did: {ref, at, box, node}`, `on: {snapshot, frame}`. |

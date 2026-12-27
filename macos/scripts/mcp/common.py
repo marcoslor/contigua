@@ -111,6 +111,8 @@ class MCP:
             stderr=subprocess.PIPE, text=True, bufsize=1)
         self.next_id = 0
         self.schemas = None
+        self.notifications = []
+        self.buffer = b""
 
     def _write(self, object):
         self.proc.stdin.write(json.dumps(object, separators=(",", ":")) + "\n")
@@ -123,22 +125,40 @@ class MCP:
         self._write(message)
 
     def request(self, method, params=None, timeout=60):
+        return self.reply(self.send(method, params), timeout)
+
+    def send(self, method, params=None):
+        """Write a request without waiting; its id is for `reply`."""
         self.next_id += 1
         message = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
         if params is not None:
             message["params"] = params
         self._write(message)
-        ready, _, _ = select.select([self.proc.stdout], [], [], timeout)
-        if not ready:
-            raise RuntimeError("no reply to %s in %ss" % (method, timeout))
-        line = self.proc.stdout.readline()
-        if not line:
-            stderr = self.proc.stderr.read() if self.proc.stderr else ""
-            raise RuntimeError("shim closed during %s: %s" % (method, stderr.strip()))
-        reply = json.loads(line)
-        if reply.get("id") != self.next_id:
-            raise RuntimeError("reply id %r for request %r" % (reply.get("id"), self.next_id))
-        return reply
+        return self.next_id
+
+    def reply(self, request_id, timeout=60):
+        """The reply to `request_id`; notifications before it go to
+        `self.notifications`. Unbuffered reads: a buffered readline could hold a
+        second line that select then never reports."""
+        deadline = time.time() + timeout
+        while True:
+            while b"\n" not in self.buffer:
+                ready, _, _ = select.select([self.proc.stdout], [], [], max(0, deadline - time.time()))
+                if not ready:
+                    raise RuntimeError("no reply to request %r in %ss" % (request_id, timeout))
+                chunk = os.read(self.proc.stdout.fileno(), 1 << 20)
+                if not chunk:
+                    stderr = self.proc.stderr.read() if self.proc.stderr else ""
+                    raise RuntimeError("shim closed during request %r: %s" % (request_id, stderr.strip()))
+                self.buffer += chunk
+            line, self.buffer = self.buffer.split(b"\n", 1)
+            message = json.loads(line)
+            if "id" not in message:
+                self.notifications.append(message)
+                continue
+            if message["id"] != request_id:
+                raise RuntimeError("reply id %r for request %r" % (message["id"], request_id))
+            return message
 
     def tool(self, name, arguments=None, timeout=60):
         reply = self.request("tools/call", {"name": name, "arguments": arguments or {}},

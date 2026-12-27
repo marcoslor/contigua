@@ -24,6 +24,11 @@ public enum MCPProtocol {
     }
     /// One request per line; a longer line is refused unread.
     public static let maxLineBytes = 1 << 20
+    /// MCP-3, MCP-129: the most agents connected at once.
+    public static let maxClients = 16
+    /// The profile's Settings › Automation switch in its defaults, which the
+    /// shim reads to say why nothing answers (MCP-128).
+    public static let enabledKey = "automation.allowAgents"
 }
 
 /// JSON values bridge NSNumber to Bool for 0/1, so "is this a boolean" must ask
@@ -1294,41 +1299,90 @@ public enum MCPDispatcher {
                        devTools: Bool = false,
                        perform: (MCPCall, MCPClientID) async -> MCPToolResult,
                        log: Log? = nil) async -> Data? {
-        guard line.count <= MCPProtocol.maxLineBytes else {
-            return errorLine(id: nil, code: -32600,
-                             message: "Request line is longer than 1 MiB")
+        switch route(line, devTools: devTools) {
+        case .ignore, .cancel: return nil
+        case .answer(let reply): return reply
+        case .list(let id): return list(id: id, devTools: devTools)
+        case .call(let id):
+            let params = (try? parse(line))?.params ?? [:]
+            return await toolCall(id: id, params: params, client: client, devTools: devTools,
+                                  perform: perform, log: log)
         }
+    }
+
+    /// What a client's line asks for, read once for the app and its shim: the
+    /// shim answers what needs no phone itself and relays the rest (MCP-128).
+    public enum Route: Equatable {
+        /// A notification nobody acts on.
+        case ignore
+        /// `initialize`, `ping` or a protocol error: this is the reply.
+        case answer(Data)
+        case list(MCPID)
+        case call(MCPID)
+        /// `notifications/cancelled` naming this request (MCP-123).
+        case cancel(MCPID)
+    }
+
+    /// A line over the cap, refused unread (MCP-3).
+    public static let oversizedLine = errorLine(id: nil, code: -32600, message: "Request line is longer than 1 MiB")
+
+    public static func route(_ line: Data, version: String = MCPProtocol.serverVersion,
+                             devTools: Bool = false) -> Route {
+        guard line.count <= MCPProtocol.maxLineBytes else { return .answer(oversizedLine) }
         let request: MCPRequest
         do {
             request = try parse(line)
         } catch MCPParseError.parse {
-            return errorLine(id: nil, code: -32700, message: "Parse error")
+            return .answer(errorLine(id: nil, code: -32700, message: "Parse error"))
         } catch MCPParseError.request(let message) {
-            return errorLine(id: nil, code: -32600, message: message)
+            return .answer(errorLine(id: nil, code: -32600, message: message))
         } catch MCPParseError.params(let message) {
-            return errorLine(id: nil, code: mcpInvalidParams, message: message)
+            return .answer(errorLine(id: nil, code: mcpInvalidParams, message: message))
         } catch {
-            return errorLine(id: nil, code: -32700, message: "Parse error")
+            return .answer(errorLine(id: nil, code: -32700, message: "Parse error"))
         }
-        guard let id = request.id else { return nil }
+        guard let id = request.id else { return cancelledRequest(line).map { .cancel($0) } ?? .ignore }
         switch request.method {
         case "initialize":
-            return resultLine(id: id, result: [
+            return .answer(resultLine(id: id, result: [
                 "protocolVersion": MCPProtocol.version,
-                "capabilities": ["tools": [:] as [String: Any]],
-                "serverInfo": ["name": MCPProtocol.serverName,
-                               "version": MCPProtocol.serverVersion],
-            ])
-        case "ping":
-            return resultLine(id: id, result: [:])
-        case "tools/list":
-            return resultLine(id: id, result: ["tools": MCPTools.listed(devTools: devTools).map(\.object)])
-        case "tools/call":
-            return await toolCall(id: id, params: request.params, client: client, devTools: devTools,
-                                  perform: perform, log: log)
+                // The shim's list can give way to the app's (MCP-128).
+                "capabilities": ["tools": ["listChanged": true]],
+                "serverInfo": ["name": MCPProtocol.serverName, "version": version],
+            ]))
+        case "ping": return .answer(resultLine(id: id, result: [:]))
+        case "tools/list": return .list(id)
+        case "tools/call": return .call(id)
         default:
-            return errorLine(id: id, code: -32601, message: "Method not found: \(request.method)")
+            return .answer(errorLine(id: id, code: -32601, message: "Method not found: \(request.method)"))
         }
+    }
+
+    /// The `tools/list` answer.
+    public static func list(id: MCPID, devTools: Bool) -> Data {
+        resultLine(id: id, result: ["tools": MCPTools.listed(devTools: devTools).map(\.object)])
+    }
+
+    /// A `tools/call` that failed before it reached a tool (the shim, MCP-128).
+    public static func failed(id: MCPID, _ error: MCPToolError) -> Data {
+        resultLine(id: id, result: resultBody(.failure(error)))
+    }
+
+    /// What a line from the app is to its shim (MCP-128): why it is closing
+    /// (MCP-129), or a reply to `id` (nil when it answers no request).
+    public enum Reply: Equatable {
+        case closing(MCPClosingReason)
+        case reply(MCPID?)
+    }
+
+    public static func reply(_ line: Data) -> Reply {
+        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return .reply(nil) }
+        if object["method"] as? String == MCPClosingReason.method {
+            let reason = (object["params"] as? [String: Any])?["reason"] as? String
+            // A reason this shim does not know still ends the link.
+            return .closing(reason.flatMap(MCPClosingReason.init(rawValue:)) ?? .quitting)
+        }
+        return .reply(object["id"].flatMap { try? id($0) })
     }
 
     /// MCP-123: the JSON-RPC id of a request line, nil for a notification or

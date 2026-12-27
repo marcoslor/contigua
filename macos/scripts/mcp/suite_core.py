@@ -35,8 +35,16 @@ def suite(args):
                "[MCP-3] serverInfo.version is the app's VERSION (%s)" % version)
         client.notify("notifications/initialized")
 
+        # [MCP-128] Before the first call the shim lists its own tools; once
+        # linked it says the app's differ (--mcp-dev-tools) and relays them.
+        own = client.request("tools/list", {}, timeout=30).get("result") or {}
+        report(sorted(t.get("name") for t in own.get("tools") or []) == sorted(set(TOOLS) - {"input_probe"}),
+               "[MCP-128] MCP the shim lists the tools before it links")
+        client.text("phone_status")
         listing = client.request("tools/list", {}, timeout=30).get("result") or {}
         names = [tool.get("name") for tool in listing.get("tools") or []]
+        report("notifications/tools/list_changed" in [n.get("method") for n in client.notifications],
+               "[MCP-128] MCP the shim says the app's tool list differs from its own")
         report(sorted(names) == sorted(TOOLS),
                "MCP tools/list has all %d tools" % len(TOOLS))
         report("input_probe" in names and "long_press" not in names,

@@ -29,6 +29,12 @@ public enum MCPErrorCode: String, CaseIterable {
     case notSupported = "not_supported"
     case timeout
     case failed
+    /// MCP-128: the shim's own codes, for a call that got no answer from the app.
+    case automationOff = "automation_off"
+    case appNotRunning = "app_not_running"
+    case tooManyClients = "too_many_clients"
+    case disconnected
+    case connectionLost = "connection_lost"
 }
 
 /// MCP-123: where a call was when its bound (MCP-8) passed, on every

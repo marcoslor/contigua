@@ -1,13 +1,14 @@
 // The app's end of the automation server (docs/design/mcp.md): a UNIX socket in
 // the profile's Application Support folder, newline-delimited requests, at most
-// four clients at once, and a peer-uid check before a client is accepted.
+// `MCPProtocol.maxClients` clients at once, and a peer-uid check before a client is accepted.
 // Every line runs as soon as it is read, beside the connection's other calls,
 // and its reply is written when it finishes (MCP-123); a
 // `notifications/cancelled` naming a running call drops its reply.
 //
 // The socket and its folder are private: folder 0700, socket 0600, and
 // `getpeereid` must report our own uid. A client that disconnects is dropped;
-// stopping the server closes every client and unlinks the socket.
+// stopping the server closes every client and unlinks the socket. A connection
+// the app itself ends or refuses hears why first (`MCPClosingReason`, MCP-129).
 
 import Darwin
 import Foundation
@@ -120,7 +121,7 @@ public final class MCPSocketServer {
             throw MCPServerError.socket("bind \(path): \(code)")
         }
         chmod(path, 0o600)
-        guard listen(fd, 8) == 0 else {
+        guard listen(fd, Int32(MCPProtocol.maxClients)) == 0 else {
             let code = errno
             close(fd)
             unlink(path)
@@ -138,22 +139,29 @@ public final class MCPSocketServer {
         running = true
     }
 
-    public func stop() {
+    /// How long a stop waits for the closing lines to go out: the app may be
+    /// about to exit, and a client that stopped reading must not hold it.
+    private static let stopGrace: DispatchTimeInterval = .milliseconds(500)
+
+    public func stop(_ reason: MCPClosingReason) {
         guard running else { return }
         running = false
         acceptSource?.cancel()
         acceptSource = nil
         listenFD = -1
-        for client in clients.values { closeClient(client) }
+        for client in clients.values { closeClient(client, reason) }
         clients.removeAll()
         clientCount = 0
         unlink(path)
+        let written = DispatchSemaphore(value: 0)
+        queue.async { written.signal() }
+        _ = written.wait(timeout: .now() + Self.stopGrace)
     }
 
     /// The menu bar's "Disconnect agent": close every accepted client but keep
     /// the listener (and the socket) in place for later clients.
     public func disconnectClients() {
-        for client in clients.values { closeClient(client) }
+        for client in clients.values { closeClient(client, .disconnected) }
         clients.removeAll()
         clientCount = 0
     }
@@ -189,8 +197,12 @@ public final class MCPSocketServer {
     }
 
     private func adopt(_ fd: Int32) {
-        guard running, clients.count < 4 else {
-            close(fd)
+        guard running, clients.count < MCPProtocol.maxClients else {
+            let reason: MCPClosingReason = running ? .tooManyClients : .quitting
+            queue.async {
+                Self.writeClosing(reason, to: fd)
+                close(fd)
+            }
             return
         }
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
@@ -253,8 +265,7 @@ public final class MCPSocketServer {
     }
 
     private func refuseOversizedLine(_ client: Client) {
-        let error = Data(#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Request line is longer than 1 MiB"}}"#.utf8) + Data("\n".utf8)
-        send(error, to: client.fd)
+        send(MCPDispatcher.oversizedLine, to: client.fd)
         client.running.removeAll()
         client.buffer.removeAll()
         drop(client.fd)
@@ -316,15 +327,25 @@ public final class MCPSocketServer {
 
     /// Cancel a client's read source from `queue`, behind any queued write, so a
     /// reply already queued is written before the cancel handler closes the fd.
-    /// A suspended source runs that handler only once resumed.
-    private func closeClient(_ client: Client) {
+    /// A suspended source runs that handler only once resumed. `reason` is
+    /// written first when it is the app that ends the connection (MCP-129).
+    private func closeClient(_ client: Client, _ reason: MCPClosingReason? = nil) {
         onClientClosed?(client.id)  // MCP-84: its queued and running calls end
         nonisolated(unsafe) let source = client.source
         let suspended = client.halfClosed
+        let fd = client.fd
         queue.async {
+            if let reason { Self.writeClosing(reason, to: fd) }
             source.cancel()
             if suspended { source.resume() }
         }
+    }
+
+    /// One attempt, never a wait: a client whose socket is full learns of the
+    /// close from the EOF alone.
+    private nonisolated static func writeClosing(_ reason: MCPClosingReason, to fd: Int32) {
+        let line = reason.line
+        _ = line.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
     }
 
     private nonisolated static func writeAll(_ fd: Int32, _ data: Data) -> Bool {

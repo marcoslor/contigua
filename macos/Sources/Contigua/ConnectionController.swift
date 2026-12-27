@@ -1074,7 +1074,7 @@ final class ConnectionController {
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
         dockApps.quitUnboundLaunches()
-        mcp.stop()
+        mcp.stop(.quitting)
         windows.beginShutdown()
         for record in book.all {
             record.attemptTask?.cancel()
