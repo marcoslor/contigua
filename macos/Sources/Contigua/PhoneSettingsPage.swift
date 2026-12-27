@@ -1,6 +1,7 @@
 // One phone's settings page (docs/specs/settings.md): a header with the phone's
 // icon, name, state and Use This Phone, then plain sections — Phone (model,
-// Rename…, the low-battery warning), Notifications (sharing, click target, Muted apps), Browser (the
+// Rename…, the low-battery warning, New photos), Notifications (sharing,
+// click target, Muted apps), Browser (the
 // mirrored page-read switch, SET-DEV-27), Applications, Screen (the keep-off
 // option) and Forget. It reads and writes only that phone's stores
 // (`notify.<deviceId>`, the click target, the muted set, its panel preference),
@@ -57,6 +58,7 @@ struct PhoneSettingsPage: View {
     @Environment(ConnectionController.self) private var controller
     @State private var shareOn = false
     @State private var lowBatteryOn = true
+    @State private var newPhotosOn = false
     @State private var mutedOpen = false
     @State private var query = ""
     @State private var apps: [AppInfo] = []
@@ -110,6 +112,14 @@ struct PhoneSettingsPage: View {
                     controller.setLowBatteryWarning($0, for: phone.ref)
                 },
             ))
+            Toggle("New photos", isOn: Binding(
+                get: { newPhotosOn },
+                set: {
+                    newPhotosOn = $0
+                    controller.setNewPhotos($0, for: phone.ref)
+                },
+            ))
+            .help("Show this phone's newest photos and screenshots in the Mac window.")
         } header: {
             Text(PhonePageSection.phone.rawValue)
         }
@@ -399,6 +409,7 @@ struct PhoneSettingsPage: View {
         guard phone != nil else { return }
         shareOn = controller.notificationsEnabled(deviceId: deviceId)
         lowBatteryOn = controller.lowBatteryWarningOn(deviceId: deviceId)
+        newPhotosOn = controller.newPhotosOn(deviceId: deviceId)
         muted = controller.mutedPackages(deviceId: deviceId)
         mutedOpen = DevicesPreview.openMutedList
         if mutedOpen { loadMutedApps() }
@@ -466,6 +477,7 @@ struct PhoneSettingsPage: View {
         lines.append("title.forget=\(PhonePageSection.forget.rawValue)")
         lines.append("share=\(shareOn ? 1 : 0)")
         lines.append("lowBattery=\(lowBatteryOn ? 1 : 0)")
+        lines.append("newPhotos=\(newPhotosOn ? 1 : 0)")
         let page = pageSetting(phone)
         lines.append("pageRead=\(page.isOn ? 1 : 0)")
         lines.append("pageReadEnabled=\(page.isEnabled ? 1 : 0)")

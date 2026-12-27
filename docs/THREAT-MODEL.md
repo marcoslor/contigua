@@ -24,7 +24,7 @@ Sources: [PROTOCOL](PROTOCOL.md), [ARCHITECTURE](ARCHITECTURE.md),
 | Asset | Where it lives | Source |
 |---|---|---|
 | Phone screen content and input | Streamed over the session; input is injected by the shell-UID server | ARCHITECTURE, "Streaming" |
-| Phone shared storage | Reachable only through the optional Finder location, minus `Android/` and dot-prefixed top-level names | PROTOCOL, "Phone files"; files §4 |
+| Phone shared storage | Reachable only through the optional Finder location and, read only, the optional New photos (specs/photos), both off until a person switches them on; minus `Android/` and dot-prefixed top-level names | PROTOCOL, "Phone files"; files §4 |
 | Notifications, Now Playing, clipboard | Off until a person switches them on | AGENTS "Never trade away"; ARCHITECTURE, "Notifications"; specs/share-clipboard SHARE-13 |
 | Mac identity key | `identity.json`, mode 0600, in a 0700 profile folder; not in Keychain | e2ee §3 |
 | Pins (peer certificate fingerprints) | `pins.json` on the Mac (0600); app-private storage on the phone | ARCHITECTURE, "The Mac side"; specs/pairing PAIR-1 |

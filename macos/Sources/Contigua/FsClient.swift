@@ -228,11 +228,18 @@ final class FsClient {
     var onChanges: (([String]) -> Void)?
     private var loggedUnknown = Set<UInt32>()
 
-    init(channel: any FsChannel) {
+    /// The session's watched folders, shared with its other clients.
+    private let watches: FsWatchLedger?
+
+    init(channel: any FsChannel, watches: FsWatchLedger? = nil) {
         self.channel = channel
+        self.watches = watches
     }
 
     var busy: Bool { !pending.isEmpty }
+
+    /// Whether this client asked the request `id`.
+    func owns(_ id: UInt32) -> Bool { pending[id] != nil }
 
     // MARK: Requests
 
@@ -375,15 +382,23 @@ final class FsClient {
     func watch(paths: [String], on: Bool,
                completion: @escaping (Result<Void, FsError>) -> Void) {
         guard let id = freshID() else { return completion(.failure(FsError(code: "busy"))) }
-        pending[id] = .mutation { result in
+        let holder = ObjectIdentifier(self)
+        let wanted = on ? paths : watches?.release(paths, by: holder) ?? paths
+        // Another client still has every one of them open.
+        guard !wanted.isEmpty else { return completion(.success(())) }
+        if on { watches?.hold(wanted, by: holder) }
+        pending[id] = .mutation { [watches] result in
+            if on, case .failure = result { _ = watches?.release(wanted, by: holder) }
             completion(result.map { _ in () })
         }
-        channel?.fsWatch(id: id, paths: paths, on: on)
+        channel?.fsWatch(id: id, paths: wanted, on: on)
     }
 
-    /// The phone's `fs.changes`.
+    /// The phone's `fs.changes`, without the folders only another client watches.
     func changes(paths: [String]) {
-        onChanges?(paths)
+        let holder = ObjectIdentifier(self)
+        let mine = paths.filter { watches?.concerns($0, holder) ?? true }
+        if !mine.isEmpty { onChanges?(mine) }
     }
 
     func setAttrs(path: String, mtime: Int,

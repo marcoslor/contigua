@@ -44,7 +44,10 @@ struct DeckDropCatcher: NSViewRepresentable {
         }
 
         override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-            let readable = DropDragReader.canRead(sender.draggingPasteboard)
+            // A drag that offers this app nothing, as a phone's own photo does
+            // (PHOTOS-6), must not light the target.
+            let readable = !sender.draggingSourceOperationMask.isEmpty
+                && DropDragReader.canRead(sender.draggingPasteboard)
             setHover(readable)
             return readable ? .copy : []
         }

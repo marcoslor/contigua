@@ -257,6 +257,8 @@ final class ConnectionController {
     let apkInstaller = ApkInstaller()
     /// Files dropped on a window (docs/design/dragdrop.md); windows show the pill.
     let dropSender = FileDropSender()
+    /// The Mac window's "Just taken" (docs/specs/photos.md).
+    let newPhotos = NewPhotosShelf()
     /// SHARE-18: the one drag being resolved (image data, promise or link), its
     /// state machine and its per-gesture temp folder.
     @ObservationIgnored private lazy var dropFlow = DropSourceFlow()
@@ -599,6 +601,8 @@ final class ConnectionController {
     /// client, but fed the same session events (ConnectionController routes
     /// every fs.* reply to both).
     private var filesBridgeClient: FsClient?
+    /// The folders the live session's clients watch, one ledger per session.
+    private var fsWatches: (session: ObjectIdentifier, ledger: FsWatchLedger)?
     private var fsDebug: FsDebugDriver?
     /// `--debug-livetext`: the script runs once the first stream window has a
     /// video size (DebugLiveText.swift, e2e `livetext`).
@@ -708,6 +712,13 @@ final class ConnectionController {
             MainActor.assumeIsolated { self?.dropFlow.settled() }
         }
         DropScratch.sweep()
+        newPhotos.makeClient = { [weak self] in
+            guard let self, let session = self.session else { return nil }
+            return FsClient(channel: session, watches: self.fsWatchLedger(for: session))
+        }
+        newPhotos.onFailedOriginal = { [weak self] in
+            self?.showTransient("Couldn't get that photo from the phone.")
+        }
         // The waiting install's Cancel drops the queued file too (FILES-16).
         apkInstaller.onWaitingCancelled = { [weak self] in
             MainActor.assumeIsolated { self?.cancelPendingApk() }
@@ -1078,6 +1089,9 @@ final class ConnectionController {
             record.pathOutage = .none
         }
         guard record.deviceId == book.currentId else { return }
+        // The photos' watch and thumbnails would queue into a dead session, and
+        // the page looks again once a path joins (PHOTOS-9).
+        newPhotosStand(online: link.isOnline)
         if down {
             windows.linkLost()
             // No banner, live row or attachment outlives the phone (the same
@@ -1242,6 +1256,7 @@ final class ConnectionController {
         }
         resetPhoneData(for: phone.ref)
         rememberedPhones = remembered.all
+        newPhotosStand(online: link.isOnline)
     }
 
     /// The panel's phone pop-up (PANEL-27): switch the phone in use through the
@@ -1263,6 +1278,7 @@ final class ConnectionController {
         spotlightRefreshPending.remove(phone.id)
         SaveAllShortcutsSetting.write(false, for: phone.id, to: profile.defaults)
         lowBatteryForgotten(phone.ref)
+        newPhotosForgotten(phone.ref)
         dockApps.forget(deviceId: phone.id)
         shortcutGeneration[phone.id, default: 0] += 1
         shortcutWork = shortcutWork.filter { $0.value.deviceId != phone.id }
@@ -1283,6 +1299,7 @@ final class ConnectionController {
                 resetPhoneData(for: next.ref)
                 book.setCurrent(next.id, phone: next.ref).forEach(perform)
             }
+            newPhotosStand(online: link.isOnline)
         }
     }
 
@@ -3542,6 +3559,8 @@ final class ConnectionController {
         book.setCurrent(id, phone: ref.id.isEmpty ? nil : ref, connect: false).forEach(perform)
         let record = book.ensureRecord(for: id, phone: ref.id.isEmpty ? nil : ref)
         record.claims.insert(.current)
+        // The phone in use until now has no session any more.
+        newPhotosStand(online: false)
         sheet = .code
         send(.beginPairing(ref), from: record)
         start(Session(endpoint: endpoint, knownDeviceId: known, clientId: clientId,
@@ -3656,6 +3675,7 @@ final class ConnectionController {
     }
 
     private func handleCurrent(_ event: SessionEvent) {
+        if newPhotos.take(event) { return }
         switch event {
         case .state(let state, _):
             switch state {
@@ -3671,6 +3691,7 @@ final class ConnectionController {
                 windows.pasteSessionEnded()
                 clipPullEvent(.sessionEnded)
                 fsClient?.connectionLost()
+                newPhotosSessionEnded()
                 filesBridgeClient?.connectionLost()
                 filesBridgeClient = nil
                 FilesBridge.shared.detach()
@@ -3691,6 +3712,7 @@ final class ConnectionController {
                 windows.pasteSessionEnded()
                 clipPullEvent(.sessionEnded)
                 fsClient?.connectionLost()
+                newPhotosSessionEnded()
                 filesBridgeClient?.connectionLost()
                 filesBridgeClient = nil
                 FilesBridge.shared.detach()
@@ -4371,7 +4393,9 @@ final class ConnectionController {
         // The File Provider bridge answers from here on (docs/design/files.md
         // §1): the app owns the session, so the extension asks this socket.
         if let session {
-            let client = FsClient(channel: session)
+            // A new session watches nothing, even at a freed one's address.
+            fsWatches = nil
+            let client = FsClient(channel: session, watches: fsWatchLedger(for: session))
             // The phone's fs.changes go to the app's watcher half, which re-lists
             // the folder and signals the extension (design §5).
             client.onChanges = { paths in FilesBridge.shared.filesChanged(paths: paths) }
@@ -4383,6 +4407,8 @@ final class ConnectionController {
                 signal: { containers in FilesBridge.shared.signal(containers: containers) }))
             filesDomain.sessionReady(true)
         }
+        newPhotosSessionEnded()
+        newPhotosStand(online: true)
         everOnline = true
         if let session {
             startClipboardSync(on: session)
@@ -4418,6 +4444,14 @@ final class ConnectionController {
         transientBanner = nil
         syncAudio()
         startFsDebug()
+    }
+
+    private func fsWatchLedger(for session: Session) -> FsWatchLedger {
+        let id = ObjectIdentifier(session)
+        if let fsWatches, fsWatches.session == id { return fsWatches.ledger }
+        let ledger = FsWatchLedger()
+        fsWatches = (id, ledger)
+        return ledger
     }
 
     /// `--debug-fs-script`: once the session is ready, run the script's

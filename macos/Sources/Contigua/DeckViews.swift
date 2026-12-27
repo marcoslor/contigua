@@ -615,6 +615,8 @@ struct PhoneDeckView: View {
                    value: agentRows)
         .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion), value: place)
         .modifier(LookBackground(look: controller.link.look))
+        // On either page, a closing window takes the photos with it (PHOTOS-4).
+        .background { WindowInView(onChange: { _ in }, onClose: { controller.newPhotos.windowClosed() }) }
         .navigationTitle(DeckTitle.isMenu(phoneCount: controller.rememberedPhones.count)
                          ? "" : controller.activePhone.map { controller.displayName(for: $0) } ?? "Contigua")
         .searchable(text: $query, placement: .toolbar, prompt: "Search apps")

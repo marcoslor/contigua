@@ -346,7 +346,7 @@ public final class VideoLayerView: NSView {
     private var dragHovering = false
 
     public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        let readable = canReadFiles(in: sender)
+        let readable = !sender.draggingSourceOperationMask.isEmpty && canReadFiles(in: sender)
         setDragHover(readable)
         return readable ? .copy : []
     }

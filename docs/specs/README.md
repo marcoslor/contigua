@@ -6,7 +6,7 @@ Keep specs lean: a requirements table, the state/event table and the conventions
 
 - `CONVENTIONS.md` is the baseline every spec answers: the platform and product conventions no feature request will mention.
 - `TEMPLATE.md` is the shape of a surface spec.
-- `<surface>.md` holds one surface each: `deck.md`, `phone-mirror.md`, `app-windows.md`, `panel.md`, `menus.md`, `files.md`, `notifications.md`, `media.md`, `share-clipboard.md`, `pairing.md`, `settings.md`, `phone-app.md` and so on.
+- `<surface>.md` holds one surface each: `deck.md`, `phone-mirror.md`, `app-windows.md`, `panel.md`, `menus.md`, `files.md`, `photos.md`, `notifications.md`, `media.md`, `share-clipboard.md`, `pairing.md`, `settings.md`, `phone-app.md` and so on.
 
 ## Requirement IDs and traceability
 

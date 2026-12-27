@@ -382,6 +382,8 @@ check_settings() {
         || bad "SET [SET-DEV-16] header=$(report_value header.state) inUse=$(report_value header.inUse)"
     [ "$(report_value lowBattery)" = "1" ] && ok "SET [SET-DEV-28] the low-battery warning is on by default" \
         || bad "SET [SET-DEV-28] lowBattery=$(report_value lowBattery)"
+    [ "$(report_value newPhotos)" = "0" ] && ok "SET [SET-DEV-30] New photos is off by default" \
+        || bad "SET [SET-DEV-30] newPhotos=$(report_value newPhotos)"
     [ "$(report_value share)" = "0" ] && ok "SET [SET-DEV-16] its sharing switch still shows the stored off" \
         || bad "SET [SET-DEV-16] share=$(report_value share)"
     [ "$(report_value mutedCount)" = "None" ] && ok "SET [SET-DEV-12] no muted apps reads None" \
