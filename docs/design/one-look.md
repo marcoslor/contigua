@@ -119,7 +119,7 @@ calls (#495) and new photos (#496). Each piece is one pull request and names the
 | 1 | Colours, grain, logo, icon, state words | PHONE-15, PANEL-1, PANEL-25, DECK-14, WIN-11, WIN-65; CONV-AND-02 gains a deviation (fixed colours) |
 | 2 | The text cut | PHONE-2, PHONE-11, PAIR-4, FILES-37, and the Settings rows whose footers go |
 | 3 | Setup and reconnecting | DECK-17, WIN-16 |
-| 4 | The phone's check when pairing (#494) | PAIR-3, PAIR-6, PHONE-8; new: the check after Allow |
+| 4 | The phone's check when pairing (#494) | PAIR-3, PHONE-8; new: PAIR-42 |
 | 5 | Phone home | PHONE-1, PHONE-2, PHONE-5, PHONE-9, PHONE-28, PHONE-29 |
 | 6 | Mac window as catch-up | DECK-13, DECK-15, DECK-26, DECK-27, DECK-31 |
 | 7 | Menu bar panel and Settings | PANEL-4, PANEL-5, PANEL-22, and the Settings rows it regroups |
@@ -144,11 +144,11 @@ Rules that hold through all of them:
 | Asking | Deny | Denied |
 | Checking | fingerprint or PIN accepted | Allowed |
 | Checking | cancelled or failed | Asking |
-| Asking or Checking | 120 s since the request | Timed out |
-| Asking or Checking | the Mac hangs up | Cancelled |
+| Checking | Deny | Denied |
+| Asking or Checking | 120 s since the request, or the Mac hangs up | Ended |
 
 Only Allowed stores the Mac's pin and answers `pair.ok`. Allow in the notification opens the same
-check. No wire message changes.
+check. No wire message changes. The machine is `app/PairingCheck.kt`.
 
 ## Open questions
 

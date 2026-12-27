@@ -672,7 +672,7 @@ same way, ranked like any other. The phone publishes the Wi-Fi Aware service
 ## Pairing (first contact)
 
 Numeric comparison (Bluetooth SSP style) over the TLS channel: both screens show
-the same 6-digit code and the person taps Allow on the phone. Nothing is typed
+the same 6-digit code and the person taps Allow on the phone, which checks its own fingerprint or PIN first. Nothing is typed
 and no field ever carries the code; comparing the screens authenticates the
 channel against a man in the middle (docs/design/e2ee.md §4).
 
@@ -705,7 +705,7 @@ code     = uint64_be(SHA-256("pd-code-v2" || exporter || macFP || phoneFP
    The phone shows it with its Allow/Deny prompt ("Pair with <Mac name>?"), the
    Mac shows it next to the phone row.
 6. The person compares the screens and taps **Allow** or **Deny** on the phone.
-   - Allow: the phone pins the Mac's fingerprint, replies
+   - Allow, once the phone's own check has passed: it pins the Mac's fingerprint, replies
      `{"t":"pair.ok","phoneFP":"<64 hex>","macFP":"<64 hex>"}` (what each side
      pins) and immediately follows with `welcome` (or `setup`, see "Setup").
    - Deny: `{"t":"error","code":"pair_denied"}`, then the phone closes.

@@ -251,8 +251,14 @@ class DeckForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_ALLOW -> respondPairing(intent.getStringExtra(EXTRA_REQUEST_ID), true)
-            ACTION_DENY -> respondPairing(intent.getStringExtra(EXTRA_REQUEST_ID), false)
+            // PAIR-42: Allow counts only once the phone's own check has passed.
+            ACTION_ALLOW -> intent.getStringExtra(EXTRA_REQUEST_ID)
+                ?.takeIf { PairingDesk.state(it) == PairingCheckState.ALLOWED }
+                ?.let { respondPairing(it, true) }
+            ACTION_DENY -> intent.getStringExtra(EXTRA_REQUEST_ID)?.let {
+                PairingDesk.on(it, PairingCheckEvent.Deny)
+                respondPairing(it, false)
+            }
             ACTION_FORGET -> intent.getStringExtra(EXTRA_CLIENT_ID)?.let { forget(it) }
             ACTION_GATES -> {
                 ConnectionsControl.pushGates(this)
@@ -477,12 +483,10 @@ class DeckForegroundService : Service() {
         nsd.advertise(port, Prefs.deviceId(this), Prefs.deviceName(this), Build.MODEL ?: "Android")
     }
 
-    fun respondPairing(requestId: String?, allow: Boolean) {
-        if (requestId != null) {
-            // Only the listener that asked knows this id.
-            setup.respondPairing(requestId, allow)
-            runCatching { ShizukuClient.current()?.respondPairing(requestId, allow) }
-        }
+    private fun respondPairing(requestId: String, allow: Boolean) {
+        // Only the listener that asked knows this id.
+        setup.respondPairing(requestId, allow)
+        runCatching { ShizukuClient.current()?.respondPairing(requestId, allow) }
         DeckState.pending = null
         getSystemService(NotificationManager::class.java).cancel(NOTIF_PAIRING)
         DeckState.notifyChanged()
@@ -517,12 +521,14 @@ class DeckForegroundService : Service() {
     }
 
     private fun handlePairingRequest(requestId: String, macName: String, code: String) {
+        PairingDesk.open(requestId)
         DeckState.pending = DeckState.PendingPairing(requestId, macName, code)
         DeckState.notifyChanged()
         showPairingNotification(requestId, macName, code)
     }
 
     private fun handlePairingEnded(requestId: String) {
+        PairingDesk.on(requestId, PairingCheckEvent.Ended)
         if (DeckState.pending?.requestId != requestId) return
         DeckState.pending = null
         getSystemService(NotificationManager::class.java).cancel(NOTIF_PAIRING)
@@ -646,7 +652,13 @@ class DeckForegroundService : Service() {
     }
 
     private fun showPairingNotification(requestId: String, macName: String, code: String) {
-        val allow = serviceAction(ACTION_ALLOW, requestId, requestId.hashCode())
+        // An activity, not the service: Allow asks for the fingerprint or PIN (PAIR-42).
+        val allow = PendingIntent.getActivity(
+            this,
+            requestId.hashCode(),
+            PairingCheckActivity.intent(this, requestId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val deny = serviceAction(ACTION_DENY, requestId, requestId.hashCode() + 1)
         val notification = NotificationCompat.Builder(this, CHANNEL_PAIRING)
             .setSmallIcon(R.drawable.ic_mark)
