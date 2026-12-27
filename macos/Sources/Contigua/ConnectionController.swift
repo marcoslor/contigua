@@ -215,7 +215,7 @@ final class ConnectionController {
         }
         return gate
     }()
-    @ObservationIgnored private var frontWatchCount = 0
+    private(set) var frontWatch = FrontWatch()
     @ObservationIgnored private var frontTimer: Timer?
     /// PANEL-30: the page in front in the phone's browser, read only while
     /// the card is open, the phone is unlocked, the person switched it on and
@@ -1402,28 +1402,41 @@ final class ConnectionController {
     /// while it stays open, whoever sent that request (the card or an MCP
     /// read): the next ask is scheduled from the shared budget, so the budget
     /// never refuses it (PANEL-26). The count covers both hosts (the menu-bar
-    /// panel and the Deck popover); the timer stops when the last one closes,
-    /// so a closed card never reads the phone.
-    func beginPanelFrontWatch() {
-        frontWatchCount += 1
-        guard frontWatchCount == 1 else { return }
-        frontTick()
+    /// panel and the Deck popover); the timer stops when the last one closes
+    /// and no page of the Mac window looks either, so nothing reads the phone
+    /// unseen.
+    func beginPanelFrontWatch() { stepFrontWatch(.cardOpened) }
+
+    func endPanelFrontWatch() { stepFrontWatch(.cardClosed) }
+
+    /// DECK-37: the Mac window's page with the Pick up row came into view. It
+    /// shares the card's poller; `pickUpWatch(visible:)` calls these in pairs.
+    func beginPickUpWatch() { stepFrontWatch(.pageShown(at: Date())) }
+
+    func endPickUpWatch() { stepFrontWatch(.pageHidden) }
+
+    private func stepFrontWatch(_ event: FrontWatch.Event) {
+        let (next, actions) = FrontWatch.step(frontWatch, event)
+        frontWatch = next
+        for action in actions {
+            switch action {
+            case .startAsking:
+                frontTick()
+            case .stopAsking:
+                frontTimer?.invalidate()
+                frontTimer = nil
+            case .reconcileBrowserPage:
+                reconcilePanelPage()
+            }
+        }
     }
 
-    func endPanelFrontWatch() {
-        frontWatchCount = max(frontWatchCount - 1, 0)
-        guard frontWatchCount == 0 else { return }
-        frontTimer?.invalidate()
-        frontTimer = nil
-        reconcilePanelPage()
-    }
-
-    /// One card ask, then the next one at the budget's `nextAsk`: 2 s after
+    /// One ask, then the next one at the budget's `nextAsk`: 2 s after
     /// the last request (2 s from now while offline, when nothing was asked).
     private func frontTick() {
         frontTimer?.invalidate()
         frontTimer = nil
-        guard frontWatchCount > 0 else { return }
+        guard frontWatch.isWatching else { return }
         askFront()
         let due = frontReads.nextAsk.map { $0 - .now } ?? FrontReadGate.budget
         let seconds = Double(due.components.seconds) + Double(due.components.attoseconds) / 1e18
@@ -1519,7 +1532,7 @@ final class ConnectionController {
     /// `task.front` says so (a Custom Tab on a non-browser app's task, #443),
     /// or the app list marks the front app a browser.
     private var panelPageWanted: Bool {
-        guard frontWatchCount > 0, link.isOnline, session != nil, status?.locked == false,
+        guard frontWatch.cards > 0, link.isOnline, session != nil, status?.locked == false,
               pageReadingEnabled, let pkg = frontApp.pkg else { return false }
         if frontApp.browser { return true }
         return (windows.appsByPkg[pkg] ?? apps.first { $0.pkg == pkg })?.browser == true
@@ -1535,7 +1548,7 @@ final class ConnectionController {
         } else {
             stopPanelPageTimer()
             guard panelPage.isActive else { return }
-            stepPanelPage(frontWatchCount == 0 ? .deactivate : .reset)
+            stepPanelPage(frontWatch.cards == 0 ? .deactivate : .reset)
         }
     }
 
