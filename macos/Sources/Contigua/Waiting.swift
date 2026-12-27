@@ -115,7 +115,7 @@ struct WaitingRowItem: Identifiable, Equatable {
     var title: String { isApp ? item.app : item.title }
     var detail: String { isApp && item.title != item.app ? item.title : item.detail }
     var action: WaitingAction? { isApp ? nil : item.action }
-    /// The chat a file dropped here goes to (SHARE-30); a code, a live activity
+    /// The chat a file dropped here goes to (SHARE-33); a code, a live activity
     /// or a missed call is no place for one.
     var chat: String? {
         guard !isApp, item.live == nil, item.action != .copyCode, item.kind != .call else { return nil }

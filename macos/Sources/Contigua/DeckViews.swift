@@ -118,7 +118,7 @@ struct DeckRoot: View {
 struct DeckDropTarget: View {
     let isTargeted: Bool
     let phoneName: String
-    /// The app or the person under the drag, by name (SHARE-27, SHARE-30).
+    /// The app or the person under the drag, by name (SHARE-27, SHARE-33).
     var app: String?
     /// A photo of this page: only the apps take it, and they say so themselves (PHOTOS-13).
     var photo = false

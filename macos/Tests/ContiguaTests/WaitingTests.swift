@@ -50,17 +50,17 @@ final class WaitingTests: XCTestCase {
         XCTAssertEqual(code.shape, bare.shape, "an app keeps its shape")
     }
 
-    /// [SHARE-30] A file goes to a conversation, not to a code, a call or an app.
+    /// [SHARE-33] A file goes to a conversation, not to a code, a call or an app.
     func testWhoseRowTakesAFile() {
         func chat(_ item: WaitingItem) -> String? { WaitingBoard.of([item]).first.first?.chat }
-        XCTAssertEqual(chat(note("1", kind: .message, chat: "a1")), "a1", "[SHARE-30]")
-        XCTAssertNil(chat(note("1", kind: .message)), "[SHARE-30] the app named no conversation")
-        XCTAssertNil(chat(note("1", action: .copyCode, code: "482913", chat: "a1")), "[SHARE-30]")
-        XCTAssertNil(chat(note("1", live: true, kind: .message, chat: "a1")), "[SHARE-30]")
-        XCTAssertNil(chat(note("1", kind: .call, chat: "a1")), "[SHARE-30]")
-        XCTAssertNil(WaitingBoard.of([note("1", chat: "a1")]).more.first?.chat, "[SHARE-30] an app's own row")
+        XCTAssertEqual(chat(note("1", kind: .message, chat: "a1")), "a1", "[SHARE-33]")
+        XCTAssertNil(chat(note("1", kind: .message)), "[SHARE-33] the app named no conversation")
+        XCTAssertNil(chat(note("1", action: .copyCode, code: "482913", chat: "a1")), "[SHARE-33]")
+        XCTAssertNil(chat(note("1", live: true, kind: .message, chat: "a1")), "[SHARE-33]")
+        XCTAssertNil(chat(note("1", kind: .call, chat: "a1")), "[SHARE-33]")
+        XCTAssertNil(WaitingBoard.of([note("1", chat: "a1")]).more.first?.chat, "[SHARE-33] an app's own row")
         XCTAssertEqual(WaitingBoard.of([note("2", kind: .message, chat: "new"), note("1", kind: .message, chat: "old")]).first.first?.chat,
-                       "new", "[SHARE-30] the newest of them")
+                       "new", "[SHARE-33] the newest of them")
     }
 
     /// [NOTIFY-28] Anything but the phone's own shape is no chat.

@@ -3127,7 +3127,7 @@ final class ConnectionController {
         guard let goal = appDropGoal ?? pendingDropApp else { return appDrop.pkg }
         return goal.person == nil ? goal.app.pkg : nil
     }
-    /// The same for a person's row (SHARE-30).
+    /// The same for a person's row (SHARE-33).
     var deckDropTakerRow: String? { (appDropGoal ?? pendingDropApp)?.person?.row }
     /// The person's row under the drag now.
     var deckDropRow: String?

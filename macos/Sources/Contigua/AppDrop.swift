@@ -7,7 +7,7 @@ import ContiguaCore
 import ContiguaWindowHost
 import SwiftUI
 
-/// What a drop in the window is for: an app, or the person of a row (SHARE-30).
+/// What a drop in the window is for: an app, or the person of a row (SHARE-33).
 struct AppDropGoal {
     struct Person: Equatable {
         /// The row it was dropped on.
@@ -131,7 +131,7 @@ extension ConnectionController {
     /// Whether anything that an app or a person can take is under way.
     var deckDragging: Bool { deckFileDragging || deckPhotoDragging }
 
-    /// The person of a row, while a drop can go to them (SHARE-30).
+    /// The person of a row, while a drop can go to them (SHARE-33).
     func person(of row: WaitingRowItem) -> AppDropGoal? {
         guard link.isOnline, asksForChats, let chat = row.chat, row.item.phoneId == activePhone?.id,
               let app = apps.first(where: { $0.pkg == row.item.pkg }) else { return nil }
@@ -305,7 +305,7 @@ struct SharePickerPopover: ViewModifier {
     }
 }
 
-/// A person's row while something is dragged (SHARE-30): its own dotted area,
+/// A person's row while something is dragged (SHARE-33): its own dotted area,
 /// which gives the drop to their chat. A row that is nobody's steps back.
 struct PersonDrop: ViewModifier {
     @Environment(ConnectionController.self) private var controller
