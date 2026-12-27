@@ -17,8 +17,11 @@ interface ShareChats {
     /** The chats of [pkg], or of every app, that take a file of [mime] (any type at all lists every chat). */
     fun of(pkg: String?, mime: String): List<PhoneChat>
 
-    /** A square PNG in base64, or null when the chat has no picture. */
-    fun picture(chat: PhoneChat, px: Int?): String?
+    /**
+     * The square PNG, in base64, of the chat [id] names; null when it has none
+     * or is gone. A list's pictures come from that list, not from a read each.
+     */
+    fun picture(pkg: String, id: String, px: Int?): String?
 }
 
 /** The id a chat has on the wire: one way, the same in every process, so a notification's shortcut can be matched to it. */

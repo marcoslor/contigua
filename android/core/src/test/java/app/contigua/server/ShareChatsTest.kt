@@ -1,7 +1,11 @@
 package app.contigua.server
 
 import app.contigua.server.DropPolicy.Rejected
+import app.contigua.proto.Frames
+import app.contigua.proto.TouchPayload
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -31,12 +35,17 @@ class ShareChatsTest : SessionFixture() {
         PhoneChat(app, "photos-only", "Bruno", "$app/$app.Photos"),
     )
     private val reads = CopyOnWriteArrayList<String?>()
+    /** Closed by a test that needs a slow phone. */
+    private var gate = CountDownLatch(0)
     private val chats = object : ShareChats {
         override fun of(pkg: String?, mime: String): List<PhoneChat> {
             reads += pkg
             return listed.filter { pkg == null || it.pkg == pkg }
         }
-        override fun picture(chat: PhoneChat, px: Int?) = "png-$px"
+        override fun picture(pkg: String, id: String, px: Int?): String? {
+            gate.await(5, TimeUnit.SECONDS)
+            return "png-$px".takeIf { listed.any { it.pkg == pkg && it.id == id } }
+        }
     }
 
     private fun start() = connect(log = { logs += it }, shareWays = ways, shareChats = chats)
@@ -109,6 +118,24 @@ class ShareChatsTest : SessionFixture() {
                      readUntil("chat.icon"))
         send(mapOf("t" to "chat.icon", "pkg" to app, "id" to ChatId.of(app, "gone")))
         assertEquals("", readUntil("chat.icon")["png"])
+    }
+
+    /** The platform's read can take a second: touches in open windows never wait for it. */
+    @Test
+    fun SHARE_28_aSlowListNeverHoldsUpATouch() {
+        gate = CountDownLatch(1)
+        start()
+        open(1, app)
+        readUntil("window.opened")
+        send(mapOf("t" to "chat.icon", "pkg" to app, "id" to ChatId.of(app, phone)))
+        sendFrame(Frames.TYPE_TOUCH, 1, Frames.encodeTouch(TouchPayload(Frames.TOUCH_DOWN, 0, 0.5f, 0.5f)))
+        try {
+            await { platform.touches.isNotEmpty() }
+            assertEquals("the picture is still being read", 1L, gate.count)
+        } finally {
+            gate.countDown()
+        }
+        readUntil("chat.icon")
     }
 
     @Test

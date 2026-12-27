@@ -51,8 +51,6 @@ object DropPolicy {
         val way: String? = null,
         /** The chat of [way] the person picked (SHARE-28), as the Mac names it: a [ChatId]. */
         val chat: String? = null,
-        /** The same chat as its app names it; the phone fills it in. */
-        val shortcut: String? = null,
         /** This file's position in the gesture, 1-based. */
         val index: Int = 1,
         /** How many files the gesture carries. */

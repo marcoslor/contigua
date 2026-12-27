@@ -362,6 +362,10 @@ class Session(
     private val shareArrivalScheduler = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "contigua-share-arrival").apply { isDaemon = true }
     }
+    /** The share list and its pictures: the platform's read can take a second, and the reader thread carries touches. */
+    private val shareListExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "contigua-share-list").apply { isDaemon = true }
+    }
     private val drop = dropLanding?.let { landing ->
         DropReceiver({ file, mime, target, way, shortcut, index, count ->
             // The share screen follows the batch's last file (SHARE-17), and
@@ -370,7 +374,8 @@ class Session(
             if (index >= count) noteShareTrigger(target)
             landing.land(file, mime, target, way, shortcut, index, count, dropDisplay(dropWindows(), target))
         }, ::sendJson, log, shortcutOf = { desk ->
-            chat(desk.target, desk.chat)?.takeIf { it.way == desk.way }?.shortcut
+            // Read afresh: a chat that left the list must be refused.
+            shareChats?.of(desk.target, "*/*")?.firstOrNull { it.id == desk.chat && it.way == desk.way }?.shortcut
         })
     }
     /** Read-only phone files; absent on a platform without shared storage. */
@@ -1189,6 +1194,7 @@ class Session(
         appsPushScheduler.shutdownNow()
         hoverExecutor.shutdownNow()
         shareArrivalScheduler.shutdownNow()
+        shareListExecutor.shutdownNow()
         // A removal already running finishes; no close can arrive now.
         closeTasks.shutdown()
         runCatching { audioCapture?.stop() }
@@ -2010,12 +2016,19 @@ class Session(
         if ((pkg == null && obj["pkg"] != null) || mime == null) {
             return sendError("bad_request", "share.ways needs a mime, and a package name or none")
         }
+        val many = obj["many"] == true
+        val wantsChats = obj["chats"] == true
+        val seq = Json.int(obj["seq"])
+        offReader { sendShareWays(seq, pkg, mime, many, wantsChats) }
+    }
+
+    private fun sendShareWays(seq: Int?, pkg: String?, mime: String, many: Boolean, wantsChats: Boolean) {
         val started = System.nanoTime()
-        val ways = runCatching { shareWays?.of(pkg, mime, obj["many"] == true) }.getOrNull().orEmpty()
-        val reply = linkedMapOf<String, Any?>("t" to "share.ways", "seq" to Json.int(obj["seq"]),
+        val ways = runCatching { shareWays?.of(pkg, mime, many) }.getOrNull().orEmpty()
+        val reply = linkedMapOf<String, Any?>("t" to "share.ways", "seq" to seq,
             "ways" to ways.map { linkedMapOf("id" to it.id, "label" to it.label, "pkg" to it.pkg) })
         // Personal: not even read unless the Mac's own switch is on.
-        val chats = if (obj["chats"] != true) null else {
+        val chats = if (!wantsChats) null else {
             val screens = ways.mapTo(HashSet()) { it.id }
             runCatching { shareChats?.of(pkg, mime) }.getOrNull().orEmpty()
                 .filter { it.way in screens }.distinctBy { it.id }
@@ -2027,10 +2040,9 @@ class Session(
         sendJson(reply)
     }
 
-    /** The phone's own chat behind the Mac's [id], or null when it is gone. */
-    private fun chat(pkg: String?, id: String?): PhoneChat? {
-        if (pkg == null || id == null) return null
-        return shareChats?.of(pkg, "*/*")?.firstOrNull { it.id == id }
+    /** Runs a share-list answer in order, off the reader thread; a session that ended drops it. */
+    private fun offReader(answer: () -> Unit) {
+        runCatching { shareListExecutor.execute(answer) }
     }
 
     /** SHARE-28: one chat's picture, apart from the list so that is never held up; empty when it has none. */
@@ -2038,8 +2050,11 @@ class Session(
         val pkg = DropPolicy.packageName(obj["pkg"] as? String)
         val id = ChatId.parse(obj["id"])
         if (pkg == null || id == null) return sendError("bad_request", "chat.icon needs a pkg and an id")
-        val png = runCatching { chat(pkg, id)?.let { shareChats?.picture(it, Json.int(obj["px"])) } }.getOrNull()
-        sendJson(linkedMapOf("t" to "chat.icon", "pkg" to pkg, "id" to id, "png" to (png ?: "")))
+        val px = Json.int(obj["px"])
+        offReader {
+            val png = runCatching { shareChats?.picture(pkg, id, px) }.getOrNull()
+            sendJson(linkedMapOf("t" to "chat.icon", "pkg" to pkg, "id" to id, "png" to (png ?: "")))
+        }
     }
 
     /**
