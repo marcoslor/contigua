@@ -119,6 +119,7 @@ import app.contigua.ui.theme.ScallopedPill
 import app.contigua.ui.theme.WideFamily
 import app.contigua.ui.theme.coGround
 import app.contigua.ui.theme.dims
+import app.contigua.ui.theme.flicksAway
 import app.contigua.ui.theme.recedes
 import app.contigua.ui.theme.rememberRise
 import app.contigua.ui.theme.rememberSpin
@@ -203,7 +204,15 @@ fun HomeScreen(
         contentWindowInsets = WindowInsets(0),
         snackbarHost = {
             SnackbarHost(snackbarHostState, Modifier.navigationBarsPadding()) {
-                Snackbar(it, containerColor = look.ink, contentColor = look.ground, actionColor = look.ground)
+                key(it) {
+                    Snackbar(
+                        it,
+                        modifier = Modifier.flicksAway(it::dismiss),
+                        containerColor = look.ink,
+                        contentColor = look.ground,
+                        actionColor = look.ground,
+                    )
+                }
             }
         },
     ) { padding ->

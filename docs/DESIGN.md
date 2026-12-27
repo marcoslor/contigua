@@ -309,6 +309,7 @@ using the phone with fingers.
 - Switch tiles: 72 dp badge, icon 42 % of it, `labelLarge` name; on = the switch's own shape filled with ink, off = a circle at 18 % ink. The whole tile toggles; the full name and the hint are its semantics.
 - The grain moves about eight times a second in every state but those whose mark is gone, and only in front.
 - `CoButton`: full width, ≥ 56 dp, a pill, **Pause** with `ic_pause` 20 dp before the word, ink on ground; swapped on a sheet, outlined 2 dp for the quieter answer. A question is a `Drawer` in the ink colour, at most 640 dp wide.
+- Snackbars follow a finger down or sideways and fade as they go (`Modifier.flicksAway`, `ui/theme/Flick.kt`): away at 48 dp or 600 dp/s, back otherwise on `defaultEffectsSpec`.
 - Menus (`CoMenu`): the ink colour, 28 dp corners, flat; each item a 20 dp icon and a bold `titleMedium` word in the ground colour.
 - Your Macs: rows with a 64 dp cookie badge, `titleLarge` name and one line (**In touch** is bold, after the 20 dp mark), in a `SwipeToDismissBox` (end-to-start); **Forget all** outlined at the bottom. Forget → `Snackbar` with **Undo** (4 s) before the key is deleted.
 - The system bars' icons are dark on every ground but blue (`SystemBarIcons`), whatever the phone's theme.

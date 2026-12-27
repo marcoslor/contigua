@@ -86,6 +86,7 @@ class DepthTest {
                         onUndoForget = {},
                         onForgetAll = {},
                         onPause = { pauses++ },
+                        onDisconnect = { "Connections are off" },
                         behind = { behind.floatValue },
                     )
                 }
@@ -441,6 +442,35 @@ class DepthTest {
         assertEquals("still held", 1f, press.value, 0.02f)
     }
 
+    @Test
+    fun `PHONE-28 the message can be dragged away, and stays after a short drag`() {
+        home()
+        listOf(Offset(0f, 200f), Offset(500f, 0f), Offset(-500f, 0f)).forEach { away ->
+            tap("Pause")
+            tap("Until I turn it on")
+            val message = compose.onNodeWithText("Connections are off")
+            val rest = message.fetchSemanticsNode().positionInRoot
+            fun drag(by: Offset) {
+                message.performTouchInput {
+                    down(center)
+                    repeat(10) {
+                        advanceEventTime(30)
+                        moveBy(by / 10f)
+                    }
+                    advanceEventTime(200)
+                    move()
+                    up()
+                }
+                compose.waitForIdle()
+            }
+            drag(away / 5f)
+            assertEquals("back in its place", rest.x, message.fetchSemanticsNode().positionInRoot.x, 1f)
+            assertEquals("back in its place", rest.y, message.fetchSemanticsNode().positionInRoot.y, 1f)
+            drag(away)
+            message.assertDoesNotExist()
+        }
+    }
+
     /** The menus wear the state's colours too. */
     @OptIn(ExperimentalRoborazziApi::class)
     @Test
@@ -453,18 +483,28 @@ class DepthTest {
         captureScreenRoboImage("src/test/screenshots/home_macs_menu.png", roborazziOptions = ScreenshotTest.VERIFY_OPTIONS)
     }
 
-    /** What a person sees with a finger on a switch that is on, one that is off, and the O. */
+    private fun pictureOf(node: SemanticsNodeInteraction, file: String) {
+        node.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onRoot().captureRoboImage("src/test/screenshots/$file.png", roborazziOptions = ScreenshotTest.VERIFY_OPTIONS)
+    }
+
     @Test
-    fun `PHONE-34 shapes change under a finger, in pictures`() {
+    fun `PHONE-34 a switch that is on becomes another shape under a finger, in a picture`() {
         home()
-        listOf("New Macs" to "tile_on", "Web page" to "tile_off", null to "mark").forEach { (name, file) ->
-            val node = if (name == null) compose.onNodeWithTag("mark") else compose.onNodeWithText(name, useUnmergedTree = true)
-            node.performTouchInput { down(center) }
-            compose.mainClock.advanceTimeBy(1_000)
-            compose.onRoot().captureRoboImage("src/test/screenshots/home_${file}_pressed.png", roborazziOptions = ScreenshotTest.VERIFY_OPTIONS)
-            node.performTouchInput { cancel() }
-            compose.waitForIdle()
-        }
+        pictureOf(compose.onNodeWithText("New Macs", useUnmergedTree = true), "home_tile_on_pressed")
+    }
+
+    @Test
+    fun `PHONE-34 a switch that is off shows its shape under a finger, in a picture`() {
+        home()
+        pictureOf(compose.onNodeWithText("Web page", useUnmergedTree = true), "home_tile_off_pressed")
+    }
+
+    @Test
+    fun `PHONE-34 the O changes shape under a finger, in a picture`() {
+        home()
+        pictureOf(compose.onNodeWithTag("mark"), "home_mark_pressed")
     }
 
     /** What a person sees with a finger on a button: the edge gathers. */
