@@ -55,6 +55,9 @@ enum VideoEvent {
 enum SessionEvent {
     case state(SessionState, String?)
     case ready(PhoneInfo, isReconnect: Bool, address: CachedAddress?)
+    /// `setup` in place of `welcome` (PAIR-41): paired, and the phone says what
+    /// it still needs. Again on every change; the phone ends the connection.
+    case setup(PhoneInfo, SetupNeeds)
     /// PATH-17: no usable path; the windows say "reconnecting" at once and
     /// return to the live picture by themselves when a path joins.
     case pathsReconnecting(Bool)
@@ -298,6 +301,8 @@ final class Session {
     private var clockEstimator = ClockOffsetEstimator()
     private var pathTimer: Timer?
     private var connectWatchdog: DispatchWorkItem?
+    /// The phone answered `setup` on this connection.
+    private var setupHeard = false
     private var pairingDeadline: DispatchWorkItem?
     /// The session-level `error` code the phone sent on this connection, if any.
     private var phoneErrorCode: String?
@@ -953,7 +958,12 @@ final class Session {
         var reason = "tls"
         let lowered = message.lowercased()
         if message.contains("closed-by-peer") {
-            if !everReady && phoneErrorCode == nil { reason = "closed-early" }
+            if setupHeard {
+                // The phone's own way to hand over, never a refusal (PAIR-23).
+                reason = "setup-ended"
+            } else if !everReady && phoneErrorCode == nil {
+                reason = "closed-early"
+            }
         } else if lowered.contains("certificate_verify_failed") || lowered.contains("certificate verify failed") {
             reason = "pin-mismatch"
         } else if lowered.contains("certificate unknown") || lowered.contains("certificate_unknown") {
@@ -1382,10 +1392,7 @@ final class Session {
         connectWatchdog = nil
         // A person deciding is not a slow connect: the attempt timers stop
         // here and the pairing deadline owns the wait (PAIR-13).
-        for id in Array(attempts.keys) {
-            attempts[id]?.timer?.cancel()
-            attempts[id]?.timer = nil
-        }
+        cancelAttemptTimers()
         pairingDeadline?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.intentionalClose, self.state != .ready else { return }
@@ -1395,6 +1402,51 @@ final class Session {
         }
         pairingDeadline = work
         DispatchQueue.main.asyncAfter(deadline: .now() + pairingTimeout, execute: work)
+    }
+
+    private func cancelAttemptTimers() {
+        for id in Array(attempts.keys) {
+            attempts[id]?.timer?.cancel()
+            attempts[id]?.timer = nil
+        }
+    }
+
+    /// A cached address must keep belonging to the same phone; one that answers
+    /// as another ends this session.
+    private func answersAsDialled(_ info: PhoneInfo) -> Bool {
+        guard let strict = strictDeviceId, info.id != strict else { return true }
+        Log.session.error("the address answers as another phone; dropping")
+        emit(.identityMismatch(expected: strict, actual: info.id))
+        closeChannel()
+        cancelTimers()
+        intentionalClose = true
+        transition(.failed(ConnectionFailure.identityMismatch), ConnectionFailure.identityMismatch)
+        return false
+    }
+
+    /// `setup` (PAIR-41): the phone authenticated this Mac and cannot serve yet.
+    /// The pin is as good as a welcome's, nothing is sent back, and only the
+    /// phone or a new dial ends the wait, so no timer may.
+    private func receiveSetup(_ message: JSONMessage) {
+        logExporterOnce()
+        guard !everReady, let info = PhoneInfo(device: message.object("device")), !info.id.isEmpty else {
+            Log.session.error("setup out of place")
+            fail("protocol")
+            return
+        }
+        guard answersAsDialled(info) else { return }
+        if !setupHeard {
+            setupHeard = true
+            _ = storePinFor(info: info)
+            knownDeviceIdReal = info.id
+            cancelTimers()
+            cancelAttemptTimers()
+            // Paired: a later dial may replace this one (PAIR-36).
+            pairingAttempt.set(false)
+        }
+        let needs = SetupNeeds(token: message.string("needs"))
+        Log.session.notice("setup: \(needs.rawValue, privacy: .public)")  // log-ok: a closed token
+        emit(.setup(info, needs))
     }
 
     private func cancelTimers() {
@@ -1616,6 +1668,8 @@ final class Session {
             // The person allowed on the phone; the pin is stored on the
             // welcome that follows.
             emit(.pairApproved)
+        case "setup":
+            receiveSetup(message)
         case "welcome":
             logExporterOnce()
             guard let device = message.object("device"), let info = PhoneInfo(device: device) else {
@@ -1666,16 +1720,7 @@ final class Session {
                 attachPath(welcomedOn)
             }
             performStart(pathStart.handle(.welcome(attempt: welcomedOn ?? "", session: session)))
-            if let strict = strictDeviceId, info.id != strict {
-                // A cached address must keep belonging to the same phone.
-                Log.session.error("address answers as \(info.id, privacy: .public), expected \(strict, privacy: .public); dropping")
-                emit(.identityMismatch(expected: strict, actual: info.id))
-                closeChannel()
-                cancelTimers()
-                intentionalClose = true
-                transition(.failed(ConnectionFailure.identityMismatch), ConnectionFailure.identityMismatch)
-                return
-            }
+            guard answersAsDialled(info) else { return }
             let pinRecord = storePinFor(info: info)
             // PATH-52: a pairing session adopts the pin its pairing just
             // established, so its own rejoin dials are verified joins. Only a

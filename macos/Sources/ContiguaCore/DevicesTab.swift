@@ -12,6 +12,7 @@ public enum DevicePresence: Equatable {
     case reconnecting
     case offline(Date?)
     case pairAgain
+    case settingUp(SetupNeeds)
 
     public init(_ link: Link) {
         switch link {
@@ -19,6 +20,7 @@ public enum DevicePresence: Equatable {
         case .connecting: self = .connecting
         case .reconnecting: self = .reconnecting
         case .needsPairing: self = .pairAgain
+        case .settingUp(_, let needs): self = .settingUp(needs)
         case .offline: self = .offline(nil)
         case .idle, .pairing: self = .offline(nil)
         }
@@ -31,6 +33,7 @@ public enum DevicePresence: Equatable {
         case .reconnecting: return "Reconnecting…"
         case .offline: return "Offline"
         case .pairAgain: return PairAgainCopy.banner
+        case .settingUp(let needs): return needs.word
         }
     }
 

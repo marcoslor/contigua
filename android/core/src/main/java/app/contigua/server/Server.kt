@@ -16,13 +16,19 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Builds a [Session] for an accepted socket (wired up by DeckService). */
+/** A session with its own reader loop; the server gives it the thread. */
+interface ServedSession : LiveSession {
+    /** Serves until the session ends. */
+    fun run()
+}
+
+/** Builds the session for an accepted socket (DeckService, [SetupServer]). */
 fun interface SessionFactory {
     /**
      * [socket] is the TLS session socket; [plain] is the accepted TCP socket
      * under it, which a drop shuts down first (docs/specs/pairing.md PAIR-20).
      */
-    fun create(socket: Socket, plain: Socket, hello: Map<String, Any?>?): Session
+    fun create(socket: Socket, plain: Socket, hello: Map<String, Any?>?): ServedSession
 }
 
 /**
@@ -172,6 +178,9 @@ class Server(
             cachedTlsContext = null
         }
     }
+
+    /** The session that owns this listener now, if one does. */
+    internal fun liveSession(): LiveSession? = sessions.current()
 
     /** The one session serves shares; with none ready the share is refused, never queued. */
     fun shareText(text: String): Int =

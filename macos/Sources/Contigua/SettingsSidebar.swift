@@ -112,6 +112,8 @@ private extension DevicePresence {
         case "Connecting…": self = .connecting
         case "Reconnecting…": self = .reconnecting
         case PairAgainCopy.banner: self = .pairAgain
+        case SetupNeeds.starting.word: self = .settingUp(.starting)
+        case SetupNeeds.shellFailed.word: self = .settingUp(.shellFailed)
         default: self = .offline(nil)
         }
     }

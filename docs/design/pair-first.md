@@ -1,6 +1,6 @@
 # Pair first, then Shizuku
 
-> **Status: accepted direction, not built** (2026-12-26). Part of #493, for the setup order in
+> **Status: built** (2026-12-27, PAIR-39 to PAIR-41); the setup screens of one-look.md are not. Part of #493, for the setup order in
 > [one-look.md](one-look.md). The living contracts stay [docs/PROTOCOL.md](../PROTOCOL.md) and
 > [docs/specs/pairing.md](../specs/pairing.md); the commit that builds this rewrites their rows.
 
@@ -47,6 +47,7 @@ One new message, phone → Mac, in place of `welcome` and again on every change:
 | `shizuku_stopped` | installed, not running |
 | `shizuku_permission` | running, Contigua not allowed |
 | `starting` | allowed; the shell service is on its way |
+| `shell_failed` | allowed, but it did not start; the phone's screen says why |
 
 The phone closes the session when the shell service listens, and advertises the new port. The Mac
 dials it at once, with its pin, and gets `welcome`. `setup` is not a session: the Mac asks for no
@@ -69,6 +70,10 @@ One state machine in the app process owns the listening port and the advertiseme
 | Off, App or Shell | the same event again | unchanged | nothing |
 
 Never both: a phone advertises one port at a time.
+
+The build added one state, Holding: a shell service that should be back in a moment gets 5 s before
+the app listens, or every app update would show a paired Mac a setup screen for a second.
+`ListenerMachineTest` holds the full table.
 
 ## On the Mac
 

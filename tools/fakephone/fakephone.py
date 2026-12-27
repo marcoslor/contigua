@@ -3333,8 +3333,7 @@ class Session(object):
                         break
                 return False
             self.phone.events.session("auth_ok")
-            self.welcome()
-            return True
+            return self.greet()
         if not msg.get("pair"):
             # A Mac that holds our pin but which this phone forgot: the phone
             # says so at once (PAIR-23) instead of leaving it in the pairing
@@ -3413,8 +3412,7 @@ class Session(object):
         self._send({"t": "pair.ok", "phoneFP": self.phone.fp_hex, "macFP": self.mac_fp_hex})
         dbg("pair.ok sent")
         self.phone.events.session("paired")
-        self.welcome()
-        return True
+        return self.greet()
 
     def exporter(self):
         """The REAL RFC 8446 §7.5 exporter of this TLS session (32 bytes):
@@ -3488,6 +3486,36 @@ class Session(object):
                 "maxPixels60": self.phone.encoder_pixels,
             }
         return message
+
+    def greet(self):
+        """`welcome`, or `setup` while --setup says the shell service is not
+        there (PAIR-40): then this connection only tells the Mac what is
+        missing, and closes once the service would listen."""
+        if self.phone.setup_needs is None:
+            self.welcome()
+            return True
+        reader = proto.FrameReader()
+        said = None
+        while True:
+            needs = self.phone.setup_needs
+            if needs is None:
+                self.phone.events.session("setup_ended")
+                return False
+            if needs != said:
+                said = needs
+                device = {k: v for k, v in self.device_message().items() if k in ("id", "name", "model")}
+                self._send({"t": "setup", "device": device, "needs": needs})
+                self.phone.events.session("setup_" + needs)
+            try:
+                frame = reader.read(self.sock, 0.1)
+            except socket.timeout:
+                continue
+            if frame is None:
+                return False
+            if frame.type == proto.TYPE_JSON:
+                self.phone.events.rx(proto.unpack_json(frame))
+            self._send_error("protocol", "this phone is still being set up", 0)
+            return False
 
     def welcome(self):
         self._welcomed = True
@@ -6410,6 +6438,8 @@ class FakePhone(object):
         # replay the person's off/on sequence (Session.kt reads them per hello).
         self.refuse_connections = args.refuse_connections
         self.refuse_pairings = args.refuse_pairings
+        # What setup still needs; None once the shell service serves.
+        self.setup_needs = args.setup
         # The real phone's post-deny window: `--deny N` refuses the next N
         # prompts, and each refusal opens the same 30 s `pair_cooldown`.
         self.deny_remaining = args.deny
@@ -6749,6 +6779,9 @@ class FakePhone(object):
         if command == "pairings" and len(parts) >= 2:
             self.refuse_pairings = parts[1] == "off"
             return
+        if command == "setup" and len(parts) >= 2:
+            self.setup_needs = None if parts[1] == "done" else parts[1]
+            return
         if command == "deny" and len(parts) >= 2:
             try:
                 self.deny_remaining = max(0, int(parts[1]))
@@ -7084,6 +7117,10 @@ def build_parser():
                         "the identity and the device id stay")
     p.add_argument("--refuse-pairings", action="store_true",
                    help="refuse unknown Macs at the handshake (the phone's Allow new pairings switch is off)")
+    p.add_argument("--setup", metavar="NEEDS", default=None,
+                   help="answer `setup` with this token instead of `welcome`, like a phone whose "
+                        "shell service is not running; the ctl file changes it (`setup TOKEN`) "
+                        "or ends it (`setup done`)")
     p.add_argument("--auto-allow", action="store_true",
                    help="accept pairing requests without the terminal y/n prompt")
     p.add_argument("--allow-delay", type=float, default=0.0, metavar="SECONDS",

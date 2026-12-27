@@ -26,6 +26,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        DeckState.onScreen = true
+    }
+
+    override fun onStop() {
+        DeckState.onScreen = false
+        super.onStop()
+        ShizukuClient.restartIfOwed()
+    }
+
     override fun onResume() {
         super.onResume()
         // PHONE-29: a pause whose alarm has not landed yet ends on sight.

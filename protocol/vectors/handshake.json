@@ -5,6 +5,7 @@
     {"name": "hello_pair", "dir": "mac_to_phone", "msg": {"t": "hello", "v": 4, "clientId": "6f1c2a9e-3b4d-4e5f-8a6b-7c8d9e0f1a2b", "name": "Test Mac", "id": "7a1e5b20c4d9f3e8", "path": "0a1b2c3d", "codecs": ["avc"], "videoChunks": true, "pair": true}},
     {"name": "hello_join", "dir": "mac_to_phone", "msg": {"t": "hello", "v": 4, "clientId": "6f1c2a9e-3b4d-4e5f-8a6b-7c8d9e0f1a2b", "name": "Test Mac", "id": "7a1e5b20c4d9f3e8", "path": "4e5f6a7b", "codecs": ["avc", "hevc"], "videoChunks": true, "join": "0123456789abcdef0123456789abcdef"}},
     {"name": "welcome", "dir": "phone_to_mac", "msg": {"t": "welcome", "session": "0123456789abcdef0123456789abcdef", "device": {"id": "1f2e3d4c5b6a7980", "name": "Test Phone", "model": "Pixel", "sdk": 36, "screen": {"w": 1080, "h": 2340, "dpi": 450}, "locked": true, "encoder": {"widthAlign": 2, "heightAlign": 2, "maxWidth": 8192, "maxHeight": 8192, "maxPixels60": 36864000}}}},
+    {"name": "setup", "dir": "phone_to_mac", "msg": {"t": "setup", "device": {"id": "1f2e3d4c5b6a7980", "name": "Test Phone", "model": "Pixel"}, "needs": "shizuku_stopped"}},
     {"name": "pair_request", "dir": "mac_to_phone", "msg": {"t": "pair.request"}},
     {"name": "pair_commit", "dir": "phone_to_mac", "msg": {"t": "pair.commit", "c": "e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3"}},
     {"name": "pair_nonce", "dir": "mac_to_phone", "msg": {"t": "pair.nonce", "n": "11111111111111111111111111111111"}},

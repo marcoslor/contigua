@@ -86,6 +86,19 @@ fun routeLanding(current: Boolean, state: ShellState, binderAlive: Boolean): Rou
     else -> RouteLanding.ACCEPT
 }
 
+/**
+ * What an automatic restart of our own process has to wait for (PHONE-23): the
+ * process now holds things a restart would take from a person, a Mac that is
+ * pairing on the app's own listener (PAIR-39) and the app on their screen. Null
+ * restarts now. A tap is consent, so it waits for nothing.
+ */
+fun restartWaitsFor(bounded: Boolean, pairing: Boolean, onScreen: Boolean): String? = when {
+    !bounded -> null
+    pairing -> "pairing"
+    onScreen -> "on_screen"
+    else -> null
+}
+
 /** A transition out of Routing ends its route: the driver retires the route's answer. */
 fun leavesRouting(from: ShellState, to: ShellState): Boolean = from is ShellState.Routing && to !is ShellState.Routing
 

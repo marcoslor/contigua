@@ -19,6 +19,7 @@ final class LinkPresentationTests: XCTestCase {
                                .connectionsOff, .pairingsOff, .notFound]
         for cause in causes { links.append(.offline(phone, cause)) }
         links.append(.needsPairing(phone))
+        for needs in SetupNeeds.allCases { links.append(.settingUp(phone, needs)) }
         let pairings: [Pairing] = [.contacting, .comparing(code: "123456"), .verifying,
                                    .denied(until: at(30)), .coolingDown(until: at(30)),
                                    .refused("connections_off"), .timedOut, .unreachable]
@@ -51,6 +52,23 @@ final class LinkPresentationTests: XCTestCase {
         XCTAssertEqual(PhonePageHeaderAction.of(presence: presentation.settingsPresence,
                                                 inUse: true), .pairAgain)
         XCTAssertFalse(presentation.deckInteractive)
+    }
+
+    /// [PAIR-41] A phone that needs setup says the same thing on every surface,
+    /// and offers no app to open.
+    func testPAIR41_NeedsSetupIsOneStateEverywhere() {
+        let presentation = LinkPresentation(link: .settingUp(phone, .shizukuStopped))
+        XCTAssertEqual(presentation.banner, Banner(text: "Start Shizuku on Pixel 9."))
+        XCTAssertEqual(presentation.panelNotice, presentation.banner)
+        XCTAssertEqual(presentation.chip, Chip(text: "Needs setup", style: .orange))
+        XCTAssertEqual(presentation.settingsPresence.text, "Needs setup")
+        XCTAssertEqual(PhoneControlsState.Connection.resolve(
+            link: .settingUp(phone, .shizukuStopped), pathsDown: false, pathsOffline: false).text, "Needs setup")
+        XCTAssertFalse(presentation.deckInteractive)
+
+        let starting = LinkPresentation(link: .settingUp(phone, .starting))
+        XCTAssertNil(starting.banner, "nothing for the person to do")
+        XCTAssertEqual(starting.chip, Chip(text: "Starting…", style: .grey))
     }
 
     /// R1's cause: the controller's link is a computed value over the book, so

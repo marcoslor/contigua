@@ -16,7 +16,6 @@ import app.contigua.IDeckService
 import app.contigua.drop.ShareStaging
 import app.contigua.proto.Crypto
 import app.contigua.e2ee.AndroidTlsExporter
-import app.contigua.e2ee.IdentityPin
 import app.contigua.proto.Json
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -442,32 +441,16 @@ class DeckService internal constructor(
     override fun setPairedClients(json: String) {
         // The shim never holds the identity or the paired Macs.
         if (mode() != Mode.SERVE) return
-        val obj = runCatching { Json.parseObject(json) }.getOrNull() ?: return
-        Json.str(obj["deviceId"])?.let { if (it.isNotEmpty()) deviceId = it }
-        Json.str(obj["deviceName"])?.let { if (it.isNotEmpty()) deviceName = it }
-        val self = Json.asObject(obj["self"])
-        val certPem = self?.let { Json.str(it["certPem"]) }.orEmpty()
-        val keyP8 = self?.let { Json.str(it["keyP8"]) }.orEmpty()
-        val declared = Json.str(obj["identityFp"]).orEmpty()
-        val fingerprint = IdentityPin.verified(declared, certPem)
-        val list = Json.asList(obj["clients"]).orEmpty().mapNotNull { entry ->
-            val m = Json.asObject(entry) ?: return@mapNotNull null
-            val id = Json.str(m["clientId"]) ?: return@mapNotNull null
-            val pin = Json.str(m["macFp"]) ?: return@mapNotNull null
-            // A record without a 64-hex pin is not a v2 client: ignore it
-            // rather than dial a Mac that cannot be verified.
-            if (pin.length != 64) {
-                log("skipping client without a v2 pin")
-                return@mapNotNull null
-            }
-            PairedClient(id, Json.str(m["name"]) ?: "Mac", pin.lowercase())
-        }
-        apply(AppLink.Event.AppPushed(fingerprint, certPem, keyP8, list))
-        log("paired clients: ${list.size}, device=$deviceId, self=${fingerprint.isNotEmpty()}")
+        val push = AppPush.parse(json) ?: return
+        push.deviceId?.let { deviceId = it }
+        push.deviceName?.let { deviceName = it }
+        if (push.skipped > 0) log("skipping clients without a v2 pin: ${push.skipped}")
+        apply(push.linked)
+        log("paired clients: ${push.linked.pairs.size}, device=$deviceId, self=${push.linked.identityFp.isNotEmpty()}")
         // PHONE-24: Forget all removes Contigua's companion association.
         // Off the binder thread: the shell command takes a moment, and the
         // push's own reconcile (the dropped session) must not wait for it.
-        if (Json.bool(obj["forgetAssociation"]) == true) {
+        if (push.forgetAssociation) {
             Thread({
                 ShellAssociations(
                     user = android.os.Process.myUid() / 100_000,

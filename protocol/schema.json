@@ -48,6 +48,7 @@
   "messages": {
     "hello":            {"direction": "mac_to_phone", "required": ["v", "clientId", "name", "id", "path"], "optional": ["codecs", "videoChunks", "pair", "join"]},
     "welcome":          {"direction": "phone_to_mac", "required": ["session", "device"], "optional": []},
+    "setup":            {"direction": "phone_to_mac", "required": ["device", "needs"], "optional": []},
     "pair.request":     {"direction": "mac_to_phone", "required": [], "optional": []},
     "pair.commit":      {"direction": "phone_to_mac", "required": ["c"], "optional": []},
     "pair.nonce":       {"direction": "mac_to_phone", "required": ["n"], "optional": []},

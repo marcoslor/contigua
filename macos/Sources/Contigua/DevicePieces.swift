@@ -72,6 +72,7 @@ struct DeviceStatusLabel: View {
         switch presence {
         case .connected: return .green
         case .connecting, .reconnecting, .pairAgain: return .orange
+        case .settingUp(let needs): return needs == .starting ? .secondary : .orange
         case .offline: return .secondary
         }
     }

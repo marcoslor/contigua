@@ -206,12 +206,15 @@ public enum Link: Equatable {
     case needsPairing(PhoneRef)
     /// A user-driven pairing is in progress; a sheet is up.
     case pairing(PhoneRef, Pairing)
+    /// Paired and connected, but the phone cannot serve apps yet and says why
+    /// (PAIR-41).
+    case settingUp(PhoneRef, SetupNeeds)
 
     public var phone: PhoneRef? {
         switch self {
         case .idle: return nil
         case .connecting(let p), .online(let p), .reconnecting(let p), .needsPairing(let p): return p
-        case .offline(let p, _), .pairing(let p, _): return p
+        case .offline(let p, _), .pairing(let p, _), .settingUp(let p, _): return p
         }
     }
 
@@ -220,7 +223,8 @@ public enum Link: Equatable {
     /// the controller reconciles against this value, not only the edge.
     public var isDown: Bool {
         switch self {
-        case .reconnecting, .offline: return true
+        // No app can stream from a phone that is being set up.
+        case .reconnecting, .offline, .settingUp: return true
         case .idle, .connecting, .online, .needsPairing, .pairing: return false
         }
     }
@@ -246,6 +250,8 @@ public enum Link: Equatable {
         case .connecting, .reconnecting, .offline(_, .unreachable), .offline(_, .busy),
              .offline(_, .pairingsOff), .offline(_, .notFound): return true
         case .offline(_, .connectionsOff): return true
+        // A hint or Try now dials again: the phone may listen elsewhere by now.
+        case .settingUp: return true
         default: return false
         }
     }
@@ -261,6 +267,7 @@ public enum Link: Equatable {
         case .offline(_, let cause): return "offline(\(cause.token))"
         case .needsPairing: return "needsPairing"
         case .pairing(_, let pairing): return "pairing(\(pairing.token))"
+        case .settingUp(_, let needs): return "settingUp(\(needs.rawValue))"
         }
     }
 }
@@ -414,6 +421,8 @@ extension Link {
             return Banner(text: PairingCopy.denied, action: nil, countdownUntil: until)
         case .pairing(_, .coolingDown(let until)):
             return Banner(text: PairingCopy.coolingDown, action: nil, countdownUntil: until)
+        case .settingUp(let p, let needs):
+            return needs.line(phone: naming(p)).map { Banner(text: $0) }
         default:
             return nil
         }
@@ -437,6 +446,7 @@ extension Link {
         case .reconnecting: return Chip(text: "Reconnecting…", style: .pulsingOrange)
         case .offline: return Chip(text: "Offline", style: .grey)
         case .needsPairing: return Chip(text: PairAgainCopy.banner, style: .orange)
+        case .settingUp(_, let needs): return Chip(text: needs.word, style: needs == .starting ? .grey : .orange)
         }
     }
 }
@@ -464,6 +474,9 @@ public enum LinkEvent: Equatable {
     case activate(PhoneRef)
     /// A session reached `welcome` (a pairing session included).
     case welcome(PhoneRef)
+    /// The phone answered `setup` where `welcome` goes, or its needs changed
+    /// (a pairing that ends there included).
+    case setup(PhoneRef, SetupNeeds)
     /// An attempt ended. `reason` is a `ConnectionFailure` reason or a phone error code.
     case attemptFailed(reason: String)
     /// The remembered phone was (re)discovered, the network changed, the Mac woke.
@@ -492,6 +505,7 @@ public enum LinkEvent: Equatable {
         case .launch: return "launch"
         case .activate: return "activate"
         case .welcome: return "welcome"
+        case .setup(_, let needs): return "setup:\(needs.rawValue)"
         case .attemptFailed(let reason): return "fail:\(reason)"
         case .reachabilityHint: return "reachabilityHint"
         case .reachability: return "reachability"
@@ -538,12 +552,12 @@ public enum LaunchPairing: Equatable {
             afterEvent = phone == nil ? .settled : .open
         case .activate, .beginPairing, .cancelPairing, .forget, .restoreTrustLost:
             afterEvent = .settled
-        case .welcome, .attemptFailed, .reachabilityHint, .reachability, .tryNow,
+        case .welcome, .setup, .attemptFailed, .reachabilityHint, .reachability, .tryNow,
              .codeShown, .pairApproved, .localNetworkDenied, .tick:
             afterEvent = self
         }
         switch link {
-        case .online, .pairing, .needsPairing:
+        case .online, .pairing, .needsPairing, .settingUp:
             return .settled
         case .idle, .connecting, .reconnecting, .offline:
             return afterEvent
@@ -673,13 +687,12 @@ public struct LinkMachine {
 
         case .welcome(let phone):
             link = .online(phone)
-            lastSeen = now
-            outageStart = nil
-            failures = 0
-            earlyCloses = 0
-            certRejections = 0
-            trustLossKind = nil
-            trustAttemptPending = false
+            reached(at: now)
+            return []
+
+        case .setup(let phone, let needs):
+            link = .settingUp(phone, needs)
+            reached(at: now)
             return []
 
         case .attemptFailed(let reason):
@@ -762,7 +775,10 @@ public struct LinkMachine {
         case .tick:
             // A live session is a sighting: the stamp is the last contact, not
             // the moment it dropped (DECK-14/15).
-            if case .online = link { lastSeen = now }
+            switch link {
+            case .online, .settingUp: lastSeen = now
+            default: break
+            }
             // The inferred kind's quiet re-check (PAIR-31): the advertisement
             // may be a spoof, so this never becomes a permanent stop. While it
             // is advertised, one attempt per 60 s; while it is not, the kept
@@ -806,6 +822,17 @@ public struct LinkMachine {
         }
     }
 
+    /// The phone authenticated and answered: every doubt about it is over.
+    private mutating func reached(at now: Date) {
+        lastSeen = now
+        outageStart = nil
+        failures = 0
+        earlyCloses = 0
+        certRejections = 0
+        trustLossKind = nil
+        trustAttemptPending = false
+    }
+
     private var pairingIsActive: Bool {
         if case .pairing = link { return true }
         return false
@@ -834,6 +861,12 @@ public struct LinkMachine {
         }
         guard let phone = link.phone else { return [] }
         trustAttemptPending = false
+        // The phone closes a setup connection to hand over to its service: the
+        // next dial starts as a first one does, with nothing said about it.
+        if case .settingUp = link {
+            link = .connecting(phone)
+            outageStart = now
+        }
         switch reason {
         case "pair_cooldown":
             // A launch that meets a phone inside its 30 s window: the person

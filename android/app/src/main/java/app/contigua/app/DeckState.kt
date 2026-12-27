@@ -26,6 +26,13 @@ object DeckState {
     /** The foreground service exists in this process (not "the switch is on"). */
     @Volatile var serviceRunning: Boolean = false
     @Volatile var port: Int = -1
+
+    /** A Mac is pairing on the app's own listener (PAIR-39). */
+    @Volatile var pairingOnApp: Boolean = false
+
+    /** The app's screen is in front of the person. */
+    @Volatile var onScreen: Boolean = false
+
     @Volatile var connectedMac: String? = null
     /** The paired client id of [connectedMac]; null when nothing is connected. */
     @Volatile var connectedClientId: String? = null

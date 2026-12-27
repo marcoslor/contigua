@@ -192,7 +192,7 @@ class Session(
     private val appsPushTiming: AppsPush.Timing = AppsPush.Timing(),
     /** SHARE-26: how long a burst of task callbacks is gathered before one page read; the tests shorten it. */
     private val pageWatchDebounceMs: Long = PageWatch.DEBOUNCE_MS,
-) : VideoSink, AudioSink, LiveSession {
+) : VideoSink, AudioSink, ServedSession {
 
     /** What the TLS layer knows about this connection (§1/§4b). */
     class TlsView(
@@ -500,7 +500,7 @@ class Session(
     private val pairing = PairingRoom(
         lock = pairLock,
         peerFingerprint = { tlsFacts.peerFingerprint() },
-        selfFingerprint = { tlsView?.selfFingerprint?.invoke() ?: selfFingerprintBytes() },
+        selfFingerprint = { tlsView?.selfFingerprint?.invoke() ?: selfFingerprint(selfCertProvider()) },
         exporter = { tlsFacts.exporter() },
         store = store,
         callback = callback,
@@ -664,25 +664,17 @@ class Session(
             phase == Phase.PAIR && settings?.allowPairings != true -> GateDecision.REFUSE_PAIRING_OFF
             else -> return
         }
-        refuse(decision)
+        HelloVerdict.refusal(decision)?.let(::refuse)
     }
 
     /**
      * Send the refusal, then let the writer drain the queue and close the
      * socket (the same write-then-close shape as the other handshake errors).
      */
-    private fun refuse(decision: GateDecision) {
-        val code = decision.code ?: return
-        val why = if (decision == GateDecision.REFUSE_CONNECTIONS_OFF) "connections off" else "pairing off"
-        log("refused: $why mac=${macIdHash(clientId)}")
-        finishWithError(code, "the phone is not accepting ${if (decision == GateDecision.REFUSE_CONNECTIONS_OFF) "connections" else "new pairings"}")
+    private fun refuse(refusal: HelloVerdict.Refuse) {
+        log("refused: ${refusal.why} mac=${macIdHash(clientId)}")
+        finishWithError(refusal.code, refusal.message)
     }
-
-    /** The Mac's id hash, never the id itself (logs carry no identifiers). */
-    private fun macIdHash(id: String): String = runCatching {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        Crypto.toHex(digest.digest(id.toByteArray(Charsets.UTF_8))).take(16)
-    }.getOrDefault("-")
 
     // ------------------------------------------------------------------
     // lifecycle
@@ -760,7 +752,7 @@ class Session(
         tlsCloser.execute { runCatching { socket.close() } }
     }
 
-    fun run() {
+    override fun run() {
         readerThread = Thread.currentThread()
         // The hold decides `state.panel` on its own (the person's power
         // button, a paused window, the session ending): tell the Mac at once —
@@ -1398,54 +1390,29 @@ class Session(
         // R4: a Mac that reassembles VIDEO_CHUNK says so here; an older Mac
         // keeps whole VIDEO_FRAMEs, which it has always understood.
         queue.videoChunks = Json.bool(obj["videoChunks"]) == true
-        // The iPad named itself by a stable id on the phone's memory; the TLS
-        // channel now has to prove it is still that Mac (a rotated cert means
-        // the Mac reinstalled: pair again — docs/design/e2ee.md §7).
-        val client = store.snapshot().firstOrNull { it.clientId == clientId }
         // A user-driven pairing says so in its hello (PAIR-23); a Mac that
         // believes it is paired sends a bare one.
-        val pairingAttempt = Json.bool(obj["pair"]) == true
-        when (ConnectionGate.decide(gateProvider(), isPaired = client != null, isPairing = pairingAttempt)) {
-            GateDecision.REFUSE_CONNECTIONS_OFF ->
-                return refuse(GateDecision.REFUSE_CONNECTIONS_OFF)
-            GateDecision.REFUSE_PAIRING_OFF ->
-                return refuse(GateDecision.REFUSE_PAIRING_OFF)
-            GateDecision.NOT_PAIRED -> {
-                // The Mac holds our pin but we hold none of its: say so at once
-                // instead of waiting for a pair.request it will never send.
-                log("refused: no pairing for this Mac mac=${macIdHash(clientId)}")
-                finishWithError("not_paired", "this phone has no pairing with this Mac")
-                return
-            }
-            GateDecision.CLOSE_SILENT -> {
-                // PAIR-12: a peer we pin nothing for learns nothing at all.
+        val verdict = HelloVerdict.judge(
+            gates = gateProvider(),
+            clients = store.snapshot(),
+            clientId = clientId,
+            isPairing = Json.bool(obj["pair"]) == true,
+            peerFingerprint = tlsFacts.peerFingerprint,
+        )
+        when (verdict) {
+            is HelloVerdict.Refuse -> refuse(verdict)
+            HelloVerdict.CloseSilent -> {
                 log("refused: no pairing for this Mac, pairings off mac=${macIdHash(clientId)}")
                 apply(SessionTeardown.Event.Stop)
                 queue.close()
-                return
             }
-            GateDecision.ACCEPT -> Unit
-        }
-        if (client == null) {
             // Left in PAIR for the Mac's pair.request.
-            phase = Phase.PAIR
-            return
+            HelloVerdict.Pair -> phase = Phase.PAIR
+            is HelloVerdict.Known -> {
+                currentMacName = verdict.client.name
+                welcome()
+            }
         }
-        val peer = tlsFacts.peerFingerprint()
-        val stored = try {
-            hexToBytes(client.macFpHex)
-        } catch (e: Exception) {
-            sendError("bad_pin", "bad stored pin")
-            apply(SessionTeardown.Event.Stop)
-            return
-        }
-        if (peer.size != 32 || stored.size != 32 || !peer.contentEquals(stored)) {
-            sendError("bad_pin", "this Mac's certificate changed; pair again")
-            apply(SessionTeardown.Event.Stop)
-            return
-        }
-        currentMacName = client.name
-        welcome()
     }
 
     private fun onPairRequest() = pairing.request(clientId, clientName) {
@@ -1481,19 +1448,6 @@ class Session(
                 is ReaderWork.Pair -> pairing.settle(work.answer)
                 is ReaderWork.Refuse -> finishWithError(work.code, work.message)
             }
-        }
-    }
-
-    private fun selfFingerprintBytes(): ByteArray {
-        val pem = selfCertProvider()
-        if (pem.isBlank()) return ByteArray(32)
-        return try {
-            val cf = java.security.cert.CertificateFactory.getInstance("X.509")
-            val cert = cf.generateCertificate(pem.byteInputStream()) as X509Certificate
-            val pub = cert.publicKey as java.security.interfaces.ECPublicKey
-            KeyPin.fingerprint(pub)
-        } catch (e: Throwable) {
-            ByteArray(32)
         }
     }
 
@@ -5515,7 +5469,7 @@ class Session(
          * a reader stuck in `SSL_read` and can take as long as the peer, so it
          * must never hold a reader, a writer or a binder thread (PAIR-20).
          */
-        private val tlsCloser: java.util.concurrent.Executor =
+        internal val tlsCloser: java.util.concurrent.Executor =
             Executors.newSingleThreadExecutor { r ->
                 Thread(r, "contigua-tls-close").apply { isDaemon = true }
             }

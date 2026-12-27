@@ -30,7 +30,7 @@ enum MenuBarGlyph {
     static func mark(for link: ContiguaCore.Link) -> CoMarkState {
         switch link {
         case .online: .joined
-        case .idle, .connecting, .reconnecting, .needsPairing, .pairing: .apart
+        case .idle, .connecting, .reconnecting, .needsPairing, .pairing, .settingUp: .apart
         case .offline: .gone
         }
     }

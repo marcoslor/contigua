@@ -428,6 +428,7 @@ final class MenuBarController: NSObject {
         case .offline: state = "offline"
         case .needsPairing: state = "needsPairing"
         case .pairing: state = "pairing"
+        case .settingUp: state = "settingUp"
         }
         return "length=\(length) image=\(image) subviews=\(statusItem.button?.subviews.count ?? 0)"
             + " state=\(state) dot=\(controller.mcp.clientCount > 0 ? 1 : 0) size=\(size)"

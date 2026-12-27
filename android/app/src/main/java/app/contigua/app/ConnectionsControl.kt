@@ -63,6 +63,7 @@ object ConnectionsControl {
      * the gates must not keep serving, so a failed push stops its server.
      */
     fun pushGates(ctx: Context) {
+        SetupListener.applyGates()
         val svc = ShizukuClient.current() ?: return
         runCatching { svc.setGates(Prefs.isAllowConnections(ctx), Prefs.isAllowPairings(ctx)) }
             .onFailure { e ->

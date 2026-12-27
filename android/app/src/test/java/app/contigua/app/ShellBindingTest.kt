@@ -736,4 +736,13 @@ class ShellBindingTest {
         assertTrue(actions.none { it is ShellAction.RestartSelf })
         assertEquals("Failed(bind_timeout)", m.state.describe())
     }
+
+    @Test
+    fun `PHONE-23 an automatic restart never takes a pairing or the open app from a person`() {
+        assertEquals("pairing", restartWaitsFor(bounded = true, pairing = true, onScreen = true))
+        assertEquals("on_screen", restartWaitsFor(bounded = true, pairing = false, onScreen = true))
+        assertEquals(null, restartWaitsFor(bounded = true, pairing = false, onScreen = false))
+        // Try again is the person's own word.
+        assertEquals(null, restartWaitsFor(bounded = false, pairing = true, onScreen = true))
+    }
 }

@@ -7,15 +7,27 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import app.contigua.IDeckCallback
 import app.contigua.IDeckService
 import app.contigua.R
+import app.contigua.e2ee.AndroidTlsExporter
 import app.contigua.e2ee.IdentityPin
 import app.contigua.e2ee.PhoneIdentity
+import app.contigua.proto.PathVersion
+import app.contigua.server.DebugFlags
+import app.contigua.server.DeckCallback
+import app.contigua.server.GateSettings
+import app.contigua.server.SetupDevice
+import app.contigua.server.SetupNeeds
+import app.contigua.server.SetupServer
+import app.contigua.server.TcpKeepalive
 import app.contigua.server.failureClasses
 import java.util.concurrent.Executors
 
@@ -42,13 +54,7 @@ class DeckForegroundService : Service() {
         override fun onSessionChanged(connected: Boolean, clientId: String?, macName: String?, windows: Int) =
             handleSessionChanged(connected, clientId, macName, windows)
 
-        override fun onVersionRefused(macV: Int) {
-            // R-8/D-4: the status card shows the sentence until a session succeeds.
-            DeckState.versionSentence = app.contigua.proto.PathVersion.phoneSentence(
-                if (macV < 0) null else macV,
-            )
-            DeckState.notifyChanged()
-        }
+        override fun onVersionRefused(macV: Int) = handleVersionRefused(if (macV < 0) null else macV)
 
         override fun onNotifyState(forwarding: Boolean, reason: String?) {
             DeckState.notifyForward = forwarding
@@ -149,6 +155,51 @@ class DeckForegroundService : Service() {
         runCatching { ShizukuClient.current()?.clipImageDone(id, ok) }
     }
 
+    /** The app's own listener (PAIR-39): what the shell service's callback is to it, this is to the app. */
+    private val setup by lazy {
+        SetupServer(
+            device = { SetupDevice(Prefs.deviceId(this), Prefs.deviceName(this), Build.MODEL ?: "Android") },
+            gates = { GateSettings(Prefs.isAllowConnections(this), Prefs.isAllowPairings(this)) },
+            needs = ::setupNeeds,
+            callback = object : DeckCallback {
+                override fun onPairingRequest(requestId: String, macName: String, code: String) =
+                    handlePairingRequest(requestId, macName, code)
+
+                override fun onPairingEnded(requestId: String) = handlePairingEnded(requestId)
+
+                override fun onPaired(clientId: String, name: String, keyHex: String) =
+                    handlePaired(clientId, name, keyHex)
+
+                // A Mac that waits for setup is not a connected Mac.
+                override fun onSessionChanged(
+                    connected: Boolean,
+                    clientId: String?,
+                    macName: String?,
+                    windows: Int,
+                ) = Unit
+
+                override fun onVersionRefused(macV: Int?) = handleVersionRefused(macV)
+            },
+            pairingChanged = { open ->
+                DeckState.pairingOnApp = open
+                if (!open) ShizukuClient.restartIfOwed()
+                listen(if (open) ListenerEvent.PairingOpened else ListenerEvent.PairingClosed)
+            },
+            exporter = AndroidTlsExporter::tryExportKeyingMaterial,
+            log = { Log.i(TAG, "setup: $it") }, // log-ok: the core's own lines, closed tokens and hashes only
+            autoApprove = DebugFlags::autoApprovePairing,
+            applyKeepalive = TcpKeepalive::apply,
+        )
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private var listener: ListenerState = ListenerState.Off(shell = false)
+    private val holdDue = Runnable { listen(ListenerEvent.HoldDue) }
+    private var createdAtMs = 0L
+
+    /** The bound shell service the listener machine starts; null while there is none. */
+    private var shell: IDeckService? = null
+
     private val nsd by lazy {
         NsdAdvertiser(this) { state ->
             // PHONE-26: the card reads this; only GaveUp says "Not visible to Macs".
@@ -165,6 +216,7 @@ class DeckForegroundService : Service() {
     private var lastOngoing: OngoingUi? = null
     private val deckListener: () -> Unit = {
         updateOngoing()
+        setupMoved()
         // SHARE-22: pairings, the gate and the live Mac's name move Direct Share.
         ShareShortcuts.update(this)
     }
@@ -175,6 +227,8 @@ class DeckForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         DeckState.serviceRunning = true
+        createdAtMs = SystemClock.elapsedRealtime()
+        SetupListener.attach(setup)
         DiagnosticsLog.record("service", "stopped", "create", "running")
         createChannels()
         DeckState.enabled = Prefs.isEnabled(this)
@@ -191,6 +245,7 @@ class DeckForegroundService : Service() {
         // Bind now and keep listening: Shizuku's server can die and come back
         // while this service runs (PHONE-20), and the machine rebinds by itself.
         ShizukuClient.attach(this)
+        listen(connectionsEvent())
         startForeground(NOTIF_ONGOING, ongoingNotification(ongoingUi(ongoingInput())))
     }
 
@@ -200,20 +255,25 @@ class DeckForegroundService : Service() {
             ACTION_DENY -> respondPairing(intent.getStringExtra(EXTRA_REQUEST_ID), false)
             ACTION_FORGET -> intent.getStringExtra(EXTRA_CLIENT_ID)?.let { forget(it) }
             ACTION_GATES -> {
-                pushGates()
-                updateAdvertising()
+                ConnectionsControl.pushGates(this)
+                listen(connectionsEvent())
                 // PHONE-6: a gate toggled from the home changes what the
                 // notification may claim, so it is reposted now.
                 updateOngoing()
             }
             // PHONE-26: the app came back or the person tapped Try again.
-            ACTION_READVERTISE -> if (Prefs.isAllowConnections(this) && DeckState.port > 0) nsd.kick()
+            // The machine behind it ignores a kick while nothing is advertised.
+            ACTION_READVERTISE -> {
+                nsd.kick()
+                // Shizuku may have been installed while the app was away.
+                setupMoved()
+            }
             ACTION_ALLOW_CONNECTIONS -> {
                 // The card's own write (PHONE-6), through the gate's machine so
                 // a pause ends and its alarm goes with it (PHONE-29).
                 ConnectionsControl.send(this, ConnectionsEvent.TurnOn)
-                pushGates()
-                updateAdvertising()
+                ConnectionsControl.pushGates(this)
+                listen(connectionsEvent())
                 updateOngoing()
                 // An open HomeScreen observes DeckState to flip its switch and card.
                 DeckState.notifyChanged()
@@ -250,21 +310,94 @@ class DeckForegroundService : Service() {
         // the deck off, nothing may be bound (PHONE-7).
         ShizukuClient.detach()
         clipWriter.shutdownNow()
-        nsd.stop()
+        listen(ListenerEvent.Stopped)
+        SetupListener.detach()
+        DeckState.pairingOnApp = false
         super.onDestroy()
     }
 
     /** Close the listening socket before the service goes away, not just the UI. */
     private fun stopServing() {
         runCatching { ShizukuClient.current()?.stopServer() }
-        runCatching { nsd.stop() }
+        listen(ListenerEvent.Stopped)
         stopSelf()
     }
 
     // ------------------------------------------------------------------
 
-    /** The shell service bound: push the app's vouches, then start listening. */
+    // ---- who listens (PAIR-39) ----------------------------------------
+
+    private fun connectionsEvent(): ListenerEvent =
+        if (Prefs.isAllowConnections(this)) ListenerEvent.Allowed(shellExpected()) else ListenerEvent.Refused
+
+    /** What stands between this phone and a whole session, as a waiting Mac hears it (PAIR-40). */
+    private fun setupNeeds(): SetupNeeds = SetupNeeds.of(
+        installed = isShizukuInstalled(),
+        running = ShizukuClient.hasBinder(),
+        granted = ShizukuClient.permission() ?: DeckState.shizukuGranted,
+        failed = DeckState.shellFailure != null,
+    )
+
+    private fun shellExpected(): Boolean =
+        ListenerMachine.shellExpected(setupNeeds(), SystemClock.elapsedRealtime() - createdAtMs)
+
+    /** Who listens now, as the log says it. */
+    internal fun listenerToken(): String = ListenerMachine.token(listener)
+
+    /** Shizuku, its permission or the binding may have moved. */
+    private fun setupMoved() {
+        if (!shellExpected()) listen(ListenerEvent.ShellNotExpected)
+        setup.needsChanged()
+    }
+
+    /** The one way to change who listens. The machine lives on the main thread. */
+    private fun listen(event: ListenerEvent) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { listen(event) }
+            return
+        }
+        val before = listener
+        val step = ListenerMachine.step(before, event)
+        listener = step.state
+        if (step.state != before) {
+            val line = "${ListenerMachine.token(before)} --${ListenerMachine.token(event)}--> " +
+                ListenerMachine.token(step.state)
+            Log.i(TAG, "listener: $line") // log-ok: closed tokens
+            DiagnosticsLog.record("listener", ListenerMachine.token(before), ListenerMachine.token(event),
+                ListenerMachine.token(step.state))
+        }
+        step.actions.forEach(::perform)
+    }
+
+    private fun perform(action: ListenerAction) {
+        when (action) {
+            ListenerAction.OPEN_APP -> openSetup()
+            ListenerAction.CLOSE_APP -> setup.stop()
+            ListenerAction.START_SHELL -> shell?.let(::startShell)
+            ListenerAction.ADVERTISE_SHELL -> advertise(DeckState.port)
+            ListenerAction.STOP_ADVERTISING -> nsd.stop()
+            ListenerAction.ARM_HOLD -> main.postDelayed(holdDue, ListenerMachine.HOLD_MS)
+            ListenerAction.CANCEL_HOLD -> main.removeCallbacks(holdDue)
+        }
+    }
+
+    private fun openSetup() {
+        try {
+            ensureIdentity()
+            SetupListener.vouch(Prefs.serviceStateJson(this))
+            advertise(setup.start())
+        } catch (e: Throwable) {
+            Log.i(TAG, "setup listener failed: ${failureClasses(e)}")  // log-ok: class names only
+        }
+    }
+
     internal fun onServiceReady(svc: IDeckService) {
+        shell = svc
+        listen(ListenerEvent.ShellReady)
+    }
+
+    /** Push the app's vouches to the shell service, then start its server. */
+    private fun startShell(svc: IDeckService) {
         try {
             svc.setCallback(callback)
             // ISS-15: the server starts with the phone's identity, so it has
@@ -283,7 +416,6 @@ class DeckForegroundService : Service() {
                 runCatching { svc.stopServer() }
                 serviceReady = false
                 DeckState.port = -1
-                nsd.stop()
                 updateOngoing()
                 return
             }
@@ -294,7 +426,6 @@ class DeckForegroundService : Service() {
             DeckState.port = port
             serviceReady = true
             updateShizukuState()
-            updateAdvertising()
             updateOngoing()
             // The shell process cannot read the battery itself: hand it the last
             // reading (and the keyguard state) as soon as it is reachable.
@@ -329,13 +460,14 @@ class DeckForegroundService : Service() {
     }
 
     private fun onServiceLost() {
+        shell = null
         serviceReady = false
         DeckState.port = -1
         DeckState.connectedMac = null
         DeckState.connectedClientId = null
         DeckState.versionSentence = null
         updateShizukuState()
-        nsd.stop()
+        listen(ListenerEvent.ShellLost(shellExpected()))
         updateOngoing()
         DeckState.notifyChanged()
     }
@@ -345,26 +477,10 @@ class DeckForegroundService : Service() {
         nsd.advertise(port, Prefs.deviceId(this), Prefs.deviceName(this), Build.MODEL ?: "Android")
     }
 
-    /**
-     * While "Allow connections" is off the phone is not advertised at all
-     * (docs/PROTOCOL.md "Transport"): less exposure, and no Mac caches an
-     * address that only answers with a refusal.
-     */
-    private fun updateAdvertising() {
-        if (!Prefs.isAllowConnections(this)) {
-            nsd.stop()
-            return
-        }
-        if (DeckState.port > 0) advertise(DeckState.port)
-    }
-
-    private fun pushGates() {
-        val svc = ShizukuClient.current() ?: return
-        runCatching { svc.setGates(Prefs.isAllowConnections(this), Prefs.isAllowPairings(this)) }
-    }
-
     fun respondPairing(requestId: String?, allow: Boolean) {
         if (requestId != null) {
+            // Only the listener that asked knows this id.
+            setup.respondPairing(requestId, allow)
             runCatching { ShizukuClient.current()?.respondPairing(requestId, allow) }
         }
         DeckState.pending = null
@@ -393,6 +509,12 @@ class DeckForegroundService : Service() {
     }
 
     // ---- IDeckCallback ------------------------------------------------
+
+    /** R-8/D-4: the status card shows the sentence until a session succeeds. */
+    private fun handleVersionRefused(macV: Int?) {
+        DeckState.versionSentence = PathVersion.phoneSentence(macV)
+        DeckState.notifyChanged()
+    }
 
     private fun handlePairingRequest(requestId: String, macName: String, code: String) {
         DeckState.pending = DeckState.PendingPairing(requestId, macName, code)
