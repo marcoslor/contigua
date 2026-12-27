@@ -15,6 +15,8 @@ import SwiftUI
 /// windows open on this Mac, the pins, then every app.
 struct DeckSection: Identifiable, Equatable {
     enum Kind: String, CaseIterable, Equatable {
+        /// The catch-up page's one row.
+        case row = "row"
         case openWindows = "open"
         case pinned = "pinned"
         case allApps = "all"
@@ -89,6 +91,21 @@ enum DeckPage {
         sections.append(DeckSection(kind: .allApps, title: allTitle, apps: visible,
                                     showsHeader: !sections.isEmpty))
         return sections
+    }
+
+    /// [DECK-26] The catch-up page's apps: every pin in pin order, then the apps
+    /// with a window on this Mac, front first, once each. Neither is ever cut;
+    /// the rest of the last line is filled by name.
+    static func row(apps: [AppInfo], openPkgs: [String], pinnedPkgs: [String], columns: Int) -> DeckSection {
+        let all = sorted(unique(apps))
+        var seen = Set<String>()
+        var row = (Array(pinnedPkgs.prefix(pinnedLimit)) + openPkgs).compactMap { pkg in
+            seen.insert(pkg).inserted ? all.first { $0.pkg == pkg } : nil
+        }
+        let width = max(columns, 1)
+        let room = row.isEmpty ? width : (width - row.count % width) % width
+        row += all.filter { !seen.contains($0.pkg) }.prefix(room)
+        return DeckSection(kind: .row, title: "Apps", apps: row, showsHeader: false)
     }
 
     /// All Apps sorted by name, the way macOS sorts names ("App 2" before

@@ -1,14 +1,8 @@
 // "Pick up <App>" in the Mac window (DECK-37): the app open on the phone, as
 // one row that continues it in its own Mac window.
 //
-// To place it:
-//   1. Put `PickUpRow()` where the row belongs, on a page in the connected
-//      look. With nothing to offer it is no view at all, so a stack leaves no
-//      gap for it.
-//   2. Put `.pickUpWatch(visible:)` on the page around it, never on the row
-//      itself: an absent row gets no appear events. `visible` is true only
-//      while a person can see the page, so false while its window is
-//      minimised, covered or closed. Leaving the view tree counts as hidden.
+// The page around it carries `.pickUpWatch(visible:)`, never the row itself: an
+// absent row gets no appear events.
 //
 // The phone is asked only while a page says visible, through the panel's own
 // poller and its 2 s budget (PANEL-26).

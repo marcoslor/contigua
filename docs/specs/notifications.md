@@ -272,6 +272,7 @@ Ignored events, stated so nobody builds them: a post while sharing is off, a mut
 ## Non-goals
 
 - Now Playing, media control, artwork and the media volume: the media surface and panel.md (`PANEL-14`).
+- (The Mac window's Waiting for you, DECK-40, is neither: it shows what is on the phone now.)
 - A notification history, a notification centre of the app's own, or a banner that stays after the phone's notification is gone.
 - Replying with anything but the system's own text field, or attaching something to a reply.
 - Forwarding a notification while the phone's screen is off/locked *as a condition*: the listener reports what the system posts, whatever the screen is doing.

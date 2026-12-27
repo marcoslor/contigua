@@ -116,11 +116,9 @@ struct DeckAgentsSection: View {
         VStack(alignment: .leading, spacing: DeckPageLayout.headerGap) {
             DeckSectionHeader(title: DeckAgents.title)
                 .frame(height: DeckPageLayout.headerHeight)
-            GlassEffectContainer(spacing: 8) {
-                VStack(spacing: 8) {
-                    ForEach(rows) { row in
-                        DeckAgentRowView(row: row, icon: row.package.flatMap { icons[$0] }, act: act)
-                    }
+            VStack(spacing: 8) {
+                ForEach(rows) { row in
+                    DeckAgentRowView(row: row, icon: row.package.flatMap { icons[$0] }, act: act)
                 }
             }
         }
@@ -138,6 +136,7 @@ struct DeckAgentRowView: View {
     let row: DeckAgentRow
     let icon: NSImage?
     let act: (DeckAgentAction, UInt32) -> Void
+    @Environment(\.coLook) private var look
 
     var body: some View {
         HStack(spacing: 12) {
@@ -152,20 +151,19 @@ struct DeckAgentRowView: View {
             .clipShape(.rect(cornerRadius: 5, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.label).font(.body).lineLimit(1).truncationMode(.middle)
-                Text(row.state.text).font(.subheadline).foregroundStyle(.secondary)
+                Text(row.state.text).font(.subheadline).opacity(0.85)
             }
             Spacer(minLength: 8)
             ForEach(row.actions, id: \.self) { action in
                 Button(action.title) { act(action, row.stream) }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
+                    .buttonStyle(LookButtonStyle(look: look, small: true))
                     .help(action.help)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(minHeight: 44)
-        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .lookCard()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.label), \(row.state.text)")
         .accessibilityHint("Opened by an AI agent")

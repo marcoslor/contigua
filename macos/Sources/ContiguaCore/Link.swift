@@ -467,6 +467,23 @@ extension Link {
     }
 }
 
+extension Link {
+    /// The state as the window's headline (docs/design/one-look.md).
+    public var headline: String {
+        switch self {
+        case .online: return "In touch"
+        case .idle, .connecting, .reconnecting, .pairing: return "Reaching…"
+        case .settingUp(_, let needs): return needs.word
+        case .needsPairing: return PairAgainCopy.banner
+        case .offline(_, .connectionsOff): return "On a break"
+        case .offline(_, .localNetworkDenied): return "Allow Local Network"
+        case .offline(_, .versionMismatch): return "Update Contigua"
+        case .offline(_, .pairingsOff): return "New Macs are off"
+        case .offline: return "Out of reach"
+        }
+    }
+}
+
 // MARK: - Retry schedule
 
 public enum ReconnectPolicy {

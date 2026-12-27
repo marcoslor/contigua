@@ -52,6 +52,7 @@
 //                    the e2e chrome check's limit for an AX resize
 //   deck-frame PATH  the Deck window's frame, "x y w h" in screen points (the
 //                    frame a relaunch has to restore, DECK-19)
+//   deckpage catchUp|apps  the window's page while nothing is searched
 //   deckclick LABEL  a click on that app's cell in the Deck grid: the cell's
 //                    own place from the accessibility tree, through the
 //                    Deck window's event handling

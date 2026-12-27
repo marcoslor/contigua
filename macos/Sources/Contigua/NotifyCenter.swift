@@ -810,6 +810,8 @@ final class NotifyCenter {
     /// The ended rows still held (`NotifyLiveStore.closingHold`), published
     /// with every live change.
     var onLiveClosingChange: (([NotifyLiveItem]) -> Void)?
+    /// The notifications on the phone now, newest first (DECK-40).
+    var onWaitingChange: (([WaitingItem]) -> Void)?
     /// Takes the ended rows away once their minute is over.
     private var closingPrune: Task<Void, Never>?
 
@@ -831,6 +833,7 @@ final class NotifyCenter {
     /// phone issued. Bounded like the wire's own id map.
     private struct Known {
         var click: NotifyClick
+        var label: String?
         var title: String?
         var text: String?
         var actions: [NotifyActionInfo]
@@ -1021,6 +1024,7 @@ final class NotifyCenter {
         remember(PhoneNotification(id: n.id, pkg: n.pkg, when: n.when, title: n.title, text: n.text,
                                    ongoing: n.ongoing, actions: n.actions, live: n.live),
                  click: NotifyClick(id: n.id, pkg: n.pkg, phoneId: phoneId),
+                 label: labelFor(n.pkg),
                  code: code,
                  link: link,
                  key: key)
@@ -1212,6 +1216,7 @@ final class NotifyCenter {
         knownOrder.removeAll()
         requestIds.removeAll()
         postCounts.removeAll()
+        publishWaiting()
     }
 
     private func scheduleLiveFlush() {
@@ -1236,6 +1241,7 @@ final class NotifyCenter {
     private func publishLive() {
         onLiveChange?(liveStore.items)
         onLiveClosingChange?(liveStore.closing)
+        publishWaiting()
         scheduleClosingPrune()
     }
 
@@ -1290,6 +1296,8 @@ final class NotifyCenter {
         if liveStore.end(id) {
             record(NotifyMapping.record(liveEnded: id))
             publishLive()
+        } else {
+            publishWaiting()
         }
     }
 
@@ -1324,6 +1332,7 @@ final class NotifyCenter {
                 publishLive()
             }
         }
+        publishWaiting()
         record(NotifyMapping.record(snapshot: ids.count, ended: ended))
     }
 
@@ -1413,10 +1422,10 @@ final class NotifyCenter {
         return nil
     }
 
-    private func remember(_ n: PhoneNotification, click: NotifyClick, code: String?, link: URL?,
+    private func remember(_ n: PhoneNotification, click: NotifyClick, label: String?, code: String?, link: URL?,
                           key: NotifyBannerKey) {
         let requestId = requestId(phoneId: key.phoneId, id: key.id)
-        known[key] = Known(click: click, title: n.title, text: n.text,
+        known[key] = Known(click: click, label: label, title: n.title, text: n.text,
                           actions: n.actions, code: code, link: link, ongoing: n.ongoing,
                           live: n.live, requestId: requestId)
         knownOrder.removeAll { $0 == key }
@@ -1430,7 +1439,25 @@ final class NotifyCenter {
                 try? FileManager.default.removeItem(at: url)
             }
         }
+        publishWaiting()
     }
+
+    /// What the Mac window lists. A live notification whose activity ended is
+    /// no longer waiting, even while the phone still shows it.
+    var waitingItems: [WaitingItem] {
+        knownOrder.reversed().compactMap { key in
+            guard let known = known[key] else { return nil }
+            let live = known.live == nil ? nil : liveStore.item(key.id)
+            if known.live != nil, live == nil { return nil }
+            return WaitingItem(id: key.id, pkg: known.click.pkg, phoneId: key.phoneId, label: known.label,
+                               title: known.title, text: known.text,
+                               action: .choose(actions: known.actions, hasCode: known.code != nil,
+                                               hasLink: known.link != nil),
+                               code: known.code, live: live)
+        }
+    }
+
+    private func publishWaiting() { onWaitingChange?(waitingItems) }
 
     /// The system's permission, read without posting anything: the phone
     /// page's line and its Check Again (NOTIFY-4/17, CONV-MAC-24).

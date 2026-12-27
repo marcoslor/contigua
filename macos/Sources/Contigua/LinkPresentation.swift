@@ -2,6 +2,7 @@
 // Deck, panel and Settings surfaces' own types.
 
 import ContiguaCore
+import ContiguaWindowHost
 import Foundation
 
 // MARK: - One presentation for every surface (R1)
@@ -24,5 +25,31 @@ struct LinkPresentation: Equatable {
         panelNotice = PhonePanelNotice.banner(for: link, naming: naming, lastSeen: lastSeen)
         settingsPresence = DevicePresence(link)
         chip = link.chip
+    }
+}
+
+extension Link {
+    /// The state's colour (docs/design/one-look.md).
+    var look: CoLook {
+        switch self {
+        case .online: .connected
+        case .idle, .connecting, .reconnecting, .pairing: .looking
+        case .settingUp(_, let needs): needs == .starting ? .looking : .needsYou
+        case .needsPairing: .needsYou
+        case .offline(_, let cause):
+            switch cause {
+            case .connectionsOff: .paused
+            case .localNetworkDenied, .versionMismatch, .pairingsOff: .needsYou
+            case .unreachable, .busy, .notFound: .offline
+            }
+        }
+    }
+
+    var mark: CoMarkState {
+        switch look {
+        case .connected: .joined
+        case .offline: .gone
+        case .looking, .needsYou, .paused: .apart
+        }
     }
 }

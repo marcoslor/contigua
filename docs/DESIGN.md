@@ -39,7 +39,9 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
 - **Welcome** (pink): the QR code, 148 pt on a white 28 pt-radius tile, "Scan with your phone", **Find my phone**.
 - **Nearby** (light blue): the mark, 96 pt and 56 pt once a phone is there, its O drifting to the C and back every 1.8 s; the headline after 0.4 s with no phone; rows at most 440 pt wide on 10 % of the ink, radius 24: a 44 pt cookie with `iphone.gen3`, name `.title3.bold`, model or **Pair again** `.subheadline`, then **Pair**, **Pair Again…** or "Paired". Yellow with Local Network denied.
 - **Setup** (yellow, light blue while starting): the mark and PAIR-41's line.
-- **Phone mode toolbar:** `navigationTitle` = the phone's user-visible name (Settings > About phone; the model only when the phone has none — it arrives as `welcome.device.name`);
+- **Phone mode pages** (DECK-13): the state's colour and grain edge to edge under a clear toolbar; everything on it is in the ink, and a panel is 12 % of the ink, radius 18.
+- **Catch-up page** (DECK-26, DECK-40): 22 pt sides, 18 pt between its parts. The mark, 52 pt, and the 32 pt headline; battery and lock 15 pt bold at the right. **Waiting for you** 13 pt bold; rows at most 720 pt wide: a 44 pt shape with a 17 pt bold initial and the app's icon at 18 pt on its corner, title 14 pt bold, one 13 pt line, a 30 pt pill. Progress is a 4 pt line that waves 3 pt up to where it is. "All caught up" in the light headline. **Apps**: the grid's 100 % tiles.
+- **Phone mode toolbar:** (the chip and Back on All Apps only) `navigationTitle` = the phone's user-visible name (Settings > About phone; the model only when the phone has none — it arrives as `welcome.device.name`);
   `ToolbarItem(.status)` pill, `.caption`, 10 pt horizontal padding, ≥ 28 pt high: 7 pt `circle.fill` (green connected, secondary connecting/offline, orange reconnecting with
   `.symbolEffect(.pulse)` or pair again). **Connected shows the dot alone** (the title names the phone); every other state adds its text. When connected: `lock.fill` `.secondary` only
   while the phone is locked (unlocked shows nothing), then the battery glyph for the level — `battery.0/25/50/75/100percent` by nearest quarter, `battery.100percent.bolt` while
@@ -54,8 +56,8 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
   macOS pins a `.toolbar` search field at the trailing end of a window toolbar, so it renders last whatever
   order the toolbar content declares). Nothing floats in the middle: the system's own leading/trailing
   placements pin the groups to the edges.
-- **Banner:** `Label(text, systemImage: "exclamationmark.circle.fill")` `.callout`, padding 12, `.glassEffect(.regular, in: .rect(cornerRadius: 14))`, at most
-  one trailing `.glass .controlSize(.small)` button (`.glassProminent` for **Pair again**), below the toolbar; one banner at a time.
+- **Banner:** `Label(text, systemImage: "exclamationmark.circle.fill")` `.callout.weight(.semibold)`, padding 12, on the ink panel, at most
+  one trailing 30 pt ink pill, below the toolbar; one banner at a time.
 - **Grid (D):** `DeckGridLayout` places cells from the width of the pass that draws them. At 100 %: 96×108 cells,
   64×64 icons `.clipShape(.rect(cornerRadius: 13, style: .continuous))` inside a 16 pt hover corner, 8 pt icon-label
   gap, fixed 16 pt column gap and row spacing, 24 pt vertical inset; the block is centred, capped at 880 pt with
@@ -66,7 +68,7 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
   the system's standard frame (the screen's visible frame); a second zoom returns the frame it came from.
   Label `.caption` 1 line `.truncationMode(.middle)`; a name the line truncates carries the full name in its help tag.
   Hover `.fill(.quaternary)`;
-  selected `.fill(Color.accentColor.opacity(0.22))`. ⌘+/⌘−/⌘0 scale cell, icon, gaps, inset and cap together
+  selected 26 % of the ink. ⌘+/⌘−/⌘0 scale cell, icon, gaps, inset and cap together
   (0.75/1/1.25/1.5, `deckZoom`) on the Deck only; ⌘0 returns to the 125 % default. Loading: one "Loading apps…" `.callout .secondary` line above 12 silent `.redacted(reason: .placeholder)`
   cells (a cell never says Loading). **Icons** come
   from the phone, cached per phone (device id + package). While one is on its way: a 64 pt `.quaternary` rounded square.
@@ -82,21 +84,20 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
   window's): 10 pt above the first header, 6 pt from a header to its row, 10 pt between sections; the grid keeps its
   own 24 pt inset when no section is above it, so a page with nothing pinned and no window is the plain grid. A
   section starts a new row; no row holds more tiles than the grid has columns (Open and Pinned wrap). An empty
-  section is not drawn (no header, no gap). A tile in Open carries a 14 pt accent circle with a 7 pt white
-  `macwindow` at the icon's bottom-trailing corner; the row's order is the windows' front-to-back order. The pins are
+  section is not drawn (no header, no gap). A tile in Open carries a 14 pt circle in the ink with a 7 pt
+  `macwindow` in the ground colour at the icon's bottom-trailing corner; the row's order is the windows' front-to-back order. The pins are
   at most eight, in pin order, from the tile's context menu (**Pin** / **Unpin**; the ninth is disabled with the help
   tag "You can pin up to eight apps."). While the search field has text the sections collapse to the results.
   With 2+ phones the title is a menu of the remembered phones (the one in use checked; **Phone Settings…** opens
   Settings) and the window's own title is empty; with one phone it is the phone's name as before.
 - **Agents (DECK-36):** while an agent owns a window or a hand-over waits, above the start page and outside its scroll: the section
   header ("Agents", the sections' 11 pt semibold `.secondary`, 6 pt to the rows) at the 16 pt inset the banner uses,
-  10 pt under the toolbar or banner, then the rows in `GlassEffectContainer(spacing: 8)`: HStack(spacing 12) the
+  10 pt under the toolbar or banner, then the rows, 8 pt apart: HStack(spacing 12) the
   app's icon 22 pt (5 pt continuous corners; `sparkles` `.secondary` with none) · the name `.body` (one line, middle
   truncation) over where it is (`.subheadline .secondary`: "On screen", or "Hidden" for a window an agent opened with
   `hidden: true`, MCP-127, or "Waiting for you" while a hand-over waits, MCP-126) · Spacer · **Show**, **Keep**,
   **Close** (**Show**, **Done**, **Close** while waiting; Done's help tag is the strip's), each
-  `.glass .controlSize(.small)` with a help tag. Row padding 12 × 8, ≥ 44 pt,
-  `.glassEffect(.regular, in: .rect(cornerRadius: 14))`. No accent, badge or animation of its own; it appears and goes
+  a 30 pt ink pill with a help tag. Row padding 12 × 8, ≥ 44 pt, on the ink panel. No accent, badge or animation of its own; it appears and goes
   with the Deck's row transition. VoiceOver reads a row as one element ("Chrome, On screen", hint "Opened by an AI
   agent") whose actions are the row's three buttons. Never dimmed with the page.
 - **App icons:** every tile is the shared `PhoneAppIcon` render (docs/design/dock.md §Icons) at 224 px — the macOS
