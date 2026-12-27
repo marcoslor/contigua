@@ -1030,8 +1030,7 @@ final class NotifyCenter {
                 return
             }
         }
-        remember(PhoneNotification(id: n.id, pkg: n.pkg, when: n.when, title: n.title, text: n.text,
-                                   ongoing: n.ongoing, actions: n.actions, live: n.live),
+        remember(n,
                  click: NotifyClick(id: n.id, pkg: n.pkg, phoneId: phoneId),
                  label: labelFor(n.pkg),
                  code: code,

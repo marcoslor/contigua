@@ -314,8 +314,10 @@ struct PersonDrop: ViewModifier {
     let look: CoLook
 
     func body(content: Content) -> some View {
+        // Read first, whoever the row is: a drag looks again at the switch.
+        let dragged = controller.deckDragging
         let goal = controller.person(of: row)
-        let dragging = goal != nil && controller.deckDragging
+        let dragging = goal != nil && dragged
         // Marked until the app's window has the file, as an app's icon is.
         let taking = controller.deckDropRow == row.id || controller.deckDropTakerRow == row.id
         content
@@ -336,7 +338,7 @@ struct PersonDrop: ViewModifier {
                 .padding(.horizontal, -8)
             }
             .modifier(SharePickerPopover(app: goal?.app, row: row.id))
-            .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: controller.deckDragging)
+            .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: dragged)
             // The phone can take the row away under its picker.
             .onDisappear {
                 controller.setPersonDragHover(row.id, false)

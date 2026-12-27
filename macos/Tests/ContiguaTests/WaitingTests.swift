@@ -105,6 +105,20 @@ final class WaitingTests: XCTestCase {
         XCTAssertEqual(Set((board.first + board.more).map(\.id)).count, 7)
     }
 
+    /// [NOTIFY-27] [NOTIFY-28] What the phone says about a post reaches its row:
+    /// what it is about, whether it is silent, whose chat it is.
+    func testWhatThePhoneSaysOfAPostReachesItsRow() {
+        let center = NotifyCenter()
+        center.log = FileManager.default.temporaryDirectory.appendingPathComponent("waiting-\(UUID().uuidString).log")
+        center.hold = 0
+        defer { center.log.map { try? FileManager.default.removeItem(at: $0) } }
+        center.post(PhoneNotification(id: "1", pkg: "a.b", when: nil, title: "Ana", text: "x", kind: .message, quiet: true, chat: "a1"),
+                    phoneId: "p", phoneName: "Phone", phonesPaired: 1, labelFor: { _ in "App" })
+        XCTAssertEqual(center.waitingItems.first?.kind, .message, "[NOTIFY-27]")
+        XCTAssertEqual(center.waitingItems.first?.quiet, true, "[NOTIFY-27]")
+        XCTAssertEqual(center.waitingItems.first?.chat, "a1", "[NOTIFY-28]")
+    }
+
     /// [DECK-40] The rows are the phone's notifications now: a post adds one at
     /// the top, a removal, a snapshot and a disconnect take them away.
     func testTheRowsFollowThePhone() {
