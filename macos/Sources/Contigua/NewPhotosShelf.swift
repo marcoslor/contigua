@@ -34,6 +34,12 @@ final class NewPhotosShelf {
     @ObservationIgnored var makeClient: @MainActor () -> FsClient? = { nil }
     @ObservationIgnored var openFile: @MainActor (URL) -> Void = { _ = NSWorkspace.shared.open($0) }
     @ObservationIgnored var onFailedOriginal: @MainActor () -> Void = {}
+    @ObservationIgnored var onSaved: @MainActor () -> Void = {}
+    @ObservationIgnored var downloads: @MainActor () -> URL = { .downloadsDirectory }
+    /// The original Quick Look shows; nil closes it.
+    var preview: URL?
+    /// The photo under the pointer: Space looks at it.
+    @ObservationIgnored var pointed: NewPhoto?
     @ObservationIgnored var now: @MainActor () -> Date = { Date() }
 
     /// One folder as the last look found it.
@@ -326,12 +332,20 @@ final class NewPhotosShelf {
     }
 
     /// The original's file when it is here. Whoever takes it has it for good:
-    /// an app may read it late or write to it, so the next one is fetched anew
-    /// and the day-old sweep removes this one.
+    /// an app may read it late or write to it, and the day-old sweep removes it.
     func takeOriginal(_ photo: NewPhoto) -> URL? {
         guard case .here(let file) = originals[photo.id] else { return nil }
-        originals[photo.id] = nil
-        return FileManager.default.fileExists(atPath: file.path) ? file : nil
+        // A copy for each: the next drag of the same photo has a file too.
+        guard let folder = try? DropScratch.makeFolder() else { return nil }
+        let copy = folder.appendingPathComponent(file.lastPathComponent)
+        do {
+            try FileManager.default.copyItem(at: file, to: copy)
+            return copy
+        } catch {
+            originals[photo.id] = nil
+            DropScratch.remove(folder)
+            return nil
+        }
     }
 
     /// Originals nobody took go with the photos.
@@ -340,16 +354,16 @@ final class NewPhotosShelf {
         originals = originals.filter { if case .coming = $0.value { true } else { false } }
     }
 
-    /// A click: the original goes to a temporary folder and opens in its app.
-    func open(_ photo: NewPhoto) {
-        if let file = takeOriginal(photo) { return openFile(file) }
+    /// The original in a temporary folder of its own, for one verb (PHOTOS-5, PHOTOS-11).
+    func use(_ photo: NewPhoto, _ then: @escaping (URL) -> Void) {
+        if let file = takeOriginal(photo) { return then(file) }
         guard !opening.contains(photo.id) else { return }
         guard let folder = try? DropScratch.makeFolder() else { return onFailedOriginal() }
         opening.insert(photo.id)
         let file = folder.appendingPathComponent(photo.fileName)
         fetch(photo, to: file) { [weak self] error in
             self?.opening.remove(photo.id)
-            if error == nil { self?.openFile(file) } else { DropScratch.remove(folder) }
+            if error == nil { then(file) } else { DropScratch.remove(folder) }
         }
     }
 

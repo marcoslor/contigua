@@ -144,53 +144,96 @@ private struct DeckStateHeader: View {
     @Binding var showPanel: Bool
     let centred: Bool
 
-    @State private var hovering = false
-
     var body: some View {
         let layout = centred ? AnyLayout(VStackLayout(spacing: 22)) : AnyLayout(HStackLayout(spacing: 16))
-        Button { showPanel = true } label: {
-            layout {
-                LiveMark(state: controller.link.mark, height: centred ? 148 : 52,
-                         looks: look == .looking || hovering)
-                LookHeadline(controller.link.headline, look)
-                    .contentTransition(.opacity)
-            }
-            .frame(maxWidth: .infinity, maxHeight: centred ? .infinity : nil, alignment: centred ? .center : .leading)
-            .overlay(alignment: centred ? .topTrailing : .trailing) { facts }
-            .contentShape(.rect)
+        layout {
+            PlayMark(state: controller.link.mark, height: centred ? 148 : 52, looks: look == .looking)
+            LookHeadline(controller.link.headline, look)
+                .contentTransition(.opacity)
         }
-        .buttonStyle(RowPressStyle(plain: true))
-        .onHover { hovering = $0 }
+        .frame(maxWidth: .infinity, maxHeight: centred ? .infinity : nil, alignment: centred ? .center : .leading)
+        .overlay(alignment: centred ? .topTrailing : .trailing) { PhoneChip(showPanel: $showPanel) }
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: controller.link.headline)
-        .help("Phone controls")
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the phone's controls")
-        .accessibilityIdentifier("deck.statusPill")
+    }
+}
+
+/// The phone's lock and battery, and the way to its controls: the volume, Do
+/// Not Disturb, the ringer and Ring Phone open from here (PANEL-18).
+private struct PhoneChip: View {
+    @Environment(ConnectionController.self) private var controller
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Binding var showPanel: Bool
+
+    var body: some View {
+        // The popover needs its anchor also while the phone is away.
+        ZStack {
+            if controller.link.isOnline, let status = controller.status {
+                Button { showPanel = true } label: { facts(status) }
+                    .buttonStyle(ChipButtonStyle(open: showPanel))
+                    .help("Phone controls")
+                    .accessibilityLabel("Phone controls")
+                    .accessibilityValue(spoken(status))
+                    .accessibilityIdentifier("deck.statusPill")
+                    .transition(.opacity)
+            }
+        }
+        .frame(minWidth: 1, minHeight: 34)
         .popover(isPresented: $showPanel, arrowEdge: .bottom) {
             DeckPhonePopover().environment(controller)
         }
     }
 
-    @ViewBuilder
-    private var facts: some View {
-        if controller.link.isOnline, let status = controller.status {
-            HStack(spacing: 10) {
-                if status.locked { Image(systemName: "lock.fill").accessibilityLabel("Phone locked") }
-                if let battery = status.battery {
-                    HStack(spacing: 6) {
-                        Image(systemName: BatterySymbol.name(level: battery, charging: status.charging))
-                            .contentTransition(.symbolEffect(.replace))
-                            .accessibilityHidden(true)
-                        Text("\(battery) %").monospacedDigit().contentTransition(.numericText())
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Battery")
-                    .accessibilityValue("\(battery) %" + (status.charging ? ", charging" : ""))
+    private func facts(_ status: PhoneStatus) -> some View {
+        HStack(spacing: 10) {
+            if status.locked { Image(systemName: "lock.fill") }
+            if let battery = status.battery {
+                HStack(spacing: 6) {
+                    Image(systemName: BatterySymbol.name(level: battery, charging: status.charging))
+                        .contentTransition(.symbolEffect(.replace))
+                    Text("\(battery) %").monospacedDigit().contentTransition(.numericText())
                 }
             }
-            .font(.system(size: 14, weight: .bold))
-            .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: status)
+            Image(systemName: "slider.horizontal.3")
         }
+        .font(.system(size: 14, weight: .bold))
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: status)
+    }
+
+    private func spoken(_ status: PhoneStatus) -> String {
+        [status.battery.map { "Battery \($0) %" + (status.charging ? ", charging" : "") }, status.locked ? "Phone locked" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+/// A wash of ink under the chip, whose corners square a little while pressed.
+private struct ChipButtonStyle: ButtonStyle {
+    let open: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        ChipBody(open: open, pressed: configuration.isPressed, label: configuration.label)
+    }
+}
+
+private struct ChipBody<Label: View>: View {
+    let open: Bool
+    let pressed: Bool
+    let label: Label
+
+    @Environment(\.coLook) private var look
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var hovering = false
+
+    var body: some View {
+        label
+            .padding(.horizontal, 13)
+            .frame(height: 34)
+            .background(look.inkColor.opacity(pressed || open ? 0.28 : hovering ? 0.2 : 0.12),
+                        in: .rect(cornerRadius: pressed ? 10 : 17, style: .continuous))
+            .contentShape(.rect)
+            .onHover { hovering = $0 }
+            .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: pressed)
+            .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: hovering)
+            .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: open)
     }
 }
 
@@ -603,6 +646,7 @@ private struct FootApp: View {
     let selected: Bool
 
     @State private var hovering = false
+    @State private var held = false
 
     var body: some View {
         let open = controller.deckOpenPkgs.contains(app.pkg)
@@ -610,16 +654,12 @@ private struct FootApp: View {
         // Under a file, or while its picker is up; the pill has the name then.
         let aimed = controller.deckDropPkg == app.pkg || controller.appDrop.choosing == app.pkg
         Button { controller.openApp(app) } label: {
-            FootIcon(app: app, lifted: named || aimed)
-                .overlay(alignment: .bottom) {
-                    Circle().fill(look.inkColor).frame(width: 5, height: 5)
-                        .scaleEffect(open ? 1 : 0.01).opacity(open ? 1 : 0).offset(y: 5)
-                }
+            FootIcon(app: app, lifted: named || aimed, held: held)
+                .overlay(alignment: .bottom) { OpenDot(open: open, color: look.inkColor) }
                 .contentShape(.rect)
         }
         .buttonStyle(RowPressStyle(plain: true))
-        .onHover { hovering = $0 }
-        .modifier(AppDropTarget(app: app))
+        .modifier(AppHandle(app: app, help: "", hovering: $hovering, pressed: $held))
         .overlay(alignment: .topLeading) {
             if named {
                 HStack(spacing: 7) {
@@ -643,7 +683,6 @@ private struct FootApp: View {
         .zIndex(named ? 1 : 0)
         .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: named)
         .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: aimed)
-        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: open)
         .contextMenu { DockMenuItems(app: app) }
         .accessibilityLabel(app.label)
         .accessibilityValue(DeckTileStatus.value(openOnMac: open, pinned: controller.pins(app)) ?? "")
@@ -658,12 +697,14 @@ private struct FootIcon: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     let app: AppInfo
     let lifted: Bool
+    /// Pressed through the view that also drags it.
+    let held: Bool
 
     var body: some View {
         AppIconView(app: app, rendered: controller.deckIcons[app.pkg],
                     isMissing: controller.missingIcons.contains(app.pkg) || !controller.link.isOnline, baseSide: 48)
             .frame(width: 48, height: 48)
-            .scaleEffect(pressed ? 0.92 : lifted ? 1.1 : 1, anchor: .bottom)
-            .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: pressed)
+            .scaleEffect(pressed || held ? 0.92 : lifted ? 1.1 : 1, anchor: .bottom)
+            .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: pressed || held)
     }
 }

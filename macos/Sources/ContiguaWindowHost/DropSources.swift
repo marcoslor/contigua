@@ -51,6 +51,13 @@ public protocol DropPromiseSource: AnyObject {
     func receive(into directory: URL, completion: @escaping (Result<[URL], Error>) -> Void)
 }
 
+/// Where a drag of Contigua's own began. A target in this app takes what the
+/// source says, never the pasteboard: nil when nothing here may have it.
+@MainActor
+public protocol DropDragSource: AnyObject {
+    var dropDrag: DropDrag? { get }
+}
+
 /// What one drag carries, reduced to the winner of D1's order.
 public struct DropDrag {
     public var files: [URL] = []
@@ -126,6 +133,20 @@ public enum DropDragReader: Sendable {
             || board.availableType(from: promiseTypes) != nil
             || board.availableType(from: imageTypes) != nil
             || board.availableType(from: [.URL]) != nil
+    }
+
+    /// Whether a target may take the drag over it. Asked at every step: AppKit
+    /// performs a drop the last update allowed, whatever the first answer was.
+    @MainActor
+    public static func takes(_ sender: any NSDraggingInfo, own: Bool = true) -> Bool {
+        if let source = sender.draggingSource as? DropDragSource { return own && source.dropDrag != nil }
+        return !sender.draggingSourceOperationMask.isEmpty && canRead(sender.draggingPasteboard)
+    }
+
+    @MainActor
+    public static func read(_ sender: any NSDraggingInfo) -> DropDrag? {
+        if let source = sender.draggingSource as? DropDragSource { return source.dropDrag }
+        return read(sender.draggingPasteboard)
     }
 
     public static func read(_ board: NSPasteboard) -> DropDrag? {

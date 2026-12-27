@@ -25,6 +25,38 @@ enum DeckSearch {
         return field.convert(field.bounds, to: nil).contains(point)
     }
 
+    /// The window's bar where nothing of its own stands: beside its buttons,
+    /// its title and its field.
+    static func isBar(at point: NSPoint, in window: NSWindow) -> Bool {
+        guard point.y > window.contentLayoutRect.maxY, !isField(at: point, in: window) else { return false }
+        var view = window.contentView?.superview?.hitTest(point)
+        while let shown = view {
+            if shown is NSControl || shown.className.contains("ToolbarItem") { return false }
+            view = shown.superview
+        }
+        return true
+    }
+
+    /// One width at rest, in use and after: AppKit's own field grows when it is
+    /// clicked and shrinks as the bar's buttons change with the page.
+    static let width: CGFloat = 240
+    private static let widthKey = "deck.search.width"
+
+    static func holdWidth(in window: NSWindow) {
+        for case let item as NSSearchToolbarItem in window.toolbar?.items ?? [] { holdWidth(of: item) }
+    }
+
+    /// The same for an item the bar is adding, so it is never drawn at another
+    /// width first.
+    static func holdWidth(of item: NSSearchToolbarItem) {
+        item.preferredWidthForSearchField = width
+        let field = item.searchField
+        guard !field.constraints.contains(where: { $0.identifier == widthKey }) else { return }
+        let hold = field.widthAnchor.constraint(equalToConstant: width)
+        hold.identifier = widthKey
+        hold.isActive = true
+    }
+
     /// The field's help tag and AX help: ⌘F is deliberately not a menu item (a
     /// menu item would eat the key in every stream window), so the control's
     /// own help is where a person finds the shortcut (CONV-MAC-06, DECK-9).
@@ -36,6 +68,7 @@ enum DeckSearch {
     @discardableResult
     static func applyFindHelp(in window: NSWindow) -> Bool {
         guard let field = field(in: window) else { return false }
+        holdWidth(in: window)
         field.toolTip = findHelp
         field.setAccessibilityHelp(findHelp)
         return true
@@ -97,6 +130,8 @@ enum DeckSearch {
         /// CONV-MAC-06: the shortcut is not a menu item (a menu item would eat
         /// ⌘F in every stream window), so the field's help has to name it.
         var tooltip: String
+        /// The field's width, which no state changes (DECK-13).
+        var width: Int
         var help: String
     }
 
@@ -117,6 +152,7 @@ enum DeckSearch {
                             keyWindow: key,
                             firstResponder: window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil",
                             tooltip: field.toolTip ?? "",
+                            width: Int(field.frame.width.rounded()),
                             help: field.accessibilityHelp() ?? "")
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

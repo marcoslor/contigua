@@ -133,7 +133,9 @@ struct PhoneControlsState: Equatable {
 
     var dndOn: Bool { dnd?.isOn == true }
     var ringerTitle: String { ringer?.displayName ?? "—" }
-    var showsPhonePicker: Bool { phones.count > 1 }
+    var showsPhonePicker: Bool { phones.count > 1 && !inWindow }
+    /// The card inside the Mac window: only what the window itself lacks (PANEL-18).
+    var inWindow = false
 
     /// The handoff row and the Phone menu's item: the fresh app while one is
     /// known, else the words the menu must always have (PANEL-28).
@@ -495,10 +497,11 @@ enum PhonePanelItem: String, CaseIterable {
         var items: [PhonePanelItem] = []
         if showsGear { items.append(.gear) }
         if state.showsPhonePicker { items.append(.phonePicker) }
-        if state.agentCount > 0 { items.append(.disconnectAgent) }
+        if state.agentCount > 0, !state.inWindow { items.append(.disconnectAgent) }
         items.append(.volume)
         items += [.dnd, .ringer, .ring]
         if state.showsPicker { items.append(.sessions) }
+        if state.inWindow { return items }
         for _ in state.live {
             items.append(.live)
             items.append(.liveDismiss)
@@ -763,30 +766,13 @@ struct PhonePanelView: View {
     /// on the one inset; nothing floats between sections.
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            if let notice = state.notice {
-                noticeRow(notice).padding(.top, PhonePanelMetrics.sectionGap)
+            if state.inWindow {
+                volumeLine
+                modules.padding(.top, PhonePanelMetrics.sectionGap)
+                if state.showsPicker { nowPlaying.padding(.top, PhonePanelMetrics.sectionGap) }
+            } else {
+                everything
             }
-            if state.agentCount > 0 || state.handOversWaiting > 0 {
-                agentRow.padding(.top, PhonePanelMetrics.sectionGap)
-            }
-            volumeLine.padding(.top, PhonePanelMetrics.sectionGap)
-            modules.padding(.top, PhonePanelMetrics.sectionGap)
-            if state.showsPicker { nowPlaying.padding(.top, PhonePanelMetrics.sectionGap) }
-            if !visibleLive.isEmpty || !visibleEnded.isEmpty {
-                liveSection.padding(.top, PhonePanelMetrics.sectionGap)
-            }
-            if let handoff = state.handoff, state.connection.isOnline {
-                Group {
-                    if let page = state.frontPage {
-                        pageHandoffModule(page, app: handoff)
-                    } else {
-                        handoffModule(handoff)
-                    }
-                }
-                .padding(.top, PhonePanelMetrics.sectionGap)
-            }
-            windowsRow.padding(.top, PhonePanelMetrics.sectionGap)
         }
         .padding(inset)
         .frame(width: Self.width)
@@ -794,6 +780,34 @@ struct PhonePanelView: View {
         // phone's answer, a Live row) changes the card at once. Nothing in
         // the card slides or fades, so the buttons under it never drift.
         .transaction { $0.animation = nil }
+    }
+
+    @ViewBuilder
+    private var everything: some View {
+        header
+        if let notice = state.notice {
+            noticeRow(notice).padding(.top, PhonePanelMetrics.sectionGap)
+        }
+        if state.agentCount > 0 || state.handOversWaiting > 0 {
+            agentRow.padding(.top, PhonePanelMetrics.sectionGap)
+        }
+        volumeLine.padding(.top, PhonePanelMetrics.sectionGap)
+        modules.padding(.top, PhonePanelMetrics.sectionGap)
+        if state.showsPicker { nowPlaying.padding(.top, PhonePanelMetrics.sectionGap) }
+        if !visibleLive.isEmpty || !visibleEnded.isEmpty {
+            liveSection.padding(.top, PhonePanelMetrics.sectionGap)
+        }
+        if let handoff = state.handoff, state.connection.isOnline {
+            Group {
+                if let page = state.frontPage {
+                    pageHandoffModule(page, app: handoff)
+                } else {
+                    handoffModule(handoff)
+                }
+            }
+            .padding(.top, PhonePanelMetrics.sectionGap)
+        }
+        windowsRow.padding(.top, PhonePanelMetrics.sectionGap)
     }
 
     /// The Deck's sticky banner in the panel (PAIR-33/35): text, the one line

@@ -41,6 +41,16 @@ final class DeckSearchTests: XCTestCase {
         window.close()
     }
 
+    /// [DECK-13] One width at rest, in use and after, set once.
+    func testTheFieldHoldsOneWidth() {
+        let item = NSSearchToolbarItem(itemIdentifier: .init("search"))
+        DeckSearch.holdWidth(of: item)
+        DeckSearch.holdWidth(of: item)
+        let held = item.searchField.constraints.filter { $0.firstAttribute == .width && $0.constant == DeckSearch.width && $0.isActive }
+        XCTAssertEqual(held.count, 1, "[DECK-13]")
+        XCTAssertEqual(item.preferredWidthForSearchField, DeckSearch.width, "[DECK-13]")
+    }
+
     /// No field, no crash and no claim: the apply says whether it landed.
     func testAWindowWithoutASearchFieldReportsNoHelp() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),

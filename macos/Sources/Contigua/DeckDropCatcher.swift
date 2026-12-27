@@ -26,6 +26,8 @@ struct DeckDropCatcher: NSViewRepresentable {
         var onHoverChanged: ((Bool) -> Void)?
         /// The Deck is lit right now, so an exit repeats nothing.
         private(set) var isHovering = false
+        /// An app's icon takes a photo from this window; the window around it does not.
+        var takesOwn = false
 
         init(onDrop: @escaping (DropDrag) -> Void, onHoverChanged: ((Bool) -> Void)? = nil) {
             self.onDrop = onDrop
@@ -43,17 +45,17 @@ struct DeckDropCatcher: NSViewRepresentable {
             super.viewWillMove(toWindow: newWindow)
         }
 
+        private func takes(_ sender: any NSDraggingInfo) -> Bool { DropDragReader.takes(sender, own: takesOwn) }
+
         override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-            // A drag that offers this app nothing, as a phone's own photo does
-            // (PHOTOS-6), must not light the target.
-            let readable = !sender.draggingSourceOperationMask.isEmpty
-                && DropDragReader.canRead(sender.draggingPasteboard)
+            // A drag this may not have must not light the target.
+            let readable = takes(sender)
             setHover(readable)
             return readable ? .copy : []
         }
 
         override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-            DropDragReader.canRead(sender.draggingPasteboard) ? .copy : []
+            takes(sender) ? .copy : []
         }
 
         override func draggingExited(_ sender: (any NSDraggingInfo)?) {
@@ -67,7 +69,7 @@ struct DeckDropCatcher: NSViewRepresentable {
         override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
             // The drop is the end of the hover, success or not.
             setHover(false)
-            guard let drag = DropDragReader.read(sender.draggingPasteboard) else { return false }
+            guard takes(sender), let drag = DropDragReader.read(sender) else { return false }
             onDrop(drag)
             return true
         }

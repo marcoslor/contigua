@@ -85,11 +85,12 @@ work is disabled, never hidden.
      open the phone's controls; **Waiting for you**, at most four rows of what a person would pick the phone up for (codes,
      live activities, missed calls, messages, reminders), each with one button (Copy, Reply, Open link or the phone's own),
      and **N more** for everything else, one row per app; beside it, with **New photos** on, **Just taken**, the four newest
-     photos and screenshots (a click opens the original, a drag out gives it); and one line of icons, the pinned apps (up to
+     photos and screenshots (a click opens the original, a drag gives it to another Mac app or shares it with an app of the phone, a secondary click has the Finder's verbs, Space is Quick Look); and one line of icons, the pinned apps (up to
      eight, from an app's context menu **Pin** / **Unpin**) then the last ones opened from this Mac, with **Pick up <App>**
-     at its end. A dot marks an app with a Mac window, and a click raises it. With nothing to list, the mark stands large
+     at its end. A dot marks an app with a Mac window, here and in the list, and a click raises it; an app dragged
+     to the Dock or the desktop stays there as its own Mac app; a file dropped on one is shared with it. With nothing to list, the mark stands large
      in the middle.
-     A click in the search field, ⌘K or typing lists **every app by name**; Back, esc or opening one returns. **Single
+     A click in the search field, ⌘K or typing lists **every app by name**; Back, esc, a click on the empty bar or opening one returns. **Single
      click opens, arrows move, ↩ opens, esc clears; typing filters and the first app is selected; ⌘1–⌘9 open the page's
      first nine apps; ⌘F puts the keyboard in the search field.**
      The window is as large as what it holds: from 700×572 to 900×660, with no full screen.

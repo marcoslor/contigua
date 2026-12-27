@@ -47,7 +47,8 @@ extension ConnectionController {
     /// The row's button: the app's window when this Mac already has one, else
     /// the panel's own way to continue it (SHARE-10).
     func pickUp(_ offer: PickUpOffer) {
-        guard link.isOnline, !windows.raiseWindow(showing: offer.pkg) else { return }
+        guard link.isOnline else { return }
+        if windows.raiseWindow(showing: offer.pkg) { return noteOpened(offer.pkg) }
         continueOnMac()
     }
 }

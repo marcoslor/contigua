@@ -76,6 +76,14 @@ final class PhonePanelP3Tests: XCTestCase {
         XCTAssertEqual(PhonePanelItem.focusOrder(for: phones, showsGear: true).prefix(4),
                        [.gear, .phonePicker, .disconnectAgent, .volume])
 
+        // [PANEL-18] In the Mac window the page around it has the rest.
+        var window = two
+        window.inWindow = true
+        window.handoff = front.handoff
+        window.live = live.live
+        window.agentCount = 1
+        XCTAssertEqual(PhonePanelItem.focusOrder(for: window), [.volume, .dnd, .ringer, .ring, .sessions])
+
         XCTAssertFalse(PhonePanelItem.allCases.contains { $0.rawValue == "settings" || $0.rawValue == "quit" },
                        "the footer rows are gone from the item model")
         XCTAssertFalse(PhonePanelItem.focusOrder(for: plain).contains(.installApk),

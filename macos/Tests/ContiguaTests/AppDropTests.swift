@@ -80,3 +80,23 @@ final class AppDropMachineTests: XCTestCase {
         }
     }
 }
+
+@MainActor
+final class AppDragTests: XCTestCase {
+    /// [DECK-41] The Dock and a folder take an app's Mac app; nothing in
+    /// Contigua does, and one made for a drag that nothing took goes again.
+    func testAnAppDragLeavesOneMacAppOrNothing() {
+        let file = URL(fileURLWithPath: "/tmp/Maps.app")
+        var undone = 0
+        func drag(made: Bool) -> DragOut { .app(file, image: NSImage(), made: made) { undone += 1 } }
+        XCTAssertEqual(drag(made: true).item as? NSURL, file as NSURL, "[DECK-41]")
+        XCTAssertFalse(DragSourceView.operations(drag(made: true), for: .outsideApplication).isEmpty, "[DECK-41]")
+        XCTAssertEqual(DragSourceView.operations(drag(made: true), for: .withinApplication), [], "[DECK-41]")
+
+        drag(made: true).ended(.link)
+        drag(made: false).ended([])
+        XCTAssertEqual(undone, 0, "[DECK-41] a taken one, and one the person already had, stay")
+        drag(made: true).ended([])
+        XCTAssertEqual(undone, 1, "[DECK-41]")
+    }
+}

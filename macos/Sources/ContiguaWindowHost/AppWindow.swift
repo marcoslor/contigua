@@ -34,7 +34,7 @@ public final class AppWindowController: StreamWindowController {
     public override var densityPackage: String? { pkg }
 
     /// A drop on an app window shares straight to the app it shows (SHARE-17).
-    override var dropTargetPackage: String? { pkg }
+    public override var dropTargetPackage: String? { pkg }
 
     /// The cover before the first frame: the app's cached icon and its label.
     public override var showsOpeningCover: Bool { true }

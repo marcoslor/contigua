@@ -888,7 +888,7 @@ try:
 except (OSError, ValueError) as error:
     print("no dump:", error); sys.exit(1)
 kinds = [row["kind"] for row in root["items"]]
-want = ["volume", "dnd", "ringer", "ring", "phoneScreen", "findApps"]
+want = ["volume", "dnd", "ringer", "ring"]
 if kinds != want:
     print("items:", kinds); sys.exit(1)
 if "settings" in kinds or "quit" in kinds:

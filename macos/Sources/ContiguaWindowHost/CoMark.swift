@@ -31,8 +31,19 @@ public enum CoMark {
     private static let footEnd = CGPoint(x: 69, y: 71)
     private static let phoneCentre = CGPoint(x: 69, y: 57)
     private static let phoneRadius: CGFloat = 14
-    private static let lobes = 8
-    private static let lobeDepth: CGFloat = 0.1
+
+    /// How the O's line swells: `count` soft lobes, `depth` of its radius each way.
+    public struct Lobes: Equatable, Sendable {
+        public var count: Int
+        public var depth: CGFloat
+
+        public init(count: Int, depth: CGFloat) { (self.count, self.depth) = (count, depth) }
+
+        public static let own = Lobes(count: 8, depth: 0.1)
+
+        /// The same lobes, `amount` of the way out of the plain circle.
+        public func swelled(_ amount: CGFloat) -> Lobes { Lobes(count: count, depth: depth * amount) }
+    }
 
     /// The C's centre line: over the bowl's left side, then along the foot.
     static var macLine: CGPath {
@@ -46,11 +57,13 @@ public enum CoMark {
 
     /// The O's centre line: a circle with soft lobes, one curve between each
     /// peak and the valley beside it.
-    static var phoneLine: CGPath {
+    static var phoneLine: CGPath { phoneLine(.own) }
+
+    static func phoneLine(_ lobes: Lobes) -> CGPath {
         let path = CGMutablePath()
-        let steps = lobes * 2
+        let steps = lobes.count * 2
         let step = 2 * CGFloat.pi / CGFloat(steps)
-        func radius(_ index: Int) -> CGFloat { phoneRadius * (1 + (index.isMultiple(of: 2) ? lobeDepth : -lobeDepth)) }
+        func radius(_ index: Int) -> CGFloat { phoneRadius * (1 + (index.isMultiple(of: 2) ? lobes.depth : -lobes.depth)) }
         func point(_ index: Int, along handle: CGFloat) -> CGPoint {
             let angle = CGFloat(index) * step
             let r = radius(index)
@@ -76,7 +89,12 @@ public enum CoMark {
     }
 
     /// The O alone, on the C's foot.
-    public static var phone: CGPath { inked(phoneLine, strokeWidth) }
+    public static var phone: CGPath { phone(.own) }
+
+    public static func phone(_ lobes: Lobes) -> CGPath { inked(phoneLine(lobes), strokeWidth) }
+
+    /// The O's middle, the point it turns around.
+    public static var phoneMiddle: CGPoint { phoneCentre }
 
     /// The O alone, where the state puts it; nil while it is gone.
     static func phoneOutline(_ state: CoMarkState, strokeWidth: CGFloat = strokeWidth) -> CGPath? {

@@ -74,9 +74,9 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// window before the phone names its package.
     open var densityPackage: String? { nil }
 
-    /// The package a drop on this window shares to (SHARE-17). Only an app
-    /// window has one; everywhere else the phone shows its chooser.
-    var dropTargetPackage: String? { nil }
+    /// The package a drop on this window shares to (SHARE-17): an app's window
+    /// and a picked-up one have it; elsewhere a drop is only saved.
+    open var dropTargetPackage: String? { nil }
 
     /// Whether this is the Phone Mirror (`PhoneWindowController`, which lives
     /// in the app): it shows display 0 and keeps the phone's shape.
@@ -452,6 +452,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.host.filesDropped(urls, targetPackage: self.dropTargetPackage)
         }
+        videoView.takesOwnDrags = { [weak self] in self?.dropTargetPackage != nil }
         videoView.onDroppedDrag = { [weak self] drag in
             guard let self else { return }
             self.host.dropDragged(drag, targetPackage: self.dropTargetPackage)

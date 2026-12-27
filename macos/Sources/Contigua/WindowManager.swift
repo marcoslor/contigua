@@ -98,6 +98,8 @@ final class WindowManager {
     var onAppWindowOpened: ((String, UInt32) -> Void)?
     /// The phone answered `window.opened`.
     var onPhoneOpened: (() -> Void)?
+    /// A window that opened without a name learned its app; true for one picked up.
+    var onAppNamed: ((String, Bool) -> Void)?
 
     /// Open Page on Mac's browser (WIN-84): the page a browser window showed,
     /// already validated (`PageFrontURL`). The controller routes it through the
@@ -1532,8 +1534,19 @@ final class WindowManager {
         return id
     }
 
-    /// The display the phone made for `stream` (`window.opened`'s `w`×`h`),
-    /// nil until the phone answers (MCP-41, MCP-100).
+    /// The apps with a window on this Mac, front to back: here, in their own
+    /// Dock app, picked up from the phone, or opened by a link (DECK-27).
+    func openPackages() -> [String] {
+        let here = frontToBack(allControllers()).compactMap { controller -> String? in
+            if let app = controller as? AppWindowController { return app.deviceId == activeDeviceId ? app.pkg : nil }
+            return (controller as? HandoffWindowController)?.pkg ?? (controller as? LinkWindowController)?.pkg
+        }
+        lock.lock()
+        let remote = remoteWindows
+        lock.unlock()
+        return here + remoteStreams(deviceId: activeDeviceId).compactMap { remote[$0]?.pkg }
+    }
+
     /// The phone has a window of `pkg` open, here or in its shim: a share has
     /// somewhere to land (SHARE-27).
     func isOpenOnThePhone(_ pkg: String) -> Bool {
@@ -1541,6 +1554,8 @@ final class WindowManager {
             .contains { phoneOpened[$0] != nil }
     }
 
+    /// The display the phone made for `stream` (`window.opened`'s `w`×`h`),
+    /// nil until the phone answers (MCP-41, MCP-100).
     func openedSize(_ stream: UInt32) -> (width: Int, height: Int)? { phoneOpened[stream] }
 
     func unwatchOpen(stream: UInt32, id: Int) {
@@ -1918,6 +1933,7 @@ final class WindowManager {
     /// the ledger keeps it for the window's close record (MCP-52).
     func noteAdoptedPackage(_ pkg: String, stream: UInt32) {
         ledger.setPackage(pkg, for: stream)
+        onAppNamed?(pkg, controller(for: stream) is HandoffWindowController)
     }
 
     static func ledgerPackage(_ controller: StreamWindowController) -> String? {

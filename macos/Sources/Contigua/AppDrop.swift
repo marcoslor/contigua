@@ -196,16 +196,30 @@ extension ConnectionController {
     }
 }
 
-/// The app takes files (SHARE-27): the drop lands on it, and the picker opens from it.
-struct AppDropTarget: ViewModifier {
+/// An app as a thing to hold: a click opens it, a drag takes it out as a Mac
+/// app (DECK-41), and a file dropped on it is shared with it (SHARE-27), the
+/// picker opening from it.
+struct AppHandle: ViewModifier {
     @Environment(ConnectionController.self) private var controller
     let app: AppInfo
+    let help: String
+    @Binding var hovering: Bool
+    @Binding var pressed: Bool
 
     func body(content: Content) -> some View {
         content
-            .background {
-                DeckDropCatcher(onDrop: { controller.dropApp($0, on: app) },
-                                onHoverChanged: { controller.setAppDragHover(app.pkg, $0) })
+            .overlay {
+                DragSource(help: help,
+                           onClick: { controller.openApp(app) },
+                           onPress: { pressed = $0 },
+                           onHover: { over in
+                               hovering = over
+                               if over { controller.prepareAppDrag(app) }
+                           },
+                           drag: { controller.appDrag(app) },
+                           onDrop: { controller.dropApp($0, on: app) },
+                           onDropHover: { controller.setAppDragHover(app.pkg, $0) })
+                    .accessibilityHidden(true)
             }
             .popover(isPresented: chooses, arrowEdge: .top) {
                 if case .choosing(_, let ways) = controller.appDrop.state {

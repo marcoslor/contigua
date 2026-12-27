@@ -128,6 +128,11 @@ struct LiveMark: View {
     let state: CoMarkState
     let height: CGFloat
     var looks = false
+    // `PlayMark` moves these; at rest the mark is the mark.
+    var lobes = CoMark.Lobes.own
+    var pull = CGSize.zero
+    var turn = 0.0
+    var squeeze: CGFloat = 1
 
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var near = false
@@ -135,14 +140,24 @@ struct LiveMark: View {
     private static let drift = Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)
     private static let settle = Animation.spring(duration: 0.5)
 
+    private static let middle: UnitPoint = {
+        let box = CoMark.box(.apart)
+        return UnitPoint(x: (CoMark.phoneMiddle.x - box.minX) / box.width, y: (CoMark.phoneMiddle.y - box.minY) / box.height)
+    }()
+
     private var scale: CGFloat { height / CoMark.box(.apart).height }
 
     var body: some View {
         let away: CGFloat = state == .joined ? 0 : near ? 0.5 : 1
         let still = Motion.reduce(system: systemReduceMotion)
         ZStack {
+            // The C leans after the O.
             MarkPart(outline: CoMark.outline(.gone))
-            MarkPart(outline: CoMark.phone)
+                .offset(x: pull.width * 0.08, y: pull.height * 0.08)
+            PhoneMark(lobes: lobes)
+                .scaleEffect(squeeze, anchor: Self.middle)
+                .rotationEffect(.degrees(turn), anchor: Self.middle)
+                .offset(pull)
                 .offset(x: CoMark.apartOffset.width * scale * away, y: CoMark.apartOffset.height * scale * away)
                 .opacity(state == .gone ? 0 : 1)
                 .animation(Motion.animation(near ? Self.drift : Self.settle, system: systemReduceMotion), value: near)
@@ -156,6 +171,18 @@ struct LiveMark: View {
         // The words beside it say the same.
         .accessibilityHidden(true)
     }
+}
+
+/// The O, whose lobes can come and go.
+private struct PhoneMark: Shape {
+    var lobes: CoMark.Lobes
+
+    var animatableData: CGFloat {
+        get { lobes.depth }
+        set { lobes.depth = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path { MarkPart(outline: CoMark.phone(lobes)).path(in: rect) }
 }
 
 /// One letter of the mark, in the box of the widest state so both share an origin.
