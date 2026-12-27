@@ -94,6 +94,11 @@ enum DeckAgents {
         var waiting = false
     }
 
+    /// What the window lists: a hand-over that waits for the person, and a
+    /// window kept off screen, which nothing else could show them. One on
+    /// screen carries its own marker (WIN-90), and the card counts the agents.
+    static func needingYou(_ rows: [DeckAgentRow]) -> [DeckAgentRow] { rows.filter { $0.state != .onScreen } }
+
     /// The windows agents own, and those a hand-over waits on (even once
     /// their agent left), in the order they opened (their stream ids).
     static func rows(_ windows: [Window]) -> [DeckAgentRow] {
@@ -104,7 +109,7 @@ enum DeckAgents {
     }
 }
 
-/// [DECK-36] The section: the header at the page's edge, then one glass row
+/// [DECK-36] The section: the header at the page's edge, then one row
 /// per window. Not dimmed with the start page while the link is down: the
 /// buttons act on the Mac's windows.
 struct DeckAgentsSection: View {

@@ -20,7 +20,7 @@ private final class RecordingDropChannel: @unchecked Sendable, DropChannel {
     private(set) var starts: [Start] = []
 
     func dropStart(id: UInt32, name: String, mime: String, size: Int, sha256: String,
-                   resume: Int, target: String?, index: Int, count: Int) {
+                   resume: Int, target: String?, way: String?, index: Int, count: Int) {
         lock.lock(); defer { lock.unlock() }
         starts.append(Start(id: id, name: name, target: target, index: index, count: count))
     }

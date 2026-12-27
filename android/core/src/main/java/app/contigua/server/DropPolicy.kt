@@ -47,6 +47,8 @@ object DropPolicy {
         val sha256: String,
         /** The app window's package; null on the Deck, a phone window and a link. */
         val target: String? = null,
+        /** The share screen the person picked on the Mac, `package/class` of [target]; null lets the phone ask. */
+        val way: String? = null,
         /** This file's position in the gesture, 1-based. */
         val index: Int = 1,
         /** How many files the gesture carries. */
@@ -75,12 +77,17 @@ object DropPolicy {
                 ?: throw Rejected("bad_request", "target must be a package name")
             else -> throw Rejected("bad_request", "target must be a package name")
         }
+        val way = when (val raw = obj["way"]) {
+            null -> null
+            is String -> shareWay(raw, target) ?: throw Rejected("bad_request", "way must be a screen of target")
+            else -> throw Rejected("bad_request", "way must be a screen of target")
+        }
         val index = batchField(obj, "index") ?: 1L
         val count = batchField(obj, "count") ?: 1L
         if (count !in 1..MAX_BATCH_FILES.toLong() || index !in 1..count) {
             throw Rejected("bad_request", "index must be 1..count (at most $MAX_BATCH_FILES files)")
         }
-        return Transfer(id, Desk(sanitize(rawName, mime), size, mime, sha, target,
+        return Transfer(id, Desk(sanitize(rawName, mime), size, mime, sha, target, way,
                                  index.toInt(), count.toInt()))
     }
 
@@ -88,6 +95,14 @@ object DropPolicy {
     fun packageName(raw: String?): String? = raw?.takeIf {
         it.toByteArray(Charsets.UTF_8).size <= TARGET_MAX_BYTES && PACKAGE.matches(it)
     }
+
+    /** `package/class` when it is a class name inside [target], else null. */
+    fun shareWay(raw: String?, target: String?): String? = raw?.takeIf {
+        target != null && it.toByteArray(Charsets.UTF_8).size <= 2 * TARGET_MAX_BYTES &&
+            it.substringBefore('/') == target && CLASS.matches(it.substringAfter('/', ""))
+    }
+
+    private val CLASS = Regex("[A-Za-z_][A-Za-z0-9_$]*(\\.[A-Za-z_][A-Za-z0-9_$]*)*")
 
     /** An optional batch field: absent is null, anything but a number is refused. */
     private fun batchField(obj: Map<String, Any?>, key: String): Long? = when (val raw = obj[key]) {

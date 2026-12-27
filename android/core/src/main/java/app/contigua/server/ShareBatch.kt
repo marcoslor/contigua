@@ -10,14 +10,14 @@ import java.io.File
  */
 class ShareBatch(
     private val maxShare: Int = 5,
-    private val share: (files: List<Pair<File, String>>, target: String?) -> Unit,
+    private val share: (files: List<Pair<File, String>>, target: String?, way: String?, displayId: Int?) -> Unit,
 ) {
     private var target: String? = null
     private var count = 0
     private var next = 1
     private var files = mutableListOf<Pair<File, String>>()
 
-    fun landed(file: File, mime: String, target: String?, index: Int, count: Int) {
+    fun landed(file: File, mime: String, target: String?, way: String?, index: Int, count: Int, displayId: Int? = null) {
         // A repeated first file, another target or another batch length starts
         // over: the old one lost a file and can never complete.
         if (index <= 1 || target != this.target || count != this.count) reset(target, count)
@@ -32,7 +32,7 @@ class ShareBatch(
             val done = files.toList()
             val doneTarget = target
             reset(target, count)
-            if (count in 1..maxShare) share(done, doneTarget)
+            if (count in 1..maxShare) share(done, doneTarget, way, displayId)
         }
     }
 

@@ -145,7 +145,12 @@ private struct PhotoTile: View {
                          onClick: { controller.newPhotos.open(photo) },
                          onPress: { pressed = $0 },
                          onHover: { hovering = $0 },
-                         promise: { PhotoPromise.provider(for: photo, from: controller.newPhotos) })
+                         writer: { PhotoPromise.writer(for: photo, from: controller.newPhotos) })
+        }
+        // A pointer that only passes by fetches nothing.
+        .task(id: hovering) {
+            guard hovering, (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
+            controller.newPhotos.prepare(photo)
         }
         .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: pressed)
         .animation(Motion.animation(.smooth(duration: 0.28), system: systemReduceMotion), value: hovering)
@@ -157,7 +162,8 @@ private struct PhotoTile: View {
     }
 }
 
-/// The original as a file that is written only once it is dropped (PHOTOS-6).
+/// What a drag carries (PHOTOS-6): the original's own file when it is here,
+/// which every app takes, else a promise that is written once it is dropped.
 @MainActor
 final class PhotoPromise: NSObject, NSFilePromiseProviderDelegate {
     private let photo: NewPhoto
@@ -166,6 +172,11 @@ final class PhotoPromise: NSObject, NSFilePromiseProviderDelegate {
     private init(photo: NewPhoto, shelf: NewPhotosShelf) {
         self.photo = photo
         self.shelf = shelf
+    }
+
+    static func writer(for photo: NewPhoto, from shelf: NewPhotosShelf) -> NSPasteboardWriting {
+        if let file = shelf.takeOriginal(photo) { return file as NSURL }
+        return provider(for: photo, from: shelf)
     }
 
     /// The provider keeps the promise alive, because the tile can go first.
@@ -197,7 +208,7 @@ private struct PhotoPointer: NSViewRepresentable {
     let onClick: () -> Void
     let onPress: (Bool) -> Void
     let onHover: (Bool) -> Void
-    let promise: () -> NSFilePromiseProvider
+    let writer: () -> NSPasteboardWriting
 
     func makeNSView(context: Context) -> PhotoPointerView { PhotoPointerView() }
 
@@ -206,7 +217,7 @@ private struct PhotoPointer: NSViewRepresentable {
         view.onClick = onClick
         view.onPress = onPress
         view.onHover = onHover
-        view.promise = promise
+        view.writer = writer
     }
 }
 
@@ -218,7 +229,7 @@ final class PhotoPointerView: NSView, NSDraggingSource {
     var onClick: (() -> Void)?
     var onPress: ((Bool) -> Void)?
     var onHover: ((Bool) -> Void)?
-    var promise: (() -> NSFilePromiseProvider)?
+    var writer: (() -> NSPasteboardWriting)?
     private var downPoint: NSPoint?
 
     override init(frame frameRect: NSRect) {
@@ -243,12 +254,12 @@ final class PhotoPointerView: NSView, NSDraggingSource {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = downPoint, let promise,
+        guard let start = downPoint, let writer,
               hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) >= Self.dragThreshold
         else { return }
         downPoint = nil
         onPress?(false)
-        let item = NSDraggingItem(pasteboardWriter: promise())
+        let item = NSDraggingItem(pasteboardWriter: writer())
         item.setDraggingFrame(bounds, contents: Self.square(picture, side: bounds.width))
         beginDraggingSession(with: [item], event: event, source: self)
     }

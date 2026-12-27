@@ -354,6 +354,51 @@ final class NewPhotosShelfTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), Data([7, 8, 9]), "[PHOTOS-6]")
     }
 
+    /// [PHOTOS-6] A photo the pointer rested on is a real file by the time it is
+    /// dragged, and one drag has it for good.
+    func testAPreparedOriginalIsDraggedAsAFileOnce() throws {
+        let rig = looking()
+        let photo = try onePhoto(rig)
+        rig.shelf.prepare(photo)
+        rig.shelf.prepare(photo)
+        XCTAssertEqual(rig.channel.reads.count, 1, "[PHOTOS-6] one fetch, however long the pointer stays")
+        XCTAssertTrue(PhotoPromise.writer(for: photo, from: rig.shelf) is NSFilePromiseProvider,
+                      "[PHOTOS-6] on its way it is a promise")
+        let id = try XCTUnwrap(rig.channel.reads.last?.id)
+        rig.client.data(id: id, bytes: [7, 8, 9])
+        rig.client.readEnd(id: id, size: 3, sha256: sha([7, 8, 9]))
+        let file = try XCTUnwrap(PhotoPromise.writer(for: photo, from: rig.shelf) as? URL, "[PHOTOS-6]")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        XCTAssertEqual(file.lastPathComponent, "IMG_1.jpg", "[PHOTOS-6]")
+        XCTAssertEqual(try Data(contentsOf: file), Data([7, 8, 9]), "[PHOTOS-6]")
+        XCTAssertNil(rig.shelf.takeOriginal(photo), "[PHOTOS-6] the next drag gets a file of its own")
+        rig.shelf.windowClosed()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "[PHOTOS-6] a dragged file outlives the window")
+    }
+
+    /// [PHOTOS-5] A click on an original that is on its way waits for it; one
+    /// nobody asked for fails in silence.
+    func testAClickJoinsTheOriginalOnItsWay() throws {
+        let rig = looking()
+        let photo = try onePhoto(rig)
+        var opened: [URL] = [], failed = 0
+        rig.shelf.openFile = { opened.append($0) }
+        rig.shelf.onFailedOriginal = { failed += 1 }
+        rig.shelf.prepare(photo)
+        rig.client.failure(id: try XCTUnwrap(rig.channel.reads.last?.id), code: "fs_stale", message: nil)
+        XCTAssertEqual(failed, 0, "[PHOTOS-5]")
+        rig.shelf.prepare(photo)
+        rig.shelf.open(photo)
+        XCTAssertEqual(rig.channel.reads.count, 2, "[PHOTOS-5] the click starts no fetch of its own")
+        let id = try XCTUnwrap(rig.channel.reads.last?.id)
+        rig.client.data(id: id, bytes: [1, 2, 3])
+        rig.client.readEnd(id: id, size: 3, sha256: sha([1, 2, 3]))
+        let file = try XCTUnwrap(opened.first, "[PHOTOS-5]")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        XCTAssertEqual(try Data(contentsOf: file), Data([1, 2, 3]), "[PHOTOS-5]")
+        XCTAssertTrue(rig.shelf.opening.isEmpty, "[PHOTOS-5]")
+    }
+
     func testADragLeavesTheAppAndIsSquare() {
         XCTAssertEqual(PhotoPointerView.operations(for: .outsideApplication), .copy, "[PHOTOS-6]")
         XCTAssertEqual(PhotoPointerView.operations(for: .withinApplication), [], "[PHOTOS-7]")

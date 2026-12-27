@@ -2,13 +2,13 @@
 // (docs/design/mac-redesign.md §3.8, docs/DESIGN.md "Deck"): one view, one
 // item model, one copy. A fixed-width card in the state's colours: the mark,
 // the state in words and the phone, with the gear that opens the icon's menu,
-// one volume line, the four controls (Do Not Disturb, the ringer, Ring Phone, Screen Off) as shapes, what
+// one volume line, the three controls (Do Not Disturb, the ringer, Ring Phone) as shapes, what
 // the phone plays, its live notifications, the app in front as one read (with
 // the browser's page beside it when the person switched that on, PANEL-31) and
 // the two window buttons. It never reads the track title, performer or
 // artwork: the Mac's own Now Playing already shows those.
 //
-// The layout is fixed (300 pt wide, four 63 pt controls) so the e2e can drive the
+// The layout is fixed (300 pt wide, three equal controls) so the e2e can drive the
 // real controls at their own frames: `PhonePanelProbe` (PanelProbe.swift) walks
 // the hosting view's key-view proxies, which follow this view's focus order.
 
@@ -100,10 +100,8 @@ struct PhoneControlsState: Equatable {
     var installTitle = "Install APK…"
     /// The phone's ringer mode (state.ringer); nil on a phone that cannot set it.
     var ringer: PhoneRingerMode?
-    /// A phone window is open, so Turn Off Screen has something to act on. The
-    /// Phone menu's item asks the same question.
-    var phoneWindow = false
-    /// The phone window holds its own panel off (state.panel, "Turn Off Screen").
+    /// The Phone Mirror holds the phone's panel off (state.panel): the check on
+    /// Phone ▸ Turn Off Phone Screen.
     var panelOff = false
 
     var look: CoLook {
@@ -135,7 +133,6 @@ struct PhoneControlsState: Equatable {
 
     var dndOn: Bool { dnd?.isOn == true }
     var ringerTitle: String { ringer?.displayName ?? "—" }
-    var screenTitle: String { panelOff ? "Screen off" : "Screen on" }
     var showsPhonePicker: Bool { phones.count > 1 }
 
     /// The handoff row and the Phone menu's item: the fresh app while one is
@@ -347,7 +344,6 @@ struct PhoneControlsActions {
     var openFrontPage: () -> Void = {}
     var pasteFromPhone: () -> Void = {}
     var installApk: () -> Void = {}
-    var turnOffScreen: () -> Void = {}
     var disconnectAgent: () -> Void = {}
     var pairAgain: () -> Void = {}
     var usePhone: (String) -> Void = { _ in }
@@ -372,7 +368,6 @@ struct PhoneControlsActions {
         openFrontPage = { [weak controller] in controller?.openFrontPage() }
         pasteFromPhone = { [weak controller] in controller?.pasteFromPhone() }
         installApk = { [weak controller] in controller?.chooseApk() }
-        turnOffScreen = { [weak controller] in controller?.windows.togglePhonePanelOff() }
         disconnectAgent = { [weak controller] in controller?.mcp.disconnectAgents() }
         pairAgain = { [weak controller] in controller?.pairAgain(source: .menubar) }
         usePhone = { [weak controller] id in controller?.usePhone(id: id) }
@@ -444,7 +439,6 @@ extension PhoneControlsState {
         sessions = controller.mediaSessions
         dnd = controller.phoneDnd
         ringer = controller.phoneRinger
-        phoneWindow = controller.windows.phoneWindow != nil
         panelOff = controller.windows.phoneWindow?.panelOffShown ?? false
         volume = controller.status?.volume
         volumeMax = controller.status?.volumeMax
@@ -461,7 +455,7 @@ extension PhoneControlsState {
 /// The panel's rows in focus order, top to bottom: what the keyboard tabs
 /// through and what `PhonePanelProbe` maps the hosting view's key views to.
 enum PhonePanelItem: String, CaseIterable {
-    case phonePicker, volume, dnd, ringer, ring, screen, sessions, live, liveDismiss,
+    case phonePicker, volume, dnd, ringer, ring, sessions, live, liveDismiss,
          openPage, continueOnMac, phoneScreen, findApps, installApk, disconnectAgent, gear
 
     var id: String { "panel.\(rawValue)" }
@@ -473,7 +467,6 @@ enum PhonePanelItem: String, CaseIterable {
         case .dnd: return "Do Not Disturb"
         case .ringer: return "Ringer"
         case .ring: return "Ring Phone"
-        case .screen: return "Turn Off Screen"
         case .sessions: return "Now Playing follows"
         case .live: return "Live notification"
         case .liveDismiss: return "Dismiss notification"
@@ -504,7 +497,7 @@ enum PhonePanelItem: String, CaseIterable {
         if state.showsPhonePicker { items.append(.phonePicker) }
         if state.agentCount > 0 { items.append(.disconnectAgent) }
         items.append(.volume)
-        items += [.dnd, .ringer, .ring, .screen]
+        items += [.dnd, .ringer, .ring]
         if state.showsPicker { items.append(.sessions) }
         for _ in state.live {
             items.append(.live)
@@ -565,9 +558,9 @@ enum PhonePanelMetrics {
     /// the next), 12 between sections.
     static let groupGap: CGFloat = 8
     static let sectionGap: CGFloat = 12
-    /// The four controls in one row: a 52 pt shape with its word under it.
+    /// The three controls in one row: a 52 pt shape with its word under it.
     static let tileGap: CGFloat = 8
-    static let tileWidth = (rowWidth - tileGap * 3) / 4
+    static let tileWidth = (rowWidth - tileGap * 2) / 3
     static let shapeSide: CGFloat = 52
     static let tileMinHeight: CGFloat = 70
     /// Between a control and its focus ring.
@@ -606,7 +599,6 @@ extension PhonePanelItem {
         case .dnd: return state.dndOn ? "On" : "Off"
         case .ringer: return state.ringerTitle
         case .ring: return state.ringSubtitle
-        case .screen: return state.screenTitle
         default: return ""
         }
     }
@@ -619,7 +611,6 @@ extension PhonePanelItem {
         case .dnd: return state.dndOn
         case .ringer: return state.ringer != .normal && state.ringer != nil
         case .ring: return state.ringing
-        case .screen: return state.panelOff
         default: return false
         }
     }
@@ -642,12 +633,6 @@ extension PhonePanelItem {
             return nil
         case .ring, .phoneScreen, .continueOnMac, .openPage:
             return state.connection.isOnline ? nil : .offline
-        case .screen:
-            // The same offline gate as every other control: a request sent
-            // into a dead session is a click that silently does nothing
-            // (PANEL-12/PANEL-19, misses.md M3).
-            guard state.connection.isOnline else { return .offline }
-            return state.phoneWindow ? nil : .mirrorClosed
         case .installApk:
             guard state.connection.isOnline else { return .offline }
             return state.installBusy ? .installBusy : nil
@@ -677,7 +662,6 @@ enum PanelUnavailable: Equatable {
     case ringerUnreported
     case volumeUnreported
     case ringerNeedsDndOff
-    case mirrorClosed
     case installBusy
 
     var sentence: String {
@@ -687,7 +671,6 @@ enum PanelUnavailable: Equatable {
         case .ringerUnreported: return "This phone doesn't report a ringer."
         case .volumeUnreported: return "Your phone hasn't sent a volume."
         case .ringerNeedsDndOff: return "Turn off Do Not Disturb to change the ringer."
-        case .mirrorClosed: return "Open Phone Mirror first."
         case .installBusy: return "An install is already running."
         }
     }
@@ -1017,16 +1000,15 @@ struct PhonePanelView: View {
         .frame(minHeight: 24)
     }
 
-    // MARK: - The four controls
+    // MARK: - The three controls
 
     private var modules: some View {
         HStack(spacing: PhonePanelMetrics.tileGap) {
             dndModule
             ringerModule
             ringModule
-            screenModule
         }
-        // One height for the four, whatever their words need.
+        // One height for the three, whatever their words need.
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -1064,13 +1046,6 @@ struct PhonePanelView: View {
         .modifier(PanelModule(item: .ring, state: state, shape: .burst, name: state.ringTitle,
                               symbol: state.ringing ? "bell.slash" : "bell.and.waves.left.and.right",
                               focus: $focused))
-    }
-
-    /// Follows the phone window's held panel: on while the phone's screen is off.
-    private var screenModule: some View {
-        Button("Screen Off") { actions.turnOffScreen() }
-            .modifier(PanelModule(item: .screen, state: state, shape: .puff,
-                                  symbol: state.panelOff ? "iphone.slash" : "iphone", focus: $focused))
     }
 
     private var ringerSymbol: String {

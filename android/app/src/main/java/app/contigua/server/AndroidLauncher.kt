@@ -35,7 +35,7 @@ internal class AndroidLauncher(
      * Robolectric has no shadow for the property.
      */
     private val multiProperty: (ActivityInfo) -> Boolean = { ai -> platformMultiInstance(ctx.packageManager, ai) },
-) : Launcher, AppCatalog {
+) : Launcher, AppCatalog, ShareWays {
 
     private val activityManager: Any? = Hidden.proxy("android.app.IActivityManager", "activity")
     private val activityManagerClass = Hidden.iface("android.app.IActivityManager")
@@ -88,6 +88,15 @@ internal class AndroidLauncher(
         return runAm(arrayOf("am", "start", "--display", displayId.toString(),
             "-a", Intent.ACTION_VIEW, "-c", Intent.CATEGORY_BROWSABLE, "-d", url,
             "-n", component.flattenToShortString()), displayId)
+    }
+
+    /** The screens another app may start for a SEND of [mime], named as the phone's own chooser names them. */
+    override fun of(pkg: String, mime: String, many: Boolean): List<ShareWay> {
+        val send = Intent(if (many) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND).setType(mime).setPackage(pkg)
+        return pm.queryIntentActivities(send, PackageManager.MATCH_DEFAULT_ONLY)
+            .mapNotNull { it to (it.activityInfo ?: return@mapNotNull null) }
+            .filter { (_, activity) -> activity.exported }
+            .map { (info, activity) -> ShareWay("${activity.packageName}/${activity.name}", info.loadLabel(pm).toString()) }
     }
 
     override fun list(): List<AppEntry> {

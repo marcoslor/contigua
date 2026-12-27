@@ -19,7 +19,7 @@ private final class HoldingDropChannel: @unchecked Sendable, DropChannel {
     private(set) var cancels: [UInt32] = []
 
     func dropStart(id: UInt32, name: String, mime: String, size: Int, sha256: String,
-                   resume: Int, target: String?, index: Int, count: Int) {
+                   resume: Int, target: String?, way: String?, index: Int, count: Int) {
         lock.lock()
         defer { lock.unlock() }
         starts.append(id)

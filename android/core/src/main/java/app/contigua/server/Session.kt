@@ -68,7 +68,9 @@ class Session(
     /** The system's task-stack callbacks (WIN-44…WIN-49); null has no report path. */
     private val taskEvents: TaskStackEvents? = null,
     /** File drops into /sdcard/Download/Contigua (docs/design/dragdrop.md); null refuses. */
-    private val dropLanding: DropReceiver.Landing? = null,
+    private val dropLanding: DropLanding? = null,
+    /** The screens of an app that take a file (SHARE-27); null answers with none. */
+    private val shareWays: ShareWays? = null,
     /** Shared-storage root for read-only phone files (docs/design/files.md); null refuses fs.*. */
     private val filesRoot: File? = null,
     /** Metadata source for fs.*; the tests hand in a deterministic one. */
@@ -359,12 +361,12 @@ class Session(
         Thread(r, "contigua-share-arrival").apply { isDaemon = true }
     }
     private val drop = dropLanding?.let { landing ->
-        DropReceiver({ file, mime, target, index, count ->
+        DropReceiver({ file, mime, target, way, index, count ->
             // The share screen follows the batch's last file (SHARE-17), and
             // the trigger is noted before the SEND starts: the target's task
             // can be listed before land() returns.
             if (index >= count) noteShareTrigger(target)
-            landing.land(file, mime, target, index, count)
+            landing.land(file, mime, target, way, index, count, dropDisplay(dropWindows(), target))
         }, ::sendJson, log)
     }
     /** Read-only phone files; absent on a platform without shared storage. */
@@ -1561,6 +1563,7 @@ class Session(
                 "window.launch" -> onWindowLaunch(obj, frame)
                 "task.continue" -> onTaskContinue(obj, frame)
                 "task.front" -> onTaskFront(obj)
+                "share.ways" -> onShareWays(obj)
                 "page.front" -> onPageFront(obj)
                 "page.enable" -> onPageEnable(obj)
                 "task.release" -> onTaskRelease(obj, frame)
@@ -1999,6 +2002,17 @@ class Session(
      * opens nothing, presses no key and keeps no watch. The package is the only
      * payload; the log names presence only, never the app.
      */
+    /** SHARE-27: which of an app's own screens take a file, for the Mac's picker. A count is logged, never the app. */
+    private fun onShareWays(obj: Map<String, Any?>) {
+        val pkg = DropPolicy.packageName(obj["pkg"] as? String)
+        val mime = obj["mime"] as? String
+        if (pkg == null || mime == null) return sendError("bad_request", "share.ways needs a pkg and a mime")
+        val ways = runCatching { shareWays?.of(pkg, mime, obj["many"] == true) }.getOrNull().orEmpty()
+        log("share: ways=${ways.size}")
+        sendJson(linkedMapOf("t" to "share.ways", "seq" to Json.int(obj["seq"]),
+                             "ways" to ways.map { linkedMapOf("id" to it.id, "label" to it.label) }))
+    }
+
     private fun onTaskFront(obj: Map<String, Any?>) {
         val seq = Json.int(obj["seq"])
         val tasks = taskMove?.let { mover -> runCatching { mover.tasks() }.getOrNull() }
@@ -5136,6 +5150,13 @@ class Session(
         }
         if (matching.isEmpty()) return
         synchronized(shareLock) { matching.forEach { shareAt[it.stream] = at } }
+    }
+
+    private fun dropWindows(): List<DropWindow> = synchronized(streams) {
+        streams.values.mapNotNull { state ->
+            val app = state.content as? WindowContent.App ?: return@mapNotNull null
+            DropWindow(state.stream, app.pkg, state.displayId, state.lastEventTime)
+        }
     }
 
     private fun forgetShareTrigger(stream: Int) {

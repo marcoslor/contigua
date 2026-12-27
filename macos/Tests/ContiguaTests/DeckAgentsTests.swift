@@ -68,6 +68,16 @@ final class DeckAgentsTests: XCTestCase {
         XCTAssertFalse(rows().contains(apps.stream), "[DECK-36] the app's own window is listed")
     }
 
+    func testDECK36_TheWindowListsOnlyWhatNeedsThePerson() {
+        let rows = DeckAgents.rows([
+            .init(stream: 1, owned: true, label: "Maps", package: nil),
+            .init(stream: 2, owned: true, label: "Notes", package: nil, hidden: true),
+            .init(stream: 3, owned: false, label: "Mail", package: nil, waiting: true),
+        ])
+        XCTAssertEqual(DeckAgents.needingYou(rows).map(\.stream), [2, 3],
+                       "[DECK-36] a window on screen has its own marker; a hidden or a waiting one is listed")
+    }
+
     func testDECK36_TheSectionAppearsAndGoesWithOwnership() {
         fixture.open(MultiWindowFixture.settings)
         XCTAssertEqual(rows(), [], "[DECK-36] the section shows with no agent window")

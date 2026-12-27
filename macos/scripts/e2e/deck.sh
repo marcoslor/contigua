@@ -352,7 +352,7 @@ if root["width"] != 300:
 if not root["mapped"]:
     print("items:", len(root["items"]), "controls:", len(root["controls"])); sys.exit(1)
 kinds = [row["kind"] for row in root["items"]]
-want = ["volume", "dnd", "ringer", "ring", "screen", "phoneScreen", "findApps"]
+want = ["volume", "dnd", "ringer", "ring", "phoneScreen", "findApps"]
 if kinds != want:
     print("the Deck popover items:", kinds); sys.exit(1)
 if "settings" in kinds or "quit" in kinds:

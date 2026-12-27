@@ -607,8 +607,10 @@ private struct FootApp: View {
     var body: some View {
         let open = controller.deckOpenPkgs.contains(app.pkg)
         let named = hovering || selected
+        // Under a file, or while its picker is up; the pill has the name then.
+        let aimed = controller.deckDropPkg == app.pkg || controller.appDrop.choosing == app.pkg
         Button { controller.openApp(app) } label: {
-            FootIcon(app: app, lifted: named)
+            FootIcon(app: app, lifted: named || aimed)
                 .overlay(alignment: .bottom) {
                     Circle().fill(look.inkColor).frame(width: 5, height: 5)
                         .scaleEffect(open ? 1 : 0.01).opacity(open ? 1 : 0).offset(y: 5)
@@ -617,6 +619,7 @@ private struct FootApp: View {
         }
         .buttonStyle(RowPressStyle(plain: true))
         .onHover { hovering = $0 }
+        .modifier(AppDropTarget(app: app))
         .overlay(alignment: .topLeading) {
             if named {
                 HStack(spacing: 7) {
@@ -639,6 +642,7 @@ private struct FootApp: View {
         }
         .zIndex(named ? 1 : 0)
         .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: named)
+        .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: aimed)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: open)
         .contextMenu { DockMenuItems(app: app) }
         .accessibilityLabel(app.label)

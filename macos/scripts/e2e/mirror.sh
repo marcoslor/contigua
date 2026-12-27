@@ -631,11 +631,11 @@ PY
     mirror_control paneldump panel "$WORK/panel-up.json" \
         || bad "PANEL offline tile: paneldump (online): $CONTROL_REPLY"
     python3 - "$WORK/panel-up.json" <<'PY' \
-        && ok "[PANEL-12] a connected phone with a mirror open leaves Turn Off Screen enabled" \
-        || bad "[PANEL-12] Turn Off Screen is disabled while the phone is connected"
+        && ok "[PANEL-12] a connected phone with a mirror open leaves Ring Phone enabled" \
+        || bad "[PANEL-12] Ring Phone is disabled while the phone is connected"
 import json, sys
 root = json.load(open(sys.argv[1]))
-tile = next(row for row in root["items"] if row["kind"] == "screen")
+tile = next(row for row in root["items"] if row["kind"] == "ring")
 if not tile["enabled"]:
     print("online tile:", tile); sys.exit(1)
 PY
@@ -658,11 +658,11 @@ PY
         bad "[PANEL-12] the panel never read Out of reach ($(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status"))' "$WORK/panel-offline.json" 2>/dev/null))"
     fi
     python3 - "$WORK/panel-offline.json" <<'PY' \
-        && ok "[PANEL-19] offline: Turn Off Screen is disabled with \"Connect your phone to use these.\"" \
-        || bad "[PANEL-19] offline: Turn Off Screen stayed enabled or lost its reason"
+        && ok "[PANEL-19] offline: Ring Phone is disabled with \"Connect your phone to use these.\"" \
+        || bad "[PANEL-19] offline: Ring Phone stayed enabled or lost its reason"
 import json, sys
 root = json.load(open(sys.argv[1]))
-tile = next(row for row in root["items"] if row["kind"] == "screen")
+tile = next(row for row in root["items"] if row["kind"] == "ring")
 if tile["enabled"]:
     print("offline tile:", tile); sys.exit(1)
 if root["reason"] != "Connect your phone to use these.":
@@ -686,9 +686,9 @@ PY
         && ok "[MIRROR-14] a click on the dimmed Turn Off Phone Screen sent no phone.panel" \
         || bad "[MIRROR-14] the disabled bar button still sent a request"
 
-    # A click on the disabled tile sends nothing: the Mac's own count of
-    # phone.panel messages stays at zero, and the probe refuses the click.
-    if mirror_control panelclick panel panel.screen; then
+    # A click on a disabled control is refused, and nothing on the card sends
+    # phone.panel: the Mirror's own bar has that control (PANEL-12).
+    if mirror_control panelclick panel panel.ring; then
         bad "PANEL-19 offline: the disabled tile took a click"
     else
         ok "[PANEL-19] offline: a click on the disabled tile is refused ($CONTROL_REPLY)"

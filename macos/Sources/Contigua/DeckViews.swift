@@ -65,8 +65,12 @@ struct DeckRoot: View {
                             onHoverChanged: { hovering in controller.setDeckDragHover(hovering) })
         }
         .overlay {
-            DeckDropTarget(isTargeted: controller.deckDragHovering && controller.link.isOnline,
-                           phoneName: controller.activePhone.map { controller.displayName(for: $0) } ?? "")
+            DeckDropTarget(isTargeted: (controller.deckDragHovering || controller.deckDropPkg != nil) && controller.link.isOnline,
+                           phoneName: controller.activePhone.map { controller.displayName(for: $0) } ?? "",
+                           app: controller.apps.first { $0.pkg == controller.deckDropPkg }?.displayLabel,
+                           appsInFront: controller.deckPlace == .apps,
+                           look: controller.link.look, drop: controller.deckDrop,
+                           cancel: { controller.cancelDrop() })
         }
         .task {
             // The menu bar panel is AppKit's and outside this scene; keep the
@@ -94,45 +98,91 @@ struct DeckRoot: View {
 
 // MARK: - Drop target
 
-/// The Deck's own drop target while a read-able drag hovers (SHARE-11,
-/// CONV-MAC-16): a 2 pt accent border inside the window's edge and one glass
-/// hint over the bottom, naming the phone the drop would reach. Nothing is
-/// drawn while no drag hovers, so the Deck is untouched at rest.
+/// A drop on the window, from the drag to the outcome (SHARE-11, FILES-14):
+/// WHILE a drag hovers the page steps back behind an edge in the ink, and one
+/// glass pill says where the drop goes; that same pill then follows the
+/// transfer, with the one button that stops it, and says how it ended.
 struct DeckDropTarget: View {
     let isTargeted: Bool
     let phoneName: String
+    /// The app under the drag, by name (SHARE-27).
+    var app: String?
+    /// The list is up: every line of it takes the drop.
+    var appsInFront = false
+    let look: CoLook
+    let drop: ConnectionController.DeckDrop?
+    let cancel: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
-    /// The hint names the phone; with no name there is nothing to promise.
-    private var hint: String? {
-        phoneName.isEmpty ? nil : "Drop to send to \(phoneName)."
+    private static let footHeight: CGFloat = 80
+
+    /// A running transfer keeps the pill; the hint names the phone, and with no
+    /// name there is nothing to promise.
+    static func line(isTargeted: Bool, phoneName: String, app: String? = nil, drop: ConnectionController.DeckDrop?) -> String? {
+        if let drop { return drop.line }
+        if isTargeted, let app { return "Drop to share with \(app)" }
+        return isTargeted && !phoneName.isEmpty ? "Drop to send to \(phoneName)" : nil
     }
 
     var body: some View {
+        let line = Self.line(isTargeted: isTargeted, phoneName: phoneName, app: app, drop: drop)
         ZStack(alignment: .bottom) {
             if isTargeted {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(Color.accentColor, lineWidth: 2)
-                    .allowsHitTesting(false)
-                if let hint {
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 8) {
-                            Text(hint).font(.caption)
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(height: 36)
-                        .glassEffect(.regular, in: .capsule)
-                    }
-                    .padding(.bottom, 24)
-                    .allowsHitTesting(false)
+                // The window's own ground, grain and all, laid over the page but
+                // not over the apps: they take the drop too.
+                if !appsInFront {
+                    LookGround(look: look, moves: false).opacity(0.72).ignoresSafeArea()
+                        .padding(.bottom, Self.footHeight).transition(.opacity)
                 }
+                ConcentricRectangle(corners: .concentric(minimum: 14), isUniform: true)
+                    .stroke(look.inkColor, lineWidth: 3)
+                    .padding(6)
+                    .ignoresSafeArea()
+                    .transition(Motion.reduce(system: systemReduceMotion) ? .opacity : .opacity.combined(with: .scale(scale: 1.03)))
+            }
+            if let line {
+                HStack(spacing: 14) {
+                    VStack(spacing: 6) {
+                        Text(line)
+                            .font(.system(size: 13, weight: .semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .contentTransition(.opacity)
+                        if let fraction = drop?.fraction {
+                            WavyProgress(value: fraction).accessibilityHidden(true).transition(.opacity)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 320)
+                    if drop?.running == true {
+                        Button("Cancel", action: cancel)
+                            .buttonStyle(LookButtonStyle(look: look, small: true))
+                            .help("Stop sending this file.")
+                            .transition(.opacity)
+                    }
+                }
+                .foregroundStyle(look.wordsOnGlass)
+                .fixedSize(horizontal: true, vertical: true)
+                .padding(.leading, 20)
+                .padding(.trailing, drop?.running == true ? 10 : 20)
+                .frame(minHeight: 44)
+                .glassEffect(.regular, in: .capsule)
+                // Above the last line: the apps stay in reach.
+                .padding(.bottom, 88)
+                .transition(Motion.reduce(system: systemReduceMotion)
+                            ? .opacity : .opacity.combined(with: .offset(y: 14)))
+                .accessibilityElement(children: .contain)
             }
         }
-        .padding(6)
-        .animation(Motion.animation(.easeOut(duration: 0.15), system: systemReduceMotion), value: isTargeted)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: isTargeted)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: line == nil)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: drop?.running)
+        .animation(Motion.animation(.smooth(duration: 0.25), system: systemReduceMotion), value: drop?.fraction)
+        // Only the transfer's Cancel takes a click; the drag goes through.
+        .allowsHitTesting(drop?.running == true && !isTargeted)
     }
 }
 
@@ -591,7 +641,7 @@ struct PhoneDeckView: View {
 
     private var page: some View {
         // [DECK-36] Read once: the section and its animation see one value.
-        let agentRows = controller.deckAgentRows
+        let agentRows = DeckAgents.needingYou(controller.deckAgentRows)
         return VStack(spacing: 0) {
             if let banner = controller.banner, setup == nil {
                 BannerView(banner: banner)
@@ -613,7 +663,7 @@ struct PhoneDeckView: View {
                     .padding(.top, 8)
                     .transition(deckRowTransition(reduceMotion: reduceMotion))
             }
-            // [DECK-36] Above the start page while an agent owns a window;
+            // [DECK-36] Above the start page while an agent needs the person;
             // absent otherwise, and never dimmed with the page.
             if !agentRows.isEmpty {
                 DeckAgentsSection(rows: agentRows, icons: controller.icons) { action, stream in
@@ -749,6 +799,8 @@ struct PhoneTitleMenu: View {
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
+            // The toolbar's capsule hugs a plain button: the room is ours.
+            .padding(.horizontal, 10)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)

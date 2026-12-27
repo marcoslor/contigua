@@ -9,6 +9,7 @@ import ContiguaCore
 import ContiguaWindowHost
 import CryptoKit
 import Foundation
+import UniformTypeIdentifiers
 
 /// What one dropped URL becomes on the wire: name, mime, size and hash.
 struct PreparedDrop: Sendable {
@@ -39,6 +40,12 @@ enum DropPreparation {
     }
 
     /// A content-type guess from the extension (mimes are for the SEND chooser).
+    /// One type for the whole gesture, as the phone names its share.
+    static func commonMime(_ urls: [URL]) -> String {
+        let types = Set(urls.map(mimeGuess(fromURL:)))
+        return types.count == 1 ? types.first ?? "*/*" : "*/*"
+    }
+
     private static func mimeGuess(fromURL url: URL) -> String {
         switch url.pathExtension.lowercased() {
         case "pdf": return "application/pdf"
@@ -51,7 +58,7 @@ enum DropPreparation {
         case "zip": return "application/zip"
         case "txt", "md", "log": return "text/plain"
         case "apk": return "application/vnd.android.package-archive"
-        default: return "application/octet-stream"
+        default: return UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         }
     }
 }
@@ -59,7 +66,7 @@ enum DropPreparation {
 /// What the sender needs from a session — the wire is a detail here.
 protocol DropChannel: AnyObject {
     func dropStart(id: UInt32, name: String, mime: String, size: Int, sha256: String,
-                   resume: Int, target: String?, index: Int, count: Int)
+                   resume: Int, target: String?, way: String?, index: Int, count: Int)
     func cancelDrop(id: UInt32)
     func sendDropData(id: UInt32, bytes: [UInt8], sent: @escaping @Sendable (Bool) -> Void)
 }
@@ -177,6 +184,8 @@ final class FileDropSender {
     private var resumeHints: [String: (bytes: Int, until: Date)] = [:]
     /// The app window the batch is for; nil for the Deck and a phone window.
     private var target: String?
+    /// The screen of that app the person picked (SHARE-27); nil lets the phone ask.
+    private var way: String?
     /// How many files this gesture carries, for the batch fields.
     private var batchCount = 0
 
@@ -232,12 +241,13 @@ final class FileDropSender {
         busyNotice = nil
     }
 
-    func send(_ urls: [URL], session: any DropChannel, target: String? = nil) {
+    func send(_ urls: [URL], session: any DropChannel, target: String? = nil, way: String? = nil) {
         guard !isBusy else { return busy() }
         discardNotice()
         clearTask?.cancel()
         self.session = session
         self.target = target
+        self.way = way
         cancelled = false
         setPhase(.sending("", fraction: 0))
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -280,7 +290,7 @@ final class FileDropSender {
         setPhase(.sending(next.name, fraction: resume > 0 ? Double(resume) / Double(next.size) : 0))
         awaitingOffset = true
         session.dropStart(id: id, name: next.name, mime: next.mime, size: next.size,
-                          sha256: next.sha256, resume: resume, target: target,
+                          sha256: next.sha256, resume: resume, target: target, way: way,
                           index: batchCount - queue.count, count: batchCount)
     }
 

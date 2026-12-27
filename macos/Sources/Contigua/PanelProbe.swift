@@ -446,7 +446,6 @@ enum PanelProbe {
         switch item {
         case .ring: return state.ringTitle
         case .ringer: return state.ringerTitle
-        case .screen: return state.screenTitle
         case .sessions: return state.pickerTitle
         case .installApk: return state.installTitle
         default: return item.label
