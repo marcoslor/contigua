@@ -23,7 +23,7 @@ extension CoLook {
     }
 }
 
-private struct LookGround: NSViewRepresentable {
+struct LookGround: NSViewRepresentable {
     let look: CoLook
     let moves: Bool
 
@@ -49,7 +49,7 @@ struct LookStage<Content: View>: View {
                 LookGround(look: look, moves: !Motion.reduce(system: systemReduceMotion)).ignoresSafeArea()
             }
             // The colour is the same in light and in dark, so what stands on it is too.
-            .environment(\.colorScheme, look == .connected || look == .offline ? .dark : .light)
+            .environment(\.colorScheme, look.scheme)
     }
 }
 

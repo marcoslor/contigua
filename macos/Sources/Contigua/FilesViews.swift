@@ -8,19 +8,20 @@ import SwiftUI
 /// until the person turns Contigua on in Login Items & Extensions.
 struct FilesFinderPromptLine: View {
     @Environment(ConnectionController.self) private var controller
+    @Environment(\.coLook) private var look
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "folder.badge.questionmark")
-                .foregroundStyle(.secondary)
             Text("Turn on Contigua in System Settings › Login Items & Extensions to show phone files in Finder.")
                 .font(.callout)
             Spacer(minLength: 8)
             Button("Open System Settings") { controller.filesDomain.openSystemSettings() }
+                .buttonStyle(LookButtonStyle(look: look, small: true))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .lookCard()
     }
 }
 

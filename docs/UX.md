@@ -82,7 +82,11 @@ work is disabled, never hidden.
      window's Your turn strip) and **Close**; it has no Keep, since it is already yours. The section goes when no agent
      owns a window and none waits for you; it stays while searching and is not dimmed while the phone is
      away.
-     The start page, top to bottom: **Open on this Mac** (the apps with a Mac window, front window first; a click
+     The window opens on its **catch-up page**: the mark and the state in words (**In touch**, with the battery), which
+     open the phone's controls; **Waiting for you**, the notifications on the phone now, each with one button
+     (Copy, Reply, Open link or the phone's own); and one row of apps, the pinned ones first, then those with a Mac
+     window. **All apps**, or typing, shows every app; Back or esc returns.
+     All Apps, top to bottom: **Open on this Mac** (the apps with a Mac window, front window first; a click
      raises it; a small Mac-window mark on the tile), **Pinned** (up to eight, kept on this Mac per phone, from the
      tile's context menu **Pin** / **Unpin**), then **All Apps** sorted by name. Every section sits on All Apps'
      columns and its header starts at the grid's edge; an empty section is not shown, so with nothing pinned and no

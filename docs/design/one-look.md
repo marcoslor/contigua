@@ -1,6 +1,6 @@
 # One look for both apps
 
-> **Status: accepted direction, partly built** (2026-12-26): the colours, logo, icons, window covers and the phone home are; the rest is not. The living contracts stay
+> **Status: accepted direction, partly built** (2026-12-26): the colours, logo, icons, window covers, setup, the phone home and the Mac window are; the rest is not. The living contracts stay
 > [docs/specs/](../specs/README.md), [UX.md](../UX.md) and [DESIGN.md](../DESIGN.md): they describe
 > the app as it is. Each piece below rewrites its rows there in the commit that builds it.
 

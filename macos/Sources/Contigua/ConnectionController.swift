@@ -195,6 +195,8 @@ final class ConnectionController {
     private(set) var liveNotifications: [NotifyLiveItem] = []
     /// Live rows that ended in the last minute, shown muted (LIVE-13, PANEL-15).
     private(set) var liveClosing: [NotifyLiveItem] = []
+    /// The phone's notifications, for the window's catch-up page (DECK-40).
+    private(set) var waiting: [WaitingItem] = []
     /// Ticks once a second while a live row exists, so an open menu bar shows a
     /// running chronometer instead of the time it was opened.
     private(set) var liveTick: Date = Date()
@@ -528,6 +530,8 @@ final class ConnectionController {
     func endForget() { forgettingDeviceId = nil }
     /// Window and menu actions reach the Deck through this (focus the search field).
     var searchFocusRequest = 0
+    /// The page the window shows while nothing is searched (DECK-13).
+    var deckPlace = DeckPlace.catchUp
 
     var deckMode: DeckMode {
         if !rememberedPhones.isEmpty { return .phone }
@@ -737,6 +741,16 @@ final class ConnectionController {
         }
         notifyCenter.onLiveClosingChange = { [weak self] items in
             MainActor.assumeIsolated { self?.liveClosing = items }
+        }
+        notifyCenter.onWaitingChange = { [weak self] items in
+            MainActor.assumeIsolated {
+                guard let self, self.waiting != items else { return }
+                self.waiting = items
+            }
+        }
+        // The grid's own checks measure the grid: they start on it.
+        if options.debugDeckGrid != nil || options.debugDeckSections != nil || options.debugDeckZoom != nil {
+            deckPlace = .apps
         }
         notifyCenter.onCopied = { [weak self] in
             MainActor.assumeIsolated { self?.showTransient(CodeCopy.confirmation) }
@@ -1297,6 +1311,43 @@ final class ConnectionController {
         _ = openWindowsRevision
         var seen = Set<String>()
         return windows.appWindows().map(\.pkg).filter { seen.insert($0).inserted }
+    }
+
+    /// The catch-up page's one row of apps (DECK-26).
+    func deckRow(columns: Int) -> DeckSection {
+        DeckPage.row(apps: apps, openPkgs: deckOpenPkgs, pinnedPkgs: deckPins, columns: columns)
+    }
+
+    /// [DECK-40] What the catch-up page lists, from the phone in use.
+    var waitingContent: WaitingContent {
+        let id = activePhone?.id ?? ""
+        return .of(online: link.isOnline,
+                   sharing: NotifyToggle.isEnabled(deviceId: id, defaults: profile.defaults),
+                   accessMissing: notifyAccessMissing(deviceId: id),
+                   items: waiting.filter { $0.phoneId == id })
+    }
+
+    /// A row's click is its banner's click (NOTIFY-15).
+    func openWaiting(_ item: WaitingItem) {
+        notifyCenter.performOpen(id: item.id, phoneId: item.phoneId)
+    }
+
+    /// A row's button, through the handlers its banner's buttons use.
+    @discardableResult
+    func actOnWaiting(_ item: WaitingItem, _ action: WaitingAction, text: String? = nil) -> Bool {
+        switch action {
+        case .copyCode: notifyCenter.performCopy(id: item.id, phoneId: item.phoneId)
+        case .openLink: notifyCenter.performOpenLink(id: item.id, phoneId: item.phoneId)
+        case .reply(let index), .phone(let index, _):
+            notifyCenter.performAction(id: item.id, index: index, text: text, phoneId: item.phoneId)
+        }
+    }
+
+    /// The e2e's verbs name a cell of All Apps: show it, and let it draw.
+    private func showAllAppsForCheck() {
+        guard deckPlace != .apps else { return }
+        deckPlace = .apps
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
     }
 
     /// The windows an agent's task owns, and those a hand-over waits on, in
@@ -4793,6 +4844,13 @@ final class ConnectionController {
                 deck.makeFirstResponder(deck.contentView)
             }
             return nil
+        case "deckpage":
+            // Which of the window's two pages shows (DECK-13).
+            guard let place = arguments.first.flatMap(DeckPlace.init(rawValue:)) else {
+                return "deckpage needs catchUp|apps"
+            }
+            deckPlace = place
+            return nil
         case "deckquery":
             // Setup for the ⌘F check: the text already in the search field;
             // no argument clears it.
@@ -4806,6 +4864,7 @@ final class ConnectionController {
             guard !arguments.isEmpty else { return "deckclick needs an app label" }
             let label = arguments.joined(separator: " ")
             guard let deck = DeckWindow.window else { return "no deck window" }
+            showAllAppsForCheck()
             return DeckCellClick.click(label: label, in: deck)
         case "deckcellpoint":
             // The cell's own place in Quartz coordinates (a read): the check
@@ -4815,6 +4874,7 @@ final class ConnectionController {
                 return "deckcellpoint needs LABEL /absolute/path"
             }
             guard DeckWindow.window != nil else { return "no deck window" }
+            showAllAppsForCheck()
             guard let point = DeckCellClick.centre(label: arguments[0]) else {
                 return "no Deck cell labelled \(arguments[0])"
             }
@@ -4826,6 +4886,7 @@ final class ConnectionController {
             // drawn place (for the quiet screenshots; setup, not a check).
             guard !arguments.isEmpty else { return "deckmenu needs an app label" }
             guard let deck = DeckWindow.window else { return "no deck window" }
+            showAllAppsForCheck()
             return DeckCellClick.menu(label: arguments.joined(separator: " "), in: deck)
         case "shortcut", "dock":
             // The tile's menu actions (docs/specs/dock.md DOCK-3/4): a context

@@ -311,6 +311,8 @@ struct ApkInstallView: View {
     /// away, "Pair a phone to install apps on it." with none paired.
     var waitingSentence: String?
 
+    @Environment(\.coLook) private var look
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
@@ -321,7 +323,7 @@ struct ApkInstallView: View {
                     ProgressView().controlSize(.small)
                     Text(ApkInstallText.line(installer.phase) ?? "").font(.callout)
                 case .sending(_, let fraction):
-                    Image(systemName: "arrow.down.app").foregroundStyle(.tint)
+                    Image(systemName: "arrow.down.app")
                     VStack(alignment: .leading, spacing: 4) {
                         Text(ApkInstallText.line(installer.phase) ?? "").font(.callout)
                             .monospacedDigit()
@@ -329,12 +331,11 @@ struct ApkInstallView: View {
                     }
                 case .finished(let text, let ok):
                     Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                        .foregroundStyle(ok ? .green : .orange)
                     Text(text).font(.callout)
                 }
                 Spacer(minLength: 8)
                 if installer.isBusy {
-                    Button("Cancel") { installer.cancel() }.buttonStyle(.glass).controlSize(.small)
+                    Button("Cancel") { installer.cancel() }.buttonStyle(LookButtonStyle(look: look, small: true))
                 } else {
                     Button("Dismiss", systemImage: "xmark") { installer.dismiss() }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -345,60 +346,54 @@ struct ApkInstallView: View {
             if case .waiting = installer.phase, let waitingSentence {
                 Text(waitingSentence)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             // A second install's refusal sits in this card's own caption line,
             // so nothing jumps and no second card opens (FILES-15).
             if installer.isBusy, let notice = installer.busyNotice {
                 Text(notice)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .lookCard()
     }
 }
 
 struct BannerView: View {
     @Environment(ConnectionController.self) private var controller
+    @Environment(\.coLook) private var look
     let banner: Banner
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+            Image(systemName: "exclamationmark.circle.fill").accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(banner.text).font(.callout)
+                Text(banner.text).font(.callout.weight(.semibold))
                 if let detail = banner.detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                    Text(detail).font(.caption)
                         .help(banner.showsSigningGuide ? SigningFeatureCapabilities.localNetworkTooltip : "")
                 }
                 if banner.showsSigningGuide {
                     SigningGuideLink(font: .caption)
                 }
                 if let lastSeen = banner.lastSeen {
-                    Text(LastSeen.line(lastSeen)).font(.caption).foregroundStyle(.secondary)
+                    Text(LastSeen.line(lastSeen)).font(.caption)
                 }
                 if let until = banner.countdownUntil {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         let seconds = Pairing.remaining(until: until, at: context.date)
                         Text(PairingCopy.countdown(seconds))
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
                     }
                 }
             }
             Spacer(minLength: 8)
             if let title = banner.actionTitle {
-                if banner.action == .pairAgain {
-                    Button(title, action: perform).buttonStyle(.glassProminent).controlSize(.small)
-                } else {
-                    Button(title, action: perform).buttonStyle(.glass).controlSize(.small)
-                }
+                Button(title, action: perform).buttonStyle(LookButtonStyle(look: look, small: true))
             }
         }
         .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .lookCard()
     }
 
     private func perform() {
@@ -531,6 +526,14 @@ struct PhoneDeckView: View {
 
     private var reduceMotion: Bool { Motion.reduce(system: systemReduceMotion) }
 
+    /// The page on screen: a search always shows the apps (DECK-13).
+    private var place: DeckPlace { .shown(controller.deckPlace, query: query) }
+
+    /// What the keys move over: the page's own tiles.
+    private var pageSections: [DeckSection] {
+        place == .apps ? sections : [controller.deckRow(columns: navigator.columns)]
+    }
+
     /// The page's sections (DECK-26). While searching the sections collapse to
     /// the results alone; with no window and no pin this is one All Apps
     /// section without a header, exactly the grid the Deck had before.
@@ -585,12 +588,19 @@ struct PhoneDeckView: View {
             if let setup {
                 SetupStage(needs: setup, phoneName: controller.activePhone.map { controller.displayName(for: $0) } ?? "your phone")
             } else {
-                AppGrid(sections: sections, query: query, navigator: navigator)
-                    .opacity(controller.presentation.deckInteractive ? 1 : 0.5)
-                    .allowsHitTesting(controller.presentation.deckInteractive)
-                    .disabled(!controller.presentation.deckInteractive)
-                    .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
-                               value: controller.presentation.deckInteractive)
+                switch place {
+                case .catchUp:
+                    DeckCatchUp(navigator: navigator, showPanel: $showPanel)
+                        .transition(.opacity)
+                case .apps:
+                    AppGrid(sections: sections, query: query, navigator: navigator)
+                        .opacity(controller.presentation.deckInteractive ? 1 : 0.5)
+                        .allowsHitTesting(controller.presentation.deckInteractive)
+                        .disabled(!controller.presentation.deckInteractive)
+                        .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
+                                   value: controller.presentation.deckInteractive)
+                        .transition(.opacity)
+                }
             }
         }
         .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
@@ -601,6 +611,8 @@ struct PhoneDeckView: View {
                    value: controller.filesDomain.needsSwitch)
         .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
                    value: agentRows)
+        .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion), value: place)
+        .modifier(LookBackground(look: controller.link.look))
         .navigationTitle(DeckTitle.isMenu(phoneCount: controller.rememberedPhones.count)
                          ? "" : controller.activePhone.map { controller.displayName(for: $0) } ?? "Contigua")
         .searchable(text: $query, placement: .toolbar, prompt: "Search apps")
@@ -610,16 +622,23 @@ struct PhoneDeckView: View {
             // lights, the connection chip and the title on the left; the
             // actions on the right. .status would float the chip in the
             // middle of the toolbar on macOS (docs/DESIGN.md "Deck").
-            ToolbarItem(placement: .navigation) {
-                Button { showPanel = true } label: { StatusChip() }
-                    .buttonStyle(.plain)
-                    .help("Phone controls")
-                    .accessibilityLabel("Phone controls")
-                    .accessibilityIdentifier("deck.statusPill")
-                    .popover(isPresented: $showPanel, arrowEdge: .bottom) {
-                        DeckPhonePopover()
-                            .environment(controller)
-                    }
+            // On the catch-up page its own headline is the chip.
+            if place == .apps {
+                ToolbarItem(placement: .navigation) {
+                    Button { leaveApps() } label: { Label("Back", systemImage: "chevron.backward") }
+                        .help("Back")
+                }
+                ToolbarItem(placement: .navigation) {
+                    Button { showPanel = true } label: { StatusChip() }
+                        .buttonStyle(.plain)
+                        .help("Phone controls")
+                        .accessibilityLabel("Phone controls")
+                        .accessibilityIdentifier("deck.statusPill")
+                        .popover(isPresented: $showPanel, arrowEdge: .bottom) {
+                            DeckPhonePopover()
+                                .environment(controller)
+                        }
+                }
             }
             // [DECK-31] With 2+ remembered phones the title is the phone menu.
             if DeckTitle.isMenu(phoneCount: controller.rememberedPhones.count) {
@@ -652,13 +671,19 @@ struct PhoneDeckView: View {
             navigator.selection = typed.trimmingCharacters(in: .whitespaces).isEmpty
                 ? nil : list.first?.id
         }
+        .onChange(of: controller.deckPlace) { navigator.selection = nil }
         .onAppear {
             searchFocused = true
             navigator.install(controller: controller,
-                              cells: { DeckPage.cells(self.sections) },
-                              rows: { columns in DeckPage.rows(self.sections, columns: columns) },
+                              cells: { DeckPage.cells(self.pageSections) },
+                              rows: { columns in DeckPage.rows(self.pageSections, columns: columns) },
                               clearQuery: { query = "" },
                               hasQuery: { !query.isEmpty },
+                              goBack: {
+                                  guard controller.deckPlace == .apps else { return false }
+                                  controller.deckPlace = .catchUp
+                                  return true
+                              },
                               setZoom: { action in
                                   let store = Profile.active.defaults
                                   let next = DeckZoom.applied(action, to: DeckZoom.stored(in: store))
@@ -666,6 +691,11 @@ struct PhoneDeckView: View {
                               })
         }
         .onDisappear { navigator.uninstall() }
+    }
+
+    private func leaveApps() {
+        query = ""
+        controller.deckPlace = .catchUp
     }
 }
 
@@ -742,6 +772,9 @@ enum GridNavigation {
 final class GridNavigator {
     var selection: String?
     var columns = 6
+    /// A field in the page has the keys (a reply): only the window's own
+    /// shortcuts are taken from it.
+    @ObservationIgnored var isTypingElsewhere = false
 
     @ObservationIgnored private var monitor: Any?
     @ObservationIgnored private var controller: ConnectionController?
@@ -749,18 +782,22 @@ final class GridNavigator {
     @ObservationIgnored private var rows: (Int) -> [[DeckPageCell]] = { _ in [] }
     @ObservationIgnored private var clearQuery: () -> Void = {}
     @ObservationIgnored private var hasQuery: () -> Bool = { false }
+    /// Leaves All Apps; false when the catch-up page already shows.
+    @ObservationIgnored private var goBack: () -> Bool = { false }
     /// ⌘+/⌘−/⌘0 on the Deck: the action to apply to the profile's choice.
     @ObservationIgnored private var setZoom: (DeckKeyZoom.Action) -> Void = { _ in }
 
     func install(controller: ConnectionController, cells: @escaping () -> [DeckPageCell],
                  rows: @escaping (Int) -> [[DeckPageCell]],
                  clearQuery: @escaping () -> Void, hasQuery: @escaping () -> Bool,
+                 goBack: @escaping () -> Bool = { false },
                  setZoom: @escaping (DeckKeyZoom.Action) -> Void = { _ in }) {
         self.controller = controller
         self.cells = cells
         self.rows = rows
         self.clearQuery = clearQuery
         self.hasQuery = hasQuery
+        self.goBack = goBack
         self.setZoom = setZoom
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -808,7 +845,7 @@ final class GridNavigator {
             controller.openApp(list[digit - 1].app)
             return true
         }
-        guard flags.intersection([.command, .control, .option]).isEmpty else { return false }
+        guard !isTypingElsewhere, flags.intersection([.command, .control, .option]).isEmpty else { return false }
         let list = cells()
         switch keyCode {
         case 36, 76: // Return
@@ -816,7 +853,7 @@ final class GridNavigator {
             controller.openApp(target.app)
             return true
         case 53: // Esc
-            guard hasQuery() else { return false }
+            guard hasQuery() else { return goBack() }
             clearQuery()
             return true
         case 123, 124, 125, 126:
@@ -1314,7 +1351,7 @@ private extension View {
 /// One tile of the start page: the same `AppCell` All Apps draws, keyed by its
 /// section so a pinned app and its All Apps copy are two tiles, never two that
 /// light together (DECK-26/28). Only All Apps reports to the zoom probe.
-private struct DeckPageCellView: View {
+struct DeckPageCellView: View {
     @Environment(ConnectionController.self) private var controller
     let section: DeckSection.Kind
     let app: AppInfo
@@ -1334,7 +1371,8 @@ private struct DeckPageCellView: View {
                 iconIsMissing: controller.missingIcons.contains(app.pkg) || !controller.link.isOnline,
                 zoom: zoom,
                 selected: selection == cell.id,
-                openMark: section == .openWindows,
+                openMark: section == .openWindows
+                    || (section == .row && controller.deckOpenPkgs.contains(app.pkg)),
                 shortcutDigit: shortcutDigit,
                 statusValue: statusValue) {
             controller.openApp(app)
@@ -1364,6 +1402,7 @@ struct AppCell: View {
     var statusValue: String? = nil
     let open: () -> Void
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.coLook) private var look
     @State private var hovering = false
 
     var body: some View {
@@ -1375,9 +1414,8 @@ struct AppCell: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .padding(.horizontal, 6)
-                    .foregroundStyle(selected ? .primary : .secondary)
             }
-            .background(selected ? AnyShapeStyle(Color.accentColor.opacity(0.22))
+            .background(selected ? AnyShapeStyle(HierarchicalShapeStyle.primary.opacity(0.26))
                                  : hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                         in: DeckCellShape())
             .contentShape(DeckCellShape())
@@ -1414,9 +1452,9 @@ struct AppCell: View {
                             hovering: hovering, baseSide: DeckGridSize(zoom: zoom).iconSide)
                 Image(systemName: "macwindow")
                     .font(.system(size: 7, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(look.groundColor)
                     .frame(width: 14, height: 14)
-                    .background(Circle().fill(Color.accentColor))
+                    .background(Circle().fill(look.inkColor))
                     .offset(x: 3, y: 3)
                     .accessibilityHidden(true)
             }
