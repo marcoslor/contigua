@@ -298,7 +298,8 @@ class Session(
     /**
      * One instantaneous `ui.*` request (`ui.tree`, `ui.press`, `ui.type`,
      * `ui.scroll`) at a time per session (WIN-79 item 4, PROTOCOL "UI tree" item 6). A
-     * `ui.settle` never takes it: its wait is idle (MCP-115).
+     * `ui.settle` never takes it: its wait is idle (MCP-115). It is free before the
+     * reply goes out, so a request sent on reading that reply is never refused.
      */
     private val uiBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -2632,7 +2633,7 @@ class Session(
         val size = display.size(stream)
         val started = now()
         Thread({
-            try {
+            val reply = try {
                 val decision = try {
                     // Item 12: nothing is pressed on a locked mirror or a secure display.
                     val refusal = uiRefusal(state)
@@ -2648,16 +2649,17 @@ class Session(
                     is UiPress.Decision.Press -> {
                         injectPress(state, decision.x, decision.y, size, holdMs)
                         log("ui.press stream=$stream pressed expect=$sent hold_ms=$holdMs took_ms=${now() - started}")
-                        sendUiPress(stream, seq, decision.reply)
+                        decision.reply
                     }
                     is UiPress.Decision.Refuse -> {
                         log("ui.press stream=$stream failed=${decision.code} expect=$sent took_ms=${now() - started}")
-                        sendUiPress(stream, seq, decision.reply)
+                        decision.reply
                     }
                 }
             } finally {
                 uiBusy.set(false)
             }
+            sendUiPress(stream, seq, reply)
         }, "ui-press-$stream").start()
     }
 
@@ -2697,7 +2699,7 @@ class Session(
         }
         val started = now()
         Thread({
-            try {
+            val reply = try {
                 val outcome = try {
                     // Item 12: nothing is scrolled on a locked mirror or a secure display.
                     val refusal = uiRefusal(state)
@@ -2714,10 +2716,11 @@ class Session(
                     is UiScroll.Outcome.Refused ->
                         log("ui.scroll stream=$stream action=$logged failed=${outcome.code} took_ms=${now() - started}")
                 }
-                sendUiScroll(stream, seq, UiScroll.reply(outcome))
+                UiScroll.reply(outcome)
             } finally {
                 uiBusy.set(false)
             }
+            sendUiScroll(stream, seq, reply)
         }, "ui-scroll-$stream").start()
     }
 
@@ -2792,7 +2795,7 @@ class Session(
         }
         val started = now()
         Thread({
-            try {
+            val reply = try {
                 val outcome = try {
                     // Item 12: nothing is typed on a locked mirror or a secure display.
                     val refusal = uiRefusal(state)
@@ -2804,18 +2807,19 @@ class Session(
                 when (outcome) {
                     is TextEntry.Outcome.Typed -> {
                         log("ui.type stream=$stream typed via=${outcome.via} entry=${outcome.entry} characters=$characters took_ms=${now() - started}")
-                        sendUiType(stream, seq, linkedMapOf(
+                        linkedMapOf(
                             "ok" to true, "entry" to outcome.entry, "via" to outcome.via, "characters" to characters,
-                        ))
+                        )
                     }
                     is TextEntry.Outcome.Refused -> {
                         log("ui.type stream=$stream failed=${outcome.code} characters=$characters took_ms=${now() - started}")
-                        sendUiType(stream, seq, UiTree.failure(outcome.code, outcome.sentence))
+                        UiTree.failure(outcome.code, outcome.sentence)
                     }
                 }
             } finally {
                 uiBusy.set(false)
             }
+            sendUiType(stream, seq, reply)
         }, "ui-type-$stream").start()
     }
 

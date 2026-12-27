@@ -105,7 +105,7 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
     /** MCP-114: `view` throws, as a platform call that fails outright does. */
     var viewThrows = false
     var deviceInfo = DeviceInfo("dev1", "Pixel", "Pixel 9", 36, 1080, 2340, 450, true)
-    var deviceState = DeviceState(true, 55, false)
+    @Volatile var deviceState = DeviceState(true, 55, false)
     val wakeCalls = CopyOnWriteArrayList<WakeResult>()
     var wakeResult = WakeResult.OK
     var onWake: (() -> Unit)? = null
