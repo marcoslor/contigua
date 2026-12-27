@@ -3,8 +3,11 @@ package app.contigua.ui
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedDispatcher
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
@@ -412,6 +415,43 @@ class DepthTest {
         pullTheO(Offset(-156f, 70f))
         assertEquals(listOf(AttentionKind.CONNECTIONS_OFF), actions)
         assertEquals(HapticFeedbackType.Confirm, felt.last())
+    }
+
+    @Test
+    fun `PHONE-34 a quick tap is seen, lets go, and a second finger is not let go of by the first`() {
+        val touch = MutableInteractionSource()
+        lateinit var press: State<Float>
+        compose.setContent { ContiguaTheme(darkTheme = false, dynamicColor = false) { press = rememberPress(touch) } }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun tap(): PressInteraction.Press = PressInteraction.Press(Offset.Zero).also { touch.tryEmit(it) }
+        fun run(frames: Int) = (1..frames).maxOf {
+            compose.mainClock.advanceTimeByFrame()
+            press.value
+        }
+        touch.tryEmit(PressInteraction.Release(tap()))
+        assertTrue("it gets there", run(60) > 0.9f)
+        assertEquals("and back", 0f, press.value, 0.02f)
+
+        touch.tryEmit(PressInteraction.Release(tap()))
+        run(1)
+        tap()
+        run(60)
+        assertEquals("still held", 1f, press.value, 0.02f)
+    }
+
+    /** What a person sees with a finger on a switch that is on, one that is off, and the O. */
+    @Test
+    fun `PHONE-34 shapes change under a finger, in pictures`() {
+        home()
+        listOf("New Macs" to "tile_on", "Web page" to "tile_off", null to "mark").forEach { (name, file) ->
+            val node = if (name == null) compose.onNodeWithTag("mark") else compose.onNodeWithText(name, useUnmergedTree = true)
+            node.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onRoot().captureRoboImage("src/test/screenshots/home_${file}_pressed.png", roborazziOptions = ScreenshotTest.VERIFY_OPTIONS)
+            node.performTouchInput { cancel() }
+            compose.waitForIdle()
+        }
     }
 
     /** What a person sees with a finger on a button: the edge gathers. */

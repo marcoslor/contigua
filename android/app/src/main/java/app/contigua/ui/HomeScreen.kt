@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +75,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -115,8 +118,12 @@ import app.contigua.ui.theme.coGround
 import app.contigua.ui.theme.dims
 import app.contigua.ui.theme.recedes
 import app.contigua.ui.theme.rememberRise
+import app.contigua.ui.theme.rememberSpin
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** The question open over the home. */
@@ -449,18 +456,19 @@ private fun headlineStyle(text: String, weight: FontWeight): TextStyle {
 @Composable
 private fun MacsChip(connected: String?, look: CoLook, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val page = stringResource(R.string.home_paired_title)
+    val touch = remember { MutableInteractionSource() }
     Box(modifier) {
         Row(
             modifier = Modifier
                 .clip(MaterialTheme.shapes.extraLarge)
-                .clickable(onClickLabel = page, role = Role.Button, onClick = onOpen)
+                .clickable(touch, ripple(color = look.ink), onClickLabel = page, role = Role.Button, onClick = onOpen)
                 .semantics { contentDescription = if (connected == null) page else "$page, $connected" }
                 .testTag("homeMacs")
                 .heightIn(min = 48.dp)
                 .padding(end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Badge(R.drawable.ic_laptop_mac, CoShape.COOKIE, alive = connected != null, look, size = 40)
+            Badge(R.drawable.ic_laptop_mac, CoShape.COOKIE, alive = connected != null, look, size = 40, touch = touch)
             Spacer(Modifier.width(12.dp))
             Text(connected ?: page, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
             Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -573,7 +581,6 @@ private fun SwitchTile(
 ) {
     val value = stringResource(if (checked) R.string.switch_on else R.string.switch_off)
     val touch = remember { MutableInteractionSource() }
-    val press = rememberPress(touch)
     val haptics = LocalHapticFeedback.current
     Column(
         modifier = modifier
@@ -597,7 +604,7 @@ private fun SwitchTile(
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Badge(icon, shape, alive = checked, look, size = 72, press = { press.value })
+        Badge(icon, shape, alive = checked, look, size = 72, touch = touch)
         Spacer(Modifier.height(8.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
@@ -605,17 +612,27 @@ private fun SwitchTile(
 
 /** An icon in a shape: full ink when alive, a faint plain circle at rest. */
 @Composable
-private fun Badge(icon: Int, shape: CoShape, alive: Boolean, look: CoLook, size: Int, press: () -> Float = { 0f }) {
+private fun Badge(icon: Int, shape: CoShape, alive: Boolean, look: CoLook, size: Int, touch: InteractionSource? = null) {
     val life by animateFloatAsState(if (alive) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "badge")
+    val source = touch ?: remember { MutableInteractionSource() }
+    val press by rememberPress(source)
+    val spin by rememberSpin(source.collectIsPressedAsState().value)
+    // Chosen as the finger lands: what is off gives a taste of its own shape,
+    // what is on becomes another, and neither changes its mind on the way.
+    val lives by rememberUpdatedState(alive)
+    var into by remember { mutableStateOf(shape) }
+    LaunchedEffect(source, shape) {
+        source.interactions.filterIsInstance<PressInteraction.Press>().collect { into = if (lives) shape.pressed else shape }
+    }
     Box(
         modifier = Modifier
             .size(size.dp)
             .graphicsLayer {
-                scaleX = 1 - 0.14f * press()
+                scaleX = 1 - 0.14f * press
                 scaleY = scaleX
             }
             // It turns as it opens, and is upright once it has.
-            .clip(shape.at(life.coerceIn(0f, 1.5f), turn = (life - 1) * 0.9f))
+            .clip(shape.at(life.coerceIn(0f, 1.5f), turn = (life - 1) * 0.9f, press, into, spin))
             .background(if (alive) look.ink else look.ink.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center,
     ) {
@@ -686,9 +703,26 @@ private fun CoButton(
 
 /** 0 at rest, 1 under a finger, and a little past either on the way: a spring that bounces. */
 @Composable
-private fun rememberPress(touch: InteractionSource): State<Float> {
-    val pressed by touch.collectIsPressedAsState()
-    return animateFloatAsState(if (pressed) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
+internal fun rememberPress(touch: InteractionSource): State<Float> {
+    val press = remember(touch) { Animatable(0f) }
+    val spring = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(touch, spring) {
+        var back: Job? = null
+        touch.interactions.filterIsInstance<PressInteraction>().collect { interaction ->
+            if (interaction is PressInteraction.Press) {
+                // A finger that lands again is not let go of by the last one.
+                back?.cancel()
+                launch { press.animateTo(1f, spring) }
+            } else {
+                back = launch {
+                    // A quick tap is over before the shape has moved: let it get there first.
+                    snapshotFlow { press.value }.first { it > 0.9f }
+                    press.animateTo(0f, spring)
+                }
+            }
+        }
+    }
+    return press.asState()
 }
 
 /** A question's words and its [answers]. */

@@ -4,8 +4,10 @@ import android.animation.ValueAnimator
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -22,7 +24,9 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,13 +123,33 @@ enum class CoShape(private val lobes: Int, private val depth: Float) {
     PUFF(6, 0.11f),
     ;
 
-    /** The outline at [life] 0 (a circle) to 1 (the full shape), its lobes moved on by [turn] radians. */
-    fun at(life: Float, turn: Float = 0f): Shape = GenericShape { size, _ ->
+    /** What this shape turns into under a finger. */
+    val pressed: CoShape
+        get() = when (this) {
+            CIRCLE, COOKIE, BURST -> PUFF
+            CLOVER -> FLOWER
+            FLOWER -> CLOVER
+            PUFF -> BURST
+        }
+
+    /**
+     * The outline at [life] 0 (a circle) to 1 (the full shape), its lobes moved
+     * on by [turn] radians. As [press] goes from 0 to 1 it becomes [into],
+     * whose own lobes stand at [spin].
+     */
+    fun at(
+        life: Float,
+        turn: Float = 0f,
+        press: Float = 0f,
+        into: CoShape = pressed,
+        spin: Float = 0f,
+    ): Shape = GenericShape { size, _ ->
         val radius = size.minDimension / 2
-        val swell = depth * life
+        val swell = depth * life * (1 - press).coerceIn(0f, 1f)
+        val other = into.depth * press.coerceIn(0f, 1.4f)
         for (index in 0 until SHAPE_POINTS) {
             val angle = index * 2 * PI.toFloat() / SHAPE_POINTS
-            val r = radius * (1 - swell + swell * cos(lobes * (angle - turn)))
+            val r = radius * (1 - swell + swell * cos(lobes * (angle - turn)) - other + other * cos(into.lobes * (angle - spin)))
             val x = size.width / 2 + r * cos(angle)
             val y = size.height / 2 + r * sin(angle)
             if (index == 0) moveTo(x, y) else lineTo(x, y)
@@ -189,17 +213,32 @@ private val macLine: Path by lazy {
     PathParser().parsePathString("M49,33.5A20.5,20.5 0 1 0 36,71H69").toPath()
 }
 
-private val phoneLine: Path by lazy {
-    Path().apply {
-        for (index in 0 until SHAPE_POINTS) {
-            val angle = index * 2 * PI.toFloat() / SHAPE_POINTS
-            val r = 14f * (1 + 0.1f * cos(8 * angle))
-            val x = 69f + r * cos(angle)
-            val y = 57f + r * sin(angle)
-            if (index == 0) moveTo(x, y) else lineTo(x, y)
-        }
-        close()
+private val phoneLine: Path by lazy { phoneLine(0f, 0f) }
+
+/** The O: eight lobes at rest, five deeper ones, standing at [spin], when squeezed. */
+private fun phoneLine(squeeze: Float, spin: Float) = Path().apply {
+    for (index in 0 until SHAPE_POINTS) {
+        val angle = index * 2 * PI.toFloat() / SHAPE_POINTS
+        val r = 14f * (1 + 0.1f * (1 - squeeze) * cos(8 * angle) + 0.15f * squeeze * cos(5 * (angle - spin)))
+        val x = 69f + r * cos(angle)
+        val y = 57f + r * sin(angle)
+        if (index == 0) moveTo(x, y) else lineTo(x, y)
     }
+    close()
+}
+
+/** An angle that goes slowly round while [held], and stays where it got to: what makes a held shape squiggle. */
+@Composable
+fun rememberSpin(held: Boolean): State<Float> {
+    val spin = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(held) {
+        if (!held) return@LaunchedEffect
+        val from = spin.floatValue
+        animate(from, from + 2 * PI.toFloat(), animationSpec = infiniteRepeatable(tween(4_000, easing = LinearEasing))) { value, _ ->
+            spin.floatValue = value
+        }
+    }
+    return spin
 }
 
 /** How far from its place, in the mark's units, the O comes free of the C, and how near it goes back in. */
@@ -258,6 +297,7 @@ fun CoMark(
         MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "markSqueeze",
     )
+    val spin by rememberSpin(finger != null)
     val current by rememberUpdatedState(state)
     val pulledOff by rememberUpdatedState(onPulledOff)
     val putBack by rememberUpdatedState(onPutBack)
@@ -309,7 +349,8 @@ fun CoMark(
                     // It turns a lobe as it is squeezed, and back as it is let go.
                     rotate(45f * squeeze, O_CENTRE) {
                         scale(1 - 0.12f * squeeze, O_CENTRE) {
-                            drawPath(phoneLine, ink, alpha = there, style = stroke)
+                            val line = if (abs(squeeze) < 0.01f) phoneLine else phoneLine(squeeze, spin)
+                            drawPath(line, ink, alpha = there, style = stroke)
                         }
                     }
                 }
