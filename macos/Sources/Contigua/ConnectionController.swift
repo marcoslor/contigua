@@ -807,6 +807,14 @@ final class ConnectionController {
             // MCP-126: a window the person has stays and becomes theirs.
             self?.windows.agentGone(client)
         }
+        // What came, not what was asked for: the phone's front app can change
+        // between the offer and the click (DECK-26).
+        windows.onAppNamed = { [weak self] pkg, pickedUp in
+            MainActor.assumeIsolated {
+                if pickedUp { self?.noteOpened(pkg) }
+                self?.openWindowsRevision += 1
+            }
+        }
         windows.onHandOversChanged = { [weak self] in
             guard let self else { return }
             mcp.handOversWaiting = windows.handOversWaiting.count
@@ -918,14 +926,6 @@ final class ConnectionController {
         }
         windows.onAppWindowOpened = { [weak self] pkg, stream in
             MainActor.assumeIsolated { self?.establishDockFollow(pkg: pkg, stream: stream) }
-        }
-        // What came, not what was asked for: the phone's front app can change
-        // between the offer and the click (DECK-26).
-        windows.onAppNamed = { [weak self] pkg, pickedUp in
-            MainActor.assumeIsolated {
-                if pickedUp { self?.noteOpened(pkg) }
-                self?.openWindowsRevision += 1
-            }
         }
         windows.onPhoneOpened = { [weak self] in
             MainActor.assumeIsolated { self?.appDropWindowOpened() }
@@ -3119,8 +3119,10 @@ final class ConnectionController {
     var appDrop = AppDropMachine()
     /// The app under the drag now.
     var deckDropPkg: String?
-    /// A photo of the page is under the pointer: the apps can take it (PHOTOS-13).
+    /// A photo of the page is being dragged: the apps can take it (PHOTOS-13).
     var deckPhotoDragging = false
+    /// The app a drop went to, until its window has the file.
+    var deckDropTaker: String? { deckDrop == nil ? appDrop.pkg : appDrop.pkg ?? pendingDropApp?.pkg }
     @ObservationIgnored var appDropFiles: [URL] = []
     @ObservationIgnored var pendingDropApp: AppInfo?
     @ObservationIgnored var appDropWait: Task<Void, Never>?
@@ -5044,7 +5046,7 @@ final class ConnectionController {
             case "done": DeckDrop(line: "Saved to Downloads", fraction: nil, running: false)
             default: nil
             }
-            deckDropPkg = stage == "app" ? deckFoot.first?.pkg : nil
+            deckDropPkg = stage == "app" || arguments.last == "app" ? deckFoot.first?.pkg : nil
             if stage == "ways", let app = deckFoot.first {
                 _ = appDrop.handle(.dropped(pkg: app.pkg))
                 _ = appDrop.handle(.answered(["Stories", "Reels", "Feed", "Message"].map { ShareWay(id: $0, label: $0) }))

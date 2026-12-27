@@ -146,10 +146,10 @@ private struct PhotoTile: View {
                        onPress: { pressed = $0 },
                        onHover: hover,
                        drag: {
-                           controller.deckPhotoDragging = true
-                           return DragOut(item: PhotoPromise.writer(for: photo, from: controller.newPhotos),
+                           DragOut(item: PhotoPromise.writer(for: photo, from: controller.newPhotos),
                                    image: PhotoPromise.square(picture, side: 120), operations: .copy,
                                    inside: DropDrag(promises: [PhotoDrop(photo: photo, shelf: controller.newPhotos)]),
+                                   began: { controller.deckPhotoDragging = true },
                                    ended: { _ in controller.deckPhotoDragging = false })
                        })
         }

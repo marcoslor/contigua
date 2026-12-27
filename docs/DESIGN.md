@@ -36,14 +36,14 @@ The accepted next look for both apps, not built yet, is [design/one-look.md](des
 | Element | Under the pointer | Pressed | Comes and goes |
 |---|---|---|---|
 | Page | | | the list comes forward from 102 %, the page behind it from 98 %, both fading |
-| A file over the window | the page steps back behind a 3 pt edge in the ink, the apps stay clear, one glass pill says where it goes | the app under it lifts; the pill says "Drop to share with <App>" | the pill goes on as the transfer; an app with several share screens opens its picker from its icon, in the window's colour with an edge in the ink (SHARE-27) |
+| A file over the window | the page steps back; a 2.5 pt dotted edge in the ink, radius 22, marks each area, the page and the apps, the one under it filled 14 %; one glass pill says where it goes | the app under it lifts; the pill says "Drop to share with <App>" | the pill goes on as the transfer; an app with several share screens opens its picker from its icon, in the window's colour with an edge in the ink (SHARE-27) |
 | Mark and headline | while looking, the O drifts | pulled, the O follows less and less, at most 1.4 times the mark's height, and returns in 0.38 s without overshoot, with a tick; clicked, it turns through the circle into its next shape (DECK-42) | the mark grows from 52 to 148 pt and moves to the middle when nothing is left to list, and back; the words cross-fade |
 | Notification row | a 10 % wash of the ink, radius 18 | a 20 % wash, and its shape sinks towards the circle | grows from 86 %, its shape swelling out of a circle; fades at 96 % |
 | Pill | 22 % lighter; an outlined one fills 16 % | squares up to 28 % of its height | |
 | Copy, Reply | | | **Copy** says "Copied" for 1.6 s; the reply field takes the row's own place, its send shape swelling with the first letter, then "Sent" |
 | N more | | | the rows open in place, fading at the lower edge; the number rolls |
 | Phone chip | a 20 % wash from 12 % | a 28 % wash, radius 10 from 17; it stays while its controls are open | fades with the link |
-| Photo | its shape opens into a square that shows all of it, 0.28 s | 95 % | grows from 86 %; the others slide; dragged, it is the square, the page stays and the pill says "Drop on an app to share" |
+| Photo | its shape opens into a square that shows all of it, 0.28 s | 95 % | grows from 86 %; the others slide; dragged, it is the square, the page stays and the dotted area is the apps alone |
 | App icon | rises to 110 % from its foot, its name on a glass pill over it | 92 % | grows from 86 %; the dot of an open one grows; dragged, it is the icon at 48 pt |
 | Pages | as an outlined pill, round | as a pill | grows from 90 %; its list opens from it, on the flat colour with an edge in the ink, its rows as the list of apps; dragged, a page is its site on a pill |
 | Pick up | as a pill | as a pill | grows from 90 % at its end of the line |

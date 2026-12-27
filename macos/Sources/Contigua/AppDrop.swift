@@ -56,6 +56,14 @@ struct AppDropMachine: Equatable {
     /// The app whose picker is up.
     var choosing: String? { if case .choosing(let pkg, _) = state { pkg } else { nil } }
 
+    /// The app the drop is for, until its window has it.
+    var pkg: String? {
+        switch state {
+        case .idle: nil
+        case .asking(let pkg), .choosing(let pkg, _), .opening(let pkg, _): pkg
+        }
+    }
+
     mutating func handle(_ event: Event) -> [Action] {
         switch (state, event) {
         case (.idle, .dropped(let pkg)):

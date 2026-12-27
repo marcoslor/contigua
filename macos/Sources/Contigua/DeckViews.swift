@@ -69,7 +69,7 @@ struct DeckRoot: View {
             DeckDropTarget(isTargeted: (controller.deckDragHovering || controller.deckDropPkg != nil) && controller.link.isOnline,
                            phoneName: controller.activePhone.map { controller.displayName(for: $0) } ?? "",
                            app: controller.apps.first { $0.pkg == controller.deckDropPkg }?.displayLabel,
-                           photo: controller.deckPhotoDragging && controller.link.isOnline,
+                           photo: controller.deckPhotoDragging,
                            appsInFront: controller.deckPlace == .apps,
                            look: controller.link.look, drop: controller.deckDrop,
                            cancel: { controller.cancelDrop() })
@@ -120,7 +120,7 @@ struct DeckDropTarget: View {
     let phoneName: String
     /// The app under the drag, by name (SHARE-27).
     var app: String?
-    /// A photo of this page is dragged: it can go to an app, not to the window (PHOTOS-13).
+    /// A photo of this page: only the apps take it, and they say so themselves (PHOTOS-13).
     var photo = false
     /// The list is up: every line of it takes the drop.
     var appsInFront = false
@@ -130,34 +130,31 @@ struct DeckDropTarget: View {
 
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
-    private static let footHeight: CGFloat = 80
+    /// The last line and the space over it: its own area.
+    private static let footHeight: CGFloat = 86
 
     /// A running transfer keeps the pill; the hint names the phone, and with no
     /// name there is nothing to promise.
-    static func line(isTargeted: Bool, phoneName: String, app: String? = nil, photo: Bool = false,
-                     drop: ConnectionController.DeckDrop?) -> String? {
+    static func line(isTargeted: Bool, phoneName: String, app: String? = nil, drop: ConnectionController.DeckDrop?) -> String? {
         if let drop { return drop.line }
         if isTargeted, let app { return "Drop to share with \(app)" }
-        if photo { return "Drop on an app to share" }
         return isTargeted && !phoneName.isEmpty ? "Drop to send to \(phoneName)" : nil
     }
 
     var body: some View {
-        let line = Self.line(isTargeted: isTargeted, phoneName: phoneName, app: app, photo: photo, drop: drop)
-        // The page stays as it is under its own photo: the window takes nothing.
-        let isTargeted = isTargeted && !photo
+        let line = Self.line(isTargeted: isTargeted && !photo, phoneName: phoneName, app: app, drop: drop)
         ZStack(alignment: .bottom) {
-            if isTargeted {
+            if isTargeted, !photo {
                 // The window's own ground, grain and all, laid over the page but
-                // not over the apps: they take the drop too.
+                // not over the apps: they are an area of their own.
                 if !appsInFront {
                     LookGround(look: look, moves: false).opacity(0.72).ignoresSafeArea()
                         .padding(.bottom, Self.footHeight).transition(.opacity)
                 }
-                ConcentricRectangle(corners: .concentric(minimum: 14), isUniform: true)
-                    .stroke(look.inkColor, lineWidth: 3)
-                    .padding(6)
-                    .ignoresSafeArea()
+                DropArea(look: look, taking: app == nil)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+                    .padding(.bottom, appsInFront ? 12 : Self.footHeight)
                     .transition(Motion.reduce(system: systemReduceMotion) ? .opacity : .opacity.combined(with: .scale(scale: 1.03)))
             }
             if let line {
@@ -202,6 +199,28 @@ struct DeckDropTarget: View {
         .animation(Motion.animation(.smooth(duration: 0.25), system: systemReduceMotion), value: drop?.fraction)
         // Only the transfer's Cancel takes a click; the drag goes through.
         .allowsHitTesting(drop?.running == true && !isTargeted)
+    }
+}
+
+/// Where a drop lands: a dotted edge around the area, filled a little and drawn
+/// whole while the drag is over it.
+struct DropArea: View {
+    let look: CoLook
+    let taking: Bool
+    var corner: CGFloat = 22
+
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        shape.fill(look.inkColor.opacity(taking ? 0.14 : 0))
+            .overlay {
+                shape.strokeBorder(look.inkColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [0.5, 7]))
+                    .opacity(taking ? 1 : 0.6)
+            }
+            .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: taking)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
