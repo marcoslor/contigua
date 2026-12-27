@@ -1,6 +1,6 @@
 # One look for both apps
 
-> **Status: accepted direction, partly built** (2026-12-26): the colours, logo, icons, window covers, setup, the phone home and the Mac window are; the rest is not. The living contracts stay
+> **Status: accepted direction, partly built** (2026-12-26): the colours, logo, icons, window covers, setup, the phone home, the Mac window, the menu bar panel and Settings are; calls and new photos are not. The living contracts stay
 > [docs/specs/](../specs/README.md), [UX.md](../UX.md) and [DESIGN.md](../DESIGN.md): they describe
 > the app as it is. Each piece below rewrites its rows there in the commit that builds it.
 
@@ -13,8 +13,8 @@ this page wins.
 ## What it is for
 
 Contigua saves the person from picking up the phone while they are at the Mac. The menu bar is
-where things arrive, the Mac window is where they catch up, and the phone is where they choose what
-the Mac may use.
+where things arrive, the Mac window is where they catch up, and the phone is where they
+pair, pause and forget Macs.
 
 ## Colour
 
@@ -130,7 +130,9 @@ Rules that hold through all of them:
 
 - Waiting for you lists what is on the phone now. It is not a history, which notifications.md excludes.
 - In the Mac window the pins come first in the row of apps. There is no A–Z rail: All Apps has its search field.
-- Calls and new photos are off until the person turns them on.
+- Calls and new photos are off until the person turns them on, each with one switch on the Mac, on that
+  phone's Settings page. They are conveniences, like notifications and files: the phone's home gets no new
+  switch for them and keeps the three it has, not the six in the mockup.
 - Controls the mockups leave out stay reachable: Keep running in the background, Allow new pairings,
   Export diagnostics, per-app window overrides and forgetting one Mac.
 
@@ -153,8 +155,5 @@ check. No wire message changes. The machine is `app/PairingCheck.kt`.
 
 ## Open questions
 
-- `[NEEDS CLARIFICATION]` **Switches on the phone.** The home shows the three the phone owns today (keep
-  running, new Macs, web page), not the six in the mockup. Notification sharing is owned by the Mac today
-  (PHONE-5). Showing it on the phone too needs one owner and a rule for when the two disagree.
 - `[NEEDS CLARIFICATION]` **Call audio on the Mac.** It needs a spike on a real phone. Until then, Answer
   means the person talks on the phone.

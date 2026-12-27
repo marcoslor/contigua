@@ -118,8 +118,6 @@ struct PhoneSettingsPage: View {
             notifications(phone)
         } header: {
             Text(PhonePageSection.notifications.rawValue)
-        } footer: {
-            Text("Notifications and Now Playing come from this phone only while it is paired and connected. Nothing is shared until you turn it on here.")
         }
 
         browser(phone)
@@ -132,10 +130,7 @@ struct PhoneSettingsPage: View {
                 Text("Save all apps as shortcuts")
             }
             .disabled(!controller.canMakeShortcuts)
-            .help("Give every app on this phone its own Mac app in Applications, so Launchpad, Spotlight and other launchers list it.")
-            Text("Every app on this phone gets its own app in Applications, named for the phone. Turning it off removes only the shortcuts this switch made; ones you added yourself or in the Dock stay. A phone that is offline keeps its shortcuts.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .help("Give every app on this phone its own Mac app in Applications. Turning it off keeps the ones you added yourself.")
         } header: {
             Text(PhonePageSection.applications.rawValue)
         }
@@ -145,11 +140,9 @@ struct PhoneSettingsPage: View {
                 get: { PhonePanelIgnorePowerSetting.read(from: profileDefaults, deviceId: phone.id) },
                 set: { PhonePanelIgnorePowerSetting.write($0, for: phone.id, to: profileDefaults) },
             )) {
-                Text("Keep the phone screen off until I turn it on from the Mac")
+                Text("Keep the phone screen off")
             }
-            Text("While the Mac holds the screen off, the phone's power button lights it for a moment; then it goes dark again. The phone stays locked either way.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .help("After Turn Off Phone Screen, the phone's power button lights the screen only for a moment.")
         } header: {
             Text(PhonePageSection.screen.rawValue)
         }
@@ -159,8 +152,6 @@ struct PhoneSettingsPage: View {
                 .foregroundStyle(.red)
         } header: {
             Text(PhonePageSection.forget.rawValue)
-        } footer: {
-            Text("Removes this Mac's pairing with \(displayName(phone)). You'll need to pair it again to use it here.")
         }
     }
 
@@ -179,7 +170,7 @@ struct PhoneSettingsPage: View {
                 Text(PageSettingState.label)
             }
             .disabled(!setting.isEnabled)
-            .help("Let the menu-bar card offer to open the page in front in the phone's browser on this Mac.")
+            .help("Let the menu-bar card offer the page open on the phone. Private tabs are never read.")
             if let hint = setting.hint {
                 Text(hint)
                     .font(.caption)
@@ -187,8 +178,6 @@ struct PhoneSettingsPage: View {
             }
         } header: {
             Text(PhonePageSection.browser.rawValue)
-        } footer: {
-            Text(setting.footer)
         }
     }
 
@@ -289,11 +278,6 @@ struct PhoneSettingsPage: View {
         }
         .disabled(!shareOn)
         .help("What a click on this phone's notification does.")
-        if !shareOn {
-            Text("Turn on sharing to choose what a click does and to mute apps.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
         Button {
             mutedOpen.toggle()
             if mutedOpen { loadMutedApps() }

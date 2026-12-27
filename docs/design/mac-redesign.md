@@ -235,7 +235,7 @@ second group is **This Mac**: **General**, **Input**, **AI agents**. The detail 
 - **A phone's page** (`PhoneSettingsPage`): a header with the icon, name, state, In Use or **Use This Phone**
   (**Pair Again…** for a phone whose key is gone), then the plain sections **Phone** (model, **Rename…**),
   **Notifications** (**Share notifications and Now Playing**, **When I click a notification**, **Muted apps**),
-  **Screen** (**Keep the phone screen off until I turn it on from the Mac**) and **Forget**
+  **Screen** (**Keep the phone screen off**) and **Forget**
   (**Forget This Phone…**, alone at the end). No section heading carries the phone's name.
 - **General** and **Input** carry the toggles the app-wide settings bind; **AI agents** carries the MCP server's
   gate and client snippet.

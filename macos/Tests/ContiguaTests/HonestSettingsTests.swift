@@ -316,6 +316,18 @@ final class HonestSettingsTests: XCTestCase {
         XCTAssertEqual(places, places.sorted(), "General's groups keep their order")
     }
 
+    /// [SET-DEV-29] A phone's page says nothing a label already says: no footer,
+    /// and a caption only for something that is wrong or out of reach.
+    func testAPhonesPageStandsOnItsLabels() throws {
+        let page = try source("PhoneSettingsPage.swift")
+        XCTAssertFalse(page.contains("footer:"))
+        XCTAssertEqual(page.components(separatedBy: ".font(.caption)\n                .foregroundStyle(.orange)").count - 1, 2,
+                       "no access on the phone, and notifications off on this Mac")
+        XCTAssertTrue(page.contains("if let hint = setting.hint"), "an away phone's Browser switch says why")
+        XCTAssertTrue(page.contains("Private tabs are never read."))
+        XCTAssertTrue(page.contains("Text(\"Keep the phone screen off\")"))
+    }
+
     /// [SET-WIN-10] [SPOT-2] When CoreSpotlight refuses this launch's index,
     /// Settings ▸ General says so in the same "Not available in this build"
     /// section as the other unavailable capabilities, with the one single-copy
