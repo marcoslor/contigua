@@ -653,7 +653,7 @@ enum MCPActEnvelope {
 }
 
 /// The observed read as an answer shows it (MCP-82): the `ui_tree` answer as
-/// `tree`, or its text view (MCP-74) as `text`.
+/// `tree`, or its text view (MCP-74) as `text` with what the read says of itself.
 enum MCPObserved {
     static func add(_ tree: String?, observe: MCPObserve, to answer: inout [String: Any]) {
         guard let tree, let object = try? JSONSerialization.jsonObject(with: Data(tree.utf8)) as? [String: Any]
@@ -664,7 +664,9 @@ enum MCPObserved {
     static func add(_ tree: [String: Any], observe: MCPObserve, to answer: inout [String: Any]) {
         switch observe {
         case .tree: answer["tree"] = tree
-        case .text: answer["text"] = UITreeText.text(answer: tree)
+        case .text:
+            answer["text"] = UITreeText.text(answer: tree)
+            answer.merge(UITreeText.notes(tree)) { mine, _ in mine }
         case .none: break
         }
     }

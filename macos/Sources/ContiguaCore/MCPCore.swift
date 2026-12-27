@@ -383,7 +383,7 @@ public enum MCPTools {
                              "description": "true draws a labelled grid at 0.1 steps of both axes on the returned picture, in the same 0..1 space tap takes, so an unlabelled icon can be placed by eye."],
                 ], required: ["window"])),
         MCPTool(name: .uiTree,
-                description: "What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A node only partly on screen says clipped: true. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. root keeps only that element's subtree: it and every node under it, in reading order. format: \"text\" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on, a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window.",
+                description: "What the window shows, as accessibility nodes in reading order: text, role, view id, states, a tap point (at, 0..1) and a ref for tap; box is in the display's pixels (size). A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. A node only partly on screen says clipped: true. A field showing its hint has hint: true and no text. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the nodes whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off: true, no at, where says whether it is above, below, left, right, hidden from swipes, or before/after its list, and in names the list to swipe), and says how many matched of the total. root keeps only that element's subtree: it and every node under it, in reading order. format: \"text\" answers text instead of nodes: one line per label in reading order, # before a heading, [ref role states] after what can be acted on (checked or unchecked for a switch, #view-id when it has no label), a value whose description differs as text — description, and a covered element adds its cover to the bracket: covered by the cover's ref, or covered by window.",
                 schema: object([
                     "window": window, "wait": wait,
                     "format": ["type": "string", "enum": MCPTreeFormat.allCases.map(\.rawValue),
@@ -636,6 +636,16 @@ public enum MCPOutputSchemas {
         object(treeProperties, required: ["window"])
     }
 
+    /// MCP-82: what an observing tool answers of the screen: `tree`, or `text`
+    /// with what that read says of itself, or `treeError`.
+    private static var observedProperties: [String: Any] {
+        ["tree": observedTree, "text": string,
+         "note": describing(string, "With text: what the read says of itself."),
+         "truncated": describing(boolean, "With text: true when the read hit its node or depth cap and lines are missing."),
+         "loading": describing(boolean, "With text: true while the screen is still loading."),
+         "treeError": string]
+    }
+
     /// MCP-70…75: the top-level `ui_tree` answer (stamped with `state` and `frame`).
     private static var treeAnswer: [String: Any] {
         var props = treeProperties
@@ -701,10 +711,7 @@ public enum MCPOutputSchemas {
             "frame": frameObject,
             "alsoActed": array(["type": "string", "enum": ["person"]]),
             "closed": object(["reason": string, "closedBy": string], required: ["reason", "closedBy"]),
-            "tree": observedTree,
-            "text": string,
-            "treeError": string,
-        ], required: ["window", "did", "on", "settle", "state", "frame"])
+        ].merging(observedProperties) { mine, _ in mine }, required: ["window", "did", "on", "settle", "state", "frame"])
     }()
 
     /// `swipe`'s envelope: the act envelope plus `until`'s loop (MCP-118).
@@ -728,8 +735,7 @@ public enum MCPOutputSchemas {
                    "description": "new: this call made the window; raised: it was open and came to the front; navigated: send_link opened the link inside the window it named."],
         "openedBy": string,
         "size": array(integer), "settle": settleObject, "state": stateToken, "frame": frameObject,
-        "tree": observedTree, "text": string, "treeError": string,
-    ], required: ["window", "kind", "package", "label", "opened", "openedBy", "size", "settle",
+    ].merging(observedProperties) { mine, _ in mine }, required: ["window", "kind", "package", "label", "opened", "openedBy", "size", "settle",
                   "state", "frame"])
 
     /// `type_text`'s envelope: the act envelope with `did` made exact, because
@@ -819,8 +825,8 @@ public enum MCPOutputSchemas {
                                "0-based index into any of the condition that matched; present only when an any wait was met."),
                            "match": object(["ref": string, "text": string, "id": string]),
                            "reason": ["type": "string", "enum": ["changes", "loading"]],
-                           "state": stateToken, "frame": frameObject,
-                           "tree": observedTree, "text": string, "treeError": string],
+                           "state": stateToken, "frame": frameObject]
+                              .merging(observedProperties) { mine, _ in mine },
                           required: ["window", "waitedMs", "state", "frame"])
         case .tap, .pressKey:
             return actEnvelope

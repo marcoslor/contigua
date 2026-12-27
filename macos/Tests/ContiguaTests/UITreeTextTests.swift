@@ -100,14 +100,83 @@ final class UITreeTextTests: XCTestCase {
             ["i": 5, "k": 21, "role": "View", "click": true, "box": box(5), "at": [0.5, 0.05]],
             ["i": 6, "k": 22, "p": 5, "role": "TextView", "text": "Row 7", "off": true],
         ])
-        // A clickable card keeps its own line and its inner button: an
-        // actionable descendant is never swallowed, and the card itself stays
-        // pressable by its ref.
-        let expected = "Settings [e16 View]\n[e18 View]\nItem 3\nAdd to cart [e20 Button]\n"
+        // A clickable card reads as its own words, with its inner button on
+        // its own line: an actionable descendant is never swallowed.
+        let expected = "Settings [e16 View]\nItem 3 [e18 View]\nAdd to cart [e20 Button]\n"
             + "[e21 View]\nRow 7 [e22 TextView off]"
         XCTAssertEqual(UITreeText.text(read.nodes), expected)
         // The encoded answer's rows read the same way.
         XCTAssertEqual(UITreeText.text(answer: try answer(read)), expected)
+    }
+
+    // [MCP-74] A card takes its own words and leaves its button's to the
+    // button: what sits under a control that acts is that control's.
+    func testAClickableCardReadsAsOneLine_MCP74() throws {
+        let read = try tree([
+            ["i": 0, "k": 18, "role": "View", "click": true, "box": box(0), "at": [0.5, 0.0]],
+            ["i": 1, "k": 19, "p": 0, "role": "TextView", "text": "Item 3", "box": box(1), "at": [0.5, 0.01]],
+            ["i": 2, "k": 20, "p": 0, "role": "View", "click": true, "box": box(2), "at": [0.5, 0.02]],
+            ["i": 3, "k": 21, "p": 2, "role": "TextView", "text": "Add to cart",
+             "box": box(3), "at": [0.5, 0.03]],
+            ["i": 4, "k": 22, "p": 0, "role": "TextView", "text": "R$ 10", "box": box(4), "at": [0.5, 0.04]],
+        ])
+        let expected = "Item 3 R$ 10 [e18 View]\nAdd to cart [e20 View]"
+        XCTAssertEqual(UITreeText.text(read.nodes), expected)
+        XCTAssertEqual(UITreeText.text(answer: try answer(read)), expected)
+    }
+
+    // [MCP-74] A clickable root around a whole page is no card: it would drag
+    // the page onto one line, so its labels stay apart.
+    func testAPageWideWrapperTakesNoLabels_MCP74() throws {
+        let button: [String: Any] = ["i": 40, "k": 40, "p": 0, "role": "Button", "text": "Next",
+                                     "click": true, "box": box(40), "at": [0.5, 0.9]]
+        let root: [String: Any] = ["i": 0, "k": 1, "role": "FrameLayout", "click": true,
+                                   "box": box(0), "at": [0.5, 0.0]]
+        func label(_ n: Int, _ extra: [String: Any] = [:]) -> [String: Any] {
+            ["i": n, "k": n + 1, "p": 0, "role": "TextView", "text": "Line \(n)",
+             "box": box(n), "at": [0.5, 0.1]].merging(extra) { _, new in new }
+        }
+        let six = try tree([root] + (1...6).map { label($0) } + [button])
+        XCTAssertEqual(UITreeText.text(six.nodes),
+                       "Line 1 Line 2 Line 3 Line 4 Line 5 Line 6 [e1 FrameLayout]\nNext [e40 Button]")
+        let seven = try tree([root] + (1...7).map { label($0) } + [button])
+        XCTAssertEqual(UITreeText.text(seven.nodes).split(separator: "\n").count, 9, "more than 6 labels")
+        let heading = try tree([root, label(1, ["heading": true]), label(2), button])
+        XCTAssertEqual(UITreeText.text(heading.nodes),
+                       "[e1 FrameLayout]\n# Line 1\nLine 2\nNext [e40 Button]", "a heading")
+        let list = try tree([root, label(1),
+                             ["i": 2, "k": 3, "p": 0, "role": "RecyclerView", "scroll": true,
+                              "box": box(2), "at": [0.5, 0.2]]])
+        XCTAssertEqual(UITreeText.text(list.nodes), "[e1 FrameLayout]\nLine 1\n[e3 RecyclerView scroll]", "a list")
+    }
+
+    // [MCP-74] A switch that is off says so: without a word it reads as no
+    // switch at all, and `off` alone is an off-screen row.
+    func testASwitchSaysWhichWayItIs_MCP74() throws {
+        let read = try tree([
+            ["i": 0, "k": 16, "role": "Switch", "text": "Wi-Fi", "click": true, "check": false,
+             "box": box(0), "at": [0.5, 0.0]],
+            ["i": 1, "k": 17, "role": "CheckBox", "text": "Bluetooth", "check": true,
+             "box": box(1), "at": [0.5, 0.01]],
+        ])
+        XCTAssertEqual(UITreeText.text(read.nodes),
+                       "Wi-Fi [e16 Switch unchecked]\nBluetooth [e17 CheckBox checked]")
+    }
+
+    // [MCP-74] A control with no words is named by its view id; one with words,
+    // and a layout that takes no input, are not.
+    func testAnUnlabelledControlNamesItsViewId_MCP74() throws {
+        let read = try tree([
+            ["i": 0, "k": 5, "role": "ImageButton", "id": "send", "click": true,
+             "box": box(0), "at": [0.5, 0.0]],
+            ["i": 1, "k": 6, "role": "Button", "text": "Buy", "id": "buy", "click": true,
+             "box": box(1), "at": [0.5, 0.01]],
+            ["i": 2, "k": 7, "role": "FrameLayout", "id": "container", "box": box(2), "at": [0.5, 0.02]],
+            ["i": 3, "k": 8, "role": "EditText", "id": "message", "edit": true, "focus": true,
+             "box": box(3), "at": [0.5, 0.03]],
+        ])
+        XCTAssertEqual(UITreeText.text(read.nodes),
+                       "[e5 ImageButton #send]\nBuy [e6 Button]\n[e8 EditText #message edit focus]")
     }
 
     // [MCP-74] The tree omits off-screen rows, so a row's `i` and its position
@@ -167,7 +236,7 @@ final class UITreeTextTests: XCTestCase {
         let lines = fromNodes.split(separator: "\n").map(String.init)
         XCTAssertEqual(lines, [
             "# Ada Lovelace",
-            "[e4 EditText edit pwd]",
+            "[e4 EditText #password_field edit pwd]",
             "Buscar ofertas (hint) [e7 EditText edit]",
             "R$ 36 69 — 36 reais com 69 centavos",
             "Read more [e40 Button, covered by e99]",
@@ -567,6 +636,32 @@ final class UITreeTextTests: XCTestCase {
         waited.observed(try answer(read), .text)
         XCTAssertEqual(waited.object(window: 3)["text"] as? String, "Continue [e2 Button]")
         XCTAssertNil(waited.object(window: 3)["tree"])
+    }
+
+    // [MCP-82] A cut or still loading screen says so beside its text, in the
+    // act, open and wait answers alike, and every schema declares the keys.
+    func testObserveTextKeepsWhatTheReadSaysOfItself_MCP82() throws {
+        let read: [String: Any] = ["window": 3, "note": "no nodes", "truncated": true, "loading": true,
+                                   "nodes": [[String: Any]]()]
+        let result = MCPActMachine.Answer(settle: MCPActMachine.Settle(state: "settled"), tree: MCPJSON.string(read))
+        var waited = MCPWaitAnswer(waitedMs: 10)
+        waited.observed(read, .text)
+        let answers: [(MCPToolName, [String: Any])] = [
+            (.tap, MCPActEnvelope.answer(window: 3, did: MCPActDid.key("back"), frameAtInput: 1,
+                                         result: result, observe: .text)),
+            (.openApp, MCPOpenAnswer.answer(window: 3, kind: .app, package: nil, label: nil, opened: .new,
+                                            openedBy: "you", size: [1, 1], result: result, observe: .text)),
+            (.wait, waited.object(window: 3)),
+        ]
+        for (tool, answer) in answers {
+            let declared = try XCTUnwrap(MCPOutputSchemas.schema(for: tool)["properties"] as? [String: Any])
+            XCTAssertEqual(answer["note"] as? String, "no nodes", tool.rawValue)
+            for key in ["truncated", "loading"] { XCTAssertEqual(answer[key] as? Bool, true, "\(tool) \(key)") }
+            for key in ["note", "truncated", "loading"] { XCTAssertNotNil(declared[key], "\(tool) \(key)") }
+        }
+        var whole = MCPWaitAnswer(waitedMs: 10)
+        whole.observed(["nodes": [[String: Any]](), "truncated": false], .text)
+        XCTAssertNil(whole.object(window: 3)["truncated"], "a whole read says nothing")
     }
 
     // [MCP-82] Through the tool: a tap with `observe: "text"` answers the text view.
