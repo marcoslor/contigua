@@ -323,12 +323,13 @@ struct DropResolveMachine {
 }
 
 /// The per-gesture temporary folder (D4). Deleted on a result, a cancel and a
-/// session end; leftovers older than 24 h are swept at launch.
+/// session end; leftovers older than 24 h are swept at launch. A photo opened
+/// from the phone (PHOTOS-5) stays for its app until that sweep.
 public enum DropScratch: Sendable {
     static let prefix = "Contigua-drop-"
     public static let maxAge: TimeInterval = 24 * 60 * 60
 
-    static func makeFolder(in root: URL = FileManager.default.temporaryDirectory) throws -> URL {
+    public static func makeFolder(in root: URL = FileManager.default.temporaryDirectory) throws -> URL {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let folder = root.appendingPathComponent(prefix + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -1,0 +1,346 @@
+// The new photos the Mac holds for the phone in use (docs/specs/photos.md).
+// `NewPhotosMachine` decides; this runs its actions over the phone files
+// protocol: `fs.watch` for a change, `fs.digest` and `fs.list` for the newest,
+// `fs.thumb` for the pictures and `fs.read` for an original.
+//
+// Listing and thumbnails live in memory only. Log lines carry counts, sizes and
+// codes, never a name or a path.
+
+import AppKit
+import ContiguaCore
+import ContiguaWindowHost
+import Foundation
+import UniformTypeIdentifiers
+
+@MainActor
+@Observable
+final class NewPhotosShelf {
+    /// The long side asked for: a tile's square at 2x, cut from a tall screenshot.
+    static let thumbPixels = 512
+    static let thumbDeadline: TimeInterval = 8
+
+    private(set) var state = NewPhotosMachine.State()
+    private(set) var thumbs: [NewPhoto.ID: NSImage] = [:]
+    /// What the page shows now, the newest first.
+    var photos: [NewPhoto] {
+        if case .showing(let photos) = state.phase { return photos }
+        return []
+    }
+
+    /// The originals on their way to an app.
+    private(set) var opening: Set<NewPhoto.ID> = []
+
+    /// A client on the live session of the phone in use, nil without one.
+    @ObservationIgnored var makeClient: @MainActor () -> FsClient? = { nil }
+    @ObservationIgnored var openFile: @MainActor (URL) -> Void = { _ = NSWorkspace.shared.open($0) }
+    @ObservationIgnored var onFailedOriginal: @MainActor () -> Void = {}
+    @ObservationIgnored var now: @MainActor () -> Date = { Date() }
+
+    /// One folder as the last look found it.
+    private struct Listed {
+        var digest: String?
+        var newest: [NewPhoto]
+    }
+
+    /// The thumbnail queue asks through this, not through the shelf itself.
+    private final class ThumbHost: FilesThumbHost {
+        let client: FsClient
+
+        init(client: FsClient) { self.client = client }
+
+        func thumb(item: String, size: Int, onStart: @escaping (UInt32) -> Void,
+                   completion: @escaping (Result<FilesThumb, FsError>) -> Void) {
+            client.streamThumb(path: item, size: size, etag: nil, onStart: onStart, completion: completion)
+        }
+
+        func cancel(id: UInt32) { client.cancel(id: id) }
+    }
+
+    /// Finder's queue too: the phone takes three thumbnails at a time from a
+    /// session, whoever asks (FILES-25).
+    @ObservationIgnored private let queue: FilesThumbQueue
+    @ObservationIgnored private var client: FsClient?
+    @ObservationIgnored private var listed: [String: Listed] = [:]
+    @ObservationIgnored private var watched: Set<String> = []
+    @ObservationIgnored private var asked: Set<NewPhoto.ID> = []
+    /// Pictures the phone cannot make a thumbnail of.
+    @ObservationIgnored private var withoutThumb: Set<NewPhoto.ID> = []
+    @ObservationIgnored private var thumbId: UInt32 = 0
+    /// The pages that are in view now.
+    @ObservationIgnored private var viewers: Set<ObjectIdentifier> = []
+    /// A look's answers count only while it is the current one.
+    @ObservationIgnored private var turn = 0
+
+    init(queue: FilesThumbQueue? = nil) { self.queue = queue ?? FilesBridge.shared.thumbQueue }
+
+    // MARK: Events
+
+    func stands(phone: String?, _ standing: NewPhotosMachine.Standing) { step(.stands(phone: phone, standing)) }
+
+    /// The leaving page can go after the next one came, so each counts alone.
+    func seen(_ seen: Bool, by viewer: ObjectIdentifier) {
+        if seen { viewers.insert(viewer) } else { viewers.remove(viewer) }
+        step(.seen(!viewers.isEmpty))
+    }
+
+    func windowClosed() { step(.windowClosed) }
+
+    /// The session is gone, and every request on it.
+    func sessionEnded() {
+        client?.connectionLost()
+        client = nil
+        watched = []
+    }
+
+    /// Takes the answers to this shelf's own requests; every other event, and
+    /// `fs.changes`, goes on to the session's other clients.
+    func take(_ event: SessionEvent) -> Bool {
+        guard let client else { return false }
+        switch event {
+        case .fsItems(let id, let page, let digest, let items) where client.owns(id):
+            client.items(id: id, page: page, digest: digest, items: items)
+        case .fsDigest(let id, let digests) where client.owns(id):
+            client.digests(id: id, values: digests)
+        case .fsData(let id, let bytes) where client.owns(id):
+            client.data(id: id, bytes: bytes)
+        case .fsReadEnd(let id, let size, let sha256) where client.owns(id):
+            client.readEnd(id: id, size: size, sha256: sha256)
+        case .fsThumbEnd(let id, let mime, let size, let sha256) where client.owns(id):
+            client.thumbEnd(id: id, mime: mime, size: size, sha256: sha256)
+        case .fsResult(let id, let ok, let item, let code, let message) where client.owns(id):
+            client.result(id: id, ok: ok, item: item, code: code, message: message)
+        case .fsError(let id, let code, let message) where client.owns(id):
+            client.failure(id: id, code: code, message: message)
+        case .fsChanges(let paths):
+            client.changes(paths: paths)
+            return false
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func step(_ event: NewPhotosMachine.Event) {
+        let (next, actions) = NewPhotosMachine.handle(state, event)
+        if next != state { state = next }
+        for action in actions { perform(action) }
+    }
+
+    private func perform(_ action: NewPhotosMachine.Action) {
+        switch action {
+        case .look: look()
+        case .stop: stop()
+        case .showThumbs(let photos): showThumbs(photos)
+        case .dropThumbs: dropThumbs()
+        case .dropReads:
+            client?.cancelAll()
+            client = nil
+        }
+    }
+
+    private func liveClient() -> FsClient? {
+        if client == nil {
+            client = makeClient()
+            client?.onChanges = { [weak self] _ in self?.step(.changed) }
+        }
+        return client
+    }
+
+    // MARK: Looking
+
+    /// The watch goes first, so nothing that lands during the look is missed.
+    private func look() {
+        guard let client = liveClient() else { return step(.failed) }
+        let turn = self.turn + 1
+        self.turn = turn
+        watch(client)
+        client.digest(paths: NewPhotosRule.folders.map(\.path)) { [weak self] result in
+            guard let self, self.turn == turn else { return }
+            switch result {
+            case .success(let digests):
+                let moved = NewPhotosRule.folders.filter { folder in
+                    switch digests[folder.path] {
+                    case .digest(let digest)?:
+                        return self.listed[folder.path]?.digest != digest
+                    case .notFound?:
+                        self.listed[folder.path] = nil
+                        return false
+                    case nil:
+                        return true
+                    }
+                }
+                self.list(moved[...], on: client, turn: turn)
+            case .failure(let error):
+                self.ended(error)
+            }
+        }
+    }
+
+    /// One by one: a phone without one of the folders still has the others.
+    private func watch(_ client: FsClient) {
+        for path in NewPhotosRule.folders.map(\.path) where watched.insert(path).inserted {
+            client.watch(paths: [path], on: true) { [weak self] result in
+                if case .failure = result { self?.watched.remove(path) }
+            }
+        }
+    }
+
+    private func list(_ folders: ArraySlice<NewPhotosRule.Folder>, on client: FsClient, turn: Int) {
+        guard let folder = folders.first else {
+            let photos = NewPhotosRule.shown(listed.values.flatMap(\.newest), now: now())
+            Log.files.notice("photos: found count=\(photos.count, privacy: .public)")
+            return step(.found(photos))
+        }
+        page(nil, of: folder, newest: [], on: client, turn: turn) { [weak self] in
+            self?.list(folders.dropFirst(), on: client, turn: turn)
+        }
+    }
+
+    private func page(_ cursor: String?, of folder: NewPhotosRule.Folder, newest: [NewPhoto],
+                      on client: FsClient, turn: Int, done: @escaping () -> Void) {
+        client.list(path: folder.path, page: cursor) { [weak self] result in
+            guard let self, self.turn == turn else { return }
+            switch result {
+            case .success(let page):
+                let kept = NewPhotosRule.newest(newest + page.items.compactMap { Self.photo($0, in: folder) })
+                if let next = page.next {
+                    self.page(next, of: folder, newest: kept, on: client, turn: turn, done: done)
+                } else {
+                    self.listed[folder.path] = Listed(digest: page.digest, newest: kept)
+                    done()
+                }
+            case .failure(let error) where error.code == "fs_not_found":
+                self.listed[folder.path] = nil
+                done()
+            case .failure(let error):
+                self.ended(error)
+            }
+        }
+    }
+
+    private func ended(_ error: FsError) {
+        Log.files.notice("photos: look failed code=\(error.code, privacy: .public)")
+        step(error.code == "fs_denied" ? .refused : .failed)
+    }
+
+    /// A picture by its name's type; a drawing that can carry scripts is none.
+    static func photo(_ item: FsItem, in folder: NewPhotosRule.Folder) -> NewPhoto? {
+        guard !item.dir, !item.name.contains("/"),
+              let type = UTType(filenameExtension: (item.name as NSString).pathExtension),
+              type.conforms(to: .image), !type.conforms(to: .svg) else { return nil }
+        return NewPhoto(path: "\(folder.path)/\(item.name)", etag: item.etag, size: item.size,
+                        takenAt: Date(timeIntervalSince1970: Double(item.mtime) / 1000), kind: folder.kind)
+    }
+
+    private func stop() {
+        turn += 1
+        queue.cancel(client: ObjectIdentifier(self))
+        if !watched.isEmpty {
+            client?.watch(paths: watched.sorted(), on: false) { _ in }
+            watched = []
+        }
+    }
+
+    // MARK: Thumbnails
+
+    private func showThumbs(_ photos: [NewPhoto]) {
+        let ids = Set(photos.map(\.id))
+        if thumbs.contains(where: { !ids.contains($0.key) }) { thumbs = thumbs.filter { ids.contains($0.key) } }
+        withoutThumb.formIntersection(ids)
+        guard let client = liveClient() else { return }
+        let host = ThumbHost(client: client)
+        for photo in photos where thumbs[photo.id] == nil && !withoutThumb.contains(photo.id)
+            && asked.insert(photo.id).inserted {
+            thumbId += 1
+            queue.request(id: thumbId, client: ObjectIdentifier(self), item: photo.path, size: Self.thumbPixels,
+                          deadline: Self.thumbDeadline, host: host) { [weak self] answer in
+                self?.answered(photo, answer)
+            }
+        }
+    }
+
+    private func answered(_ photo: NewPhoto, _ answer: ThumbAnswer) {
+        asked.remove(photo.id)
+        switch answer {
+        case .success(let thumb):
+            guard photos.contains(photo) else { return }
+            Log.files.notice("photos: thumb bytes=\(thumb.data.count, privacy: .public)")
+            if let image = NSImage(data: Data(thumb.data)) {
+                thumbs[photo.id] = image
+            } else {
+                withoutThumb.insert(photo.id)
+            }
+        case .failure(let code):
+            // Lost ones are asked for again at the next look.
+            if code == "fs_no_thumb" { withoutThumb.insert(photo.id) }
+            if code != "cancelled" {
+                Log.files.notice("photos: thumb failed code=\(code, privacy: .public)")
+            }
+        }
+    }
+
+    private func dropThumbs() {
+        queue.cancel(client: ObjectIdentifier(self))
+        if !thumbs.isEmpty { thumbs = [:] }
+        withoutThumb = []
+        listed = [:]
+    }
+
+    // MARK: Originals
+
+    /// A click: the original goes to a temporary folder and opens in its app.
+    func open(_ photo: NewPhoto) {
+        guard !opening.contains(photo.id) else { return }
+        guard let folder = try? DropScratch.makeFolder() else { return onFailedOriginal() }
+        opening.insert(photo.id)
+        let file = folder.appendingPathComponent(photo.fileName)
+        fetch(photo, to: file) { [weak self] error in
+            self?.opening.remove(photo.id)
+            if error == nil { self?.openFile(file) } else { DropScratch.remove(folder) }
+        }
+    }
+
+    /// The original's bytes into `file`, checked against the phone's digest.
+    func fetch(_ photo: NewPhoto, to file: URL, completion: @escaping (FsError?) -> Void) {
+        guard state.phase != .off, state.phase != .offline, let client = liveClient() else {
+            onFailedOriginal()
+            return completion(FsError(code: "offline"))
+        }
+        client.read(path: photo.path, offset: 0, length: photo.size, etag: photo.etag, to: file) { [weak self] result in
+            switch result {
+            case .success(let read):
+                Log.files.notice("photos: original bytes=\(read.bytes, privacy: .public)")
+                completion(nil)
+            case .failure(let error):
+                Log.files.notice("photos: original failed code=\(error.code, privacy: .public)")
+                if error.code != "cancelled" { self?.onFailedOriginal() }
+                completion(error)
+            }
+        }
+    }
+}
+
+extension ConnectionController {
+    private var newPhotosStore: NewPhotosStore { NewPhotosStore(defaults: profile.defaults) }
+
+    func newPhotosOn(deviceId: String) -> Bool { newPhotosStore.isOn(deviceId: deviceId) }
+
+    /// Settings ▸ the phone ▸ New photos (SET-DEV-30).
+    func setNewPhotos(_ on: Bool, for ref: PhoneRef) {
+        newPhotosStore.setOn(on, deviceId: ref.id)
+        newPhotosStand(online: link.isOnline)
+    }
+
+    func newPhotosForgotten(_ ref: PhoneRef) { newPhotosStore.forget(deviceId: ref.id) }
+
+    /// The phone in use, its switch or its link may have changed.
+    func newPhotosStand(online: Bool) {
+        guard let id = activePhone?.id, !id.isEmpty else { return newPhotos.stands(phone: nil, .off) }
+        newPhotos.stands(phone: id, !newPhotosOn(deviceId: id) ? .off : online ? .online : .offline)
+    }
+
+    func newPhotosSessionEnded() {
+        newPhotos.sessionEnded()
+        newPhotosStand(online: false)
+    }
+}

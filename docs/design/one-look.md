@@ -1,6 +1,6 @@
 # One look for both apps
 
-> **Status: accepted direction, partly built** (2026-12-26): the colours, logo, icons, window covers, setup, the phone home, the Mac window, the menu bar panel and Settings are; calls and new photos are not. The living contracts stay
+> **Status: accepted direction, partly built** (2026-12-26): the colours, logo, icons, window covers, setup, the phone home, the Mac window, the menu bar panel, Settings and new photos are; calls are not. The living contracts stay
 > [docs/specs/](../specs/README.md), [UX.md](../UX.md) and [DESIGN.md](../DESIGN.md): they describe
 > the app as it is. Each piece below rewrites its rows there in the commit that builds it.
 
@@ -124,7 +124,7 @@ calls (#495) and new photos (#496). Each piece is one pull request and names the
 | 6 | Mac window as catch-up | DECK-13, DECK-15, DECK-26, DECK-27, DECK-31 |
 | 7 | Menu bar panel and Settings | PANEL-4, PANEL-5, PANEL-22, and the Settings rows it regroups |
 | 8 | Calls (#495) | notifications.md conventions rows 17 and 18; new: a calls surface |
-| 9 | New photos (#496) | new: a photos surface |
+| 9 | New photos (#496) | [photos.md](../specs/photos.md); new: SET-DEV-30 |
 
 Rules that hold through all of them:
 

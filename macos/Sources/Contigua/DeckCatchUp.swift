@@ -1,6 +1,6 @@
 // The Mac window's first page (DECK-13, DECK-26, DECK-40): how the two devices
-// stand, what waits for the person, the app open on the phone (DECK-37), and
-// their apps in one row.
+// stand, what waits for the person, the photos just taken (photos.md), the app
+// open on the phone (DECK-37), and their apps in one row.
 
 import ContiguaCore
 import ContiguaWindowHost
@@ -56,8 +56,11 @@ struct DeckCatchUp: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             DeckStateHeader(showPanel: $showPanel)
-            WaitingSection(navigator: navigator)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            HStack(alignment: .top, spacing: 24) {
+                WaitingSection(navigator: navigator)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                JustTaken(look: look)
+            }
             PickUpRow(look: look)
                 .frame(maxWidth: 720)
             DeckAppRow(navigator: navigator)
@@ -65,6 +68,7 @@ struct DeckCatchUp: View {
         .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
                    value: controller.pickUpOffer)
         .pickUpWatch(visible: windowSeen)
+        .newPhotosWatch(visible: windowSeen)
         .background { WindowInView { windowSeen = $0 } }
         .padding(.horizontal, DeckWide.margin)
         .padding(.top, 8)

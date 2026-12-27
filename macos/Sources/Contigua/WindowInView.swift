@@ -6,6 +6,8 @@ import SwiftUI
 
 struct WindowInView: NSViewRepresentable {
     let onChange: (Bool) -> Void
+    /// The window is closing, which covering or minimising it is not.
+    var onClose: (() -> Void)?
 
     /// `occlusionState` can say hidden for the front window (StreamPause), so
     /// the key window always counts as seen.
@@ -15,12 +17,19 @@ struct WindowInView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Probe { Probe() }
 
-    func updateNSView(_ probe: Probe, context: Context) { probe.onChange = onChange }
+    func updateNSView(_ probe: Probe, context: Context) {
+        probe.onChange = onChange
+        probe.onClose = onClose
+    }
 
-    static func dismantleNSView(_ probe: Probe, coordinator: ()) { probe.onChange = nil }
+    static func dismantleNSView(_ probe: Probe, coordinator: ()) {
+        probe.onChange = nil
+        probe.onClose = nil
+    }
 
     final class Probe: NSView {
         var onChange: ((Bool) -> Void)?
+        var onClose: (() -> Void)?
         private var last: Bool?
 
         override func viewDidMoveToWindow() {
@@ -33,6 +42,8 @@ struct WindowInView: NSViewRepresentable {
                              NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
                     centre.addObserver(self, selector: #selector(windowChanged), name: name, object: window)
                 }
+                centre.addObserver(self, selector: #selector(windowCloses),
+                                   name: NSWindow.willCloseNotification, object: window)
             }
             windowChanged()
         }
@@ -42,6 +53,8 @@ struct WindowInView: NSViewRepresentable {
         @objc private func windowChanged() {
             Task { @MainActor [weak self] in self?.report() }
         }
+
+        @objc private func windowCloses() { onClose?() }
 
         private func report() {
             let seen = window.map {

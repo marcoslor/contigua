@@ -93,6 +93,7 @@ Three machines meet here: the Deck's *mode* (what the window shows, from the pro
 | any | an agent opens a window / `Keep` / a close / an agent's end / a hand-over starts or ends | the Agents section follows the windows agents own and those a hand-over waits on, in open order, and goes when none is left (DECK-36) |
 | Agents row | `Show` / `Keep` / `Close` | the window comes front without the keyboard / becomes the person's and leaves the section / closes as the person's ⌘W (DECK-36) |
 | Agents row, Waiting for you | `Show` / `Done` / `Close` | the window comes front with the keyboard, as the hand-over brings it / the hand-over ends as the strip's Done ends it, and the row follows ownership / closes as the person's ⌘W (DECK-36, MCP-126) |
+| any | the catch-up page comes into view / goes out of view, the window closes | the new photos are looked for, or not (photos.md) |
 | any | the catch-up page comes into view / goes out of view | the phone is asked for the app in front, and the row follows its answers / asking stops, unless a card is open, and the row is gone (DECK-37; `FrontWatch` in `macos/Sources/Contigua/FrontApp.swift`) |
 | any | `pin(app)` / `unpin(app)` | the Pinned section follows the pin order; a ninth pin is refused (DECK-28) |
 | any | `2+ phones remembered` | the title is the phone menu; a pick makes that phone the one in use (DECK-30) |
@@ -196,7 +197,7 @@ Ignored events, stated so nobody builds them: Esc with an empty query (no window
 
 - A poll of the phone's packages, or a push while no session is up: the list follows package changes only while connected (DECK-35); a reconnect asks again (DECK-1) and MCP asks on demand (MCP-33).
 - A phone switcher, an add-phone button or per-phone lists in the Deck: Settings owns phones (settings.md). The title menu of DECK-30 is the one exception — it switches the phone in use, nothing else.
-- A settings page, a file browser or a media player in the Deck: the panel, Settings, Finder and the media surfaces own those.
+- A settings page, a file browser or a media player in the Deck: the panel, Settings, Finder and the media surfaces own those. The catch-up page's **Just taken** (photos.md) shows only the newest few photos.
 - A section of the person's own making, a category list, or a reorder handle for the sections: the list is Open, Pinned, All Apps, in that order (DECK-26), with Agents above them while an agent owns a window or a hand-over waits (DECK-36).
 - A second launcher window or a floating launcher panel (design/mac-redesign.md §9).
 - A wallpaper, a home-screen layout or icon rearrangement: the Deck lists apps, it does not change the phone.

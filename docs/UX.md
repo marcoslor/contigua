@@ -84,7 +84,8 @@ work is disabled, never hidden.
      away.
      The window opens on its **catch-up page**: the mark and the state in words (**In touch**, with the battery), which
      open the phone's controls; **Waiting for you**, the notifications on the phone now, each with one button
-     (Copy, Reply, Open link or the phone's own); and one row of apps, the pinned ones first, then those with a Mac
+     (Copy, Reply, Open link or the phone's own); beside it, with **New photos** on, **Just taken**, the newest photos
+     and screenshots (a click opens the original, a drag out gives it); and one row of apps, the pinned ones first, then those with a Mac
      window. **All apps**, or typing, shows every app; Back or esc returns.
      All Apps, top to bottom: **Open on this Mac** (the apps with a Mac window, front window first; a click
      raises it; a small Mac-window mark on the tile), **Pinned** (up to eight, kept on this Mac per phone, from the
@@ -209,7 +210,7 @@ work is disabled, never hidden.
    the signature and whether macOS keeps its Local Network access after updates, ending with **How to sign or build
    Contigua…** while anything is restricted), **Input** (**Secondary click**, **Hover over Android apps**) and **AI agents**. A phone opens its page in the detail:
    a header with its icon, name, state and **In Use** or **Use This Phone** (**Pair Again…** when it no longer
-   trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**, **Warn when the battery is low**, on by default), **Notifications** (**Share notifications
+   trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**, **Warn when the battery is low**, on by default, **New photos**, off by default), **Notifications** (**Share notifications
    and Now Playing**, **When I click a notification** with **Open on this Mac** / **Open on the phone** / **Do
    nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column), **Browser**
    (**Read the page open in the phone's browser**, off by default: the phone's own switch, mirrored — the phone's Home
