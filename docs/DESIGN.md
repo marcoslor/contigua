@@ -4,6 +4,8 @@ Companion to [UX.md](UX.md) (flows and copy). This file is prescriptive: use the
 APIs and values. If something is not specified here, use the platform default and do
 not invent styling. No hard-coded colors except where a hex is given below.
 
+The accepted next look for both apps, not built yet, is [design/one-look.md](design/one-look.md).
+
 ## 1. macOS (macOS 26, SwiftUI first)
 
 ### Tokens

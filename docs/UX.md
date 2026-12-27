@@ -5,6 +5,7 @@ settings the user doesn't need. Status is shown, not explained. macOS uses Liqui
 Glass materials throughout; Android uses Material 3 Expressive (dynamic color,
 light/dark, spring motion).
 Visual system: [DESIGN.md](DESIGN.md).
+The accepted next look and flows, not built yet: [design/one-look.md](design/one-look.md).
 
 ## Pairing model (both sides)
 
