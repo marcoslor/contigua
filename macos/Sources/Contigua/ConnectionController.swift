@@ -1322,7 +1322,7 @@ final class ConnectionController {
     var waitingContent: WaitingContent {
         let id = activePhone?.id ?? ""
         return .of(online: link.isOnline,
-                   sharing: NotifyToggle.isEnabled(deviceId: id, defaults: profile.defaults),
+                   sharing: notificationsEnabled(deviceId: id),
                    accessMissing: notifyAccessMissing(deviceId: id),
                    items: waiting.filter { $0.phoneId == id })
     }
