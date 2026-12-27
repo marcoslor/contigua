@@ -95,7 +95,7 @@ check_pair() {
     clean
     FAKE_ALLOW_DELAY=200 start_fake || return 1
     launch --connect "127.0.0.1:$PORT" --quit-after 50
-    wait_until 20 eval 'pair_ax | grep -qF "Tap Allow on your phone if it shows the same code."' \
+    wait_until 20 eval 'pair_ax | grep -qF "Same code? Tap Allow on your phone."' \
         && ok "[PAIR-6] C4 the code sheet is up while the phone decides" \
         || bad "[PAIR-6] C4 no code sheet while the phone never answered"
     ! pair_ax | grep -qF "notifications may be turned off" \

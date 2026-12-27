@@ -45,75 +45,26 @@ class ScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
-    // ---- onboarding ----------------------------------------------------
+    // ---- the first run (PHONE-35) ---------------------------------------
 
     @Test
-    fun onboardingWelcomeLight() = shoot("onboarding_1_welcome_light", dark = false, page = 0, shizuku = ShizukuUiState.NOT_INSTALLED)
+    fun setupWelcomeLight() = shootSetup("setup_1_welcome_light", dark = false)
 
     @Test
-    fun onboardingWelcomeDark() = shoot("onboarding_1_welcome_dark", dark = true, page = 0, shizuku = ShizukuUiState.NOT_INSTALLED)
+    fun setupPairLight() = shootSetup("setup_2_pair_light", dark = false, tap = "Get started")
 
     @Test
-    fun onboardingShizukuNotInstalledLight() =
-        shoot("onboarding_2_shizuku_not_installed_light", false, 1, ShizukuUiState.NOT_INSTALLED)
+    fun setupListLight() = shootSetup("setup_3_list_light", dark = false, state = pairedState(ShizukuUiState.NOT_RUNNING))
+
+    /** The look is the same in the dark (PHONE-15). */
+    @Test
+    fun setupListDark() = shootSetup("setup_3_list_dark", dark = true, state = pairedState(ShizukuUiState.NOT_RUNNING))
 
     @Test
-    fun onboardingShizukuNotInstalledDark() =
-        shoot("onboarding_2_shizuku_not_installed_dark", true, 1, ShizukuUiState.NOT_INSTALLED)
-
-    @Test
-    fun onboardingShizukuNotRunningLight() =
-        shoot("onboarding_2_shizuku_not_running_light", false, 1, ShizukuUiState.NOT_RUNNING)
-
-    @Test
-    fun onboardingShizukuNotRunningDark() =
-        shoot("onboarding_2_shizuku_not_running_dark", true, 1, ShizukuUiState.NOT_RUNNING)
-
-    @Test
-    fun onboardingShizukuPermissionLight() =
-        shoot("onboarding_2_shizuku_permission_light", false, 1, ShizukuUiState.PERMISSION_NEEDED)
-
-    @Test
-    fun onboardingShizukuPermissionDark() =
-        shoot("onboarding_2_shizuku_permission_dark", true, 1, ShizukuUiState.PERMISSION_NEEDED)
-
-    @Test
-    fun onboardingShizukuReadyLight() =
-        shoot("onboarding_2_shizuku_ready_light", false, 1, ShizukuUiState.READY)
-
-    @Test
-    fun onboardingShizukuReadyDark() =
-        shoot("onboarding_2_shizuku_ready_dark", true, 1, ShizukuUiState.READY)
-
-    @Test
-    fun onboardingNotificationsLight() =
-        shoot("onboarding_3_notifications_light", false, 2, ShizukuUiState.READY)
-
-    @Test
-    fun onboardingNotificationsDark() =
-        shoot("onboarding_3_notifications_dark", true, 2, ShizukuUiState.READY)
-
-    @Test
-    fun onboardingKeepRunningOnLight() =
-        shootNotifications("onboarding_keep_running_on_light", dark = false, KeepRunningState.ON_EXEMPT)
-
-    @Test
-    fun onboardingKeepRunningOnDark() =
-        shootNotifications("onboarding_keep_running_on_dark", dark = true, KeepRunningState.ON_EXEMPT)
-
-    @Test
-    fun onboardingKeepRunningRestrictedLight() =
-        shootNotifications("onboarding_keep_running_restricted_light", dark = false, KeepRunningState.ON_RESTRICTED)
-
-    @Test
-    fun onboardingKeepRunningRestrictedDark() =
-        shootNotifications("onboarding_keep_running_restricted_dark", dark = true, KeepRunningState.ON_RESTRICTED)
-
-    @Test
-    fun onboardingPairLight() = shoot("onboarding_4_pair_light", false, 3, ShizukuUiState.READY)
-
-    @Test
-    fun onboardingPairDark() = shoot("onboarding_4_pair_dark", true, 3, ShizukuUiState.READY)
+    fun setupLastLight() = shootSetup(
+        "setup_4_last_light", dark = false,
+        state = pairedState(ShizukuUiState.READY).copy(keepRunning = KeepRunningState.ON_EXEMPT),
+    )
 
     // ---- home ----------------------------------------------------------
 
@@ -230,58 +181,13 @@ class ScreenshotTest {
 
     // --------------------------------------------------------------------
 
-    private fun shoot(name: String, dark: Boolean, page: Int, shizuku: ShizukuUiState) {
-        val state = DeckUiState(
-            enabled = true,
-            shizuku = shizuku,
-            shizukuInstalled = shizuku != ShizukuUiState.NOT_INSTALLED,
-            shizukuRunning = shizuku == ShizukuUiState.READY || shizuku == ShizukuUiState.PERMISSION_NEEDED,
-            shizukuGranted = shizuku == ShizukuUiState.READY,
-            notificationsGranted = false,
-            batteryRequested = false,
-        )
-        capture(name, dark) {
-            OnboardingScreen(
-                state = state,
-                onGetShizuku = {},
-                onOpenShizuku = {},
-                onAllowShizuku = {},
-                onAllowNotifications = {},
-                onKeepRunning = {},
-                onOpenBatterySettings = {},
-                onFinished = {},
-                initialPage = page,
-                autoAdvance = false,
-            )
-        }
-    }
+    private fun pairedState(shizuku: ShizukuUiState) = DeckUiState(
+        shizuku = shizuku,
+        paired = listOf(PairedMacUi("1a2b3c4d", "Studio Mac", 0L)),
+    )
 
-    /** The notifications step with the keep-running row in one of its states. */
-    private fun shootNotifications(name: String, dark: Boolean, keepRunning: KeepRunningState) {
-        val state = DeckUiState(
-            enabled = keepRunning != KeepRunningState.OFF,
-            keepRunning = keepRunning,
-            shizuku = ShizukuUiState.READY,
-            shizukuInstalled = true,
-            shizukuRunning = true,
-            shizukuGranted = true,
-            notificationsGranted = false,
-            batteryRequested = true,
-        )
-        capture(name, dark) {
-            OnboardingScreen(
-                state = state,
-                onGetShizuku = {},
-                onOpenShizuku = {},
-                onAllowShizuku = {},
-                onAllowNotifications = {},
-                onKeepRunning = {},
-                onOpenBatterySettings = {},
-                onFinished = {},
-                initialPage = 2,
-                autoAdvance = false,
-            )
-        }
+    private fun shootSetup(name: String, dark: Boolean, state: DeckUiState = DeckUiState(), tap: String? = null) {
+        capture(name, dark, tap) { SetupScreen(state = state, onFix = {}, onFinished = {}) }
     }
 
     private fun homeState(
@@ -412,7 +318,7 @@ class ScreenshotTest {
         compose.onNodeWithTag(tag).captureRoboImage("src/test/screenshots/$name.png", roborazziOptions = VERIFY_OPTIONS)
     }
 
-    private fun capture(name: String, dark: Boolean, content: @Composable () -> Unit) {
+    private fun capture(name: String, dark: Boolean, tap: String? = null, content: @Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ContiguaTheme(darkTheme = dark, dynamicColor = false) {
@@ -420,6 +326,10 @@ class ScreenshotTest {
                     content()
                 }
             }
+        }
+        if (tap != null) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText(tap).performSemanticsAction(SemanticsActions.OnClick)
         }
         compose.mainClock.advanceTimeBy(1_200)
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png", roborazziOptions = VERIFY_OPTIONS)

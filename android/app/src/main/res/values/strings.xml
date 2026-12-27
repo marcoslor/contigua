@@ -21,41 +21,37 @@
     </plurals>
     <string name="pairing_title">Pair with %1$s?</string>
     <string name="pairing_text">Code %1$s</string>
-    <string name="pairing_hint">Check it matches your Mac.</string>
+    <string name="pairing_hint">Same code? Tap Allow.</string>
     <string name="pairing_expires_in">Expires in %1$s</string>
     <string name="pairing_code_a11y">Pairing code %1$s</string>
     <string name="pairing_notify_off_hint">Notifications are off, so this request shows only while Contigua is open.</string>
     <string name="allow">Allow</string>
     <string name="deny">Deny</string>
 
-    <!-- onboarding -->
-    <string name="onboarding_welcome_title">Your Android apps, on your Mac</string>
-    <string name="onboarding_welcome_body">Open Contigua on your Mac and pick this phone — it stays locked.</string>
-    <string name="onboarding_get_started">Get started</string>
-
-    <string name="onboarding_shizuku_title">Start Shizuku</string>
-    <string name="onboarding_shizuku_body">Shizuku gives Contigua the access it needs to show your apps on the Mac. It stays on this phone.</string>
-    <string name="shizuku_status_not_installed">Not installed</string>
-    <string name="shizuku_status_not_running">Not running</string>
-    <string name="shizuku_status_permission">Permission needed</string>
-    <string name="shizuku_status_ready">Ready</string>
+    <!-- the first run (PHONE-35) -->
+    <string name="setup_welcome">Leave it in your pocket</string>
+    <string name="setup_get_started">Get started</string>
+    <string name="setup_pair">Open Contigua on your Mac</string>
+    <string name="setup_later">Later</string>
+    <!-- by how many are left, one to five -->
+    <string-array name="setup_to_go">
+        <item>Last one</item>
+        <item>Two to go</item>
+        <item>Three to go</item>
+        <item>Four to go</item>
+        <item>Five to go</item>
+    </string-array>
     <string name="shizuku_get">Get Shizuku</string>
-    <string name="shizuku_open">Open Shizuku</string>
-    <string name="shizuku_allow">Allow</string>
-    <string name="shizuku_how_to">How to start it</string>
-    <string name="shizuku_how_1">Turn on Wireless debugging in Developer options.</string>
-    <string name="shizuku_how_2">Open Shizuku and start the service.</string>
-    <string name="shizuku_how_3">Come back here when it is running.</string>
+    <string name="setup_get_shizuku_line">It opens your apps for the Mac.</string>
+    <string name="setup_start_shizuku">Start Shizuku</string>
+    <string name="setup_start_shizuku_line">Use Wireless debugging.</string>
+    <string name="setup_allow_contigua">Allow Contigua in Shizuku</string>
+    <string name="setup_notifications">Allow notifications</string>
+    <string name="setup_notifications_line">For pairing requests.</string>
+    <string name="setup_done">Done</string>
+    <string name="setup_next">Next</string>
+    <string name="setup_ahead">Not yet</string>
     <string name="shizuku_missing">Shizuku isn\'t installed.</string>
-
-    <string name="onboarding_notifications_title">Allow notifications</string>
-    <string name="onboarding_notifications_body">Needed for pairing prompts.</string>
-    <string name="onboarding_notifications_battery_body">Keeps Contigua reachable while your screen is off.</string>
-
-    <string name="onboarding_pair_title">Pair your Mac</string>
-    <string name="onboarding_pair_body">Open Contigua on your Mac. It will find this phone.</string>
-    <string name="onboarding_pair_waiting">Waiting for your Mac…</string>
-    <string name="onboarding_skip">Skip for now</string>
 
     <!-- home -->
     <string name="status_ready">Ready</string>
@@ -85,10 +81,7 @@
     <string name="home_keep_running_off">Runs only while Contigua is open.</string>
     <string name="home_keep_running_on">Keeps running after you swipe it away and starts when the phone restarts.</string>
     <string name="home_keep_running_restricted">Battery restriction still on — Android may stop it.</string>
-    <string name="action_open_battery_settings">Open battery settings</string>
     <string name="keep_running_settings_failed">Couldn\'t open battery settings. Open Settings › Apps › Contigua › Battery.</string>
-    <string name="onboarding_keep_running_on">On — Contigua keeps running in the background</string>
-    <string name="onboarding_keep_running_restricted">Battery restriction still on</string>
     <string name="home_allow_pairings">Allow new pairings</string>
     <!-- PHONE-31, SHARE-25: the Display-0 webpage switch, mirrored with the Mac's Browser setting. -->
     <string name="home_allow_page_read">Share open webpage</string>

@@ -43,7 +43,7 @@ adb install -r contigua-<VERSION>.apk
 ```
 
 Or copy the `.apk` to the phone and open it, allowing the install when Android
-asks. Then start Shizuku (step 4) and finish the onboarding.
+asks. Then start Shizuku (step 4) and finish the setup list.
 
 ### The Mac: first launch
 
@@ -275,11 +275,10 @@ service and checks that the new process runs the new APK:
 tools/phone_install.sh android/app/build/outputs/apk/debug/app-debug.apk [serial]
 ```
 
-Open Contigua on the phone once. The first run is an onboarding with four
-steps: Welcome, Start Shizuku, Allow notifications (needed for pairing prompts;
-it also offers **Keep running in the background**), and Pair your Mac. Each
-step moves on by itself when its condition is true. Do step 4 when it reaches
-the Shizuku page.
+Open Contigua on the phone once and tap **Get started**. It looks for your Mac
+first; tap **Later** if the Mac app is not built yet. Then it lists what the
+phone still needs, ticks each as it is done, and its one button does the next.
+Do step 4 when the list asks for Shizuku.
 
 ## 4. Start Shizuku
 
@@ -287,11 +286,9 @@ Contigua's phone server runs as the adb shell user inside Shizuku's process.
 You need Shizuku installed and running, and you need to allow Contigua to use
 it. You do not need root.
 
-1. In Contigua's onboarding, the Shizuku page shows its state: **Not
-   installed** (button **Get Shizuku**), **Not running** (button **Open
-   Shizuku**, with a three-line "How to start it"), **Permission needed**
-   (button **Allow**) and **Ready**. Install Shizuku with the button, or from
-   <https://shizuku.rikka.app/>.
+1. Contigua's setup list says what is next: **Get Shizuku**, then **Start
+   Shizuku**, then **Allow Contigua in Shizuku**. Install Shizuku with the
+   button, or from <https://shizuku.rikka.app/>.
 2. Start Shizuku without root, by one of the two routes in Shizuku's own guide,
    <https://shizuku.rikka.app/guide/setup/>:
    - On the phone, with Wireless debugging (Android 11 or later): the guide
@@ -300,7 +297,7 @@ it. You do not need root.
      service, then come back.
    - From a computer, with one adb command while the phone is connected. The
      exact command is in Shizuku's guide.
-3. Back in Contigua, tap **Allow** on **Permission needed**. Shizuku shows its
+3. Back in Contigua, tap **Allow**. Shizuku shows its
    own permission prompt for Contigua; accept it.
 
 What Contigua asks of Shizuku, from the code
@@ -323,7 +320,7 @@ Shizuku stops when the phone restarts. Start it again the same way. The
 isn't answering** (button **Try again**) when it runs but the shell service
 keeps timing out.
 
-Finish the onboarding. **Home** says **Ready**. Turn on **Keep running** if you want the service to
+Finish the list, or tap **Later**. **Home** says **Ready**. Turn on **Keep running** if you want the service to
 survive swiping the app away and start when the phone restarts.
 
 ## 5. Build and run the Mac app
@@ -438,8 +435,8 @@ the installed app is fine.
    connection after the update asks for a fresh pair (the phone's "This Mac's
    certificate changed; pair again" or the Mac's "This phone's identity
    changed. Pair again."). After that, reconnects are silent.
-1. Phone: open Contigua (first run: finish onboarding; its last page waits for
-   your Mac). The phone and the Mac must be on the same Wi-Fi, and **Allow
+1. Phone: open Contigua (on its first run, **Get started** waits for your
+   Mac). The phone and the Mac must be on the same Wi-Fi, and **Allow
    connections** and **Allow new pairings** must be on.
 2. Mac: the phone appears under **Nearby**; click **Pair**. Both screens show
    the same six-digit code: tap **Allow** on the phone. The sheet closes itself

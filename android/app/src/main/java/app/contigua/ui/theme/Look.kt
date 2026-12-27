@@ -157,6 +157,11 @@ enum class CoShape(private val lobes: Int, private val depth: Float) {
         }
         close()
     }
+
+    companion object {
+        /** A pairing code's digit wears the same shape here and on the Mac (`CoShape.of`). */
+        fun of(digit: Char): CoShape = entries[(digit - '0').mod(entries.size)]
+    }
 }
 
 /** A pill whose edge gathers into scallops, the O's own, as [press] goes from 0 to 1. */

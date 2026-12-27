@@ -15,6 +15,7 @@ import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLSocket
 
 /**
@@ -54,8 +55,14 @@ class SetupServerTest {
             throw AssertionError("a setup session is not a connected Mac")
     }
 
+    /** Runs once, while a `setup` is on its way out. */
+    private val whileSending = AtomicReference<(() -> Unit)?>(null)
+
     private val server = SetupServer(
-        device = { SetupDevice("0123456789abcdef", "Phone", "Model") },
+        device = {
+            whileSending.getAndSet(null)?.invoke()
+            SetupDevice("0123456789abcdef", "Phone", "Model")
+        },
         gates = { gates },
         needs = { needs },
         callback = callback,
@@ -255,6 +262,18 @@ class SetupServerTest {
         all.expect("setup")
         push(identity = TestTls.generate("Contigua Phone (rotated)"))
         all.expectError("forgotten")
+    }
+
+    @Test
+    fun `PAIR-30 a Mac forgotten while its setup goes out is told too`() {
+        push(known())
+        whileSending.set {
+            // From another thread, as the app does; it may have to wait for this very frame.
+            Thread { push() }.apply { start() }.join(300)
+        }
+        val mac = Mac().hello()
+        mac.expect("setup")
+        mac.expectError("forgotten")
     }
 
     @Test

@@ -3,22 +3,18 @@ package app.contigua.ui
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.contigua.ui.theme.recedes
 
 /**
- * The app's Compose tree: onboarding until it is finished, home after, with the
+ * The app's Compose tree: setup until it is finished, home after, with the
  * pairing prompt overlaid whenever one is pending.
  */
 @Composable
@@ -44,48 +40,48 @@ fun DeckApp(deck: DeckViewModel) {
         MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "pairingDepth",
     )
-    if (state.onboardingDone) {
-        HomeScreen(
-            state = state,
-            onToggleEnabled = deck::setEnabled,
-            onOpenBatterySettings = deck::openBatterySettings,
-            onToggleAllowPairings = deck::setAllowPairings,
-            onToggleAllowPageRead = deck::setAllowPageRead,
-            onStatusAction = { kind ->
-                // The pairing prompt's notification needs the runtime
-                // permission; an Activity owns the launcher (PAIR-6).
-                if (kind == AttentionKind.PAIR_NOTIFY) {
-                    notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    deck.runStatusAction(kind)
-                }
-            },
-            onForget = deck::forget,
-            onUndoForget = deck::undoForget,
-            onForgetAll = deck::forgetAllMacs,
-            onExportDiagnostics = deck::exportDiagnostics,
-            onDisconnect = deck::disconnect,
-            onUndoDisconnect = deck::undoDisconnect,
-            onPause = deck::pauseConnections,
-            snackbarHostState = snackbarHostState,
-            behind = { depth.value },
-        )
-    } else {
-        Box(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).recedes { depth.value },
-        ) {
-            OnboardingScreen(
+    Crossfade(state.onboardingDone, animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(), label = "setup") { done ->
+        if (done) {
+            HomeScreen(
                 state = state,
-                onGetShizuku = deck::getShizuku,
-                onOpenShizuku = deck::openShizuku,
-                onAllowShizuku = deck::allowShizuku,
-                onAllowNotifications = {
-                    notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                },
-                onKeepRunning = deck::keepRunningOn,
+                onToggleEnabled = deck::setEnabled,
                 onOpenBatterySettings = deck::openBatterySettings,
+                onToggleAllowPairings = deck::setAllowPairings,
+                onToggleAllowPageRead = deck::setAllowPageRead,
+                onStatusAction = { kind ->
+                    // The pairing prompt's notification needs the runtime
+                    // permission; an Activity owns the launcher (PAIR-6).
+                    if (kind == AttentionKind.PAIR_NOTIFY) {
+                        notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        deck.runStatusAction(kind)
+                    }
+                },
+                onForget = deck::forget,
+                onUndoForget = deck::undoForget,
+                onForgetAll = deck::forgetAllMacs,
+                onExportDiagnostics = deck::exportDiagnostics,
+                onDisconnect = deck::disconnect,
+                onUndoDisconnect = deck::undoDisconnect,
+                onPause = deck::pauseConnections,
+                snackbarHostState = snackbarHostState,
+                behind = { depth.value },
+            )
+        } else {
+            SetupScreen(
+                state = state,
+                onFix = { item ->
+                    when (item) {
+                        SetupItem.GET_SHIZUKU -> deck.getShizuku()
+                        SetupItem.START_SHIZUKU -> deck.openShizuku()
+                        SetupItem.ALLOW_CONTIGUA -> deck.allowShizuku()
+                        SetupItem.KEEP_RUNNING -> deck.keepRunningOn()
+                        SetupItem.NOTIFICATIONS -> notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
                 onFinished = deck::finishOnboarding,
                 snackbarHostState = snackbarHostState,
+                behind = { depth.value },
             )
         }
     }

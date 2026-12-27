@@ -5,6 +5,7 @@ import Network
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+import ContiguaWindowHost
 
 final class DiscoveryCoalesceTests: XCTestCase {
     private func candidate(_ name: String, id: String?, rank: Int = 0, version: String? = "1",
@@ -137,15 +138,15 @@ final class RememberedPhonesTests: XCTestCase {
     }
 }
 
-final class PairingCodeFormatTests: XCTestCase {
-    func testSixDigitsAreGroupedThreeAndThree() {
-        XCTAssertEqual(groupedPairingCode("482913"), "482 913")
-        XCTAssertEqual(groupedPairingCode("000007"), "000 007")
+final class PairingCodeShapeTests: XCTestCase {
+    /// The same table as the phone's `a digit wears the same shape as on the Mac`.
+    func testADigitWearsTheSameShapeAsOnThePhone_PAIR4() {
+        XCTAssertEqual("0123456789".map(CoShape.of),
+                       [.circle, .cookie, .clover, .burst, .flower, .puff, .circle, .cookie, .clover, .burst])
     }
 
-    func testAnythingElseIsShownAsIs() {
-        XCTAssertEqual(groupedPairingCode("4829"), "4829")
-        XCTAssertEqual(groupedPairingCode(""), "")
+    func testTheSheetAsksForTheSameCode_PAIR4() {
+        XCTAssertEqual(PairingCopy.compare, "Same code? Tap Allow on your phone.")
     }
 }
 

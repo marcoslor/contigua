@@ -2,16 +2,12 @@ package app.contigua.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.sp
 
 /**
  * Contigua's Material 3 Expressive theme (docs/DESIGN.md §2). Dynamic color on
@@ -40,14 +36,3 @@ fun ContiguaTheme(
         content = content,
     )
 }
-
-/**
- * The pairing code style from docs/DESIGN.md §2: `displayLarge` in monospace with
- * 6 sp letter spacing and tabular figures.
- */
-@Composable
-fun pairingCodeStyle(): TextStyle = MaterialTheme.typography.displayLarge.copy(
-    fontFamily = FontFamily.Monospace,
-    letterSpacing = 6.sp,
-    fontFeatureSettings = "tnum",
-)

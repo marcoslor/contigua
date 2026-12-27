@@ -1,9 +1,10 @@
 package app.contigua.ui
 
 import app.contigua.app.Prefs
+import app.contigua.ui.theme.CoShape
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiStateTest {
@@ -214,60 +215,66 @@ class UiStateTest {
         assertEquals(ShizukuUiState.READY, shizukuUiState(installed = true, running = true, granted = true))
     }
 
+    private fun setup(
+        shizuku: ShizukuUiState = ShizukuUiState.NOT_INSTALLED,
+        keepRunning: Boolean = false,
+        notifications: Boolean = false,
+        paired: Int = 0,
+    ) = SetupInput(shizuku, keepRunning, notifications, paired)
+
+    /** [PHONE-35] */
     @Test
-    fun `welcome never auto-advances`() {
-        val input = OnboardingInput(true, true, true, true, 3)
-        assertFalse(isOnboardingComplete(OnboardingStep.WELCOME, input))
+    fun `setup says hello, pairs, then lists what is left`() {
+        val fresh = setup()
+        assertEquals(SetupPage.WELCOME, setupPage(started = false, pairLater = false, fresh))
+        assertEquals(SetupPage.PAIR, setupPage(started = true, pairLater = false, fresh))
+        assertEquals(SetupPage.CHECKLIST, setupPage(started = true, pairLater = true, fresh))
+        // A paired phone is past both, also when the app comes back from nothing.
+        assertEquals(SetupPage.CHECKLIST, setupPage(started = false, pairLater = false, setup(paired = 1)))
+        // Everything on, and still no Mac: pairing is asked for, and can wait.
+        val on = setup(ShizukuUiState.READY, keepRunning = true, notifications = true)
+        assertEquals(SetupPage.PAIR, setupPage(started = true, pairLater = false, on))
+        assertNull(setupPage(started = true, pairLater = true, on))
+        assertNull(setupPage(started = false, pairLater = false, on.copy(pairedCount = 1)))
     }
 
+    /** [PHONE-35] each row is what the phone reports, and one missing thing keeps the list up. */
     @Test
-    fun `shizuku step needs running and granted`() {
-        assertFalse(isOnboardingComplete(OnboardingStep.SHIZUKU, OnboardingInput(true, false, false, false, 0)))
-        assertTrue(isOnboardingComplete(OnboardingStep.SHIZUKU, OnboardingInput(true, true, false, false, 0)))
+    fun `the setup list ticks what the phone reports`() {
+        fun done(input: SetupInput) = setupItems(input).filter { it.second }.map { it.first }
+        assertEquals(emptyList<SetupItem>(), done(setup()))
+        assertEquals(listOf(SetupItem.GET_SHIZUKU), done(setup(ShizukuUiState.NOT_RUNNING)))
+        assertEquals(
+            listOf(SetupItem.GET_SHIZUKU, SetupItem.START_SHIZUKU),
+            done(setup(ShizukuUiState.PERMISSION_NEEDED)),
+        )
+        assertEquals(
+            listOf(SetupItem.GET_SHIZUKU, SetupItem.START_SHIZUKU, SetupItem.ALLOW_CONTIGUA),
+            done(setup(ShizukuUiState.READY)),
+        )
+        assertEquals(listOf(SetupItem.KEEP_RUNNING), done(setup(keepRunning = true)))
+        assertEquals(listOf(SetupItem.NOTIFICATIONS), done(setup(notifications = true)))
+        val ready = setup(ShizukuUiState.READY, keepRunning = true, notifications = true, paired = 1)
+        assertNull(setupPage(started = true, pairLater = false, ready))
+        listOf(ready.copy(shizuku = ShizukuUiState.NOT_RUNNING), ready.copy(keepRunning = false), ready.copy(notificationsGranted = false))
+            .forEach { assertEquals(SetupPage.CHECKLIST, setupPage(started = true, pairLater = false, it)) }
     }
 
-    /**
-     * [PHONE-11] [PHONE-19]: the notification grant is the step; the background
-     * switch is an offer (docs/UX.md "Android app", step 3) and must never
-     * block it, or a person who declines it is trapped on the step forever.
-     */
+    /** [PHONE-19] a battery limit that still stands does not keep the row open. */
     @Test
-    fun `notifications step completes on the grant and not on the background offer`() {
-        // No grant: the step waits, whatever the background switch says.
-        assertFalse(isOnboardingComplete(OnboardingStep.NOTIFICATIONS, OnboardingInput(false, false, false, false, 0)))
-        assertFalse(
-            isOnboardingComplete(
-                OnboardingStep.NOTIFICATIONS,
-                OnboardingInput(false, false, false, true, 0, batteryExempt = true),
-            ),
-        )
-        // Granted with the background offer declined (OFF): complete.
-        assertTrue(
-            isOnboardingComplete(
-                OnboardingStep.NOTIFICATIONS,
-                OnboardingInput(false, false, true, false, 0, batteryExempt = false),
-            ),
-        )
-        // Granted with the switch ON but still battery-restricted: complete, and
-        // the row still says the exemption is missing (PHONE-19).
-        assertTrue(
-            isOnboardingComplete(
-                OnboardingStep.NOTIFICATIONS,
-                OnboardingInput(false, false, true, true, 0, batteryExempt = false),
-            ),
-        )
-        assertTrue(
-            isOnboardingComplete(
-                OnboardingStep.NOTIFICATIONS,
-                OnboardingInput(false, false, true, true, 0, batteryExempt = true),
-            ),
-        )
+    fun `keep running is done once the switch is on`() {
+        KeepRunningState.entries.forEach {
+            assertEquals(it != KeepRunningState.OFF, DeckUiState(keepRunning = it).setup.keepRunning)
+        }
     }
 
+    /** [PHONE-8] [PAIR-4] the same table as the Mac's `testADigitWearsTheSameShapeAsOnThePhone_PAIR4`. */
     @Test
-    fun `pair step completes on the first pairing`() {
-        assertFalse(isOnboardingComplete(OnboardingStep.PAIR, OnboardingInput(false, false, false, false, 0)))
-        assertTrue(isOnboardingComplete(OnboardingStep.PAIR, OnboardingInput(false, false, false, false, 1)))
+    fun `a digit wears the same shape as on the Mac`() {
+        assertEquals(
+            "CIRCLE COOKIE CLOVER BURST FLOWER PUFF CIRCLE COOKIE CLOVER BURST",
+            ('0'..'9').joinToString(" ") { CoShape.of(it).name },
+        )
     }
 
     @Test
