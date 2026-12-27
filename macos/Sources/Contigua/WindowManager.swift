@@ -782,6 +782,32 @@ final class WindowManager {
         return controller
     }
 
+    /// DECK-37: brings front the window that already shows `pkg` from the phone
+    /// in use: an app window, here or in its shim (WIN-2's raise), else a link
+    /// or handoff window. A handoff window with no picture yet counts too: it is the
+    /// app the person just picked up, not named yet. False when there is none;
+    /// nothing is opened and the phone hears nothing.
+    func raiseWindow(showing pkg: String) -> Bool {
+        if !appWindows(pkg: pkg).isEmpty || !remoteStreams(pkg: pkg, deviceId: activeDeviceId).isEmpty {
+            openOrRaise(pkg: pkg)
+            return true
+        }
+        let windows = frontToBack(allControllers())
+        lock.lock()
+        let framed = firstFrameNoted
+        lock.unlock()
+        let showing = windows.first {
+            ($0 as? LinkWindowController)?.pkg == pkg || ($0 as? HandoffWindowController)?.pkg == pkg
+        }
+        let opening = windows.first {
+            guard let handoff = $0 as? HandoffWindowController else { return false }
+            return handoff.pkg == nil && !framed.contains(handoff.stream)
+        }
+        guard let window = showing ?? opening else { return false }
+        raise(window)
+        return true
+    }
+
     /// The explicit "New <App> Window" (WIN-25): one more window of `pkg` on
     /// the phone in use, one `window.open` carrying `newInstance`, cascaded
     /// 28 pt from the app's front window and never remembered as the app's

@@ -1,7 +1,8 @@
 // The app in front on the phone (docs/PROTOCOL.md "Foreground app", PANEL-26).
 //
-// A pull, not a watch: the Mac asks `task.front` only while the card is open —
-// once when it opens and again 2 s after the last request, the card's or an
+// A pull, not a watch: the Mac asks `task.front` only while the card is open or
+// the Mac window's Pick up row may show (DECK-37; one poller, FrontWatch) —
+// once when it opens and again 2 s after the last request, the Mac's or an
 // MCP read's (the shared budget, FrontReadMachine) — and the phone
 // reads its own task list once per request. The state is one small machine so
 // a late reply cannot overwrite a newer answer, and the panel shows the row
@@ -119,6 +120,59 @@ struct FrontAppRow: Equatable {
     /// screen has nothing to open.
     static let nothingToOpen =
         "Nothing to move. Your phone is showing its home screen or Contigua."
+}
+
+/// Who is looking at the app in front (PANEL-26, DECK-37): the open cards (the
+/// menu-bar panel and the Deck's popover) and the Mac window's pages. They
+/// share one poller, which runs while anyone looks. Only a card reads the
+/// browser's page (PANEL-30), so the two are counted apart.
+struct FrontWatch: Equatable {
+    private(set) var cards = 0
+    private(set) var pages = 0
+    /// Since when a page of the Mac window has been in view; nil while none is.
+    private(set) var pageSince: Date?
+
+    var isWatching: Bool { cards > 0 || pages > 0 }
+
+    enum Event: Equatable {
+        case cardOpened
+        case cardClosed
+        case pageShown(at: Date)
+        case pageHidden
+    }
+
+    enum Action: Equatable {
+        /// Ask now, then again at the shared budget's next ask.
+        case startAsking
+        case stopAsking
+        /// Match the browser's page read to its conditions (PANEL-30).
+        case reconcileBrowserPage
+    }
+
+    static func step(_ state: FrontWatch, _ event: Event) -> (FrontWatch, [Action]) {
+        var next = state
+        switch event {
+        case .cardOpened:
+            next.cards += 1
+            guard state.isWatching else { return (next, [.startAsking]) }
+            // The page's poller already knows the app in front.
+            return (next, state.cards == 0 ? [.reconcileBrowserPage] : [])
+        case .cardClosed:
+            next.cards = max(state.cards - 1, 0)
+            guard next.cards == 0 else { return (next, []) }
+            return (next, next.isWatching ? [.reconcileBrowserPage] : [.stopAsking, .reconcileBrowserPage])
+        case .pageShown(let now):
+            next.pages += 1
+            next.pageSince = state.pageSince ?? now
+            return (next, state.isWatching ? [] : [.startAsking])
+        case .pageHidden:
+            guard state.pages > 0 else { return (state, []) }
+            next.pages -= 1
+            guard next.pages == 0 else { return (next, []) }
+            next.pageSince = nil
+            return (next, next.isWatching ? [] : [.stopAsking])
+        }
+    }
 }
 
 /// One `task.front` read as an MCP `phone_status` call sees it (MCP-32).
