@@ -212,7 +212,8 @@ work is disabled, never hidden.
    Contigua…** while anything is restricted), **Input** (**hover over Android apps**) and **Automation**. A phone opens its page in the detail:
    a header with its icon, name, state and **In Use** or **Use This Phone** (**Pair Again…** when it no longer
    trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**, **Warn when the battery is low**, on by default), **Notifications** (**Share notifications
-   and Now Playing**, **When I click a notification** with **Open on this Mac** / **Open on the phone** / **Do
+   and Now Playing**, off by default: the phone's own switch, mirrored, so it changes only while that phone is
+   connected, **When I click a notification** with **Open on this Mac** / **Open on the phone** / **Do
    nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column), **Browser**
    (**Read the page open in the phone's browser**, off by default: the phone's own switch, mirrored — the phone's Home
    shows the same one — so it changes only while that phone is connected and otherwise says "Connect this phone to
@@ -268,11 +269,12 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      **Can't show pairing requests** (**Allow**), **Versions don't match** · which
      side to update, **Macs can't see this phone** (**Try again**), **Couldn't
      start** (**Retry**). Only these three states print a second line.
-   - Three switches, a shape when on and a plain circle when off: **Keep
-     running**, **New Macs** and **Web page**. A screen reader hears their full
-     names (Keep running in the background, Allow new pairings, Share open
-     webpage), On or Off, and what that means. The last two are greyed out while
-     connections are off. Without the battery exemption **Fix battery limits**
+   - Four switches in two rows, a shape when on and a plain circle when off:
+     **Keep running**, **New Macs**, **Web page** and **Notifications**. A screen
+     reader hears their full names (Keep running in the background, Allow new
+     pairings, Share open webpage, Share notifications and Now Playing), On or
+     Off, and what that means. The last three are greyed out while connections
+     are off. Without the battery exemption **Fix battery limits**
      sits under them.
    - Keep running on: the service survives the app being swiped away from
      Recents and starts at boot. Off (the default): it runs only while Contigua's
@@ -283,10 +285,12 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      mirrored both ways (`page.enable` / `page.state`). Default off; private tabs
      are never read, and the phone answers only while it is unlocked with the
      screen on.
-   - No notification-sharing switch: the switch lives on the Mac, per phone
-     (Settings ▸ Phones). When a Mac turns it on, the phone asks for
-     notification-listener access by itself; if that fails the home says so, and
-     a later grant starts forwarding on its own.
+   - Notifications is the same switch as the Mac's Settings ▸ the phone ▸
+     **Notifications**, mirrored both ways (`notify.state` / `notify.share`): one
+     value for every paired Mac, and the phone's wins. Default off, and off sends
+     nothing whatever a Mac asks. When it is on and a Mac connects, the phone asks
+     for notification-listener access by itself; if that fails the home says so,
+     and a later grant starts forwarding on its own.
    - **Pause** (PHONE-28, PHONE-29) asks **An hour**, **Until tomorrow** (08:00
      the next day) or **Until I turn it on**. All three end the session at once
      and keep every pairing; the first two come back by themselves, the last

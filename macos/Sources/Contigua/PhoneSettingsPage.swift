@@ -3,7 +3,8 @@
 // Rename…, the low-battery warning), Notifications (sharing, click target, Muted apps), Browser (the
 // mirrored page-read switch, SET-DEV-27), Applications, Screen (the keep-off
 // option) and Forget. It reads and writes only that phone's stores
-// (`notify.<deviceId>`, the click target, the muted set, its panel preference),
+// (the click target, the muted set, its panel preference) and shows the switches
+// the phone owns (sharing, SET-DEV-09, and the page read, SET-DEV-27),
 // so the page is the same wherever it is hosted. The phone's name appears in
 // the header and the window title, never in a section heading.
 
@@ -55,7 +56,6 @@ struct PhoneSettingsPage: View {
     let onForget: (RememberedPhone) -> Void
 
     @Environment(ConnectionController.self) private var controller
-    @State private var shareOn = false
     @State private var lowBatteryOn = true
     @State private var mutedOpen = false
     @State private var query = ""
@@ -119,7 +119,7 @@ struct PhoneSettingsPage: View {
         } header: {
             Text(PhonePageSection.notifications.rawValue)
         } footer: {
-            Text("Notifications and Now Playing come from this phone only while it is paired and connected. Nothing is shared until you turn it on here.")
+            Text("Notifications and Now Playing come from this phone only while it is paired and connected. Nothing is shared until you turn it on, here or on the phone.")
         }
 
         browser(phone)
@@ -248,12 +248,19 @@ struct PhoneSettingsPage: View {
 
     @ViewBuilder
     private func notifications(_ phone: RememberedPhone) -> some View {
-        Toggle(isOn: $shareOn) {
+        let shareOn = controller.notificationsEnabled(deviceId: phone.id)
+        let connected = controller.canSetNotifySharing(deviceId: phone.id)
+        Toggle(isOn: Binding(
+            get: { controller.notificationsEnabled(deviceId: phone.id) },
+            set: { controller.notifySettingChanged(deviceId: phone.id, on: $0) },
+        )) {
             Text("Share notifications and Now Playing")
         }
-        .onChange(of: shareOn) { _, on in
-            controller.notifySettingChanged(deviceId: phone.id, on: on)
-            muted = controller.mutedPackages(deviceId: phone.id)
+        .disabled(!connected)
+        if !connected {
+            Text(PageSettingState.offlineHint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         if let hint = DevicesTabModel.accessHint(noAccess: controller.notifyAccessMissing(deviceId: phone.id)) {
             Text(hint)
@@ -413,7 +420,6 @@ struct PhoneSettingsPage: View {
 
     private func syncFromStores() {
         guard phone != nil else { return }
-        shareOn = controller.notificationsEnabled(deviceId: deviceId)
         lowBatteryOn = controller.lowBatteryWarningOn(deviceId: deviceId)
         muted = controller.mutedPackages(deviceId: deviceId)
         mutedOpen = DevicesPreview.openMutedList
@@ -480,8 +486,9 @@ struct PhoneSettingsPage: View {
         lines.append("title.applications=\(PhonePageSection.applications.rawValue)")
         lines.append("title.screen=\(PhonePageSection.screen.rawValue)")
         lines.append("title.forget=\(PhonePageSection.forget.rawValue)")
-        lines.append("share=\(shareOn ? 1 : 0)")
         lines.append("lowBattery=\(lowBatteryOn ? 1 : 0)")
+        lines.append("share=\(controller.notificationsEnabled(deviceId: phone.id) ? 1 : 0)")
+        lines.append("shareEnabled=\(controller.canSetNotifySharing(deviceId: phone.id) ? 1 : 0)")
         let page = pageSetting(phone)
         lines.append("pageRead=\(page.isOn ? 1 : 0)")
         lines.append("pageReadEnabled=\(page.isEnabled ? 1 : 0)")

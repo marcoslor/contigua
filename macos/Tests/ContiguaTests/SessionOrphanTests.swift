@@ -314,26 +314,32 @@ final class SessionOrphanTests: XCTestCase {
     }
 
     /// NOTIFY-1/PATH-6 (ISS-5): a same-session rejoin after an outage is the
-    /// reconnect the ready branch never sees. The Mac repeats its notify
-    /// opt-in once the rejoined path is current, so the phone answers with its
-    /// active set; a session that never lost every path sends nothing.
-    func testARejoinAfterAnOutageRepeatsTheNotifyOptIn() throws {
+    /// reconnect with no welcome of its own. The Mac asks a phone that shares
+    /// for its active set once the rejoined path is current (`notify.sync`),
+    /// and never sends the switch's value: the phone may have turned it off.
+    func testARejoinAfterAnOutageAsksForTheActiveSet() throws {
         server = try FakeServer(phoneIdentity: phoneIdentity, trustingClientPem: macIdentity.identity.certPem)
         let lock = NSLock()
         var foundingSession: String?
         var founder: FakeServer.Connection?
         var joinConnection: FakeServer.Connection?
-        var enables = 0
-        var rejoinEnables = 0
+        var syncs = 0
+        var rejoinSyncs = 0
+        var shares = 0
+        var phoneSpoke = false
         var rejoined = false
         server.onFrame = { connection, frame in
             guard frame.type == MessageType.json.rawValue,
                   let message = JSONFrame.decode(payload: frame.payload) else { return }
-            if message.t == "notify.enable" {
+            if message.t == "notify.sync" {
                 lock.lock()
-                enables += 1
-                if rejoined { rejoinEnables += 1 }
+                syncs += 1
+                if rejoined { rejoinSyncs += 1 }
                 lock.unlock()
+                return
+            }
+            if message.t == "notify.share" {
+                lock.withLock { shares += 1 }
                 return
             }
             guard message.t == "hello" else { return }
@@ -361,16 +367,18 @@ final class SessionOrphanTests: XCTestCase {
             if case .pathsReconnecting(true) = event {
                 lock.lock(); reconnecting = true; lock.unlock()
             }
+            if case .notifyState(true, _, _) = event {
+                lock.withLock { phoneSpoke = true }
+            }
         }
         session.start()
         XCTAssertTrue(waitFor { session.state == .ready }, "never ready: \(session.state)")
-        // The controller's ready branch asks once, like a fresh welcome.
-        session.enableNotifications(true)
+        // The phone says it shares, as it does after every welcome.
+        let founderConnection = lock.withLock { founder }
+        founderConnection?.sendJSON(["t": "notify.state", "on": true])
         XCTAssertTrue(waitFor {
-            lock.lock(); defer { lock.unlock() }
-            return enables == 1
-        }, "the ready-time notify.enable never went out")
-        lock.lock(); let founderConnection = founder; lock.unlock()
+            lock.withLock { phoneSpoke }
+        }, "the phone's notify.state never arrived")
         founderConnection?.close()
         XCTAssertTrue(waitFor {
             lock.lock(); defer { lock.unlock() }
@@ -382,14 +390,14 @@ final class SessionOrphanTests: XCTestCase {
         }, "the orphan never re-dialed a join")
         XCTAssertTrue(waitFor {
             lock.lock(); defer { lock.unlock() }
-            return rejoinEnables == 1
-        }, "the rejoin never repeated the notify opt-in")
+            return rejoinSyncs == 1
+        }, "the rejoin never asked for the active set")
         lock.lock()
-        let total = enables
-        let afterRejoin = rejoinEnables
+        let total = syncs
+        let sharesSent = shares
         lock.unlock()
-        XCTAssertEqual(1, afterRejoin, "one repeat for one rejoin")
-        XCTAssertEqual(2, total, "the ready-time ask plus the rejoin's")
+        XCTAssertEqual(1, total, "[NOTIFY-1] one ask for one rejoin, none before it")
+        XCTAssertEqual(0, sharesSent, "[NOTIFY-1] a reconnect never sends the switch's value")
         XCTAssertEqual(.ready, session.state)
         session.closeAndWait()
     }

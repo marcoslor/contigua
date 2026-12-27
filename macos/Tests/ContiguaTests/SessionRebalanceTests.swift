@@ -123,7 +123,8 @@ final class SessionRebalanceTests: XCTestCase {
         var joins: [FakeServer.Connection] = []
         var welcomes = 0
         var markers = 0
-        var enables = 0
+        var asks = 0
+        var phoneSpoke = false
         var founderPath: String?
         // The founder is the slow path; the join answers at once (so its score
         // beats the founder's and the margin rule switches to it). The founder
@@ -137,10 +138,9 @@ final class SessionRebalanceTests: XCTestCase {
         server.onFrame = { connection, frame in
             guard frame.type == MessageType.json.rawValue,
                   let message = JSONFrame.decode(payload: frame.payload) else { return }
-            if message.t == "notify.enable" {
-                // NOTIFY-1: the ready-time ask only; a planned switch is not
-                // a reconnect and sends nothing.
-                lock.lock(); enables += 1; lock.unlock()
+            if message.t == "notify.sync" || message.t == "notify.share" {
+                // NOTIFY-1: a planned switch is not a reconnect and sends nothing.
+                lock.withLock { asks += 1 }
                 return
             }
             if message.t == "hello" {
@@ -155,6 +155,8 @@ final class SessionRebalanceTests: XCTestCase {
                     lock.lock(); founderPath = message.string("path")
                     plain += 1; foundingSession = session; welcomes += 1; lock.unlock()
                     connection.sendJSON(Self.welcomeJSON(session: session))
+                    // NOTIFY-1: the phone's switch is on.
+                    connection.sendJSON(["t": "notify.state", "on": true])
                 }
                 return
             }
@@ -175,14 +177,16 @@ final class SessionRebalanceTests: XCTestCase {
             }
         }
         let session = makeSession(port: server.port)
+        session.onEvent = { event in
+            if case .notifyState(true, _, _) = event {
+                lock.withLock { phoneSpoke = true }
+            }
+        }
         session.start()
         XCTAssertTrue(waitFor { session.state == .ready }, "never ready: \(session.state)")
-        // The per-phone switch is on: the ready-time ask goes out once.
-        session.enableNotifications(true)
         XCTAssertTrue(waitFor {
-            lock.lock(); defer { lock.unlock() }
-            return enables == 1
-        }, "the ready-time notify.enable never went out")
+            lock.withLock { phoneSpoke }
+        }, "the phone's notify.state never arrived")
         XCTAssertTrue(waitFor {
             lock.lock(); defer { lock.unlock() }
             return welcomes >= 2
@@ -199,11 +203,11 @@ final class SessionRebalanceTests: XCTestCase {
         lock.lock()
         let plains = plain
         let joinCount = joins.count
-        let optIns = enables
+        let notifyAsks = asks
         lock.unlock()
         XCTAssertEqual(1, plains, "a second session started after the switch")
         XCTAssertGreaterThanOrEqual(joinCount, 2)
-        XCTAssertEqual(1, optIns, "a planned switch repeated the notify opt-in")
+        XCTAssertEqual(0, notifyAsks, "[NOTIFY-1] a planned switch asked for the active set")
         XCTAssertEqual(.ready, session.state, "the session ended during the switch")
         session.closeAndWait()
     }

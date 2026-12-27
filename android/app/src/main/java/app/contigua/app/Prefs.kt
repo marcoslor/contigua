@@ -15,6 +15,11 @@ object Prefs {
     private const val KEY_ALLOW_PAIRINGS = "allow_pairings"
     /** SHARE-25, PHONE-31: "Share open webpage"; off until the person turns it on. */
     const val KEY_ALLOW_PAGE_READ = "allow_page_read"
+    /**
+     * NOTIFY-1, PHONE-36: absent until a person chooses. Older installs may still
+     * hold a `notify_shared` value from another design; it is never read.
+     */
+    const val KEY_SHARE_NOTIFICATIONS = "share_notifications"
     private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_DEVICE_NAME = "device_name"
     private const val KEY_PAIRED = "paired"
@@ -87,6 +92,14 @@ object Prefs {
 
     fun setAllowPageRead(ctx: Context, value: Boolean) =
         sp(ctx).edit().putBoolean(KEY_ALLOW_PAGE_READ, value).apply()
+
+    /** NOTIFY-1, PHONE-36: the phone owns this choice; null (which is off) until someone makes it. */
+    fun shareNotifications(ctx: Context): Boolean? =
+        sp(ctx).let { if (it.contains(KEY_SHARE_NOTIFICATIONS)) it.getBoolean(KEY_SHARE_NOTIFICATIONS, false) else null }
+
+    /** Written through [NotifySharing], which keeps a Mac's older choice from replacing one made here. */
+    fun setShareNotifications(ctx: Context, value: Boolean) =
+        sp(ctx).edit().putBoolean(KEY_SHARE_NOTIFICATIONS, value).apply()
 
     fun isOnboardingDone(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_ONBOARDING_DONE, false)
 

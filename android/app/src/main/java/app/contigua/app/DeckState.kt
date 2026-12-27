@@ -53,14 +53,14 @@ object DeckState {
     @Volatile var shellFailure: ShellFailure? = null
 
     /**
-     * The notification gate is open: the Mac asked (`notify.enable`) and the
-     * phone's listener grant is live. Relayed from the shell service; the
+     * The notification gate is open: sharing is on (NOTIFY-1), a Mac is
+     * connected and the phone's listener grant is live. Relayed from the shell service; the
      * listener's bridge reads it.
      */
     @Volatile var notifyForward: Boolean = false
 
     /**
-     * The Mac asked for notifications but the listener grant is missing: the
+     * Notification sharing is on but the listener grant is missing: the
      * home shows the notification-access attention item.
      */
     @Volatile var notifyNoAccess: Boolean = false

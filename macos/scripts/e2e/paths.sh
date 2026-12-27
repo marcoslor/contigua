@@ -942,8 +942,8 @@ PY
     pathfault_start "$((PORT + 3))" "$PORT"
     pathfault_start "$((PORT + 4))" "$((PORT + 1))"
     path_pair_once "$((PORT + 3))"
-    # The per-phone opt-in is a stored default, seeded after the pairing run so
-    # that run did not enable it (docs/specs/notifications.md NOTIFY-1).
+    # An "on" from when the switch was the Mac's own, seeded after the pairing
+    # run: the unset phone takes it at the next connect (NOTIFY-27).
     notify_device="$(sed -n 's/^fakephone \([^ ]*\) listening.*/\1/p' "$WORK/fake.log" "$WORK/fake.err" | head -1)"
     [ -n "$notify_device" ] \
         || { bad "[NOTIFY-1] PATHGRACE(b) no device id in the fakephone listening line"; stop_fakephone; return 1; }
@@ -1027,8 +1027,8 @@ PY
         || bad "[PATH-6] PATHGRACE(b) no path attached after the route came back"
     t_rejoin="$(path_now)"
     # ISS-5/NOTIFY-1: the phone's state moved while no path was up (one row's
-    # progress, the timer ended) and nothing was sent. The Mac repeated its
-    # opt-in once the rejoined path was current; the active set must bring the
+    # progress, the timer ended) and nothing was sent. The Mac asked for the
+    # active set once the rejoined path was current; the active set must bring the
     # rows up to date within 3 s, without a second banner.
     if wait_until 3 live_row_is "$WORK/grace-live-2.json" pd-r1 0.9; then
         notify_dt="$(python3 -c "print('%.2f' % (float('$(path_now)') - float('$t_rejoin')))")"

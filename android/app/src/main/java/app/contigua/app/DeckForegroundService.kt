@@ -60,7 +60,7 @@ class DeckForegroundService : Service() {
             DeckState.notifyForward = forwarding
             DeckState.notifyNoAccess = reason == "no_access"
             DeckState.notifyChanged()
-            // Every answered enable while forwarding is an active-set request
+            // Every answer to the Mac while forwarding is an active-set request
             // (NOTIFY-1/PATH-6): one resend, even when the gate did not move.
             if (forwarding) PdNotificationBridge.resyncSink?.invoke()
         }
@@ -147,6 +147,13 @@ class DeckForegroundService : Service() {
         /** SHARE-25, PHONE-31: the Mac's Browser switch moved; the home switch follows. */
         override fun onPageReadingChanged(on: Boolean) {
             PageReadingSync.fromMac(this@DeckForegroundService, on)
+        }
+
+        /** NOTIFY-1, PHONE-36: a Mac changed the sharing switch; the home's tile follows. */
+        override fun onNotifySharingChanged(on: Boolean, ifUnset: Boolean) {
+            NotifySharing.fromMac(this@DeckForegroundService, on, ifUnset)
+            // The shell ends on what is stored, whichever flip was last.
+            NotifySharing.push(this@DeckForegroundService, ShizukuClient.current())
         }
     }
 
@@ -428,6 +435,8 @@ class DeckForegroundService : Service() {
             // SHARE-25: the stored "Share open webpage" value, before any
             // session can reach `welcome` and announce it.
             PageReadingSync.push(this, svc)
+            // NOTIFY-1: the same for notification sharing.
+            NotifySharing.push(this, svc)
             val port = svc.startServer()
             DeckState.port = port
             serviceReady = true

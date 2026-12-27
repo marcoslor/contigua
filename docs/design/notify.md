@@ -26,6 +26,9 @@ MEDIA_CONTENT_CONTROL, seen in `dumpsys package`).
 
 ## Decision: NotificationListenerService in the app, granted by the shell at opt-in
 
+> Superseded (#514): the phone now owns the switch and the Mac mirrors it, and `notify.share` /
+> `notify.sync` replace `notify.enable` ([notifications.md](../specs/notifications.md) NOTIFY-1).
+
 One per-phone switch covers both features, and it lives on the Mac only; off by default. The
 phone has no second switch: its notification-listener grant is the phone-side half of the gate
 (person's decision, 2026-10-27).

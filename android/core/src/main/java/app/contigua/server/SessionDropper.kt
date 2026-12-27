@@ -48,6 +48,9 @@ interface LiveSession {
     /** SHARE-25: the phone's webpage switch changed; a ready session sends `page.state`. */
     fun pageReadingChanged(on: Boolean) {}
 
+    /** NOTIFY-1: the phone's sharing switch changed; a ready session applies it and sends `notify.state`. */
+    fun notifySharingChanged() {}
+
     fun respondPairing(requestId: String, allow: Boolean)
 }
 

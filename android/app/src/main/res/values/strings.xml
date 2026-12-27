@@ -86,6 +86,9 @@
     <!-- PHONE-31, SHARE-25: the Display-0 webpage switch, mirrored with the Mac's Browser setting. -->
     <string name="home_allow_page_read">Share open webpage</string>
     <string name="home_allow_page_read_hint">Lets your Mac offer the page open on this phone while it is unlocked.</string>
+    <!-- PHONE-36, NOTIFY-1: the same switch, and the same name, as the Mac's Settings. -->
+    <string name="home_share_notifications">Share notifications and Now Playing</string>
+    <string name="home_share_notifications_hint">Shows this phone\'s notifications and what it plays on your Macs.</string>
     <string name="home_paired_title">Your Macs</string>
     <string name="home_last_connected">%1$s</string>
     <string name="home_forget">Forget</string>
@@ -129,6 +132,7 @@
     <string name="tile_keep_running">Keep running</string>
     <string name="tile_new_macs">New Macs</string>
     <string name="tile_web_page">Web page</string>
+    <string name="tile_notifications">Notifications</string>
     <string name="switch_on">On</string>
     <string name="switch_off">Off</string>
 </resources>

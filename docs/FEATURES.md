@@ -92,7 +92,7 @@ waiting for a hands-on check on a real Mac and phone.
 
 ## Built but unproven on real hardware, or in progress
 
-**Notifications and Now Playing** (opt-in on both sides). ROADMAP items 8 and 9
+**Notifications and Now Playing** (opt-in: one switch, on the phone and in the Mac's Settings). ROADMAP items 8 and 9
 list the real-device proof as still open: the VM never showed a Contigua
 banner.
 

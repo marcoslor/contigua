@@ -362,4 +362,12 @@ class UiStateTest {
         val on = DeckUiState(allowPageRead = true, status = mapStatus(readyInput))
         assertEquals(DeckStatus(StatusState.READY, AttentionKind.NONE), on.status)
     }
+
+    /** [PHONE-36] notification sharing starts off and never moves the status card by itself. */
+    @Test
+    fun `share notifications defaults off and leaves the card alone`() {
+        assertFalse(DeckUiState().shareNotifications)
+        val on = DeckUiState(shareNotifications = true, status = mapStatus(readyInput))
+        assertEquals(DeckStatus(StatusState.READY, AttentionKind.NONE), on.status)
+    }
 }

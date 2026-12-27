@@ -59,8 +59,9 @@ check_notify() {
     local log="$WORK/notify.log" offlog="$WORK/notify-off.log" script="$WORK/notify-input.txt" device
     log_has() { grep -qF -- "$1" "$log" 2>/dev/null; }
     off_log_has() { grep -qF -- "$1" "$offlog" 2>/dev/null; }
-    # The phone was asked to share (the strict JSON form; key order is the app's).
-    notify_enable_on() {
+    # The Mac tried to turn sharing on: `notify.share` on, a flip or a hand-over
+    # (the strict JSON form; key order is the app's).
+    notify_share_on() {
         python3 - "$WORK/events.jsonl" <<'PY'
 import json, sys
 for line in open(sys.argv[1]):
@@ -69,7 +70,7 @@ for line in open(sys.argv[1]):
     except ValueError:
         continue
     msg = event.get("msg") or {}
-    if event.get("ev") == "rx" and msg.get("t") == "notify.enable" and msg.get("on") is True:
+    if event.get("ev") == "rx" and msg.get("t") == "notify.share" and msg.get("on") is True:
         sys.exit(0)
 sys.exit(1)
 PY
@@ -89,12 +90,9 @@ PY
 
     # NOTIFY-22: two extra posts (one with a picture, one without) for an app
     # whose icon the fake serves, after the Mac has cached the icon.
-    FAKE_ARGS="--notify-badge" start_fake || return 1
+    FAKE_ARGS="--notify-badge --notify-sharing on" start_fake || return 1
     device="$(sed -n 's/^fakephone \([^ ]*\) listening.*/\1/p' "$WORK/fake.log" "$WORK/fake.err" | head -1)"
     [ -n "$device" ] || { bad "NOTIFY no device id in the fakephone listening line"; stop_fakephone; return 1; }
-    # The per-phone opt-in is a stored default of the e2e profile, off by default
-    # (check_dock seeds showAppsInDock the same way).
-    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
     # Dock auto-identity is on by default: phase (a) opens an app window and
     # would leave a shim that phase (f) then relaunches as a Dock open, which
     # this check would read as the click's window. Dock has its own check.
@@ -110,16 +108,17 @@ EOF
     launch --connect "127.0.0.1:$PORT" --quit-after 60 --share-log "$log" \
         --open com.whatsapp --debug-input-script "$script"
 
-    # (a) opt-in on: the Mac asks, the posts and the remove are recorded.
-    wait_until 20 notify_enable_on \
-        && ok "[NOTIFY-1] NOTIFY the Mac asked the phone to share (notify.enable on)" \
-        || bad "[NOTIFY-1] NOTIFY the Mac never sent notify.enable on"
+    # (a) the phone's switch is on: it shares by itself, and the posts and the
+    # remove are recorded.
     wait_until 20 log_has "notify post id=pd-n1 pkg=com.android.settings" \
         && ok "[NOTIFY-3] NOTIFY pd-n1 (com.android.settings) recorded" \
         || bad "[NOTIFY-3] NOTIFY pd-n1 not recorded: $(cat "$log" 2>/dev/null | tr '\n' '|')"
     wait_until 20 log_has "notify post id=pd-n2 pkg=com.whatsapp" \
         && ok "[NOTIFY-3] NOTIFY pd-n2 (com.whatsapp) recorded" \
         || bad "[NOTIFY-3] NOTIFY pd-n2 not recorded"
+    ! notify_share_on \
+        && ok "[NOTIFY-1] NOTIFY the Mac sent the phone no switch value of its own" \
+        || bad "[NOTIFY-1] NOTIFY the Mac sent notify.share on"
     wait_until 20 log_has "notify remove id=pd-n2" \
         && ok "[NOTIFY-6] NOTIFY the removal of pd-n2 was recorded" \
         || bad "[NOTIFY-6] NOTIFY the remove was not recorded"
@@ -251,28 +250,32 @@ EOF
         || bad "[NOTIFY-8] NOTIFY Do nothing: a window opened anyway"
     defaults delete "$DEFAULTS_SUITE" "notify.click.$device" >/dev/null 2>&1
 
-    # (b) opt-in off (the default): nothing is forwarded, nothing is asked.
+    # (b) the phone's off beats the Mac's on at connect: the Mac still holds an
+    # "on" from when the switch was its own, and it changes nothing.
     stop_app
     stop_fakephone
     wait_until 5 no_fakephone
-    defaults delete "$DEFAULTS_SUITE" "notify.$device" >/dev/null 2>&1
+    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
     defaults delete "$DEFAULTS_SUITE" "showAppsInDock" >/dev/null 2>&1
     : > "$WORK/events.jsonl"
-    # The same phone and pairing, so only the opt-in differs between the phases.
-    start_fake "$WORK/state.json" || return 1
+    # The same phone and pairing, so only the switch differs between the phases.
+    FAKE_ARGS="--notify-sharing off" start_fake "$WORK/state.json" || return 1
     launch --connect "127.0.0.1:$PORT" --quit-after 60 --share-log "$offlog" --open com.whatsapp
     wait_until 30 window_rx window.open "com.whatsapp" \
         || { bad "NOTIFY off: the app never got online"; stop_app; stop_fakephone; return 1; }
     sleep 8
-    ! notify_enable_on \
-        && ok "[NOTIFY-1] NOTIFY off: the phone was not sent notify.enable on" \
-        || bad "[NOTIFY-1] NOTIFY off: notify.enable on was sent anyway"
+    ! notify_share_on \
+        && ok "[NOTIFY-1] NOTIFY off: the phone was not sent notify.share on" \
+        || bad "[NOTIFY-1] NOTIFY off: notify.share on was sent anyway"
     ! off_log_has "notify post" && ! off_log_has "notify remove" && ! off_log_has "notify click" \
         && ok "[NOTIFY-1] NOTIFY off: no post, remove or click reached the share log" \
         || bad "[NOTIFY-1] NOTIFY off: $(cat "$offlog" 2>/dev/null | tr '\n' '|')"
     no_notify_text "$WORK/app.log" "$offlog" "$WORK/fake.log" "$WORK/events.jsonl" \
         && ok "[NOTIFY-14] NOTIFY off: no notification text anywhere" \
         || bad "[NOTIFY-14] NOTIFY off: notification text leaked"
+    ! defaults read "$DEFAULTS_SUITE" "notify.$device" >/dev/null 2>&1 \
+        && ok "[NOTIFY-27] NOTIFY off: the Mac dropped its old choice" \
+        || bad "[NOTIFY-27] NOTIFY off: the Mac still holds its old choice"
     stop_app
 
     # (c) macOS notifications denied: one line under the switch, with the two
@@ -378,10 +381,9 @@ sys.exit(1)
 PY
     }
 
-    start_fake || return 1
+    FAKE_ARGS="--notify-sharing on" start_fake || return 1
     device="$(sed -n 's/^fakephone \([^ ]*\) listening.*/\1/p' "$WORK/fake.log" "$WORK/fake.err" | head -1)"
     [ -n "$device" ] || { bad "NOTIFY-ACTIONS no device id in the fakephone listening line"; stop_fakephone; return 1; }
-    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
     # No Dock auto-identity: it would open windows behind this check's back
     # (docs/design/dock.md has its own check).
     defaults write "$DEFAULTS_SUITE" "showAppsInDock" -bool NO
@@ -492,8 +494,7 @@ EOF
     stop_app
     stop_fakephone
     wait_until 5 no_fakephone
-    FAKE_ARGS="--notify-quiet" start_fake '' || return 1
-    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
+    FAKE_ARGS="--notify-quiet --notify-sharing on" start_fake '' || return 1
     launch --connect "127.0.0.1:$PORT" --quit-after 30 --share-log "$WORK/notify-quiet.log"
     wait_until 20 quiet_posts \
         && ok "[NOTIFY-19] NOTIFY-ACTIONS the same key was posted ten times" \
@@ -583,8 +584,7 @@ PY
     # then removes that summary before the child that supersedes it. Every
     # grouped post is threaded under <phoneId>.<group hash>; no group key ever
     # appears in a log.
-    FAKE_ARGS="--notify-groups" start_fake '' || return 1
-    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
+    FAKE_ARGS="--notify-groups --notify-sharing on" start_fake '' || return 1
     launch --connect "127.0.0.1:$PORT" --quit-after 30 --share-log "$WORK/notify-groups.log"
     wait_until 20 groups_done \
         && ok "[NOTIFY-20] NOTIFY-ACTIONS the group wire arrived (child, lone summary, removal, child)" \
@@ -620,7 +620,6 @@ PY
     stop_fakephone
     wait_until 5 no_fakephone
 
-    defaults delete "$DEFAULTS_SUITE" "notify.$device" >/dev/null 2>&1
     defaults delete "$DEFAULTS_SUITE" "notify.mute.$device" >/dev/null 2>&1
     defaults delete "$DEFAULTS_SUITE" "showAppsInDock" >/dev/null 2>&1
     stop_app
@@ -641,10 +640,9 @@ check_notify_media() {
     # live_rx ID — one line per applied update, oldest first.
     live_lines() { grep -E "notify live id=$1 progress=" "$log" 2>/dev/null || true; }
 
-    FAKE_ARGS="--notify-media" start_fake '' || return 1
+    FAKE_ARGS="--notify-media --notify-sharing on" start_fake '' || return 1
     device="$(sed -n 's/^fakephone \([^ ]*\) listening.*/\1/p' "$WORK/fake.log" "$WORK/fake.err" | head -1)"
     [ -n "$device" ] || { bad "NOTIFY-MEDIA no device id in the fakephone listening line"; stop_fakephone; return 1; }
-    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
     defaults write "$DEFAULTS_SUITE" "showAppsInDock" -bool NO
     # A live row click runs the click route; "none" keeps it from opening a window.
     defaults write "$DEFAULTS_SUITE" "notify.click.$device" -string none
@@ -663,7 +661,7 @@ wait 3
 livedump $WORK/notify-media-live-4.json
 panelclose
 EOF
-    # The picture and Live Update shapes arrive on notify.enable; the fake also
+    # The picture and Live Update shapes arrive once sharing is on; the fake also
     # ends pd-m1 after 8 s and pd-l1 after its twenty seconds of updates.
     launch --connect "127.0.0.1:$PORT" --quit-after 70 \
         --open com.whatsapp --share-log "$log" --debug-input-script "$script"
@@ -823,7 +821,6 @@ PY
         || bad "NOTIFY-MEDIA an attachment survived the disconnect"
     stop_app
 
-    defaults delete "$DEFAULTS_SUITE" "notify.$device" >/dev/null 2>&1
     defaults delete "$DEFAULTS_SUITE" "notify.click.$device" >/dev/null 2>&1
     defaults delete "$DEFAULTS_SUITE" "showAppsInDock" >/dev/null 2>&1
 }
@@ -873,10 +870,9 @@ PY
     }
 
     # (a) two playing apps: the list, the state, the artwork.
-    FAKE_ARGS="--media --volume 15 --foreground-pkg none" start_fake '' || return 1
+    FAKE_ARGS="--media --volume 15 --foreground-pkg none --notify-sharing on" start_fake '' || return 1
     device="$(sed -n 's/^fakephone \([^ ]*\) listening.*/\1/p' "$WORK/fake.log" "$WORK/fake.err" | head -1)"
     [ -n "$device" ] || { bad "MEDIA no device id in the fakephone listening line"; stop_fakephone; return 1; }
-    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
     defaults write "$DEFAULTS_SUITE" "showAppsInDock" -bool NO
     # The debug script arms on the window's first video size change, so a window
     # is opened (quiet: on the run's virtual display).
@@ -1024,7 +1020,7 @@ PY
     # no canSeek/volume, and the Mac keeps its single-session behaviour. It
     # also cannot read the music stream, so the panel's slider is off with the
     # reason line instead of guessing a level.
-    FAKE_ARGS="--older-phone --volume-unsupported" start_fake '' || return 1
+    FAKE_ARGS="--older-phone --volume-unsupported --notify-sharing on" start_fake '' || return 1
     cat > "$oldscript" <<'EOF'
 wait 5
 mediacmd play
@@ -1067,7 +1063,6 @@ PY
     stop_fakephone
     wait_until 10 no_fakephone
 
-    defaults delete "$DEFAULTS_SUITE" "notify.$device" >/dev/null 2>&1
     defaults delete "$DEFAULTS_SUITE" "showAppsInDock" >/dev/null 2>&1
 }
 

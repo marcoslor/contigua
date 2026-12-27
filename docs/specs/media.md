@@ -21,7 +21,7 @@ What the phone plays, on the Mac: the chosen media session becomes the Mac's own
 
 | Setting | Scope | Store (profile defaults) | Default | What it does | In the panel? |
 |---|---|---|---|---|---|
-| Share notifications and Now Playing | per phone | `notify.<deviceId>` | **off** | The gate for every `media.*` message in both directions (the phone's listener sends nothing while off); off while live clears the Mac's Now Playing | no (the panel shows the forwarded rows, not the switch) |
+| Share notifications and Now Playing | per phone | the phone's own switch, mirrored on the Mac (NOTIFY-1) | **off** | The gate for every `media.*` message in both directions (the phone's listener sends nothing while off); off while live clears the Mac's Now Playing | no (the panel shows the forwarded rows, not the switch) |
 
 The media volume row is the **phone's music stream** (`phone.volume`, panel.md `PANEL-13`), not a Mac output gain. The session's own `volume`/`volumeMax` has no person-facing control today (see Open questions).
 

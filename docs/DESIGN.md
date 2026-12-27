@@ -329,6 +329,6 @@ grid ≤ 56 pt icons (generated initial tile when the phone has none), one-line 
 **Mac — Settings:** one source list (Phones first, then General · Input · Automation; no tabs) · the chosen page is the detail · General ends with what this copy can do · Forget is red and last.
 **Mac — Menu bar:** status line first · items in the order listed · icon changes with connection state.
 **Android — First run:** one colour, one headline and one main button per page · **Later** on every page but the first · the list ticks itself · no page before pairing asks for a permission.
-**Android — Home:** one flat colour per state, the same in light and dark · mark, one headline, at most one button · three switch tiles, a shape on and a circle off · Pause asks for how long · the chip opens Your Macs · bar icons readable on every colour · no FAB · content not under status/nav bars.
+**Android — Home:** one flat colour per state, the same in light and dark · mark, one headline, at most one button · four switch tiles in two rows, a shape on and a circle off · Pause asks for how long · the chip opens Your Macs · bar icons readable on every colour · no FAB · content not under status/nav bars.
 **Android — Pairing prompt:** heads-up notification with code + Allow/Deny · in-app card with each digit in its shape, grouped 3+3.
 **Copy (all):** sentence case · no "virtual display/stream/HMAC/port" outside diagnostics · max one helper line per element.

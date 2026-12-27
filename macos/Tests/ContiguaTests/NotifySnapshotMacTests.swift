@@ -3,7 +3,7 @@ import XCTest
 @testable import Contigua
 
 // NOTIFY-1/PATH-6 (ISS-5): after a same-session rejoin the phone answers the
-// repeated `notify.enable` with its active set — the posts then one
+// Mac's `notify.sync` with its active set — the posts then one
 // `notify.snapshot` naming the ids it still holds. The Mac reconciles against
 // it: a row or banner the set no longer has leaves, and a changed one updates
 // in place without a second banner. Records carry ids and counts, never text.

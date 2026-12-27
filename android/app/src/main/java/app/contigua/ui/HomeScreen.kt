@@ -148,6 +148,8 @@ fun HomeScreen(
     onExportDiagnostics: () -> Unit = {},
     /** PHONE-31: the web page switch (SHARE-25). */
     onToggleAllowPageRead: (Boolean) -> Unit = {},
+    /** PHONE-36: the notification-sharing switch (NOTIFY-1). */
+    onToggleShareNotifications: (Boolean) -> Unit = {},
     /** PHONE-28: turns connections off and returns the snackbar text. */
     onDisconnect: () -> String = { "" },
     /** PHONE-28: its Undo. */
@@ -243,6 +245,7 @@ fun HomeScreen(
                     onOpenBatterySettings = onOpenBatterySettings,
                     onToggleAllowPairings = onToggleAllowPairings,
                     onToggleAllowPageRead = onToggleAllowPageRead,
+                    onToggleShareNotifications = onToggleShareNotifications,
                     onExportDiagnostics = onExportDiagnostics,
                 )
             }
@@ -355,6 +358,7 @@ private fun HomePage(
     onOpenBatterySettings: () -> Unit,
     onToggleAllowPairings: (Boolean) -> Unit,
     onToggleAllowPageRead: (Boolean) -> Unit,
+    onToggleShareNotifications: (Boolean) -> Unit,
     onExportDiagnostics: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -398,7 +402,14 @@ private fun HomePage(
                 Spacer(Modifier.height(32.dp))
             }
             Column {
-                Switches(state, look, onToggleEnabled, onToggleAllowPairings, onToggleAllowPageRead)
+                Switches(
+                    state,
+                    look,
+                    onToggleEnabled,
+                    onToggleAllowPairings,
+                    onToggleAllowPageRead,
+                    onToggleShareNotifications,
+                )
                 if (state.keepRunning == KeepRunningState.ON_RESTRICTED) {
                     TextButton(
                         onClick = onOpenBatterySettings,
@@ -549,51 +560,69 @@ private fun Switches(
     onToggleEnabled: (Boolean) -> Unit,
     onToggleAllowPairings: (Boolean) -> Unit,
     onToggleAllowPageRead: (Boolean) -> Unit,
+    onToggleShareNotifications: (Boolean) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SwitchTile(
-            label = stringResource(R.string.tile_keep_running),
-            name = stringResource(R.string.home_keep_running),
-            hint = stringResource(
-                when (state.keepRunning) {
-                    KeepRunningState.OFF -> R.string.home_keep_running_off
-                    KeepRunningState.ON_EXEMPT -> R.string.home_keep_running_on
-                    KeepRunningState.ON_RESTRICTED -> R.string.home_keep_running_restricted
-                },
-            ),
-            icon = R.drawable.ic_keep_running,
-            shape = CoShape.FLOWER,
-            checked = state.keepRunning != KeepRunningState.OFF,
-            enabled = true,
-            look = look,
-            onToggle = onToggleEnabled,
-            modifier = Modifier.weight(1f),
-        )
-        SwitchTile(
-            label = stringResource(R.string.tile_new_macs),
-            name = stringResource(R.string.home_allow_pairings),
-            hint = null,
-            icon = R.drawable.ic_link,
-            shape = CoShape.CLOVER,
-            checked = state.allowPairings,
-            enabled = state.allowConnections,
-            look = look,
-            onToggle = onToggleAllowPairings,
-            modifier = Modifier.weight(1f),
-        )
-        // PHONE-31: off until the person turns it on.
-        SwitchTile(
-            label = stringResource(R.string.tile_web_page),
-            name = stringResource(R.string.home_allow_page_read),
-            hint = stringResource(R.string.home_allow_page_read_hint),
-            icon = R.drawable.ic_web,
-            shape = CoShape.PUFF,
-            checked = state.allowPageRead,
-            enabled = state.allowConnections,
-            look = look,
-            onToggle = onToggleAllowPageRead,
-            modifier = Modifier.weight(1f),
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SwitchTile(
+                label = stringResource(R.string.tile_keep_running),
+                name = stringResource(R.string.home_keep_running),
+                hint = stringResource(
+                    when (state.keepRunning) {
+                        KeepRunningState.OFF -> R.string.home_keep_running_off
+                        KeepRunningState.ON_EXEMPT -> R.string.home_keep_running_on
+                        KeepRunningState.ON_RESTRICTED -> R.string.home_keep_running_restricted
+                    },
+                ),
+                icon = R.drawable.ic_keep_running,
+                shape = CoShape.FLOWER,
+                checked = state.keepRunning != KeepRunningState.OFF,
+                enabled = true,
+                look = look,
+                onToggle = onToggleEnabled,
+                modifier = Modifier.weight(1f),
+            )
+            SwitchTile(
+                label = stringResource(R.string.tile_new_macs),
+                name = stringResource(R.string.home_allow_pairings),
+                hint = null,
+                icon = R.drawable.ic_link,
+                shape = CoShape.CLOVER,
+                checked = state.allowPairings,
+                enabled = state.allowConnections,
+                look = look,
+                onToggle = onToggleAllowPairings,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // PHONE-31: off until the person turns it on.
+            SwitchTile(
+                label = stringResource(R.string.tile_web_page),
+                name = stringResource(R.string.home_allow_page_read),
+                hint = stringResource(R.string.home_allow_page_read_hint),
+                icon = R.drawable.ic_web,
+                shape = CoShape.PUFF,
+                checked = state.allowPageRead,
+                enabled = state.allowConnections,
+                look = look,
+                onToggle = onToggleAllowPageRead,
+                modifier = Modifier.weight(1f),
+            )
+            // PHONE-36: off until the person turns it on.
+            SwitchTile(
+                label = stringResource(R.string.tile_notifications),
+                name = stringResource(R.string.home_share_notifications),
+                hint = stringResource(R.string.home_share_notifications_hint),
+                icon = R.drawable.ic_notifications,
+                shape = CoShape.COOKIE,
+                checked = state.shareNotifications,
+                enabled = state.allowConnections,
+                look = look,
+                onToggle = onToggleShareNotifications,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 

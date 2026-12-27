@@ -248,5 +248,6 @@ class OngoingNotificationServiceTest {
         override fun routeShell(nonce: String?): Int = 0
         override fun shareFrontPage(): Int = 1
         override fun setPageReading(on: Boolean) = Unit
+        override fun setNotifySharing(chosen: Boolean, on: Boolean) = Unit
     }
 }

@@ -407,10 +407,9 @@ check_settings() {
     # --- missing listener access: the page says how to fix it --------------
     stop_app
     local device
-    FAKE_ARGS="--notify-no-access" start_fake || return 1
+    FAKE_ARGS="--notify-no-access --notify-sharing on" start_fake || return 1
     device="$(sed -n 's/^fakephone \([^ ]*\) listening.*/\1/p' "$WORK/fake.log" "$WORK/fake.err" | head -1)"
     [ -n "$device" ] || { bad "SET no device id in the fakephone listening line"; stop_fakephone; return 1; }
-    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
     rm -f "$dump"; forget_selection
     launch --connect "127.0.0.1:$PORT" --debug-control "$ctl" --quit-after 90
     wait_until 30 events_have '"state":"auth_ok"' || wait_until 30 events_have '"state":"paired"' \
@@ -424,12 +423,11 @@ check_settings() {
         grep -qF 'accessHint=Allow notification access on the phone.' "$dump" 2>/dev/null
     }
     wait_until 25 hint_shown || bad "SET the no-access hint never appeared"
-    [ "$(report_value share)" = "1" ] && ok "SET [SET-DEV-09] the Mac asked the phone to share" \
+    [ "$(report_value share)" = "1" ] && ok "SET [SET-DEV-09] the Mac shows the phone's switch on" \
         || bad "SET [SET-DEV-09] share=$(report_value share)"
     [ "$(report_value accessHint)" = "Allow notification access on the phone." ] \
         && ok "SET [SET-DEV-09] the page says \"Allow notification access on the phone.\" under the switch" \
         || bad "SET [SET-DEV-09] accessHint=$(report_value accessHint)"
-    defaults delete "$DEFAULTS_SUITE" "notify.$device" >/dev/null 2>&1
     FAKE_ARGS=""
     stop_app
     stop_fakephone

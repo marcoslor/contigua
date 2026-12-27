@@ -153,8 +153,9 @@ check. No wire message changes. The machine is `app/PairingCheck.kt`.
 
 ## Open questions
 
-- `[NEEDS CLARIFICATION]` **Switches on the phone.** The home shows the three the phone owns today (keep
-  running, new Macs, web page), not the six in the mockup. Notification sharing is owned by the Mac today
-  (PHONE-5). Showing it on the phone too needs one owner and a rule for when the two disagree.
+- `[NEEDS CLARIFICATION]` **Switches on the phone.** The home shows four (keep running, new Macs, web page,
+  notifications), not the six in the mockup; calls (#495) and new photos (#496) add their own. The rule built
+  in #514 is that the phone owns each value and wins (NOTIFY-1). It is the design lead's proposal and the
+  maintainer has not confirmed it.
 - `[NEEDS CLARIFICATION]` **Call audio on the Mac.** It needs a spike on a real phone. Until then, Answer
   means the person talks on the phone.

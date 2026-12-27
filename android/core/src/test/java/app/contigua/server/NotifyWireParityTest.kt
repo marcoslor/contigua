@@ -102,7 +102,11 @@ class NotifyWireParityTest {
         out.flush()
     }
 
+    /** What `authenticate` read on its way to `notify.state`, still owed to the case. */
+    private val held = ArrayDeque<Map<String, Any?>>()
+
     private fun readJson(): Map<String, Any?> {
+        held.removeFirstOrNull()?.let { return it }
         val frame = readPathFrame(reader) ?: error("connection closed; logs: $logs")
         return pathJson(frame)
     }
@@ -140,6 +144,15 @@ class NotifyWireParityTest {
         readUntil("pair.commit")
         send(mapOf("t" to "pair.nonce", "n" to "0".repeat(32)))
         readUntil("welcome")
+        // The phone's own value follows every welcome (NOTIFY-1).
+        val early = ArrayList<Map<String, Any?>>()
+        var message = readJson()
+        while (message["t"] != "notify.state") {
+            early += message
+            message = readJson()
+        }
+        assertEquals(false, message["on"])
+        held.addAll(early)
     }
 
     /** The state every parity case starts in: READY and forwarding. */
@@ -147,7 +160,7 @@ class NotifyWireParityTest {
         connect()
         authenticate()
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         assertEquals(true, readUntil("notify.state")["on"])
     }
 

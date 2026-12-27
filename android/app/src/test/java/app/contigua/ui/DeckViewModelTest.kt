@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.contigua.app.DeckForegroundService
 import app.contigua.app.DeckState
+import app.contigua.app.NotifySharing
 import app.contigua.app.NsdState
 import app.contigua.app.PairingCheckActivity
 import app.contigua.app.Prefs
@@ -258,6 +259,70 @@ class DeckViewModelTest {
         assertFalse(vm.state.value.allowPageRead)
         // The shell already holds the Mac's value: the app sends nothing back.
         assertTrue(pushed.isEmpty())
+    }
+
+    /** [PHONE-36] nobody has chosen on a fresh install, which is off. */
+    @Test
+    fun `share notifications is unset and off by default`() {
+        clearNotifySharing()
+        assertNull(Prefs.shareNotifications(ctx))
+        val vm = DeckViewModel(ctx, Executor { }, { })
+        assertFalse(vm.state.value.shareNotifications)
+    }
+
+    /** [PHONE-36] a flip stores the choice at once and pushes it off the main thread. */
+    @Test
+    fun `flipping share notifications stores it and pushes it to the shell`() {
+        clearNotifySharing()
+        val queued = ArrayDeque<Runnable>()
+        val pushed = mutableListOf<Boolean?>()
+        val vm = DeckViewModel(
+            ctx, Executor { queued.addLast(it) }, { },
+            pushNotifySharing = { pushed += Prefs.shareNotifications(ctx) },
+        )
+
+        vm.setShareNotifications(true)
+        assertEquals(true, Prefs.shareNotifications(ctx))
+        assertTrue(vm.state.value.shareNotifications)
+        assertTrue("the push ran on the main thread", pushed.isEmpty())
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertEquals(listOf<Boolean?>(true), pushed)
+
+        vm.setShareNotifications(false)
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        // An off is a choice: it is stored, not forgotten.
+        assertEquals(false, Prefs.shareNotifications(ctx))
+        assertFalse(vm.state.value.shareNotifications)
+        assertEquals(listOf<Boolean?>(true, false), pushed)
+    }
+
+    /** [PHONE-36] a Mac's flip stores the value and moves the tile. */
+    @Test
+    fun `the macs flip moves the notifications tile`() {
+        clearNotifySharing()
+        val vm = DeckViewModel(ctx, Executor { it.run() }, { })
+        NotifySharing.fromMac(ctx, on = true, ifUnset = false)
+        assertEquals(true, Prefs.shareNotifications(ctx))
+        assertTrue(vm.state.value.shareNotifications)
+        NotifySharing.fromMac(ctx, on = false, ifUnset = false)
+        assertEquals(false, Prefs.shareNotifications(ctx))
+        assertFalse(vm.state.value.shareNotifications)
+    }
+
+    /** [NOTIFY-27] a Mac's older choice is stored only while nobody has chosen on the phone. */
+    @Test
+    fun `an older choice from a mac never replaces one made on the phone`() {
+        clearNotifySharing()
+        NotifySharing.fromMac(ctx, on = true, ifUnset = true)
+        assertEquals(true, Prefs.shareNotifications(ctx))
+        NotifySharing.choose(ctx, false)
+        NotifySharing.fromMac(ctx, on = true, ifUnset = true)
+        assertEquals(false, Prefs.shareNotifications(ctx))
+    }
+
+    private fun clearNotifySharing() {
+        ctx.getSharedPreferences("contigua", android.content.Context.MODE_PRIVATE).edit()
+            .remove(Prefs.KEY_SHARE_NOTIFICATIONS).commit()
     }
 
     private fun clearPageRead() {

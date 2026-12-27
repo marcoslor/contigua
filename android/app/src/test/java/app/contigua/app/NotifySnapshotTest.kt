@@ -23,10 +23,10 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers
 
 /**
- * NOTIFY-1/PATH-6 (ISS-5): the Mac repeats `notify.enable on` after a
+ * NOTIFY-1/PATH-6 (ISS-5): the Mac sends `notify.sync` after a
  * same-session rejoin, and the phone answers with its active set — one quiet
  * post per notification still on the phone, then `notify.snapshot` naming the
- * ids that went out (in that order). A second enable is a second snapshot; the
+ * ids that went out (in that order). A second ask is a second snapshot; the
  * Mac reconciles against it instead of showing a second banner.
  */
 @RunWith(AndroidJUnit4::class)

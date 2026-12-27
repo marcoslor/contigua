@@ -219,6 +219,8 @@ class ScreenshotTest {
             onboardingDone = true,
             enabled = true,
             keepRunning = keepRunningState(true, batteryExempt),
+            // The access item only shows while sharing is on (PHONE-4).
+            shareNotifications = notifyNoAccess,
             shizukuInstalled = true,
             shizukuRunning = shizukuRunning,
             shizukuGranted = shizukuRunning,

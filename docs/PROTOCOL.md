@@ -1303,14 +1303,16 @@ Rules:
 ## Notifications + media
 
 Phone notifications and media controls (docs/design/notify.md) travel only
-while the Mac's per-phone opt-in is on and the phone's notification listener is
-granted. The Mac's switch is the only person-facing one.
+while the phone's sharing switch is on and its notification listener is granted.
+With the switch off the phone sends no notification and no media state, whatever a
+Mac asks. "The sharing switch" below says who owns it.
 
 Mac → phone:
 
 | t | fields | meaning |
 |---|---|---|
-| `notify.enable` | `on` | the Mac's per-phone opt-in (the only notification switch); the phone answers `notify.state`, and every `on:true` while forwarding also answers with the active set (`notify.snapshot`) |
+| `notify.share` | `on`, `ifUnset`? | **wire change** (#514, replaces `notify.enable`): change the phone's sharing switch. The phone stores `on` as its own value and answers `notify.state`; with `ifUnset:true` it does so only while nobody has chosen on the phone. A missing or non-boolean value is `error bad_request` and changes nothing |
+| `notify.sync` | — | **wire addition** (#514): ask for the active set again. It changes no switch; the phone answers `notify.state` and, while forwarding, the active set (`notify.snapshot`) |
 | `notify.open` | `id`, `target` (`window`/`phone`), `stream` (window only) | a banner click: run that forwarded notification's own action |
 | `notify.action` | `id`, `i`, `text`? | press that forwarded notification's advertised action; `text` only for a reply action |
 | `notify.dismiss` | `id` | clear that forwarded notification on the phone |
@@ -1321,7 +1323,7 @@ Phone → Mac:
 
 | t | fields |
 |---|---|
-| `notify.state` | `on` — forwarding is live; `reason` — `no_access` when the Mac asked but the phone's listener grant is missing |
+| `notify.state` | `on` — forwarding is live; `reason`? — `no_access` when the switch is on but the phone's listener grant is missing; `unset`? — `true` while nobody has chosen on the phone, which is off (**wire addition**, #514). Sent after every `welcome`, on every change, and as the answer to `notify.share` and `notify.sync` |
 | `notify.post` | `id`, `pkg`, `app`?, `when`, `title`?, `text`?, `alert`, `group`?, `ongoing`?, `actions`?, `live`? — the shell server re-validates each field and forwards every one of them |
 | `notify.image` | `id`, `mime`, `w`, `h`, `data` (base64) — re-validated by the shell server and forwarded unchanged |
 | `notify.remove` | `id` |
@@ -1329,6 +1331,29 @@ Phone → Mac:
 | `media.state` | `playing`, `pkg`?, `key`?, `title`?, `artist`?, `album`?, `durationMs`?, `positionMs`, `rate`, `canSeek`?, `volume`?, `volumeMax`? |
 | `media.sessions` | `list`: `[{key, pkg, app, playing}]` in the system's order, `chosen` (`key`?) |
 | `media.art` | `key`, `mime`?, `w`?, `h`?, `data`? (base64) — no data clears the picture |
+
+**The sharing switch** (#514) is one value per phone, for every Mac paired with it. Both
+sides show it: the phone's home (PHONE-36) and the Mac's Settings ▸ \<Phone\> ▸
+Notifications (SET-DEV-09). It is **off** until a person turns it on, and the phone owns
+and enforces the stored value:
+
+1. Phone → `notify.state` after every `welcome`. The switch is on when `on` is true or
+   `reason` is `no_access`. A phone whose switch is on starts forwarding by itself, the
+   active set first; a Mac sends nothing to start it.
+2. Mac → `notify.share {on}` only when the person flips the switch there. The Mac shows
+   the phone's `notify.state`, never its own guess, and never sends its value at connect,
+   so a phone turned off while the Mac was away stays off.
+3. A flip on the phone starts or stops forwarding at once and sends `notify.state`.
+4. **The hand-over** (NOTIFY-27). Before #514 the switch was the Mac's own. A Mac that
+   still holds an "on" from then answers `unset:true` with
+   `{"t":"notify.share","on":true,"ifUnset":true}`. The phone takes it only while it holds
+   no choice, and from then on it holds one. Any choice, off included, ends `unset`, so
+   the hand-over can never undo a choice made on the phone. The Mac deletes its old value
+   when the phone reports one without `unset`, and when the two pair.
+
+`notify.enable`, which an older Mac repeats at every connect, is an unknown `t` to the
+phone and is ignored: honouring it would turn sharing on again after the person turned it
+off on the phone.
 
 `media.state` describes the chosen session: `positionMs` was measured when the
 message was sent and the Mac advances it with `rate`. `key` names the session
@@ -1365,16 +1390,17 @@ phone describes: an unknown key changes nothing and logs it. Older phones ignore
 `media.choose` and `media.art` like any unknown `t`; older Macs ignore the new
 `media.state` fields and `media.sessions`.
 
-The **active set** answers `notify.enable {on:true}`: at session start and again when the
-Mac repeats the opt-in after a same-session rejoin that followed an outage (NOTIFY-1/PATH-6).
+The **active set** goes out whenever forwarding starts (at `welcome`, a flip on either
+side, a late listener grant), after a repeated `notify.share {on:true}`, and as the answer
+to `notify.sync`. The Mac sends that after a same-session rejoin that followed an outage
+(NOTIFY-1/PATH-6), and when the person switches to a phone whose session was already live.
 The phone re-posts every notification it still holds with `alert:false` (the same shape as
 the original post, no picture), then sends one `notify.snapshot {ids}` naming exactly the ids
 that went out. The Mac updates a known row/banner in place, presents nothing, and drops every
 row, banner and waiting post the set does not name — so a notification the phone ended
 during the outage leaves the Mac. `ids` is bounded (at most 200, each ≤ 64 characters of
 `A-Za-z0-9-._`, deduped); a malformed entry is dropped and the rest still go out. The ids are
-opaque tokens the phone issued in `notify.post`, never content. A repeated enable with the
-same value is not ignored: while forwarding it asks for the set again.
+opaque tokens the phone issued in `notify.post`, never content.
 
 `alert` is required on every `notify.post` and is Android's own decision: `true` for the
 first post of an id and for an update the app did not silence, `false` for an update that
@@ -2187,7 +2213,8 @@ Mac whose hello carried `videoChunks:true`. `window.still` is an ordinary
 phone→Mac JSON message under v4: it travels as a reliable, seq'd frame like every
 other JSON frame, and an unknown `t` is still ignored. `link.navigate` (MCP-114) is
 likewise a v4 addition: an older v4 phone ignores the unknown `t`, and the Mac's 5 s
-bound answers the agent. Both apps ship together and
+bound answers the agent. `notify.share` and `notify.sync` replace `notify.enable` under v4
+(#514): with only one side updated nothing is shared. Both apps ship together and
 there is no older-peer mode: a peer that does not serve 4 replies
 `{"t":"error","code":"version","v":4}` and closes, in both directions.
 `v` is the refusing side's own version, so the other side can compare it with

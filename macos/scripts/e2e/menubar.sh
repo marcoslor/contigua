@@ -305,10 +305,9 @@ OSA
     # One shape at a time: a single banner is unambiguous for AX and the person.
     defaults write "$DEFAULTS_SUITE" "showAppsInDock" -bool NO
     stop_fakephone
-    FAKE_ARGS="--notify-only pd-a1" start_fake || return 1
+    FAKE_ARGS="--notify-only pd-a1 --notify-sharing on" start_fake || return 1
     device="$(sed -n 's/^fakephone \([^ ]*\) listening.*/\1/p' "$WORK/fake.log" "$WORK/fake.err" | head -1)"
     [ -n "$device" ] || { bad "NOTIFY-VM no device id"; stop_fakephone; return 1; }
-    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
     launch --connect "127.0.0.1:$PORT" --quit-after 150
     # The first real banner may come with the system's permission prompt.
     sleep 2
@@ -344,7 +343,7 @@ OSA
     wait_until 5 no_fakephone
 
     # Copy code on a real banner; the guest's pasteboard is read and cleared.
-    FAKE_ARGS="--notify-only pd-a4" start_fake || return 1
+    FAKE_ARGS="--notify-only pd-a4 --notify-sharing on" start_fake || return 1
     launch --connect "127.0.0.1:$PORT" --quit-after 90
     wait_until 20 events_have '"id":"pd-a4"' \
         || { bad "NOTIFY-VM the code shape never posted"; stop_app; stop_fakephone; return 1; }
@@ -365,7 +364,7 @@ OSA
 
     # A banner clear must reach the delegate (.customDismissAction) and become
     # notify.dismiss at the phone.
-    FAKE_ARGS="--notify-only pd-a2" start_fake || return 1
+    FAKE_ARGS="--notify-only pd-a2 --notify-sharing on" start_fake || return 1
     launch --connect "127.0.0.1:$PORT" --quit-after 90
     wait_until 20 events_have '"id":"pd-a2"' \
         || { bad "NOTIFY-VM the dismissable shape never posted"; stop_app; stop_fakephone; return 1; }
@@ -382,7 +381,7 @@ OSA
     wait_until 5 no_fakephone
     # Part 2b: a picture on a real banner. The screenshot is the proof for the
     # person; the check asserts the banner window is really there.
-    FAKE_ARGS="--notify-only pd-m1" start_fake || return 1
+    FAKE_ARGS="--notify-only pd-m1 --notify-sharing on" start_fake || return 1
     launch --connect "127.0.0.1:$PORT" --quit-after 90
     wait_until 25 events_have '"id":"pd-m1"' \
         || { bad "NOTIFY-VM the picture notification never posted"; stop_app; stop_fakephone; return 1; }
@@ -401,7 +400,7 @@ OSA
     wait_until 5 no_fakephone
     # Part 2b: the panel's LIVE section with a row that advances. Two shots a
     # few seconds apart, the panel left open in between.
-    FAKE_ARGS="--notify-only pd-l1" start_fake || return 1
+    FAKE_ARGS="--notify-only pd-l1 --notify-sharing on" start_fake || return 1
     launch --connect "127.0.0.1:$PORT" --quit-after 90
     wait_until 25 events_have '"id":"pd-l1"' \
         || { bad "NOTIFY-VM the Live Update never posted"; stop_app; stop_fakephone; return 1; }
@@ -473,11 +472,10 @@ check_menubar_vm() {
         grep -q "com_apple_SwiftUI_Settings_window" "$f"
     }
 
-    FAKE_ARGS="--media" start_fake || return 1
+    FAKE_ARGS="--media --notify-sharing on" start_fake || return 1
     device="$(sed -n 's/^fakephone \([^ ]*\) listening.*/\1/p' "$WORK/fake.log" "$WORK/fake.err" | head -1)"
     [ -n "$device" ] || { bad "MENUBAR-VM no device id in the fakephone line"; stop_fakephone; return 1; }
     defaults write "$DEFAULTS_SUITE" "showAppsInDock" -bool NO
-    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
     osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false' >/dev/null 2>&1 || true
     rm -rf "$WORK-control"
     mkdir -p "$WORK-control"
@@ -672,7 +670,6 @@ OSA
     else
         osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false' >/dev/null 2>&1 || true
     fi
-    defaults delete "$DEFAULTS_SUITE" "notify.$device" >/dev/null 2>&1
     defaults delete "$DEFAULTS_SUITE" "showAppsInDock" >/dev/null 2>&1
 }
 
@@ -734,11 +731,10 @@ check_menubar_shots() {
         shot_item "${1:-menubar-item}-inactive.png" "$vcx" "$vcy" "$vx $vy $vw $vh"
     }
 
-    FAKE_ARGS="--media" start_fake || return 1
+    FAKE_ARGS="--media --notify-sharing on" start_fake || return 1
     device="$(sed -n 's/^fakephone \([^ ]*\) listening.*/\1/p' "$WORK/fake.log" "$WORK/fake.err" | head -1)"
     [ -n "$device" ] || { bad "MENUBAR-SHOTS no device id in the fakephone line"; stop_fakephone; return 1; }
     defaults write "$DEFAULTS_SUITE" "showAppsInDock" -bool NO
-    defaults write "$DEFAULTS_SUITE" "notify.$device" -bool YES
     rm -rf "$WORK-control"
     mkdir -p "$WORK-control"
     launch --connect "127.0.0.1:$PORT" --quit-after 120 --debug-control "$WORK-control" \
@@ -973,7 +969,6 @@ if root["reason"] != "Connect your phone to use these.":
 PY
 
     stop_app
-    defaults delete "$DEFAULTS_SUITE" "notify.$device" >/dev/null 2>&1
     defaults delete "$DEFAULTS_SUITE" "showAppsInDock" >/dev/null 2>&1
 
     # The agent dot (PANEL-1/PANEL-25): the same item with an automation client

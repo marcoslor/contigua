@@ -74,11 +74,11 @@ interface IDeckService {
     int shareFile(String name, String mime, in ParcelFileDescriptor data) = 10;
 
     /**
-     * The phone's notification-listener grant. The Mac's `notify.enable` is the
-     * only person-facing switch; this is the phone-side ability to honour it.
+     * The phone's notification-listener grant: the system's half of sharing,
+     * beside the person's switch (`setNotifySharing`).
      * The app pushes it here whenever the grant changes, so the session answers
      * `notify.state` at once (a later grant turns forwarding on without another
-     * Mac toggle).
+     * toggle).
      */
     void listenerAccess(boolean granted) = 11;
 
@@ -147,4 +147,14 @@ interface IDeckService {
      * every flip). A live session hears `page.state` when the value changes.
      */
     void setPageReading(boolean on) = 21;
+
+    /**
+     * The home's "Share notifications and Now Playing" switch (NOTIFY-1,
+     * PHONE-36). `chosen` is false while nobody has made a choice on this
+     * phone, and then `on` is false too. Off until the app pushes it (at bind,
+     * before the server starts, and on every flip): with it off nothing the
+     * listener pushes reaches a Mac. A live session hears `notify.state` when
+     * it changes.
+     */
+    void setNotifySharing(boolean chosen, boolean on) = 22;
 }

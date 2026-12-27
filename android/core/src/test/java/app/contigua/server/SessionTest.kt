@@ -1193,14 +1193,11 @@ class SessionTest {
         readUntil("state")
         // A repeated value from the platform must not produce a second message.
         platform.pushState(platform.deviceState)
-        client.soTimeout = 300
-        try {
-            readJson()
-            error("a duplicate state was sent")
-        } catch (_: java.net.SocketTimeoutException) {
-            // expected: nothing arrived
-        }
-        client.soTimeout = 5_000
+        // The pong is queued after it, so whatever comes before the pong is all
+        // that was sent; another message, such as `notify.state`, is not a `state`.
+        send(mapOf("t" to "ping", "ts" to 1))
+        val sent = generateSequence { readJson()["t"] }.takeWhile { it != "pong" }.toList()
+        assertFalse("a duplicate state was sent", "state" in sent)
         platform.pushState(DeviceState(false, 43, true))
         assertEquals(43L, readUntil("state")["battery"])
     }

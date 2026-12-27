@@ -66,6 +66,9 @@ class ServiceStartIdentityTest {
             Json.str(Json.asObject(Json.parseObject(fake.pushed!!)["self"])!!["certPem"]))
         assertTrue("the push came after the server start",
             fake.calls.indexOf("setPairedClients") < fake.calls.indexOf("startServer"))
+        // [NOTIFY-1] the sharing choice too: no session may start before the shell knows it.
+        assertTrue("sharing was pushed late or never",
+            fake.calls.indexOf("setNotifySharing") in 0 until fake.calls.indexOf("startServer"))
         controller.destroy()
     }
 
@@ -128,5 +131,8 @@ class ServiceStartIdentityTest {
         override fun routeShell(nonce: String?): Int = app.contigua.server.RouteResult.SELF
         override fun shareFrontPage(): Int = 1
         override fun setPageReading(on: Boolean) = Unit
+        override fun setNotifySharing(chosen: Boolean, on: Boolean) {
+            calls.add("setNotifySharing")
+        }
     }
 }

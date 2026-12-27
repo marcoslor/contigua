@@ -205,6 +205,14 @@ class Server(
         sessions.current()?.takeIf { it.isReady }?.pageReadingChanged(on)
     }
 
+    /**
+     * NOTIFY-1: the phone's sharing switch changed in the app; the live session
+     * starts or stops at once. With none ready the next `welcome` applies it.
+     */
+    fun notifySharingChanged() {
+        sessions.current()?.takeIf { it.isReady }?.notifySharingChanged()
+    }
+
     /** One listener event push (app process → shell service → session). */
     fun onDeviceEvent(t: String, obj: Map<String, Any?>) {
         sessions.current()?.takeIf { it.isReady }?.onDeviceEvent(t, obj)

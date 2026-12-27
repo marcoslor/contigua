@@ -27,6 +27,7 @@ import app.contigua.app.NsdMachine
 import app.contigua.app.PairingCountdown
 import app.contigua.app.PauseLength
 import app.contigua.app.PairingCheckActivity
+import app.contigua.app.NotifySharing
 import app.contigua.app.Prefs
 import app.contigua.app.ShareShortcuts
 import app.contigua.app.ShellFailure
@@ -64,6 +65,8 @@ class DeckViewModel(
     private val pushPageReading: (Boolean) -> Unit = { on ->
         ShizukuClient.current()?.let { runCatching { it.setPageReading(on) } }
     },
+    /** PHONE-36: hands the stored notification-sharing choice to the shell; a test records it. */
+    private val pushNotifySharing: () -> Unit = { NotifySharing.push(app, ShizukuClient.current()) },
 ) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(DeckUiState())
@@ -181,6 +184,7 @@ class DeckViewModel(
             connectionsPausedUntil = pausedUntil,
             allowPairings = Prefs.isAllowPairings(ctx),
             allowPageRead = Prefs.isAllowPageRead(ctx),
+            shareNotifications = Prefs.shareNotifications(ctx) == true,
             notifyNoAccess = DeckState.notifyNoAccess,
             shizukuInstalled = installed,
             shizukuRunning = running,
@@ -356,6 +360,17 @@ class DeckViewModel(
         val ctx = getApplication<Application>()
         Prefs.setAllowPageRead(ctx, value)
         background.execute { pushPageReading(value) }
+        refresh()
+    }
+
+    /**
+     * PHONE-36: "Share notifications and Now Playing". Stored first (the phone
+     * owns it), then handed to the shell off the main thread, which starts or
+     * stops at once and tells a live Mac with `notify.state` (NOTIFY-1).
+     */
+    fun setShareNotifications(value: Boolean) {
+        NotifySharing.choose(getApplication<Application>(), value)
+        background.execute { pushNotifySharing() }
         refresh()
     }
 

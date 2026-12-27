@@ -269,6 +269,25 @@ class DeckServiceRootShimTest {
     }
 
     @Test
+    fun `NOTIFY-1 the root shim refuses setNotifySharing and a serving service with no server takes it`() {
+        // [NOTIFY-1] the shim holds no switch: the call is refused like every serving call.
+        for (uid in listOf(0, 10123)) {
+            assertShimRefuses(service(uid), SET_NOTIFY_SHARING_CODE) {
+                writeInt(1)
+                writeInt(1)
+            }
+        }
+        val shell = service(SHELL_UID)
+        assertTrue(
+            transact(shell, SET_NOTIFY_SHARING_CODE) {
+                writeInt(1)
+                writeInt(1)
+            },
+        )
+        shell.setNotifySharing(false, false)
+    }
+
+    @Test
     fun `PHONE-20 a serving service answers every call`() {
         val shell = service(SHELL_UID)
         assertTrue(transactCall(shell))
@@ -337,6 +356,7 @@ class DeckServiceRootShimTest {
         const val ROUTE_SHELL_CODE = IBinder.FIRST_CALL_TRANSACTION + 19
         const val SHARE_FRONT_PAGE_CODE = IBinder.FIRST_CALL_TRANSACTION + 20
         const val SET_PAGE_READING_CODE = IBinder.FIRST_CALL_TRANSACTION + 21
+        const val SET_NOTIFY_SHARING_CODE = IBinder.FIRST_CALL_TRANSACTION + 22
         const val DESTROY_CODE = IBinder.FIRST_CALL_TRANSACTION + 16_777_114
     }
 }

@@ -233,6 +233,8 @@ final class ConnectionController {
     /// last reported it (`page.state`), mirrored in the profile's defaults so
     /// an offline page shows it.
     private(set) var pageReadingById: [String: Bool] = [:]
+    /// NOTIFY-1: each phone's notification-sharing switch, which the phone owns.
+    private(set) var notifySharingById: [String: SharedSwitchMirror] = [:]
     /// `ui.tree` (WIN-79): each MCP read waits for the reply carrying its seq.
     @ObservationIgnored private var uiTreeBroker = UITreeBroker()
     /// `ui.settle` (MCP-81): each settle waits for the reply carrying its seq.
@@ -1239,6 +1241,8 @@ final class ConnectionController {
             startClipboardSync(on: session)
             session.enableClipboard(ClipboardSync.isEnabled(in: profile.defaults))
             session.requestApps()
+            // NOTIFY-1: this phone's posts were dropped while another was in use.
+            if notifySharing(deviceId: phone.id).isOn { session.syncNotifications() }
         }
         resetPhoneData(for: phone.ref)
         rememberedPhones = remembered.all
@@ -1263,6 +1267,8 @@ final class ConnectionController {
         spotlightRefreshPending.remove(phone.id)
         SaveAllShortcutsSetting.write(false, for: phone.id, to: profile.defaults)
         lowBatteryForgotten(phone.ref)
+        SharedSwitchStore.notifications.forget(phone.id, in: profile.defaults)
+        notifySharingById[phone.id] = nil
         dockApps.forget(deviceId: phone.id)
         shortcutGeneration[phone.id, default: 0] += 1
         shortcutWork = shortcutWork.filter { $0.value.deviceId != phone.id }
@@ -3631,6 +3637,11 @@ final class ConnectionController {
             // Per phone, whichever phone is in use (MENU-22).
             pageSeen(url: url, title: title, from: record)
             return
+        case .notifyState(let on, let reason, let unset):
+            // The switch is per phone, whichever phone is in use (NOTIFY-1);
+            // what was forwarded is cleared below, for the phone in use only.
+            stepNotifySharing(.phoneSaid(on: on || reason == "no_access", unset: unset),
+                              deviceId: record.phone?.id ?? record.deviceId, session: record.session)
         default:
             break
         }
@@ -3787,14 +3798,14 @@ final class ConnectionController {
         case .fsChanges(let paths):
             fsClient?.changes(paths: paths)
             filesBridgeClient?.changes(paths: paths)
-        case .notifyState(let on, let reason):
+        case .notifyState(let on, let reason, _):
             // The reason is the phone's string: log only the closed set we know.
             let reasonState = reason == nil ? "-" : (reason == "no_access" ? "no_access" : "other")
             Log.app.notice("phone notify \(on ? "on" : "off", privacy: .public) reason=\(reasonState, privacy: .public)")
             if let id = link.phone?.id {
                 if reason == "no_access" {
                     notifyNoAccessPhones.insert(id)
-                } else if on {
+                } else {
                     notifyNoAccessPhones.remove(id)
                 }
             }
@@ -4169,16 +4180,44 @@ final class ConnectionController {
         session?.enableClipboard(on)
     }
 
-    /// The per-device opt-in toggle changed (Settings ▸ Phones).
+    private func notifySharing(deviceId: String) -> SharedSwitchMirror {
+        notifySharingById[deviceId]
+            ?? SharedSwitchStore.notifications.mirror(from: profile.defaults, deviceId: deviceId)
+    }
+
+    private func stepNotifySharing(_ event: SharedSwitchMirror.Event, deviceId: String, session: Session?) {
+        guard !deviceId.isEmpty else { return }
+        let current = notifySharing(deviceId: deviceId)
+        let (next, actions) = SharedSwitchMirror.step(current, event)
+        if next != current { notifySharingById[deviceId] = next }
+        for action in actions {
+            switch action {
+            case .send(let on, let ifUnset):
+                Log.app.notice("notify.share on=\(on, privacy: .public) ifUnset=\(ifUnset, privacy: .public)")  // log-ok: flags
+                session?.shareNotifications(on: on, ifUnset: ifUnset)
+            case .store(let on):
+                SharedSwitchStore.notifications.write(on, for: deviceId, to: profile.defaults)
+            case .dropOld:
+                SharedSwitchStore.notifications.dropOld(for: deviceId, from: profile.defaults)
+            }
+        }
+    }
+
+    /// Whether Settings may flip this phone's sharing switch now: the phone
+    /// holds it, so it must be connected and in use (SET-DEV-09).
+    func canSetNotifySharing(deviceId: String) -> Bool {
+        previewNotify[deviceId] != nil || canSetPageReading(deviceId: deviceId)
+    }
+
+    /// The sharing switch in Settings: the phone is told, and the switch then
+    /// shows the phone's `notify.state` answer, never a guess (SET-DEV-09).
     func notifySettingChanged(deviceId: String, on: Bool) {
         if isPreview, previewNotify[deviceId] != nil {
             previewNotify[deviceId]?.enabled = on
             return
         }
-        profile.defaults.set(on, forKey: NotifyToggle.key(deviceId: deviceId))
-        if !on { notifyNoAccessPhones.remove(deviceId) }
-        if link.phone?.id == deviceId { session?.enableNotifications(on) }
-        if !on, link.phone?.id == deviceId { nowPlaying.clear() }
+        stepNotifySharing(.personFlips(on: on, connected: canSetNotifySharing(deviceId: deviceId)),
+                          deviceId: deviceId, session: session)
     }
 
     /// The click choice changed; it is read on every click, so a live session
@@ -4260,7 +4299,7 @@ final class ConnectionController {
     /// Whether this phone's notification sharing is on (Settings ▸ Phones).
     func notificationsEnabled(deviceId: String) -> Bool {
         if let preview = previewNotify[deviceId] { return preview.enabled }
-        return NotifyToggle.isEnabled(deviceId: deviceId, defaults: profile.defaults)
+        return notifySharing(deviceId: deviceId).isOn
     }
 
     /// What a click on this phone's notification does.
@@ -4313,6 +4352,7 @@ final class ConnectionController {
     private func settingUp(_ info: PhoneInfo, needs: SetupNeeds, from record: PhoneSession) {
         let ref = identified(info, in: record)
         let wasPairing = isPairing(on: record.deviceId)
+        if wasPairing { stepNotifySharing(.paired, deviceId: info.id, session: nil) }
         cache.store(name: info.name, deviceId: info.id)
         send(.setup(ref, needs), from: record)
         guard record.deviceId == book.currentId else { return }
@@ -4335,6 +4375,8 @@ final class ConnectionController {
         let ref = identified(info, in: record)
         let isCurrent = record.deviceId == book.currentId
         let wasPairing = isPairing(on: record.deviceId)
+        // A newly paired phone starts from its own word (NOTIFY-27).
+        if wasPairing { stepNotifySharing(.paired, deviceId: info.id, session: nil) }
         if let address {
             cache.store(address, deviceId: info.id)
             cache.store(name: info.name, deviceId: info.id)
@@ -4387,15 +4429,10 @@ final class ConnectionController {
         if let session {
             startClipboardSync(on: session)
             // The phone starts with its gate off: every ready session learns
-            // the Mac's own choice, as it learns the notify switch below.
+            // the Mac's own choice.
             session.enableClipboard(ClipboardSync.isEnabled(in: profile.defaults))
         }
         session?.requestApps()
-        // The per-phone toggle: a freshly ready session learns the opt-in now
-        // (and after every reconnect, since the phone starts with gates off).
-        if let id = info.id.isEmpty ? nil : info.id, NotifyToggle.isEnabled(deviceId: id, defaults: profile.defaults) {
-            session?.enableNotifications(true)
-        }
         if hadWindows { windows.reopenAll() }
         if wasPairing { finishPairingSheet() }
         if !didAutoOpen {

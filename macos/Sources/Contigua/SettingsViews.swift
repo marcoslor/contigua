@@ -435,14 +435,3 @@ struct ForgetConfirmation: View {
         .frame(width: 400)
     }
 }
-
-/// Per-phone notify toggle storage (privacy: default OFF, docs/design/notify.md).
-enum NotifyToggle {
-    static func key(deviceId: String) -> String { "notify.\(deviceId)" }
-
-    /// A phone has no stored value until a person opted in: off until then.
-    static func isEnabled(deviceId: String, defaults: UserDefaults) -> Bool {
-        defaults.bool(forKey: key(deviceId: deviceId))
-    }
-}
-

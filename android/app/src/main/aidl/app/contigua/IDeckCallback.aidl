@@ -89,4 +89,11 @@ oneway interface IDeckCallback {
      * and moves the home switch.
      */
     void onPageReadingChanged(boolean on);
+
+    /**
+     * NOTIFY-1, PHONE-36: a connected Mac changed the notification-sharing
+     * switch (`notify.share`). The app stores `on` and moves the home's tile.
+     * With `ifUnset` the value counts only while the app holds no choice.
+     */
+    void onNotifySharingChanged(boolean on, boolean ifUnset);
 }

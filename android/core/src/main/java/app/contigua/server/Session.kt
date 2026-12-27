@@ -171,6 +171,13 @@ class Session(
     /** SHARE-25: the Mac flipped the switch; the app persists it and moves the Home switch. */
     private val onPageEnableFromMac: (Boolean) -> Unit = {},
     /**
+     * NOTIFY-1: the notification-sharing switch the shell shares across
+     * sessions. The phone owns it; a fresh one is off, whatever a Mac asks.
+     */
+    private val notifySharing: SharedSwitch = SharedSwitch(),
+    /** NOTIFY-1: a Mac changed the switch (value, `ifUnset`); the app stores it. */
+    private val onNotifyShareFromMac: (Boolean, Boolean) -> Unit = { _, _ -> },
+    /**
      * SHARE-25: whether a package is a browser (the app's `BrowserClassifier`).
      * Display 0 asks for assist content only from a browser; the default reads nothing.
      */
@@ -558,8 +565,8 @@ class Session(
         Thread(r, "contigua-close").apply { isDaemon = true }
     }
 
-    /** The Mac asked for notifications; forwarding also needs the listener grant. */
-    @Volatile private var notifyWanted = false
+    /** Orders the gate's changes: the reader and the app's binder calls both make them. */
+    private val notifyLock = Any()
     @Volatile private var notifyGranted = false
     @Volatile private var notifyForwarding = false
     @Volatile private var notifyGateState = NotifyGate.OFF
@@ -1145,15 +1152,16 @@ class Session(
         // MCP-81: a settle watch this session started stops listening and answers nothing.
         runCatching { uiTree?.cancel(this) }
         // The Mac's session ended: stop forwarding and tell the app.
-        notifyWanted = false
         // The app's attention item is local state and must go even when the
         // session never forwarded (no access): clear it from the close path,
         // which runs whatever the phase was.
-        if (notifyGateState != NotifyGate.OFF) {
-            log("notify gate: ${notifyGateState.name.lowercase()} -> off")
-            notifyGateState = NotifyGate.OFF
-            notifyForwarding = false
-            runCatching { notifyState?.invoke(false, null) }
+        synchronized(notifyLock) {
+            if (notifyGateState != NotifyGate.OFF) {
+                log("notify gate: ${notifyGateState.name.lowercase()} -> off")
+                notifyGateState = NotifyGate.OFF
+                notifyForwarding = false
+                runCatching { notifyState?.invoke(false, null) }
+            }
         }
         val abandoned = synchronized(pairLock) {
             val open = pairing.abandon()
@@ -1494,6 +1502,9 @@ class Session(
         startClipImagePoll()
         startTaskListener()
         appsPushOn(AppsPush.Event.Start)
+        // NOTIFY-1: the phone's stored switch decides, with nothing asked by
+        // the Mac. Last, because a missing listener grant runs a command.
+        applyNotifySharing(SharedSwitchEvent.Welcome)
     }
 
     /** A `welcome` on a joined path echoes the same session id (PATH-3). */
@@ -1600,7 +1611,8 @@ class Session(
                 "clip.pull" -> onClipPull(obj)
                 "audio.start" -> onAudioStart(obj)
                 "audio.stop" -> onAudioStop()
-                "notify.enable" -> onNotifyEnable(obj)
+                "notify.share" -> onNotifyShare(obj)
+                "notify.sync" -> settleNotify(announce = true)
                 "notify.open" -> onNotifyOpen(obj, frame)
                 "notify.action" -> onNotifyAction(obj)
                 "notify.dismiss" -> onNotifyDismiss(obj)
@@ -3103,34 +3115,64 @@ class Session(
     // ------------------------------------------------------------------
 
     /**
-     * `notify.enable`: the Mac's per-session opt-in, the only person-facing
-     * switch (docs/design/notify.md). A missing listener grant is tried once at
-     * shell UID; when that fails the phone answers `no_access` and shows the
-     * person where to allow it.
-     *
-     * Every `on:true` is also announced to the app, even a repeat: after a
-     * same-session rejoin the Mac asks again and the phone answers with its
-     * active set (NOTIFY-1/PATH-6, ISS-5).
+     * `notify.share` (NOTIFY-1): the Mac's Settings switch, which changes the
+     * phone's own value. With `ifUnset` it is the choice that Mac stored before
+     * the phone owned the switch, taken only while nobody has chosen here
+     * (NOTIFY-27). The answer is always `notify.state`.
      */
-    private fun onNotifyEnable(obj: Map<String, Any?>) {
+    private fun onNotifyShare(obj: Map<String, Any?>) {
         val on = Json.bool(obj["on"]) ?: run {
-            sendError("bad_request", "notify.enable needs a boolean on", 0)
+            sendError("bad_request", "notify.share needs a boolean on", 0)
             return
         }
-        notifyWanted = on
-        if (on && !notifyGranted) {
+        val ifUnset = obj["ifUnset"]?.let {
+            Json.bool(it) ?: run {
+                sendError("bad_request", "notify.share ifUnset is a boolean", 0)
+                return
+            }
+        } ?: false
+        applyNotifySharing(SharedSwitchEvent.MacSaid(on, ifUnset))
+    }
+
+    private fun applyNotifySharing(event: SharedSwitchEvent) {
+        val before = notifySharing.state
+        val actions = notifySharing.apply(event)
+        val after = notifySharing.state
+        if (after != before) log("notify sharing: ${before.name.lowercase()} -> ${after.name.lowercase()} (mac)")
+        for (action in actions) {
+            when (action) {
+                // Before the gate moves: the app stores the choice first.
+                is SharedSwitchAction.NotifyApp -> runCatching { onNotifyShareFromMac(action.on, action.ifUnset) }
+                is SharedSwitchAction.SendState -> settleNotify(announce = event is SharedSwitchEvent.MacSaid)
+            }
+        }
+    }
+
+    /** NOTIFY-1: the phone's own flip (or the app's push) moved the switch while this session is live. */
+    override fun notifySharingChanged() = settleNotify()
+
+    /**
+     * Applies the switch to this session and sends `notify.state`. A missing
+     * listener grant is tried once at shell UID; when that fails the phone
+     * answers `no_access` and shows the person where to allow it. [announce]
+     * reaches the app even when the gate did not move: `notify.sync` after a
+     * rejoin asks for the active set again (NOTIFY-1/PATH-6, ISS-5).
+     */
+    private fun settleNotify(announce: Boolean = false) {
+        if (notifySharing.isOn && !notifyGranted) {
             notifyGranted = notifyAccess() || notifyGrant()
             if (notifyGranted) log("notify: listener access granted")
         }
-        reconcileNotify(announce = on)
+        reconcileNotify(announce)
     }
 
     /** Re-evaluates the forwarding gate (also runs when the app reports a grant). */
-    fun reconcileNotify(announce: Boolean = false) {
-        // A session that has not authenticated gets nothing but the machine; the
-        // Mac's `notify.enable` after welcome asks again.
-        if (phase != Phase.READY) return
-        val gate = notifyGate(notifyWanted && !isClosed, notifyGranted)
+    fun reconcileNotify(announce: Boolean = false) = synchronized(notifyLock) {
+        // A session that has not authenticated gets nothing but the machine;
+        // `welcome` applies the switch.
+        if (phase != Phase.READY) return@synchronized
+        val choice = notifySharing.state
+        val gate = notifyGate(choice.isOn && !isClosed, notifyGranted)
         val gateChanged = gate != notifyGateState
         if (gateChanged) {
             log("notify gate: ${notifyGateState.name.lowercase()} -> ${gate.name.lowercase()}")
@@ -3139,14 +3181,14 @@ class Session(
         // A gate change always reaches the app, even when forwarding was false
         // both before and after (no access -> off): the attention item is the
         // app's own state. NO_ACCESS repeats, so a late-attached app still learns.
-        // [announce] is the Mac's own enable: it reaches the app even when the
+        // [announce] is the Mac's own ask: it reaches the app even when the
         // gate did not move, so the listener can resend its active set.
         val forward = gate == NotifyGate.FORWARDING
         notifyForwarding = forward
         if (gateChanged || needsNotificationAccessAttention(gate) || (announce && forward)) {
             runCatching { notifyState?.invoke(forward, if (gate == NotifyGate.NO_ACCESS) "no_access" else null) }
         }
-        sendJson(notifyStateMessage(gate))
+        sendJson(notifyStateMessage(gate, choice))
     }
 
     /**
@@ -3448,7 +3490,8 @@ class Session(
      * never carry oversized or malformed values.
      */
     override fun onDeviceEvent(t: String, obj: Map<String, Any?>) {
-        if (phase != Phase.READY || !notifyForwarding) return
+        // The switch is read again here: off stops the next event, not the next gate read.
+        if (phase != Phase.READY || !notifyForwarding || !notifySharing.isOn) return
         when (t) {
             "notify.post" -> deviceNotifyPost(obj)
             "notify.image" -> deviceNotifyImage(obj)

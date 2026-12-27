@@ -130,10 +130,10 @@ idle; added latency < 150 ms) and the swap rules: docs/design/audio.md.
 
 ## Notifications and Now Playing
 
-Both read features ride one per-phone opt-in, default OFF on the phone and on
-the Mac. The grant is done **by the shell service** (`cmd notification
-allow_listener …PdNotificationListener` at UID 2000) when the phone toggle is
-turned on — so no settings screen and no root touch is needed.
+Both read features ride one switch that the phone owns and enforces (NOTIFY-1),
+OFF by default; the Mac's Settings mirror it. The grant is done **by the shell service** (`cmd notification
+allow_listener …PdNotificationListener` at UID 2000) when sharing is
+on and a Mac is connected — so no settings screen and no root touch is needed.
 
 - `PdNotificationListener` runs **in the app process** (a real
   notification-listener service), caps strings at 8 KiB, skips our own and

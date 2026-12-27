@@ -2171,20 +2171,20 @@ def cmd_clip_set(client, args):
 def cmd_notify(client, args):
     """Notifications as the Mac (docs/design/notify.md, part 2).
 
-    `action`/`dismiss` opt in on their own session first (the gate is per
-    session), so they work after an earlier `watch` saw the ids. Nothing here
-    prints notification or reply text: ids, indexes and lengths only.
+    Every verb but `enable off` turns the phone's own sharing switch on, and it
+    stays on afterwards (NOTIFY-1): the phone stores it, so use a test phone and
+    finish with `enable off`. Nothing here prints notification or reply text: ids, indexes and lengths only.
     """
     what = args.what
     if what == "enable":
         on = args.on == "on"
-        client.send_json({"t": "notify.enable", "on": on})
-        print("sent notify.enable on=%s" % ("true" if on else "false"))
+        client.send_json({"t": "notify.share", "on": on})
+        print("sent notify.share on=%s" % ("true" if on else "false"))
         return 0
     if what in ("action", "dismiss"):
         if not args.id:
             raise DeckError("notify %s needs an ID" % what)
-        client.send_json({"t": "notify.enable", "on": True})
+        client.send_json({"t": "notify.share", "on": True})
         if what == "action":
             if args.index is None:
                 raise DeckError("notify action needs ID and INDEX")
@@ -2201,7 +2201,7 @@ def cmd_notify(client, args):
     if what in ("image", "live", "end"):
         if not args.id:
             raise DeckError("notify %s needs an ID" % what)
-        client.send_json({"t": "notify.enable", "on": True})
+        client.send_json({"t": "notify.share", "on": True})
         if what == "image":
             client.send_json({"t": "notify.fake", "kind": "image", "id": args.id})
             print("sent notify.fake image id=%s" % args.id)
@@ -2218,8 +2218,8 @@ def cmd_notify(client, args):
             print("sent notify.fake end id=%s" % args.id)
         return 0
     # watch: opt in, then print the phone's notification events (lengths only).
-    client.send_json({"t": "notify.enable", "on": True})
-    print("sent notify.enable on=true (watching %.0fs)" % args.seconds)
+    client.send_json({"t": "notify.share", "on": True})
+    print("sent notify.share on=true (watching %.0fs)" % args.seconds)
     deadline = time.time() + args.seconds
     while time.time() < deadline:
         frame = client.recv(0.25)
@@ -2258,7 +2258,7 @@ def cmd_notify(client, args):
 def cmd_media(client, args):
     """Media control as the Mac (docs/design/notify.md "Media part 2").
 
-    `watch` opts in on its own session first (the gate is per session) and
+    `watch` turns the phone's sharing switch on first (it stays on, NOTIFY-1) and
     prints the phone's media events: session counts, the opaque keys, the
     position, the volume, the artwork's dimensions and bytes. Never a title,
     an artist, an album or a package name (the emulator log stays textless).
@@ -2269,8 +2269,8 @@ def cmd_media(client, args):
         # seek, set the volume and choose the other session a few seconds
         # apart, printing every media message as it arrives. The phone allows
         # one session, so the commands cannot come from separate processes.
-        client.send_json({"t": "notify.enable", "on": True})
-        print("sent notify.enable on=true (driving %.0fs)" % args.seconds)
+        client.send_json({"t": "notify.share", "on": True})
+        print("sent notify.share on=true (driving %.0fs)" % args.seconds)
         started = time.time()
         plan = [(3.0, "seek"), (6.0, "volume"), (9.0, "choose")]
         chosen, keys = None, []
@@ -2326,8 +2326,8 @@ def cmd_media(client, args):
                         print("sent media.choose key=%s" % other, flush=True)
         return 0
     if what == "watch":
-        client.send_json({"t": "notify.enable", "on": True})
-        print("sent notify.enable on=true (watching %.0fs)" % args.seconds)
+        client.send_json({"t": "notify.share", "on": True})
+        print("sent notify.share on=true (watching %.0fs)" % args.seconds)
         deadline = time.time() + args.seconds
         while time.time() < deadline:
             frame = client.recv(0.25)
@@ -2365,7 +2365,7 @@ def cmd_media(client, args):
                 # An error code is the phone's own answer and never content.
                 print("error code=%s" % msg.get("code"), flush=True)
         return 0
-    client.send_json({"t": "notify.enable", "on": True})
+    client.send_json({"t": "notify.share", "on": True})
     if what == "seek":
         msg = {"t": "media.command", "action": "seek", "positionMs": args.position}
         if args.key:

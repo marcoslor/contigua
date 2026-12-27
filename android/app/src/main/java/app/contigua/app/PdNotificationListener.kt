@@ -116,11 +116,11 @@ class PdNotificationListener : NotificationListenerService() {
         PdNotificationBridge.chooseSink = { key -> deliverChoose(key) }
         PdNotificationBridge.actionSink = { id, index, text -> deliverAction(id, index, text) }
         PdNotificationBridge.dismissSink = { id -> deliverDismiss(id) }
-        // A repeated notify.enable after a rejoin asks for the active set
-        // (NOTIFY-1/PATH-6); the shell answers every enable while forwarding.
+        // A notify.sync after a rejoin asks for the active set again
+        // (NOTIFY-1/PATH-6); so does every start of forwarding.
         PdNotificationBridge.resyncSink = { mediaHandler.post { sendSnapshot() } }
-        // The gate can open long after the stack was read (the Mac opts in on
-        // its own schedule), and everything pushed before it is dropped.
+        // The gate can open long after the stack was read (a Mac connects
+        // on its own schedule), and everything pushed before it is dropped.
         DeckState.addListener(gateObserver)
     }
 
@@ -205,7 +205,7 @@ class PdNotificationListener : NotificationListenerService() {
         attachSession(list)
     }
 
-    /** The Mac's (or the phone's) sharing switch moved: read again and resend. */
+    /** The sharing switch moved: read again and resend. */
     private val gateObserver: () -> Unit = {
         if (bridge.gate()) mediaHandler.post { scanSessions("gate") }
     }
@@ -418,8 +418,8 @@ class PdNotificationListener : NotificationListenerService() {
     }
 
     /**
-     * NOTIFY-1/PATH-6 (ISS-5): the Mac's opt-in arrived — a fresh session or,
-     * after an outage, a same-session rejoin. One quiet post per notification
+     * NOTIFY-1/PATH-6 (ISS-5): forwarding started, or the Mac asked again
+     * after an outage (`notify.sync`). One quiet post per notification
      * still active (the same shape a post has, never alerting), then
      * `notify.snapshot` naming the ids that actually went out, so the Mac
      * updates in place and drops what the phone no longer holds.

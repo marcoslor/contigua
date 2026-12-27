@@ -40,6 +40,7 @@ class HomeScreenTest {
         state: DeckUiState,
         onExportDiagnostics: () -> Unit = {},
         onToggleAllowPageRead: (Boolean) -> Unit = {},
+        onToggleShareNotifications: (Boolean) -> Unit = {},
     ) {
         compose.setContent {
             ContiguaTheme(darkTheme = false, dynamicColor = false) {
@@ -55,6 +56,7 @@ class HomeScreenTest {
                         onForgetAll = {},
                         onExportDiagnostics = onExportDiagnostics,
                         onToggleAllowPageRead = onToggleAllowPageRead,
+                        onToggleShareNotifications = onToggleShareNotifications,
                         relativeTime = { "5 minutes ago" },
                     )
                 }
@@ -73,12 +75,14 @@ class HomeScreenTest {
         batteryExempt: Boolean = true,
         shellRootFailed: Boolean = false,
         allowPageRead: Boolean = false,
+        shareNotifications: Boolean = false,
     ) = DeckUiState(
         onboardingDone = true,
         enabled = enabled,
         keepRunning = keepRunningState(enabled, batteryExempt),
         allowConnections = allowConnections,
         allowPageRead = allowPageRead,
+        shareNotifications = shareNotifications,
         shizukuInstalled = shizukuInstalled,
         shizukuRunning = shizukuRunning,
         shizukuGranted = shizukuRunning,
@@ -181,17 +185,50 @@ class HomeScreenTest {
             .fetchSemanticsNode()
     }
 
+    /** [PHONE-36] the notifications switch: its name, its hint, off by default, a tap reports the new value. */
     @Test
-    fun `the phone's home has no notification sharing switch`() {
-        // The Mac's per-phone switch is the only one (docs/design/notify.md).
-        shoot(state(enabled = true))
-        compose.onNodeWithText("Share notifications and Now Playing").assertDoesNotExist()
+    fun `share notifications is off by default and a tap turns it on`() {
+        val toggles = mutableListOf<Boolean>()
+        assertEquals(false, DeckUiState().shareNotifications)
+        shoot(state(enabled = true), onToggleShareNotifications = { toggles += it })
+        compose.onNodeWithText("Notifications").fetchSemanticsNode()
+        assertEquals(
+            "Off. Shows this phone's notifications and what it plays on your Macs.",
+            hears("Share notifications and Now Playing"),
+        )
+        val tile = switch("Share notifications and Now Playing")
+        tile.assertIsOff()
+        tile.assertIsEnabled()
+        tile.performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(listOf(true), toggles)
+    }
+
+    /** [PHONE-36] an on tile shows on and a tap reports off. */
+    @Test
+    fun `share notifications on shows on and a tap turns it off`() {
+        val toggles = mutableListOf<Boolean>()
+        shoot(state(enabled = true, shareNotifications = true), onToggleShareNotifications = { toggles += it })
+        val tile = switch("Share notifications and Now Playing")
+        tile.assertIsOn()
+        tile.performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(listOf(false), toggles)
+    }
+
+    /** [PHONE-36] with connections off the tile is greyed out and keeps its value. */
+    @Test
+    fun `share notifications is disabled while connections are off and keeps its value`() {
+        shoot(state(enabled = true, allowConnections = false, shareNotifications = true))
+        val tile = switch("Share notifications and Now Playing")
+        tile.assertIsNotEnabled()
+        tile.assertIsOn()
     }
 
     @Test
-    fun `the overflow offers export diagnostics and keeps three switches`() {
+    fun `the overflow offers export diagnostics and keeps four switches`() {
         // [PHONE-25] One item behind the top bar's overflow; the home's
-        // switches stay the three of PHONE-5.
+        // switches stay the four of PHONE-5.
         var exports = 0
         shoot(state(enabled = true), onExportDiagnostics = { exports++ })
         compose.onNodeWithText("Export diagnostics").assertDoesNotExist()
@@ -203,7 +240,7 @@ class HomeScreenTest {
         compose.onNodeWithText("Export diagnostics").assertDoesNotExist()
         val switches = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState))
             .fetchSemanticsNodes().size
-        assertEquals(3, switches)
+        assertEquals(4, switches)
     }
 
     /** [PHONE-31] the webpage switch: its name, its hint, off by default, a tap reports the new value. */

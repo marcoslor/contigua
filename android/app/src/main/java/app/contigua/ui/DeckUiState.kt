@@ -15,7 +15,7 @@ enum class AttentionKind {
     CONNECTIONS_OFF,
     SHIZUKU_NOT_RUNNING,
     SHIZUKU_PERMISSION,
-    /** The Mac asked for notifications but this phone's listener grant is missing. */
+    /** Notification sharing is on but this phone's listener grant is missing. */
     NOTIFY_ACCESS,
     /** A pairing prompt is waiting and this phone's notification permission is denied. */
     PAIR_NOTIFY,
@@ -48,7 +48,7 @@ data class StatusInput(
     val connectedMac: String?,
     /** The master gate; false also means "needs attention" while the service runs. */
     val allowConnections: Boolean = true,
-    /** The Mac asked for notifications and the phone's listener grant is missing. */
+    /** Notification sharing is on and the phone's listener grant is missing. */
     val notifyNoAccess: Boolean = false,
     /** A pairing prompt is pending and POST_NOTIFICATIONS is denied: its notification cannot show. */
     val pairNotifyMissing: Boolean = false,
@@ -184,7 +184,9 @@ data class DeckUiState(
     val allowPairings: Boolean = true,
     /** PHONE-31: "Share open webpage" (SHARE-25); off until the person turns it on. */
     val allowPageRead: Boolean = false,
-    /** The Mac asked for notifications but this phone's listener grant is missing. */
+    /** PHONE-36: "Share notifications and Now Playing" (NOTIFY-1); off until the person turns it on. */
+    val shareNotifications: Boolean = false,
+    /** Sharing is on with a Mac connected but this phone's listener grant is missing. */
     val notifyNoAccess: Boolean = false,
     val shizukuInstalled: Boolean = false,
     val shizukuRunning: Boolean = false,

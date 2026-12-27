@@ -39,6 +39,10 @@ class NotifySessionTest {
     private val notifyOpens = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Int>>()
     private var clock = 1_000L
 
+    /** NOTIFY-1: the shell's copy of the phone's switch; a person has it off unless a case says otherwise. */
+    private var notifySharing = SharedSwitch(SharedChoice.OFF)
+    private val sharedFromMac = java.util.concurrent.CopyOnWriteArrayList<Pair<Boolean, Boolean>>()
+
     @Before
     fun setUp() {
         platform = FakePlatform()
@@ -77,6 +81,8 @@ class NotifySessionTest {
                 mediaChoose = { key -> mediaChooses.add(key) },
                 notifyState = { forward, reason -> forwards.add(forward); notifyReasons.add(reason) },
                 notifyOpen = { id, displayId -> notifyOpens.add(id to displayId) },
+                notifySharing = notifySharing,
+                onNotifyShareFromMac = { on, ifUnset -> sharedFromMac.add(on to ifUnset) },
             )
             session = sess
             sess.run()
@@ -102,7 +108,11 @@ class NotifySessionTest {
         out.flush()
     }
 
+    /** What `authenticate` read on its way to `notify.state`, still owed to the case. */
+    private val held = ArrayDeque<Map<String, Any?>>()
+
     private fun readJson(): Map<String, Any?> {
+        held.removeFirstOrNull()?.let { return it }
         val frame = readPathFrame(reader) ?: error("connection closed; logs: $logs")
         return pathJson(frame)
     }
@@ -150,13 +160,22 @@ class NotifySessionTest {
         readUntil("pair.commit")
         send(mapOf("t" to "pair.nonce", "n" to "0".repeat(32)))
         readUntil("welcome")
+        // The phone's own value follows every welcome (NOTIFY-1).
+        val early = ArrayList<Map<String, Any?>>()
+        var message = readJson()
+        while (message["t"] != "notify.state") {
+            early += message
+            message = readJson()
+        }
+        assertEquals(notifySharing.isOn, message["on"])
+        held.addAll(early)
     }
 
     @Test
     fun `enable without listener access replies no_access and forwards nothing`() {
         connect()
         authenticate()
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         val state = readUntil("notify.state")
         assertEquals(false, state["on"])
         assertEquals("no_access", state["reason"])
@@ -168,16 +187,19 @@ class NotifySessionTest {
     }
 
     @Test
-    fun `enable with a listener grant forwards without asking the phone's switch`() {
+    fun `the Mac's flip turns the phone's switch on and forwards`() {
         connect()
         authenticate()
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         val state = readUntil("notify.state")
         assertEquals(true, state["on"])
         assertNull(state["reason"])
         assertEquals("an existing grant needs no shell round trip", 0, grantAttempts)
         assertEquals(listOf(true), forwards.toList())
+        // [NOTIFY-1] the value is the phone's from here on: the app stores it.
+        assertTrue(notifySharing.isOn)
+        assertEquals(listOf(true to false), sharedFromMac.toList())
     }
 
     @Test
@@ -185,7 +207,7 @@ class NotifySessionTest {
         connect()
         authenticate()
         grantSucceeds = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         val state = readUntil("notify.state")
         assertEquals(true, state["on"])
         assertEquals(1, grantAttempts)
@@ -196,17 +218,16 @@ class NotifySessionTest {
         connect()
         authenticate()
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         assertEquals(true, readUntil("notify.state")["on"])
         assertEquals(listOf(true), forwards.toList())
-        // NOTIFY-1/PATH-6 (ISS-5): a same-session rejoin repeats the opt-in.
-        // The app process hears the gate's answer on every enable and answers
-        // the second one with its active set; one announcement per enable.
-        send(mapOf("t" to "notify.enable", "on" to true))
+        // The app process hears the gate's answer on every one and answers it
+        // with its active set; one announcement for each.
+        send(mapOf("t" to "notify.share", "on" to true))
         assertEquals(true, readUntil("notify.state")["on"])
         assertEquals(listOf(true, true), forwards.toList())
-        // A third enable is not coalesced either: each one is a rejoin's ask.
-        send(mapOf("t" to "notify.enable", "on" to true))
+        // NOTIFY-1/PATH-6 (ISS-5): a same-session rejoin asks with `notify.sync`.
+        send(mapOf("t" to "notify.sync"))
         readUntil("notify.state")
         assertEquals(listOf(true, true, true), forwards.toList())
     }
@@ -215,9 +236,9 @@ class NotifySessionTest {
     fun `turning sharing off clears no_access on the phone`() {
         connect()
         authenticate()
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         assertEquals("no_access", readUntil("notify.state")["reason"])
-        send(mapOf("t" to "notify.enable", "on" to false))
+        send(mapOf("t" to "notify.share", "on" to false))
         val state = readUntil("notify.state")
         assertEquals(false, state["on"])
         assertNull(state["reason"])
@@ -229,7 +250,7 @@ class NotifySessionTest {
     fun `closing the session clears no_access locally`() {
         connect()
         authenticate()
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         assertEquals("no_access", readUntil("notify.state")["reason"])
         session!!.close()
         val deadline = System.currentTimeMillis() + 3_000
@@ -244,7 +265,7 @@ class NotifySessionTest {
     fun `a later listener grant forwards without another Mac toggle`() {
         connect()
         authenticate()
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         assertEquals("no_access", readUntil("notify.state")["reason"])
         // The person granted notification access on the phone; the app announces
         // it and the phone turns forwarding on by itself.
@@ -262,9 +283,9 @@ class NotifySessionTest {
         connect()
         authenticate()
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         readUntil("notify.state")
-        send(mapOf("t" to "notify.enable", "on" to false))
+        send(mapOf("t" to "notify.share", "on" to false))
         val state = readUntil("notify.state")
         assertEquals(false, state["on"])
         assertNull(state["reason"])
@@ -277,7 +298,7 @@ class NotifySessionTest {
         platform.pushState(platform.deviceState) // no; the state watcher is not the gate
         readUntil("state")
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         assertEquals(true, readUntil("notify.state")["on"])
         assertEquals(listOf(true), forwards.toList())
 
@@ -298,7 +319,7 @@ class NotifySessionTest {
         authenticate()
         readUntil("state")
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         readUntil("notify.state")
 
         session!!.onDeviceEvent("notify.post", mapOf("t" to "notify.post", "id" to "k", "pkg" to "bad pkg!", "title" to "t"))
@@ -317,7 +338,7 @@ class NotifySessionTest {
         authenticate()
         readUntil("state")
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         readUntil("notify.state")
 
         session!!.onDeviceEvent(
@@ -352,7 +373,7 @@ class NotifySessionTest {
         authenticate()
         readUntil("state")
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         readUntil("notify.state")
         send(mapOf("t" to "notify.open", "id" to "key_wa_1", "target" to "phone"))
         await { notifyOpens.isNotEmpty() }
@@ -365,7 +386,7 @@ class NotifySessionTest {
         authenticate()
         readUntil("state")
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         readUntil("notify.state")
         send(mapOf("t" to "window.open", "stream" to 7, "w" to 800, "h" to 600, "dpi" to 160, "pkg" to "com.a"))
         val opened = readUntil("window.opened")
@@ -381,7 +402,7 @@ class NotifySessionTest {
         authenticate()
         readUntil("state")
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         readUntil("notify.state")
         send(mapOf("t" to "notify.open", "id" to "key_wa_1", "target" to "desk"))
         send(mapOf("t" to "notify.open", "id" to "bad/id", "target" to "phone"))
@@ -437,7 +458,7 @@ class NotifySessionTest {
         authenticate()
         readUntil("state")
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         assertEquals(true, readUntil("notify.state")["on"])
         session!!.listenerAccessChanged(false)
         val state = readUntil("notify.state")
@@ -452,7 +473,7 @@ class NotifySessionTest {
         authenticate()
         readUntil("state")
         listenerAccess = true
-        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.share", "on" to true))
         readUntil("notify.state")
         session!!.close()
         // the close thread may run asynchronously; poll for the off callback
@@ -461,5 +482,102 @@ class NotifySessionTest {
             Thread.sleep(20)
         }
         assertFalse(forwards.last())
+    }
+
+    private val aPost = mapOf(
+        "t" to "notify.post", "id" to "k", "pkg" to "com.a", "title" to "hi", "when" to 5L, "alert" to true,
+    )
+
+    /** [NOTIFY-1] a phone with sharing on forwards from `welcome`, with nothing asked by the Mac. */
+    @Test
+    fun `sharing on at welcome forwards without the Mac asking`() {
+        notifySharing = SharedSwitch(SharedChoice.ON)
+        listenerAccess = true
+        connect()
+        authenticate()
+        assertEquals(listOf(true), forwards.toList())
+        session!!.onDeviceEvent("notify.post", aPost)
+        assertEquals("k", readUntil("notify.post")["id"])
+        assertTrue(sharedFromMac.isEmpty())
+    }
+
+    /** [NOTIFY-1] off on the phone sends nothing, whatever a Mac asks: a sync, a hand-over or an old `notify.enable`. */
+    @Test
+    fun `off on the phone stands whatever the Mac asks`() {
+        listenerAccess = true
+        connect()
+        authenticate()
+        send(mapOf("t" to "notify.sync"))
+        assertEquals(false, readUntil("notify.state")["on"])
+        send(mapOf("t" to "notify.share", "on" to true, "ifUnset" to true))
+        assertEquals(false, readUntil("notify.state")["on"])
+        // An older Mac repeats this at every connect: it is an unknown message now.
+        send(mapOf("t" to "notify.enable", "on" to true))
+        send(mapOf("t" to "notify.sync"))
+        assertEquals(false, readUntil("notify.state")["on"])
+        session!!.onDeviceEvent("notify.post", aPost)
+        assertTrue(expectNoMore("notify.post"))
+        assertFalse(notifySharing.isOn)
+        assertTrue(sharedFromMac.isEmpty())
+        assertTrue("nothing forwarded", forwards.none { it })
+        assertEquals("no listener grant is asked for while off", 0, grantAttempts)
+    }
+
+    /** [NOTIFY-1] the phone's flip reaches a live session at once, both ways. */
+    @Test
+    fun `the phone's flip starts and stops a live session`() {
+        listenerAccess = true
+        connect()
+        authenticate()
+        notifySharing.apply(SharedSwitchEvent.PhoneSaid(true))
+        session!!.notifySharingChanged()
+        assertEquals(true, readUntil("notify.state")["on"])
+        session!!.onDeviceEvent("notify.post", aPost)
+        assertEquals("k", readUntil("notify.post")["id"])
+
+        notifySharing.apply(SharedSwitchEvent.PhoneSaid(false))
+        // Before the session has even heard of it, the switch itself stops the event.
+        session!!.onDeviceEvent("notify.post", aPost)
+        session!!.notifySharingChanged()
+        val state = readUntil("notify.state")
+        assertEquals(false, state["on"])
+        assertNull(state["reason"])
+        assertTrue(expectNoMore("notify.post"))
+        assertEquals(listOf(true, false), forwards.toList())
+    }
+
+    /** [NOTIFY-27] an unset phone says so, takes a Mac's older choice once and stops saying it. */
+    @Test
+    fun `an unset phone takes the Mac's older choice`() {
+        notifySharing = SharedSwitch(SharedChoice.UNSET)
+        listenerAccess = true
+        connect()
+        authenticate()
+        send(mapOf("t" to "notify.sync"))
+        val unset = readUntil("notify.state")
+        assertEquals(false, unset["on"])
+        assertEquals(true, unset["unset"])
+        send(mapOf("t" to "notify.share", "on" to true, "ifUnset" to true))
+        val state = readUntil("notify.state")
+        assertEquals(true, state["on"])
+        assertNull(state["unset"])
+        assertEquals(listOf(true to true), sharedFromMac.toList())
+    }
+
+    /** [NOTIFY-1] a `notify.share` without a boolean is `bad_request` and changes nothing. */
+    @Test
+    fun `a malformed share changes nothing`() {
+        connect()
+        authenticate()
+        for (bad in listOf(
+            mapOf("t" to "notify.share"),
+            mapOf("t" to "notify.share", "on" to "yes"),
+            mapOf("t" to "notify.share", "on" to true, "ifUnset" to "yes"),
+        )) {
+            send(bad)
+            assertEquals("bad_request", readUntil("error")["code"])
+        }
+        assertFalse(notifySharing.isOn)
+        assertTrue(sharedFromMac.isEmpty())
     }
 }

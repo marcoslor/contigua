@@ -140,6 +140,13 @@ class DeckService internal constructor(
      */
     private val pageReading = PageReadingSwitch()
 
+    /**
+     * NOTIFY-1: the notification-sharing switch, shared by every session. Off
+     * until the app pushes its stored choice ([setNotifySharing]); a Mac's
+     * `notify.share` changes it here and is relayed to the app.
+     */
+    private val notifySharing = SharedSwitch()
+
     /** Last battery reading relayed by the app process (this process cannot receive it). */
     @Volatile private var batteryPercent = 0
     @Volatile private var batteryCharging = false
@@ -361,6 +368,8 @@ class DeckService internal constructor(
                 // app, and the browser check before any assist read.
                 pageReading = pageReading,
                 onPageEnableFromMac = { on -> sendToApp { it.onPageReadingChanged(on) } },
+                notifySharing = notifySharing,
+                onNotifyShareFromMac = { on, ifUnset -> sendToApp { it.onNotifySharingChanged(on, ifUnset) } },
                 isBrowserPackage = { pkg -> BrowserClassifier.isBrowser(shell.packageManager, pkg) },
                 displaySecure = secureProbe,
                 encoderReportProbe = AndroidEncoderReport::probe,
@@ -570,9 +579,30 @@ class DeckService internal constructor(
     }
 
     /**
-     * The app's notification-listener grant. It is the phone-side half of the
-     * gate (the Mac's `notify.enable` is the person-facing switch); a grant
-     * that arrives after a failed attempt turns forwarding on by itself.
+     * NOTIFY-1, PHONE-36: the phone's stored sharing choice, pushed at every
+     * bind and on every flip; [chosen] false means nobody has made one. A
+     * change starts or stops a live session's forwarding at once.
+     */
+    override fun setNotifySharing(chosen: Boolean, on: Boolean) {
+        if (mode() != Mode.SERVE) return
+        val before = notifySharing.state
+        val actions = notifySharing.apply(SharedSwitchEvent.PhoneSaid(if (chosen) on else null))
+        if (notifySharing.state != before) {
+            log("notify sharing: ${before.name.lowercase()} -> ${notifySharing.state.name.lowercase()} (phone)")
+        }
+        for (action in actions) {
+            when (action) {
+                is SharedSwitchAction.SendState -> server?.notifySharingChanged()
+                // The app made this change itself: nothing to tell it.
+                is SharedSwitchAction.NotifyApp -> Unit
+            }
+        }
+    }
+
+    /**
+     * The app's notification-listener grant. It is the system's half of the
+     * gate (the phone's sharing switch is the person's); a grant that arrives
+     * after a failed attempt turns forwarding on by itself.
      */
     override fun listenerAccess(granted: Boolean) {
         listenerAccessStore = granted
@@ -615,7 +645,7 @@ class DeckService internal constructor(
 
     /**
      * `cmd notification allow_listener` at shell UID (docs/design/notify.md):
-     * the phone's one attempt to honour the Mac's opt-in by itself.
+     * the phone's one attempt to honour the sharing switch by itself.
      */
     private fun runListenerGrant(): Boolean = ListenerGrant.attempt(
         "${app.contigua.BuildConfig.APPLICATION_ID}/app.contigua.app.PdNotificationListener",

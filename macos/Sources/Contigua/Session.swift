@@ -186,9 +186,10 @@ enum SessionEvent {
     /// A watched folder's contents moved (docs/design/files.md §5).
     case fsChanges(paths: [String])
     case fsError(id: UInt32, code: String, message: String?)
-    /// Notifications + media controls (docs/design/notify.md). `reason` is
-    /// `no_access` when the Mac asked but the phone's listener grant is missing.
-    case notifyState(on: Bool, reason: String?)
+    /// Notifications + media controls (docs/design/notify.md). `on` is live
+    /// forwarding; `reason` is `no_access` when the phone's switch is on but its
+    /// listener grant is missing; `unset` when nobody has chosen on the phone.
+    case notifyState(on: Bool, reason: String?, unset: Bool)
     case notifyPosted(id: String, pkg: String, when: Date?, title: String?, text: String?,
                       actions: [NotifyActionInfo], ongoing: Bool, live: NotifyLive? = nil,
                       alert: Bool, group: String? = nil)
@@ -396,10 +397,9 @@ final class Session {
     /// that has not heard one yet counts as active (the safe default).
     private var phoneScreenOn = true
     private var reconnectingEmitted = false
-    /// The Mac's notification opt-in for this session (NOTIFY-1): repeated on a
-    /// rejoin after an outage, so the phone resends its active set. A box
-    /// because the controller sets it from main and the session queue reads it.
-    private let notifyEnabled = SessionLockedBox(value: false)
+    /// Whether the phone last said it shares notifications (NOTIFY-1): a rejoin
+    /// after an outage then asks for its active set. Session queue only.
+    private var notifySharing = false
     /// PAIR-36: whether this session's dial pairs, the decision `doConnect`
     /// made (nil until it has). A box because the attempt scheduler reads it
     /// from main (`dialsToPair`) while the session queue owns the dial: the
@@ -1692,10 +1692,10 @@ final class Session {
                 }
                 // A later path: one more connection, no second session, no
                 // second ready event (PATH-3).
-                // NOTIFY-1: an orphaned session's rejoin is the reconnect the
-                // ready branch never sees (ISS-5); the opt-in is repeated once
-                // the rejoined path is current. A probe join beside a live
-                // path (no outage) sends nothing.
+                // NOTIFY-1: an orphaned session's rejoin is a reconnect with no
+                // welcome of its own (ISS-5); the active set is asked for once
+                // the rejoined path is current. It never changes the switch. A
+                // probe join beside a live path (no outage) sends nothing.
                 var afterOutage = false
                 if case .orphaned = pathMachine.state { afterOutage = true }
                 attemptEvent(welcomedOn, .welcomed(session: session))
@@ -1703,9 +1703,9 @@ final class Session {
                 attachPath(welcomedOn)
                 if wasProbe { probeWelcomed(welcomedOn) }
                 emit(.pathsReconnecting(false))
-                if afterOutage, notifyEnabled.get() {
+                if afterOutage, notifySharing {
                     Log.session.notice("notify: rejoined after an outage; asking for the active set")  // log-ok: a closed event, no value
-                    sendJSON(["t": "notify.enable", "on": true])
+                    sendJSON(["t": "notify.sync"])
                 }
                 return
             }
@@ -1914,7 +1914,10 @@ final class Session {
                                     ok: message.bool("ok") ?? false))
             }
         case "notify.state":
-            emit(.notifyState(on: message.bool("on") ?? false, reason: message.string("reason")))
+            let on = message.bool("on") ?? false
+            let reason = message.string("reason")
+            notifySharing = on || reason == "no_access"
+            emit(.notifyState(on: on, reason: reason, unset: message.bool("unset") ?? false))
         case "notify.post":
             // `alert` is required (NOTIFY-19): a post that does not say whether
             // Android would alert cannot be shown honestly.
@@ -2489,12 +2492,16 @@ final class Session {
     func text(stream: UInt32, text: String) { sendJSON(["t": "text", "stream": Int(stream), "text": text]) }
     func installApk(id: UInt32, files: [[String: Any]]) { sendJSON(["t": "apk.install", "id": Int(id), "files": files]) }
     func cancelApk(id: UInt32) { sendJSON(["t": "apk.cancel", "id": Int(id)]) }
-    func enableNotifications(_ on: Bool) {
-        // Remembered so a same-session rejoin after an outage can repeat it
-        // (NOTIFY-1/PATH-6): the phone answers with its active set.
-        notifyEnabled.set(on)
-        sendJSON(["t": "notify.enable", "on": on])
+    /// `notify.share` (NOTIFY-1): changes the phone's own switch. With `ifUnset`
+    /// it is this Mac's choice from before the phone owned the switch, and the
+    /// phone takes it only while nobody has chosen there (NOTIFY-27).
+    func shareNotifications(on: Bool, ifUnset: Bool) {
+        var message: [String: Any] = ["t": "notify.share", "on": on]
+        if ifUnset { message["ifUnset"] = true }
+        sendJSON(message)
     }
+    /// `notify.sync` (NOTIFY-1): asks a phone that shares for its active set again.
+    func syncNotifications() { sendJSON(["t": "notify.sync"]) }
     /// The Mac's own "Share clipboard with your phone" setting, sent at ready and
     /// on every change: the phone has no switch, so this is what stops its sends.
     func enableClipboard(_ on: Bool) { sendJSON(["t": "clip.enable", "on": on]) }

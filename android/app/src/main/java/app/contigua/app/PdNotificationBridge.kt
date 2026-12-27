@@ -12,7 +12,7 @@ import app.contigua.proto.JsonException
  */
 class PdNotificationBridge {
 
-    /** The Mac's opt-in plus the listener grant, answered by the shell session. */
+    /** The phone's sharing switch plus the listener grant, answered by the shell session. */
     fun gate(): Boolean = DeckState.notifyForward
 
     fun post(event: Map<String, Any?>) {
@@ -66,8 +66,8 @@ class PdNotificationBridge {
         var chooseSink: ((String) -> Unit)? = null
 
         /**
-         * The shell answered `notify.enable on` while forwarding: the listener
-         * resends its active set (NOTIFY-1/PATH-6). One call per enable.
+         * Forwarding started, or the Mac sent `notify.sync`: the listener
+         * resends its active set (NOTIFY-1/PATH-6). One call for each.
          */
         @Volatile
         var resyncSink: (() -> Unit)? = null

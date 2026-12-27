@@ -99,7 +99,7 @@ WRITE_TYPES = frozenset([
     "drop.start", "drop.cancel", "clip.image.start", "clip.image.end",
     "clip.image.abort", "fs.write", "fs.move", "fs.delete", "fs.mkdir",
     "fs.setAttrs", "media.command", "media.choose", "notify.action",
-    "notify.dismiss", "notify.enable", "notify.open", "phone.dnd",
+    "notify.dismiss", "notify.share", "notify.open", "phone.dnd",
     "phone.ringer", "phone.volume", "phone.ring", "phone.ring.stop", "window.launch",
     "task.continue", "task.release", "clip.enable", "page.enable",
 ])
@@ -197,7 +197,7 @@ NOTIFY_POSTS = [
 NOTIFY_REMOVE = "pd-n2"
 # NOTIFY-22 (docs/specs/notifications.md): one picture post and one picture-less
 # post for an app whose icon the fake serves. Sent a few seconds after
-# notify.enable so the Mac has cached the app's icon from the app list.
+# sharing starts so the Mac has cached the app's icon from the app list.
 NOTIFY_BADGE_POSTS = [
     {"id": "pd-b1", "pkg": "com.whatsapp", "title": "pd-notify-title-20",
      "text": "pd-notify-text-20", "image": "good"},
@@ -312,7 +312,7 @@ NOTIFY_IMAGE_MAX = 200 * 1024
 NOTIFY_LIVE_INTERVAL = 2.0
 NOTIFY_LIVE_TICKS = 5
 
-# ISS-5/NOTIFY-1: a rejoin after an outage. The first enable posts two live
+# ISS-5/NOTIFY-1: a rejoin after an outage. Turning sharing on posts two live
 # rows; the fake's own state then moves (one row's progress, the other row
 # ended) with nothing sent, the case where the frames were lost while the wire
 # was down. A later enable answers with the active set: each row's current
@@ -3501,6 +3501,9 @@ class Session(object):
         self.phone.events.page_state(self.phone.page_reading, "welcome")
         # SHARE-26: the page already open is the first one seen.
         self._push_page_seen(None)
+        # NOTIFY-1: the phone's sharing switch follows every welcome, and a
+        # phone that shares starts by itself.
+        self._apply_notify_sharing()
 
     def _label_later(self):
         """--label-after-window: once that many windows of the app are open the
@@ -3628,7 +3631,8 @@ class Session(object):
             "clip.pull": self._on_clip_pull,
             "audio.start": self._on_audio_start,
             "audio.stop": self._on_audio_stop,
-            "notify.enable": self._on_notify_enable,
+            "notify.share": self._on_notify_share,
+            "notify.sync": self._on_notify_sync,
             "notify.open": self._on_notify_open,
             "notify.action": self._on_notify_action,
             "notify.dismiss": self._on_notify_dismiss,
@@ -4658,15 +4662,29 @@ class Session(object):
         self._send({"t": "clip.set", "text": text})
         self.phone.events.clip("tx", text)
 
-    # -- notifications + media (docs/design/notify.md): the Mac's per-session
-    # opt-in is what makes the phone post; the phone's own toggle gates it in the
-    # app. On opting in the phone posts two notifications, takes one away again
-    # and reports its playing session. Titles and texts never reach any log.
-    def _on_notify_enable(self, msg):
+    # -- notifications + media (docs/design/notify.md): the phone's own switch
+    # (NOTIFY-1) makes it post, at welcome or when a Mac turns it on. It then
+    # posts two notifications, takes one away again and reports its playing
+    # session. Titles and texts never reach any log.
+    def _on_notify_share(self, msg):
+        """The Mac's flip, or with `ifUnset` its older choice (NOTIFY-27)."""
         on = msg.get("on") is True
-        self.phone.events.notify("enable", on=on)
-        if not on:
-            self._send({"t": "notify.state", "on": False})
+        if_unset = msg.get("ifUnset") is True
+        if not if_unset or self.phone.notify_sharing is None:
+            self.phone.notify_sharing = on
+        self.phone.events.notify("share", on=on, ifUnset=if_unset)
+        self._apply_notify_sharing()
+
+    def _on_notify_sync(self, msg):
+        self.phone.events.notify("sync")
+        self._apply_notify_sharing()
+
+    def _apply_notify_sharing(self):
+        if not self.phone.notify_sharing:
+            state = {"t": "notify.state", "on": False}
+            if self.phone.notify_sharing is None:
+                state["unset"] = True
+            self._send(state)
             return
         if getattr(self.phone.args, "notify_no_access", False):
             self._send({"t": "notify.state", "on": False, "reason": "no_access"})
@@ -4732,9 +4750,9 @@ class Session(object):
     def _on_notify_rejoin(self):
         """ISS-5/NOTIFY-1: the active set across a rejoin.
 
-        The first enable posts the two live rows. Their state then moves with
-        nothing sent (the outage lost the frames); a later enable — the Mac's
-        repeat after a same-session rejoin — answers with what is active now:
+        Turning sharing on posts the two live rows. Their state then moves with
+        nothing sent (the outage lost the frames); a later `notify.sync` — the
+        Mac's, after a same-session rejoin — answers with what is active now:
         one quiet post per row, then `notify.snapshot` with the ids.
         """
         if self._notify_rejoin is None:
@@ -6398,6 +6416,10 @@ class FakePhone(object):
         # SET-DEV-27: the phone's own "read the browser's page" switch, off
         # unless --page-reading; page.enable changes it.
         self.page_reading = bool(getattr(args, "page_reading", False))
+        # NOTIFY-1: the phone's sharing switch; None while nobody has chosen.
+        # notify.share changes it, for every later session too.
+        self.notify_sharing = {"on": True, "off": False}.get(
+            getattr(args, "notify_sharing", "unset"))
         # `state.panel`: "off" while the Mac holds the mirrored panel off.
         self.panel_state = "on"
         # None until --secure-after puts a secure surface over display 0.
@@ -7353,6 +7375,9 @@ def build_parser():
     p.add_argument("--page-reading", action="store_true",
                    help="start with the phone's page-read switch on (SET-DEV-27; "
                         "page.state reports it after welcome, page.enable changes it)")
+    p.add_argument("--notify-sharing", choices=["unset", "off", "on"], default="unset",
+                   help="the phone's own notification-sharing switch at start (NOTIFY-1); "
+                        "unset is a phone where nobody has chosen, which is off (NOTIFY-27)")
     p.add_argument("--unlocked", action="store_true",
                    help="report state.locked false (the fake is locked by default); "
                         "a Display-0 page.front answers `locked` without it")
@@ -7395,7 +7420,7 @@ def build_parser():
                         "so the phone's confirmation for the tail lands after the Mac "
                         "has sent everything (a slow phone)")
     p.add_argument("--notify-only", default=None, metavar="ID",
-                   help="on notify.enable post only this shape (pd-a1 reply, pd-a2 "
+                   help="once sharing is on post only this shape (pd-a1 reply, pd-a2 "
                         "buttons, pd-a3 ongoing, pd-a4 code, pd-m1 picture, pd-m2 "
                         "refused picture, pd-l1/pd-l2 Live Updates, pd-n1/n2 plain); "
                         "the VM check needs one banner at a time")
@@ -7406,24 +7431,24 @@ def build_parser():
                    help="pretend a phone that predates 'Media part 2': only today's "
                         "media.state, no media.sessions, no artwork, no canSeek/volume")
     p.add_argument("--notify-no-access", action="store_true",
-                   help="answer notify.enable with notify.state {on:false, "
+                   help="while sharing is on answer notify.state {on:false, "
                         "reason:'no_access'} and post nothing (the phone's listener "
                         "grant was refused; docs/design/notify.md)")
     p.add_argument("--notify-media", action="store_true",
-                   help="on notify.enable also post the picture and Live Update shapes "
+                   help="once sharing is on also post the picture and Live Update shapes "
                         "(pd-m1, pd-m2, pd-l1, pd-l2) and advance pd-l1 every 2 s")
     p.add_argument("--notify-rejoin", action="store_true",
-                   help="on notify.enable post two live rows (pd-r1, pd-r2); their state "
-                        "moves after a few seconds with nothing sent, and a later enable "
+                   help="once sharing is on post two live rows (pd-r1, pd-r2); their state "
+                        "moves after a few seconds with nothing sent, and a later notify.sync "
                         "answers with the active set and notify.snapshot (ISS-5, NOTIFY-1)")
     p.add_argument("--notify-quiet", action="store_true",
-                   help="on notify.enable post one key ten times, the first alerting and "
+                   help="once sharing is on post one key ten times, the first alerting and "
                         "the nine updates not (NOTIFY-19; a progress bar's wire)")
     p.add_argument("--notify-groups", action="store_true",
-                   help="on notify.enable send the group wire (NOTIFY-20): a child, its "
+                   help="once sharing is on send the group wire (NOTIFY-20): a child, its "
                         "skipped summary, a lone summary, then a child that removes it")
     p.add_argument("--notify-badge", action="store_true",
-                   help="on notify.enable also post one picture post and one icon-only post "
+                   help="once sharing is on also post one picture post and one icon-only post "
                         "for an app whose icon the fake serves (NOTIFY-22)")
     p.add_argument("--resize-delay-ms", type=int, default=0, metavar="MS",
                    help="hold back a window's new VIDEO_CONFIG this long after "
