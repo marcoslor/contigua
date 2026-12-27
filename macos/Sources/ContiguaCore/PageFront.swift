@@ -446,14 +446,4 @@ public struct PageSettingState: Equatable, Sendable {
 
     /// The line under a disabled switch; nil while it can be changed.
     public var hint: String? { connected ? nil : Self.offlineHint }
-
-    public var footer: String { Self.footerText(isOn: isOn, connected: connected) }
-
-    public static func footerText(isOn: Bool, connected: Bool) -> String {
-        let what = "While this is on and the phone is connected and unlocked, the Mac reads the address of the page in front in the phone's browser: the menu-bar card can offer to open it here, and Phone ▸ Recent Pages keeps the pages you view in memory until the phone disconnects. Private tabs are never read, and nothing is saved."
-        let state = isOn
-            ? "The phone shows the same switch; turning it off on either side stops the reads."
-            : "Off: no page on the phone's own screen is read. The phone shows the same switch."
-        return "\(what) \(state)"
-    }
 }

@@ -214,12 +214,9 @@ work is disabled, never hidden.
    nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column), **Browser**
    (**Read the page open in the phone's browser**, off by default: the phone's own switch, mirrored — the phone's Home
    shows the same one — so it changes only while that phone is connected and otherwise says "Connect this phone to
-   change this setting."; its footer says that while on, and while the phone is connected and unlocked, the Mac reads the page's
-   address for the menu-bar card and keeps the pages viewed in Phone ▸ Recent Pages in memory until the phone
-   disconnects, never a private tab, and saves nothing), **Applications**
-   (**Save all apps as shortcuts**, with the sentence that it gives every app of that phone a real Mac app in
-   Applications — Launchpad, Spotlight and other launchers — and that off removes only the ones this switch made),
-   **Screen** (**Keep the phone screen off until I turn it on from the Mac**) and **Forget** (**Forget This
+   change this setting."), **Applications**
+   (**Save all apps as shortcuts**),
+   **Screen** (**Keep the phone screen off**) and **Forget** (**Forget This
    Phone…** alone at the end). The window title is the open page's name, and that is the only other place a phone is named: no
    section heading carries it. ⌘, reopens the last page (the in-use phone, or **General** with no phones); the
    sidebar has the keyboard, ↑/↓ move between rows and Tab moves into the page; **Add Phone…** opens the
@@ -230,7 +227,7 @@ work is disabled, never hidden.
    name for an app with no name. When the phone has not been granted notification access, the page says
    **Allow notification access on the phone.** under the switch. When this Mac's own notifications are off for
    Contigua, it says **Notifications are turned off for Contigua in System Settings.** with **Open System
-   Settings** and **Check Again**. The Dock shims rebuild on a rename. Nothing else.
+   Settings** and **Check Again**. Every other explanation is a help tag. The Dock shims rebuild on a rename. Nothing else.
 
     A **nickname** ("Rename…" dialog) is 1–40 characters, trimmed; empty keeps using the phone's own name. It is the one
     name everywhere: the Deck title, the menu bar, the chip's voiceover copy, failure banners, notifications from the phone

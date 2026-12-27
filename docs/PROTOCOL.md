@@ -1586,7 +1586,7 @@ live while the panel is on.
    that only pauses (covered, minimised) does not end the hold: the phone suspends it (panel
    back, `state.panel` `"on"`), keeps the request, and applies it again when the window
    resumes. One power press brings the screen back by default.
-5. `ignorePower: true` (the Mac's "Keep the phone screen off until I turn it on from the Mac"
+5. `ignorePower: true` (the Mac's "Keep the phone screen off"
    setting, off by default) changes only what a power press does: the press lights the screen
    until the next keep-alive step re-applies the panel off, and the hold stands. It never
    outlives the ends in point 4, so the phone cannot stay dark without a Mac holding it. The

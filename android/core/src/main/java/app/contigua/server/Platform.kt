@@ -534,7 +534,7 @@ interface Power {
     /**
      * `phone.panel` (docs/PROTOCOL.md "Phone screen"): hold the mirrored panel
      * off while the mirror keeps rendering, or give it back. [ignorePower] is
-     * the Mac's "Keep the phone screen off until I turn it on from the Mac"
+     * the Mac's "Keep the phone screen off"
      * setting, carried with every off request. False when this build cannot
      * control the panel at all.
      */
