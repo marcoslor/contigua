@@ -81,6 +81,20 @@ final class AppDropMachineTests: XCTestCase {
     }
 }
 
+final class AppDropTakerTests: XCTestCase {
+    /// [PHOTOS-13] [SHARE-27] The app a drop went to stays marked until its window has the file.
+    func testTheAppIsMarkedFromTheDropToTheShare() {
+        var machine = AppDropMachine()
+        XCTAssertNil(machine.pkg)
+        for event in [AppDropMachine.Event.dropped(pkg: "a"), .answered([ShareWay(id: "1", label: "1"), ShareWay(id: "2", label: "2")]), .picked("2")] {
+            _ = machine.handle(event)
+            XCTAssertEqual(machine.pkg, "a", "[SHARE-27] \(event)")
+        }
+        _ = machine.handle(.windowReady(pkg: "a"))
+        XCTAssertNil(machine.pkg, "[SHARE-27]")
+    }
+}
+
 @MainActor
 final class AppDragTests: XCTestCase {
     /// [DECK-41] The Dock and a folder take an app's Mac app; nothing in

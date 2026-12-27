@@ -95,6 +95,13 @@ final class NewPhotosShelf {
     func stage(_ staged: [(photo: NewPhoto, picture: NSImage)]) {
         state.phase = .showing(staged.map(\.photo))
         thumbs = Dictionary(uniqueKeysWithValues: staged.map { ($0.photo.id, $0.picture) })
+        // The first two are here already, the others are still promises.
+        for (photo, picture) in staged.prefix(2) {
+            guard let folder = try? DropScratch.makeFolder() else { continue }
+            let file = folder.appendingPathComponent(photo.fileName)
+            try? picture.tiffRepresentation?.write(to: file)
+            originals[photo.id] = .here(file)
+        }
     }
 
     /// The session is gone, and every request on it.

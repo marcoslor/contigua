@@ -288,7 +288,13 @@ final class ConnectionController {
     }()
     /// Phone ▸ Recent Pages (MENU-22): the pages from each phone this Mac
     /// opened in its browser this run. Memory only, never logged.
-    @ObservationIgnored private(set) var recentPages = RecentPages()
+    @ObservationIgnored private(set) var recentPages = RecentPages() {
+        didSet { if recentPages != oldValue { recentPagesRevision += 1 } }
+    }
+    /// The window's list follows this; the menu bar keeps its snapshot (MENU-17).
+    private var recentPagesRevision = 0
+    /// The list of pages is open from its button (DECK-43).
+    var pagesShown = false
     /// R1: one derivation for the Deck, the menu-bar panel and Settings.
     var presentation: LinkPresentation {
         LinkPresentation(link: link, naming: { self.displayName(for: $0) },
@@ -801,6 +807,14 @@ final class ConnectionController {
             // MCP-126: a window the person has stays and becomes theirs.
             self?.windows.agentGone(client)
         }
+        // What came, not what was asked for: the phone's front app can change
+        // between the offer and the click (DECK-26).
+        windows.onAppNamed = { [weak self] pkg, pickedUp in
+            MainActor.assumeIsolated {
+                if pickedUp { self?.noteOpened(pkg) }
+                self?.openWindowsRevision += 1
+            }
+        }
         windows.onHandOversChanged = { [weak self] in
             guard let self else { return }
             mcp.handOversWaiting = windows.handOversWaiting.count
@@ -912,14 +926,6 @@ final class ConnectionController {
         }
         windows.onAppWindowOpened = { [weak self] pkg, stream in
             MainActor.assumeIsolated { self?.establishDockFollow(pkg: pkg, stream: stream) }
-        }
-        // What came, not what was asked for: the phone's front app can change
-        // between the offer and the click (DECK-26).
-        windows.onAppNamed = { [weak self] pkg, pickedUp in
-            MainActor.assumeIsolated {
-                if pickedUp { self?.noteOpened(pkg) }
-                self?.openWindowsRevision += 1
-            }
         }
         windows.onPhoneOpened = { [weak self] in
             MainActor.assumeIsolated { self?.appDropWindowOpened() }
@@ -1626,8 +1632,11 @@ final class ConnectionController {
     /// show (PANEL-31).
     var frontPage: FrontPage? {
         guard link.isOnline, frontAppRow != nil else { return nil }
-        return panelPage.page
+        return stagedPage ?? panelPage.page
     }
+
+    /// `--preview catch-up`: a page with no phone behind it.
+    @ObservationIgnored private var stagedPage: FrontPage?
 
     /// Every condition PANEL-30 reads under: the card open, online, the phone
     /// reported unlocked, the switch on, and a browser in front — the phone's
@@ -1709,6 +1718,13 @@ final class ConnectionController {
     func recordRecentPage(_ url: URL, title: String? = nil, for phoneId: String? = nil) {
         guard let id = phoneId ?? currentId else { return }
         recentPages.record(url: url, title: title, for: id)
+    }
+
+    /// The window's list (DECK-43), under the same rule as the submenu's.
+    var recentPageList: [RecentPage] {
+        _ = recentPagesRevision
+        guard link.isOnline, let id = activePhone?.id else { return [] }
+        return recentPages.entries(for: id)
     }
 
     /// The submenu's items: the phone in use's pages while it is online,
@@ -3103,8 +3119,10 @@ final class ConnectionController {
     var appDrop = AppDropMachine()
     /// The app under the drag now.
     var deckDropPkg: String?
-    /// A photo of the page is under the pointer: the apps can take it (PHOTOS-13).
+    /// A photo of the page is being dragged: the apps can take it (PHOTOS-13).
     var deckPhotoDragging = false
+    /// The app a drop went to, until its window has the file.
+    var deckDropTaker: String? { deckDrop == nil ? appDrop.pkg : appDrop.pkg ?? pendingDropApp?.pkg }
     @ObservationIgnored var appDropFiles: [URL] = []
     @ObservationIgnored var pendingDropApp: AppInfo?
     @ObservationIgnored var appDropWait: Task<Void, Never>?
@@ -5028,7 +5046,7 @@ final class ConnectionController {
             case "done": DeckDrop(line: "Saved to Downloads", fraction: nil, running: false)
             default: nil
             }
-            deckDropPkg = stage == "app" ? deckFoot.first?.pkg : nil
+            deckDropPkg = stage == "app" || arguments.last == "app" ? deckFoot.first?.pkg : nil
             if stage == "ways", let app = deckFoot.first {
                 _ = appDrop.handle(.dropped(pkg: app.pkg))
                 _ = appDrop.handle(.answered(["Stories", "Reels", "Feed", "Message"].map { ShareWay(id: $0, label: $0) }))
@@ -5198,6 +5216,9 @@ final class ConnectionController {
             // The Deck's status pill popover (a toolbar item; opening it is
             // setup for the switch inside).
             PanelProbe.openDeckPopover(controller: self)
+            return nil
+        case "deckpages":
+            openDeckPages()
             return nil
         case "deckpanelclose":
             // Closing it again: a quiet run cannot click outside the popover,
@@ -5624,6 +5645,8 @@ final class ConnectionController {
                 waiting = PreviewData.waiting(phoneId: ref.id)
                 newPhotos.stage(PreviewData.photos)
                 stagedOpen = ["preview.whatsapp", "preview.calendar"]
+                stagedPage = PreviewData.frontPage
+                for page in PreviewData.pages { recentPages.record(url: page.url, title: page.title, for: ref.id) }
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .seconds(1.5))
                     self?.stageFrontApp("preview.maps")

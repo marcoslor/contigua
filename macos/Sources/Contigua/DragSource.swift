@@ -4,6 +4,7 @@
 // drag are its, and the keyboard and VoiceOver still press the button under it.
 
 import AppKit
+import ContiguaCore
 import ContiguaWindowHost
 import SwiftUI
 
@@ -15,6 +16,8 @@ struct DragOut {
     var operations: NSDragOperation
     /// What an app's icon or window in Contigua gets; nil when nothing here takes it.
     var inside: DropDrag?
+    /// The drag is under way.
+    var began: () -> Void = {}
     /// The drag is over; empty when nothing took it.
     var ended: (NSDragOperation) -> Void = { _ in }
 }
@@ -136,9 +139,11 @@ final class DragSourceView: NSView, NSDraggingSource, DropDragSource {
         // the picture would trail it by that much.
         guard let session = begin(item, press) else { return }
         current = ObjectIdentifier(session)
+        Log.app.info("drag: began")
         // The way back holds the pointer's next press for as long as it plays.
         session.animatesToStartingPositionsOnCancelOrFail = false
         ends[ObjectIdentifier(session)] = out.ended
+        out.began()
     }
 
     private var ends: [ObjectIdentifier: (NSDragOperation) -> Void] = [:]
@@ -156,6 +161,7 @@ final class DragSourceView: NSView, NSDraggingSource, DropDragSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        Log.app.info("drag: ended op=\(operation.rawValue, privacy: .public)")
         let id = ObjectIdentifier(session)
         if current == id { (out, current) = (nil, nil) }
         ends.removeValue(forKey: id)?(operation)

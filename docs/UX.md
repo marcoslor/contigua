@@ -87,7 +87,8 @@ work is disabled, never hidden.
      and **N more** for everything else, one row per app; beside it, with **New photos** on, **Just taken**, the four newest
      photos and screenshots (a click opens the original, a drag gives it to another Mac app or shares it with an app of the phone, a secondary click has the Finder's verbs, Space is Quick Look); and one line of icons, the pinned apps (up to
      eight, from an app's context menu **Pin** / **Unpin**) then the last ones opened from this Mac, with **Pick up <App>**
-     at its end. A dot marks an app with a Mac window, here and in the list, and a click raises it; an app dragged
+     at its end and, before it, a globe for the phone's browser: the page open there now and the ones before it, each a
+     click away from this Mac's browser, or dragged out as a link. A dot marks an app with a Mac window, here and in the list, and a click raises it; an app dragged
      to the Dock or the desktop stays there as its own Mac app; a file dropped on one is shared with it. With nothing to list, the mark stands large
      in the middle.
      A click in the search field, ⌘K or typing lists **every app by name**; Back, esc, a click on the empty bar or opening one returns. **Single
@@ -179,7 +180,7 @@ work is disabled, never hidden.
    the same row grows 8 pt and offers the page first: a globe, **Open <host> on Mac** with the page's title under it
    (never its path), then, after a hairline, the browser's own icon button for **Open <App> on Mac**; a private tab, a
    new tab, a locked phone or the switch off leaves the plain row — and one
-   **WINDOWS** row (**Mirror** ⌘P · **Apps** ⌘K). **Install APK…** is not on the card: it stays in the Phone
+   **WINDOWS** row (**Mirror** ⌘P · **Apps** ⌘K · **Pages** while the phone's browser has any). **Install APK…** is not on the card: it stays in the Phone
    menu, the Deck's drop and Finder's Open With. A **gear** at the card's top-right opens the icon's own menu.
    When the phone no longer trusts this Mac (or its connections switch is off) one banner row sits under the header
    with the same sentence the Deck shows and its **Pair again** action; it cannot be closed. The ringer opens

@@ -606,7 +606,8 @@ struct WaveLine: Shape {
 
 // MARK: - The line at the foot
 
-/// Their pins and the apps they opened last, then the app open on the phone.
+/// Their pins and the apps they opened last, then the browser's pages and the
+/// app open on the phone.
 private struct DeckFoot: View {
     @Environment(ConnectionController.self) private var controller
     @Environment(\.coLook) private var look
@@ -617,20 +618,33 @@ private struct DeckFoot: View {
         let live = controller.presentation.deckInteractive
         let apps = controller.deckFoot
         let digits = DeckShortcutCue.digits(cells: apps.map { DeckPageCell(section: .foot, app: $0) }, online: live)
+        let dragging = live && (controller.deckPhotoDragging || controller.deckDragHovering || controller.deckDropPkg != nil)
         HStack(spacing: 8) {
-            ForEach(apps, id: \.id) { app in
-                let cell = DeckPageCell(section: .foot, app: app)
-                FootApp(app: app, digit: digits[cell.id], selected: navigator.selection == cell.id)
-                    .transition(DeckMotion.arrival(reduce: Motion.reduce(system: systemReduceMotion)))
+            HStack(spacing: 8) {
+                ForEach(apps, id: \.id) { app in
+                    let cell = DeckPageCell(section: .foot, app: app)
+                    FootApp(app: app, digit: digits[cell.id], selected: navigator.selection == cell.id)
+                        .transition(DeckMotion.arrival(reduce: Motion.reduce(system: systemReduceMotion)))
+                }
+            }
+            .background {
+                if dragging, !apps.isEmpty {
+                    DropArea(look: look, taking: controller.deckDropPkg != nil).padding(-10)
+                        .transition(Motion.reduce(system: systemReduceMotion) ? .opacity : .opacity.combined(with: .scale(scale: 1.06)))
+                }
             }
             Spacer(minLength: 0)
-            PickUpPill(look: look)
+            // Neither takes a drop.
+            PagesButton(look: look).opacity(dragging ? 0.35 : 1)
+            PickUpPill(look: look).opacity(dragging ? 0.35 : 1)
         }
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: dragging)
         .frame(height: 48)
         .opacity(live ? 1 : 0.5)
         .disabled(!live)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: apps.map(\.id))
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: live)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: controller.showsPages)
         // A name rises over the page, not under it.
         .zIndex(1)
     }
@@ -650,9 +664,10 @@ private struct FootApp: View {
 
     var body: some View {
         let open = controller.deckOpenPkgs.contains(app.pkg)
-        let named = hovering || selected
+        // A photo has no pill to name the app under it.
+        let named = hovering || selected || (controller.deckPhotoDragging && controller.deckDropPkg == app.pkg)
         // Under a file, or while its picker is up; the pill has the name then.
-        let aimed = controller.deckDropPkg == app.pkg || controller.appDrop.choosing == app.pkg
+        let aimed = controller.deckDropPkg == app.pkg || controller.deckDropTaker == app.pkg
         Button { controller.openApp(app) } label: {
             FootIcon(app: app, lifted: named || aimed, held: held)
                 .overlay(alignment: .bottom) { OpenDot(open: open, color: look.inkColor) }

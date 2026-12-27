@@ -80,9 +80,11 @@ struct LookButtonStyle: ButtonStyle {
     let look: CoLook
     var small = false
     var outlined = false
+    /// A symbol alone, as wide as it is high.
+    var round = false
 
     func makeBody(configuration: Configuration) -> some View {
-        LookButtonBody(look: look, small: small, outlined: outlined, pressed: configuration.isPressed,
+        LookButtonBody(look: look, small: small, outlined: outlined, round: round, pressed: configuration.isPressed,
                        label: configuration.label)
     }
 }
@@ -91,6 +93,7 @@ private struct LookButtonBody<Label: View>: View {
     let look: CoLook
     let small: Bool
     let outlined: Bool
+    let round: Bool
     let pressed: Bool
     let label: Label
 
@@ -105,8 +108,8 @@ private struct LookButtonBody<Label: View>: View {
         label
             .font(.system(size: small ? 13 : 15, weight: .bold))
             .foregroundStyle(outlined ? look.inkColor : look.groundColor)
-            .padding(.horizontal, small ? 16 : 28)
-            .frame(minHeight: height)
+            .padding(.horizontal, round ? 0 : small ? 16 : 28)
+            .frame(minWidth: round ? height : nil, minHeight: height)
             .background(look.inkColor.opacity(outlined ? (hovering ? 0.16 : 0) : 1), in: shape)
             .overlay {
                 if outlined {

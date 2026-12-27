@@ -234,6 +234,27 @@ final class RecentPagesMenuTests: XCTestCase {
         XCTAssertEqual(received.count, sent, "[MENU-22] recording sends nothing to the phone")
     }
 
+    /// [DECK-43] The Mac window's button and list follow what the phone saw.
+    func testTheWindowListsWhatThePhoneSaw() throws {
+        let controller = try online()
+        var opened: [URL] = []
+        controller.windows.openPage = { opened.append($0) }
+        XCTAssertFalse(controller.showsPages, "[DECK-43] the switch is off and there is nothing to show")
+        phone(["t": "page.seen", "url": "https://docs.example.net/guide"])
+        phone(["t": "page.seen", "url": "https://www.example.org/story", "title": "Story"])
+        XCTAssertTrue(spin { controller.pageRows.count == 2 }, "[DECK-43]")
+        XCTAssertTrue(controller.showsPages, "[DECK-43]")
+        XCTAssertEqual(controller.pageRows.map(\.title), ["Story", "guide"], "[DECK-43]")
+        controller.openPageRow(controller.pageRows[1])
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://docs.example.net/guide"], "[DECK-43]")
+        XCTAssertEqual(controller.pageRows.map(\.title), ["guide", "Story"], "[DECK-43] the opened one is the newest")
+        controller.clearRecentPages()
+        XCTAssertTrue(controller.pageRows.isEmpty, "[DECK-43]")
+        XCTAssertFalse(controller.showsPages, "[DECK-43]")
+        phone(["t": "page.state", "on": true])
+        XCTAssertTrue(spin { controller.showsPages }, "[DECK-43] with the switch on the button stays")
+    }
+
     func testAPageSeenTheMacWouldNotOpenIsNotRecorded() throws {
         let controller = try online()
         controller.windows.openPage = { _ in }

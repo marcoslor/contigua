@@ -514,6 +514,24 @@ final class PhonePanelP3Tests: XCTestCase {
         XCTAssertFalse(items.contains(.continueOnMac))
     }
 
+    /// [PANEL-16] The phone's browser gets a third button in the same row only
+    /// while it has pages to show, or may have.
+    func testPagesJoinTheWindowsRowWhenThereAreAny() {
+        var state = state()
+        XCTAssertFalse(PhonePanelItem.focusOrder(for: state).contains(.pages), "[PANEL-16]")
+        state.showsPages = true
+        let view = host(state)
+        let items = PhonePanelItem.focusOrder(for: state)
+        XCTAssertEqual(items.last, .pages, "[PANEL-16]")
+        let laidOut = controls(in: view)
+        XCTAssertEqual(laidOut.count, items.count, "[PANEL-16]")
+        guard laidOut.count == items.count else { return }
+        let row = laidOut.suffix(3).map { frame($0, in: view) }
+        XCTAssertEqual(row[0].minY, row[2].minY, accuracy: 1, "[PANEL-16] one row")
+        XCTAssertEqual(row[0].width, row[2].width, accuracy: 1, "[PANEL-16] one width")
+        XCTAssertLessThanOrEqual(row[2].maxX, PhonePanelMetrics.width, "[PANEL-16] inside the card")
+    }
+
     /// The gear sits on the header's right edge and is the card's first control
     /// in key order; the panel steps past it when it opens (next test).
     func testTheGearIsOnTheHeaderAndHeadsTheKeyOrder() {

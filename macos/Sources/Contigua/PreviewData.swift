@@ -78,6 +78,15 @@ enum PreviewData {
         ]
     }
 
+    /// Made-up pages of the phone's browser, the newest last as they are recorded.
+    static let pages: [(url: URL, title: String?)] = [
+        ("https://example.org/maps/lisbon", nil), ("https://www.example.com/recipes/42", "Tomato soup in twenty minutes"),
+        ("https://trains.example.net/", "Departures"), ("https://docs.example.org/guide", "Getting started"),
+    ].compactMap { page in URL(string: page.0).map { ($0, page.1) } }
+    static let frontPage = URL(string: "https://news.example.com/today").map {
+        FrontPage(url: $0, host: "news.example.com", title: "What happened today")
+    }
+
     static let photos: [(photo: NewPhoto, picture: NSImage)] = {
         func photo(_ name: String, _ kind: NewPhoto.Kind, size: NSSize,
                    _ draw: @escaping (NSRect) -> Void) -> (photo: NewPhoto, picture: NSImage) {

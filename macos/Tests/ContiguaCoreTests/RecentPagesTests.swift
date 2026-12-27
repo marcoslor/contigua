@@ -16,15 +16,18 @@ final class RecentPagesTests: XCTestCase {
         XCTAssertEqual(pages.entries(for: "p1").map(\.url.absoluteString), ["https://a.com/1", "https://b.com/"],
                        "[MENU-22] a URL opened again moves to the top, once")
         XCTAssertEqual(pages.entries(for: "p1").last?.title, "B", "[MENU-22] the title is trimmed")
+        pages.record(url: url("https://b.com/"), for: "p1")
+        XCTAssertEqual(pages.entries(for: "p1").first?.title, "B", "[MENU-22] a page seen again keeps its name")
     }
 
-    func testTheListIsCappedAtEight() {
+    func testTheListIsCappedAndTheMenuShowsItsFirstEight() {
         var pages = RecentPages()
-        for n in 1...10 { pages.record(url: url("https://site\(n).com"), for: "p1") }
+        for n in 1...32 { pages.record(url: url("https://site\(n).com"), for: "p1") }
         let hosts = pages.entries(for: "p1").map { $0.url.host ?? "" }
         XCTAssertEqual(hosts.count, RecentPages.cap, "[MENU-22]")
-        XCTAssertEqual(RecentPages.cap, 8, "[MENU-22]")
-        XCTAssertEqual(hosts.first, "site10.com", "[MENU-22] newest first")
+        XCTAssertEqual(RecentPages.cap, 30, "[MENU-22]")
+        XCTAssertEqual(pages.items(for: "p1").map(\.title), hosts.prefix(8).map { $0 }, "[MENU-22] the menu stays short")
+        XCTAssertEqual(hosts.first, "site32.com", "[MENU-22] newest first")
         XCTAssertEqual(hosts.last, "site3.com", "[MENU-22] the oldest fell off")
     }
 

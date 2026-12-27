@@ -10,7 +10,7 @@
 import Foundation
 
 /// One remembered page. `title` is the phone's, when it sent one (PANEL-31);
-/// the menu does not show it, it only keeps it with the URL.
+/// the menu does not show it, the Mac window does (DECK-43).
 public struct RecentPage: Equatable, Sendable {
     public var url: URL
     public var title: String?
@@ -36,7 +36,9 @@ public struct RecentPageItem: Equatable, Sendable {
 /// records on its own.
 public struct RecentPages: Equatable, Sendable {
     /// The most pages one phone's list holds.
-    public static let cap = 8
+    public static let cap = 30
+    /// The most of them the Phone menu lists; the Mac window lists them all.
+    public static let menuCap = 8
     /// The longest item title, in characters (an ellipsis included).
     public static let maxTitle = 48
 
@@ -44,6 +46,7 @@ public struct RecentPages: Equatable, Sendable {
     public static let menuTitle = "Recent Pages"
     public static let emptyTitle = "No Recent Pages"
     public static let clearTitle = "Clear Menu"
+    public static let clearListTitle = "Clear"
 
     private var byPhone: [String: [RecentPage]] = [:]
 
@@ -57,8 +60,9 @@ public struct RecentPages: Equatable, Sendable {
     public mutating func record(url: URL, title: String? = nil, for phoneID: String) -> Bool {
         guard !phoneID.isEmpty, let valid = PageFrontURL.validate(url.absoluteString) else { return false }
         var list = byPhone[phoneID] ?? []
+        let known = list.first { $0.url.absoluteString == valid.absoluteString }?.title
         list.removeAll { $0.url.absoluteString == valid.absoluteString }
-        list.insert(RecentPage(url: valid, title: PageFrontReply.cleanTitle(title)), at: 0)
+        list.insert(RecentPage(url: valid, title: PageFrontReply.cleanTitle(title) ?? known), at: 0)
         if list.count > Self.cap { list.removeLast(list.count - Self.cap) }
         byPhone[phoneID] = list
         return true
@@ -80,7 +84,7 @@ public struct RecentPages: Equatable, Sendable {
 
     /// The submenu's items for one phone, newest first, every title unique.
     public func items(for phoneID: String) -> [RecentPageItem] {
-        let pages = entries(for: phoneID)
+        let pages = Array(entries(for: phoneID).prefix(Self.menuCap))
         return zip(Self.titles(for: pages.map(\.url)), pages).map { RecentPageItem(title: $0, url: $1.url) }
     }
 
@@ -117,7 +121,13 @@ public struct RecentPages: Equatable, Sendable {
         }
     }
 
-    static func host(of url: URL) -> String {
+    /// What a page without a title is called: where it is on its site.
+    public static func pathTitle(_ url: URL) -> String? {
+        let path = trimmedPath(url)
+        return path.isEmpty ? nil : cap(path, to: maxTitle)
+    }
+
+    public static func host(of url: URL) -> String {
         var host = (url.host ?? "").lowercased()
         if host.hasPrefix("www."), host.count > 4 { host.removeFirst(4) }
         return host
