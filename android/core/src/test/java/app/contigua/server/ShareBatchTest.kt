@@ -21,7 +21,7 @@ class ShareBatchTest {
 
     private fun batch(): Pair<ShareBatch, Calls> {
         val calls = Calls()
-        return ShareBatch { files, target, _, _ -> calls.shared += files.map { it.first } to target } to calls
+        return ShareBatch { files, target, _, _, _ -> calls.shared += files.map { it.first } to target } to calls
     }
 
     @Test

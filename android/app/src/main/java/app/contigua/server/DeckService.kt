@@ -314,6 +314,7 @@ class DeckService internal constructor(
                 taskEvents = AndroidTaskStackEvents(::log),
                 dropLanding = ShellLanding(appContext, staging, ::log),
                 shareWays = launcher,
+                shareChats = AndroidShareChats(shell, ::log),
                 // The shared storage root. Environment.getExternalStorageDirectory()
                 // asks StorageManager, which refuses a caller that is not the
                 // app's own uid; the shell service is uid 2000. This is the real

@@ -49,6 +49,10 @@ object DropPolicy {
         val target: String? = null,
         /** The share screen the person picked on the Mac, `package/class` of [target]; null lets the phone ask. */
         val way: String? = null,
+        /** The chat of [way] the person picked (SHARE-28), as the Mac names it: a [ChatId]. */
+        val chat: String? = null,
+        /** The same chat as its app names it; the phone fills it in. */
+        val shortcut: String? = null,
         /** This file's position in the gesture, 1-based. */
         val index: Int = 1,
         /** How many files the gesture carries. */
@@ -82,13 +86,16 @@ object DropPolicy {
             is String -> shareWay(raw, target) ?: throw Rejected("bad_request", "way must be a screen of target")
             else -> throw Rejected("bad_request", "way must be a screen of target")
         }
+        val chat = obj["chat"]?.let { raw ->
+            ChatId.parse(raw).takeIf { way != null } ?: throw Rejected("bad_request", "chat must be a chat of way")
+        }
         val index = batchField(obj, "index") ?: 1L
         val count = batchField(obj, "count") ?: 1L
         if (count !in 1..MAX_BATCH_FILES.toLong() || index !in 1..count) {
             throw Rejected("bad_request", "index must be 1..count (at most $MAX_BATCH_FILES files)")
         }
-        return Transfer(id, Desk(sanitize(rawName, mime), size, mime, sha, target, way,
-                                 index.toInt(), count.toInt()))
+        return Transfer(id, Desk(sanitize(rawName, mime), size, mime, sha, target, way, chat,
+                                 index = index.toInt(), count = count.toInt()))
     }
 
     /** The target when it is a package name of at most 255 bytes, else null. */
