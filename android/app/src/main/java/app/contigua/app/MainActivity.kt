@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import app.contigua.ui.DeckApp
 import app.contigua.ui.DeckViewModel
 import app.contigua.ui.theme.ContiguaTheme
+import app.contigua.ui.theme.warmGrain
 
 /** Compose host for onboarding and home. */
 class MainActivity : ComponentActivity() {
@@ -15,6 +16,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        warmGrain()
         enableEdgeToEdge()
         deck = DeckViewModel(application)
         setContent {

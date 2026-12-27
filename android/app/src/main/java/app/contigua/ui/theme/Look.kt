@@ -74,6 +74,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.contigua.R
+import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -361,20 +362,34 @@ fun CoMark(
 
 private val O_CENTRE = Offset(69f, 57f)
 
-private const val GRAIN_SIDE = 200
+/**
+ * Nearly as wide as a phone and a prime: a small tile repeats often enough
+ * for the eye to find it. The Mac's `CoGrainLayer` draws the same one.
+ */
+internal const val GRAIN_SIDE = 1009
 private const val GRAIN_STRENGTH = 28
 
 /** Light and dark specks from a fixed seed, so every screen and capture draws the same ones. */
-private val grainTile: ImageBitmap by lazy {
+internal fun grainPixels(): IntArray {
     var state = 0x436F_6E74_6967_7561L
-    val pixels = IntArray(GRAIN_SIDE * GRAIN_SIDE) {
-        state = state * 6_364_136_223_846_793_005L + 1_442_695_040_888_963_407L
-        val value = (state ushr 40 and 0xFFFF).toFloat() / 0xFFFF
+    return IntArray(GRAIN_SIDE * GRAIN_SIDE) {
+        state += -0x61c8_8646_80b5_83ebL
+        var mixed = (state xor (state ushr 30)) * -0x40a7_b892_e31b_1a47L
+        mixed = (mixed xor (mixed ushr 27)) * -0x6b2f_b644_ecce_ee15L
+        val value = ((mixed xor (mixed ushr 31)) and 0xFFFF).toFloat() / 0xFFFF
         val alpha = (abs(value - 0.5f) * 2 * GRAIN_STRENGTH).toInt()
         (alpha shl 24) or if (value > 0.5f) 0xFFFFFF else 0
     }
-    android.graphics.Bitmap.createBitmap(pixels, GRAIN_SIDE, GRAIN_SIDE, android.graphics.Bitmap.Config.ARGB_8888)
+}
+
+private val grainTile: ImageBitmap by lazy {
+    android.graphics.Bitmap.createBitmap(grainPixels(), GRAIN_SIDE, GRAIN_SIDE, android.graphics.Bitmap.Config.ARGB_8888)
         .asImageBitmap()
+}
+
+/** Builds the grain off the main thread, so the first screen does not wait for it. */
+fun warmGrain() {
+    thread(name = "grain") { grainTile.prepareToDraw() }
 }
 
 /**
@@ -399,9 +414,9 @@ fun Modifier.coGround(look: CoLook, moves: Boolean): Modifier {
     }
     val specks = remember { ShaderBrush(ImageShader(grainTile, TileMode.Repeated, TileMode.Repeated)) }
     return background(ground).drawBehind {
-        // Two strides with no common factor with the tile, so it never seems to scroll.
-        val x = (frame * 73 % GRAIN_SIDE).toFloat()
-        val y = (frame * 127 % GRAIN_SIDE).toFloat()
+        // Long strides, so it jumps and never seems to scroll.
+        val x = (frame * 617L % GRAIN_SIDE).toFloat()
+        val y = (frame * 383L % GRAIN_SIDE).toFloat()
         translate(-x, -y) { drawRect(specks, size = Size(size.width + GRAIN_SIDE, size.height + GRAIN_SIDE)) }
     }
 }
