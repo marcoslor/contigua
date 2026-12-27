@@ -379,6 +379,10 @@ struct PhoneNotification: Equatable {
     /// `notify.post`'s `group`: a 64-bit hash of the phone's group key
     /// (NOTIFY-20). Never the key itself; absent when the notification has none.
     var group: String? = nil
+    /// What it is about, and whether the phone keeps it with its silent ones
+    /// (NOTIFY-27).
+    var kind: NotifyKind? = nil
+    var quiet: Bool = false
 }
 
 /// One row of the menu bar's "Live on <phone>" section, updated in place.
@@ -842,6 +846,8 @@ final class NotifyCenter {
         var link: URL?
         var ongoing: Bool
         var live: NotifyLive?
+        var kind: NotifyKind?
+        var quiet = false
         var requestId: String?
     }
 
@@ -1427,7 +1433,7 @@ final class NotifyCenter {
         let requestId = requestId(phoneId: key.phoneId, id: key.id)
         known[key] = Known(click: click, label: label, title: n.title, text: n.text,
                           actions: n.actions, code: code, link: link, ongoing: n.ongoing,
-                          live: n.live, requestId: requestId)
+                          live: n.live, kind: n.kind, quiet: n.quiet, requestId: requestId)
         knownOrder.removeAll { $0 == key }
         knownOrder.append(key)
         while knownOrder.count > Self.maxKnown {
@@ -1453,7 +1459,7 @@ final class NotifyCenter {
                                title: known.title, text: known.text,
                                action: .choose(actions: known.actions, hasCode: known.code != nil,
                                                hasLink: known.link != nil),
-                               code: known.code, live: live)
+                               code: known.code, live: live, kind: known.kind, quiet: known.quiet)
         }
     }
 

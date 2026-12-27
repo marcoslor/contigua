@@ -19,6 +19,12 @@ enum DeckSearch {
         return find(in: window.contentView)
     }
 
+    /// Whether a click there lands in the field.
+    static func isField(at point: NSPoint, in window: NSWindow) -> Bool {
+        guard let field = field(in: window), field.window === window else { return false }
+        return field.convert(field.bounds, to: nil).contains(point)
+    }
+
     /// The field's help tag and AX help: ⌘F is deliberately not a menu item (a
     /// menu item would eat the key in every stream window), so the control's
     /// own help is where a person finds the shortcut (CONV-MAC-06, DECK-9).

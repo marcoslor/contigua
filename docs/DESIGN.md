@@ -31,24 +31,40 @@ The accepted next look for both apps, not built yet, is [design/one-look.md](des
 - Reduce Motion (`Motion.reduce`/`Motion.duration` in `macos/Sources/ContiguaWindowHost/MotionReduce.swift`, Foundation only so the stream windows link no SwiftUI; `Motion.animation` in `Motion.swift`): every transition, scroll and menu-bar card fade draws its end state at once, moves become opacity-only, and the card's 0.12 s open/close is 0 s (panel.md PANEL-4). A Deck banner that appears is also spoken once, with its detail, throttled to one announcement per distinct text in 2 s (`BannerAnnouncer`).
 - Pulses: the status item's two-frame pulse of the mark **stays** while reconnecting, because it is the icon's only way to say so (panel.md PANEL-1/PANEL-25). The Deck chip's reconnect `symbolEffect(.pulse)` and the pairing sheets' success `bounce` are decoration and stop under Reduce Motion; the orange dot and the green checkmark still appear.
 
+- **Motion and touch** (the Mac window, DECK-13; `DeckMotion`). Nothing bounces, nothing jumps, and a press changes a shape rather than its place. Moves take 0.34 s, answers to the pointer 0.16 s, both `.smooth`. Under Reduce Motion each draws its end state, and what comes or goes only fades.
+
+| Element | Under the pointer | Pressed | Comes and goes |
+|---|---|---|---|
+| Page | | | the list comes forward from 102 %, the page behind it from 98 %, both fading |
+| Mark and headline | while looking, the O drifts | | the mark grows from 52 to 148 pt and moves to the middle when nothing is left to list, and back; the words cross-fade |
+| Notification row | a 10 % wash of the ink, radius 18 | a 20 % wash, and its shape sinks towards the circle | grows from 86 %, its shape swelling out of a circle; fades at 96 % |
+| Pill | 22 % lighter; an outlined one fills 16 % | squares up to 28 % of its height | |
+| Copy, Reply | | | **Copy** says "Copied" for 1.6 s; the reply field takes the row's own place, its send shape swelling with the first letter, then "Sent" |
+| N more | | | the rows open in place, fading at the lower edge; the number rolls |
+| Photo | its shape opens into a square that shows all of it, 0.28 s | 95 % | grows from 86 %; the others slide; dragged, it is the square |
+| App icon | rises to 110 % from its foot, its name on a glass pill over it | 92 % | grows from 86 %; the dot of an open one grows |
+| Pick up | as a pill | as a pill | grows from 90 % at its end of the line |
+| App in the list | a 12 % wash | a 24 % wash, radius 12 | fades; the selection's ink fades between lines |
+
 ### Deck (one window; Welcome, Nearby and Phone are its states)
 Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-redesign.md) §3. Values:
-- `Window("Contigua", id: "deck")`, default 760×600, min 640×420 (below that the toolbar's pill and Phone button fall into the overflow menu), `.windowResizability(.contentMinSize)`; the standard titled
+- `Window("Contigua", id: "deck")`, 760×600, from 700×572 to 900×660, `.windowResizability(.contentSize)`, no full screen (DECK-24, DECK-25); the standard titled
   window with the macOS 26 glass toolbar. No custom window backgrounds except the look pages.
 - **Look pages** (`LookStage`, DECK-17, PAIR-41): the state's colour and grain edge to edge under a clear toolbar with no title, 32 pt inside, 24 pt between; a 32 pt expanded headline at the state's weight; the button is the ink as a 44 pt pill (30 pt in a row). Reduce Motion holds the grain and the mark still.
 - **Welcome** (pink): the QR code, 148 pt on a white 28 pt-radius tile, "Scan with your phone", **Find my phone**.
 - **Nearby** (light blue): the mark, 96 pt and 56 pt once a phone is there, its O drifting to the C and back every 1.8 s; the headline after 0.4 s with no phone; rows at most 440 pt wide on 10 % of the ink, radius 24: a 44 pt cookie with `iphone.gen3`, name `.title3.bold`, model or **Pair again** `.subheadline`, then **Pair**, **Pair Again…** or "Paired". Yellow with Local Network denied.
 - **Setup** (yellow, light blue while starting): the mark and PAIR-41's line.
 - **Phone mode pages** (DECK-13): the state's colour and grain edge to edge under a clear toolbar; everything on it is in the ink, and a panel is 12 % of the ink, radius 18.
-- **Catch-up page** (DECK-26, DECK-40): 22 pt sides, 18 pt between its parts. The mark, 52 pt, and the 32 pt headline; battery and lock 15 pt bold at the right. **Waiting for you** 13 pt bold; rows at most 720 pt wide: a 44 pt shape with a 17 pt bold initial and the app's icon at 18 pt on its corner, title 14 pt bold, one 13 pt line, a 30 pt pill. Progress is a 4 pt line that waves 3 pt up to where it is. "All caught up" in the light headline. **Just taken** (PHOTOS-10): a 13 pt bold heading over two columns of 92 pt shapes, 8 pt apart, 24 pt right of Waiting for you; a 92 pt square while dragged. **Apps**: the grid's 100 % tiles.
-- **Phone mode toolbar:** (the chip and Back on All Apps only) `navigationTitle` = the phone's user-visible name (Settings > About phone; the model only when the phone has none — it arrives as `welcome.device.name`);
+- **Catch-up page** (DECK-26, DECK-40): 26 pt sides, 18 pt between its parts. The mark, 52 pt, and the 32 pt headline; battery and lock 14 pt bold at the right; with nothing to list the same mark at 148 pt over the headline, in the middle. Two columns, 1.25 to 1, 26 pt apart, under 13 pt bold titles. **Waiting for you**: 54 pt rows: a 44 pt shape with a 17 pt initial and the app's icon at 20 pt on its corner, title 14.5 pt bold with a count in an ink pill, one 13 pt line, a 30 pt pill; progress is a 4 pt line that waves 3 pt up to where it is; the button for the rest is the pill's outline, 1.6 pt. **Just taken** (PHOTOS-10): two by two squares 10 pt apart, as large as the column and the height let them be, at half the shape's swell, a 2.5 pt ink edge. The last line: 48 pt icons, 8 pt apart, a 5 pt dot under an open one; **Pick up** a 44 pt pill at its end.
+- **List of apps** (DECK-8): 50 pt lines, a 36 pt icon, 14.5 pt bold; the selected one is the ink, radius 18, its words in the ground's colour.
+- **Phone mode toolbar:** (the chip and Back on the list only) `navigationTitle` = the phone's user-visible name (Settings > About phone; the model only when the phone has none — it arrives as `welcome.device.name`);
   `ToolbarItem(.status)` pill, `.caption`, 10 pt horizontal padding, ≥ 28 pt high: 7 pt `circle.fill` (green connected, secondary connecting/offline, orange reconnecting with
   `.symbolEffect(.pulse)` or pair again). **Connected shows the dot alone** (the title names the phone); every other state adds its text. When connected: `lock.fill` `.secondary` only
   while the phone is locked (unlocked shows nothing), then the battery glyph for the level — `battery.0/25/50/75/100percent` by nearest quarter, `battery.100percent.bolt` while
   charging — and the `%` `.monospacedDigit()`, `.secondary`, `.red` below 13 % when not charging. Tooltip: "Connected, phone locked, battery 24 %".
   The pill is a button: it opens the phone controls (the menu bar panel's shared `PhonePanelView`) in a `.popover`, so the same
   P3 tiles (Do Not Disturb, Ringer, Ring/Stop Ringing, Turn Off Screen), the volume slider, the Now Playing picker and the window actions are one click away in the Deck.
-  `ToolbarItem(.primaryAction)` **Phone** (`iphone.gen3`); `.searchable(placement: .toolbar, prompt: "Search apps")`.
+  `ToolbarItem(.primaryAction)` **Phone** (`iphone.gen3`); `.searchable(placement: .toolbar, prompt: "Open an app")`.
 - **Header groups** (at every width): one group packed at the left — traffic lights, then the connection
   chip (`ToolbarItem(.navigation)`; `.status` would float it in the middle of the toolbar on macOS), then the
   `navigationTitle`; one group packed at the right — **Phone**, the Settings gear (`gearshape`, SettingsLink,
@@ -58,40 +74,18 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
   placements pin the groups to the edges.
 - **Banner:** `Label(text, systemImage: "exclamationmark.circle.fill")` `.callout.weight(.semibold)`, padding 12, on the ink panel, at most
   one trailing 30 pt ink pill, below the toolbar; one banner at a time.
-- **Grid (D):** `DeckGridLayout` places cells from the width of the pass that draws them. At 100 %: 96×108 cells,
-  64×64 icons `.clipShape(.rect(cornerRadius: 13, style: .continuous))` inside a 16 pt hover corner, 8 pt icon-label
-  gap, fixed 16 pt column gap and row spacing, 24 pt vertical inset; the block is centred, capped at 880 pt with
-  equal margins of at least 22 pt (5 columns at 640, 6 at 760, 8 at 1000+). A cell and its icon keep
-  one size at every window width: a resize only changes the column count, and past the 880 pt cap the block keeps its
-  eight columns and grows its margins instead of scaling a tile. The default icon size is 125 %, so a fresh Deck
-  draws 120×135 cells, 80 pt icons and 20 pt gaps, and the same widths carry 4, 5 and 6 columns. A title-bar double-click or the green button takes
-  the system's standard frame (the screen's visible frame); a second zoom returns the frame it came from.
-  Label `.caption` 1 line `.truncationMode(.middle)`; a name the line truncates carries the full name in its help tag.
-  Hover `.fill(.quaternary)`;
-  selected 26 % of the ink. ⌘+/⌘−/⌘0 scale cell, icon, gaps, inset and cap together
-  (0.75/1/1.25/1.5, `deckZoom`) on the Deck only; ⌘0 returns to the 125 % default. Loading: one "Loading apps…" `.callout .secondary` line above 12 silent `.redacted(reason: .placeholder)`
-  cells (a cell never says Loading). **Icons** come
+- **Icons** come
   from the phone, cached per phone (device id + package). While one is on its way: a 64 pt `.quaternary` rounded square.
   When the phone has none (or the link is down): a generated tile — rounded square (13, continuous) with a top→bottom
   gradient of a hue derived from the package name (FNV-1a, so it is stable), the app's initial in
   `.system(size: 26, weight: .semibold, design: .rounded)` white. Never pixel art.
   Offline/reconnecting: `.opacity(0.5)`, not clickable. No matches: "No apps match “query”" `.callout .secondary`,
   height 120; a phone with no launchable apps: "No apps on this phone." in the same place.
-- **Start page (D1 two rows, ISS-74):** above the grid, in reading order: **Open on this Mac**, **Pinned**, **All Apps**.
-  Every section is laid out in the same column grid as All Apps — one `DeckPageLayout` computes the block once, and a
-  section is a range of cells in it, so a Pinned tile in column 3 sits exactly above the All Apps tile in column 3.
-  Section headers are `.system(size: 11, weight: .semibold)` `.secondary`, at the grid's leading edge (never the
-  window's): 10 pt above the first header, 6 pt from a header to its row, 10 pt between sections; the grid keeps its
-  own 24 pt inset when no section is above it, so a page with nothing pinned and no window is the plain grid. A
-  section starts a new row; no row holds more tiles than the grid has columns (Open and Pinned wrap). An empty
-  section is not drawn (no header, no gap). A tile in Open carries a 14 pt circle in the ink with a 7 pt
-  `macwindow` in the ground colour at the icon's bottom-trailing corner; the row's order is the windows' front-to-back order. The pins are
-  at most eight, in pin order, from the tile's context menu (**Pin** / **Unpin**; the ninth is disabled with the help
-  tag "You can pin up to eight apps."). While the search field has text the sections collapse to the results.
-  With 2+ phones the title is a menu of the remembered phones (the one in use checked; **Phone Settings…** opens
-  Settings) and the window's own title is empty; with one phone it is the phone's name as before.
-- **Agents (DECK-36):** while an agent owns a window or a hand-over waits, above the start page and outside its scroll: the section
-  header ("Agents", the sections' 11 pt semibold `.secondary`, 6 pt to the rows) at the 16 pt inset the banner uses,
+- **Pins:** at most eight, in pin order, from an app's context menu (**Pin** / **Unpin**; the ninth is disabled with the help
+  tag "You can pin up to eight apps."). With 2+ phones the title is a menu of the remembered phones (the one in use checked;
+  **Phone Settings…** opens Settings) and the window's own title is empty; with one phone it is the phone's name.
+- **Agents (DECK-36):** while an agent owns a window or a hand-over waits, above the page: a 13 pt bold
+  title ("Agents", 6 pt to the rows) at the 16 pt inset the banner uses,
   10 pt under the toolbar or banner, then the rows, 8 pt apart: HStack(spacing 12) the
   app's icon 22 pt (5 pt continuous corners; `sparkles` `.secondary` with none) · the name `.body` (one line, middle
   truncation) over where it is (`.subheadline .secondary`: "On screen", or "Hidden" for a window an agent opened with
@@ -323,7 +317,7 @@ monochrome layer for themed icons. `ic_mark` is the 24 dp version for notificati
 connected, plus lock while locked and the battery glyph + % — then the phone's own name (not the model)), one at the
 right (**Phone**, the Settings `gearshape` opening Settings, ⌘,, then the search field with caret) · nothing between
 the groups ·
-grid ≤ 56 pt icons (generated initial tile when the phone has none), one-line labels, equal 20 pt side insets, the scroll bar never over a tile · at most one cell highlighted in accent tint · while an agent owns a window or a hand-over waits, an **Agents** section above the page (one glass row per window: icon, name, where it is, **Show** · **Keep** · **Close**, or **Show** · **Done** · **Close** for "Waiting for you"), and none otherwise · offline/reconnecting: dimmed grid + chip, banner only when action is needed · one cell per launch target: a package with two launcher activities is two cells, each keyed by its activity, and a cell with no label falls back to the package's last part (a repeated key draws nothing).
+at most four notifications and four photos, then one line of icons · no scroll bar · the list of apps only when asked for, at most one line in the ink · while an agent owns a window or a hand-over waits, an **Agents** section above the page (one glass row per window: icon, name, where it is, **Show** · **Keep** · **Close**, or **Show** · **Done** · **Close** for "Waiting for you"), and none otherwise · offline/reconnecting: dimmed apps, the mark in the middle, banner only when action is needed · one line per launch target: a package with two launcher activities is two lines, each keyed by its activity, and one with no label falls back to the package's last part (a repeated key draws nothing).
 **Mac — Banner:** one line, one trailing button at most, never a reason code.
 **Mac — App window:** three styles (View ▸ Window Style, ⌥⌘F cycles them; remembered per app package; no stored choice, or one this build does not know, = Framed): **Framed** (default) = the stream inside a 38/5 pt frame (a 21 pt window radius, a 12 pt picture radius, a 0.5 pt hairline, a 1 pt rim, a 10 pt top highlight, the system material, the app's name and the phone's in the system label colour, our traffic lights and controls); **Compact** = a standard window: the stream under AppKit's own opaque title bar, the system's title "<App> (<phone>)" (the phone's name alone in the Phone Mirror) and lights, our controls in its trailing accessory (Phone Mirror: Back · Home · Recents and Live Text); **Immersive** = the stream alone, the lights and controls in a clear-glass pill that fades in after a rest in the top-left hot zone; switching grows or shrinks the window by the difference, the stream keeps its place; full screen looks the same in every style — the stream fills the screen and the window's own native title bar comes down with the menu bar; · the **disconnection overlay** above over the whole window while the picture is stalled or the link is down.
 **Mac — Settings:** one source list (Phones first, then General · Input · AI agents; no tabs) · the chosen page is the detail · General ends with what this copy can do · Forget is red and last.

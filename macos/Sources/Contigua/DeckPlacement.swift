@@ -9,6 +9,11 @@ import AppKit
 enum DeckPlacement {
     /// The frame with no stored one: DECK-19's 760×600, centred by AppKit.
     static let defaultSize = CGSize(width: 760, height: 600)
+    static let minimum = CGSize(width: 700, height: 572)
+    /// It lists a few things: past this it would only be empty (DECK-24).
+    static let maximum = CGSize(width: 900, height: 660)
+    /// The title bar and toolbar, which the page itself does not count.
+    static let barHeight: CGFloat = 52
     /// One saved frame per profile: the profile's defaults are the store.
     static let frameKey = "deck.windowFrame"
 
@@ -22,8 +27,8 @@ enum DeckPlacement {
     /// - Otherwise the Deck opens centred on the home screen's visible area, at
     ///   the stored size when it still fits there (a person's size survives an
     ///   unplugged display), else at the default size.
-    /// - The result is never smaller than `minimum` and never larger than the
-    ///   screen it opens on.
+    /// - The result is never smaller than `minimum` and never larger than
+    ///   `maximum` or the screen it opens on.
     static func frame(saved: CGRect?, screens: [CGRect], visible: [CGRect],
                       minimum: CGSize) -> CGRect {
         guard let home = visible.first else {
@@ -41,6 +46,14 @@ enum DeckPlacement {
         return centred(size, in: home)
     }
 
+    /// A few things to catch up on need no whole screen (DECK-25): the green
+    /// button takes the window to its largest size instead.
+    @MainActor
+    static func refuseFullScreen(_ window: NSWindow) {
+        window.collectionBehavior.remove([.fullScreenPrimary, .fullScreenAuxiliary])
+        window.collectionBehavior.insert(.fullScreenNone)
+    }
+
     static func centred(_ size: CGSize, in screen: CGRect) -> CGRect {
         CGRect(x: (screen.midX - size.width / 2).rounded(),
                y: (screen.midY - size.height / 2).rounded(),
@@ -51,8 +64,8 @@ enum DeckPlacement {
     /// the screen is cropped controls, and smaller than its minimum is a broken
     /// layout.
     static func fitted(_ size: CGSize, minimum: CGSize, screen: CGRect) -> CGSize {
-        let width = min(max(size.width, minimum.width), screen.width)
-        let height = min(max(size.height, minimum.height), screen.height)
+        let width = min(max(size.width, minimum.width), maximum.width, screen.width)
+        let height = min(max(size.height, minimum.height), maximum.height, screen.height)
         return CGSize(width: width, height: height)
     }
 

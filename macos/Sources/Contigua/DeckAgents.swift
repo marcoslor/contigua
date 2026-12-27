@@ -113,9 +113,8 @@ struct DeckAgentsSection: View {
     let act: (DeckAgentAction, UInt32) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DeckPageLayout.headerGap) {
-            DeckSectionHeader(title: DeckAgents.title)
-                .frame(height: DeckPageLayout.headerHeight)
+        VStack(alignment: .leading, spacing: 6) {
+            CatchUpTitle(DeckAgents.title)
             VStack(spacing: 8) {
                 ForEach(rows) { row in
                     DeckAgentRowView(row: row, icon: row.package.flatMap { icons[$0] }, act: act)

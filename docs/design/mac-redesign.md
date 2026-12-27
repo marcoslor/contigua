@@ -48,7 +48,7 @@ Deck. The Deck has three content modes, chosen **only** by what the profile reme
 ```
 profile has no remembered phone, first run ever      → Welcome   (hero + "Find my phone")
 profile has no remembered phone, after Welcome seen  → Nearby    (list of phones, the pairing entry point)
-profile has ≥1 remembered phone                      → Phone     (header + app grid, §3.3)
+profile has ≥1 remembered phone                      → Phone     (what waits, §3.3)
 ```
 
 "Remembered" = a `RememberedPhone` record (§6.3) exists. A record whose key is missing/rejected is
@@ -104,16 +104,18 @@ Layout: standard titled window with unified toolbar (macOS 26 glass toolbar item
 backgrounds), window background default.
 
 ```
-┌ ● ● ●   Pixel Walk                         [● Connected · 🔒 87%]  [📱 Phone]  [🔍 Search apps ⌘K] ┐
+┌ ● ● ●   Pixel Walk                         [● Connected · 🔒 87%]  [📱 Phone]  [🔍 Open an app ⌘K] ┐
 │ ┌ banner (only when needed) ───────────────────────────────────────────────────────────────────┐ │
 │ └──────────────────────────────────────────────────────────────────────────────────────────────┘ │
-│   ▢ Camera  ▢ Chrome  ▢ Gallery  …   (D grid, 96×108 cells, 64 pt icons, 16 pt pitch)          │
+│   Co  In touch                                                                                │
+│   Waiting for you: four rows, N more            Just taken: four photos                      │
+│   ▢ ▢ ▢ ▢ ▢ ▢                                                          (▢ Pick up Maps)      │
 ```
 
 - `navigationTitle(phone.name)`; no subtitle. With 2+ remembered phones the window title is empty and a phone menu
   (the names, the one in use checked, then **Phone Settings…**) takes the title's place in the left toolbar group.
   Toolbar: `ToolbarItem(placement: .status)` **chip**; `ToolbarItem(.primaryAction)` **Phone** button (`iphone.gen3`, label "Phone"); `.searchable(text:
-  placement: .toolbar, prompt: "Search apps")` + `.searchFocused($searchFocused)`. The chip is a button that opens the
+  placement: .toolbar, prompt: "Open an app")` + `.searchFocused($searchFocused)`. The chip is a button that opens the
   shared phone controls (the menu bar panel's `PhonePanelView`) in a `.popover`.
 - **Chip** (one capsule, `.caption`, system glass via toolbar): dot (6 pt `circle.fill`) + text,
   then secondary details when connected.
@@ -127,40 +129,15 @@ backgrounds), window background default.
   | needsPairing | orange | Pair again | — |
   | pairing | — | chip hidden (the sheet is up) | |
 
-- **Grid (D):** `DeckGridLayout` places every cell from the width of the pass that draws it, so a live resize or a
-  zoom cannot draw a clipped edge column. At 100 % a cell is 96×108, its icon 64×64 (the shared `PhoneAppIcon` in the
-  macOS shape, docs/design/dock.md §Icons), with an 8 pt icon-label gap, a fixed 16 pt column gap and row spacing, a
-  24 pt vertical inset and a 16 pt hover corner. The block is centred, capped at 880 pt, with equal margins of at least 22 pt
-  (5 columns at 640, 6 at 760, 8 at 1000 and wider). The cell and icon keep one size at every
-  window width: a resize only changes the column count, and past the 880 pt cap the block keeps its eight columns and
-  grows its margins instead of scaling a tile. Label `.caption` 1 line `.truncationMode(.middle)`. Hover
-  `.fill(.quaternary)`; keyboard/mouse selection `.fill(Color.accentColor.opacity(0.22))`, both
-  `RoundedRectangle(cornerRadius: 16)`. **Single click opens** (↩ opens the selected one, or the first match when none
-  is selected). **⌘+ / ⌘− / ⌘0** scale the whole grid (cell, icon, gaps, insets and the 880 pt cap) through
-  0.75 / 1 / 1.25 / 1.5 on the Deck, stored as `deckZoom`; a profile with no stored choice is 1.25 (125 %, the
-  default ⌘0 returns to), and the keys do nothing in another window. A **title-bar
-  double-click or the green button** takes the system's standard frame — the screen's visible frame — and a second
-  zoom returns the frame it came from (DECK-24); the zoom never changes the icon size.
-- **Start page (D1, ISS-74):** the content above All Apps is a list of sections, in reading order **Open on this Mac**,
-  **Pinned**, **All Apps**. One `DeckPageLayout` computes the grid's block once from the width of the pass that draws it,
-  and every section is a range of cells in it: the same 96×108 cells, 64 pt icons, `.caption` labels and column x
-  origins as All Apps (a Pinned tile in column 3 sits exactly above All Apps' column 3), with each header (11 pt
-  semibold, secondary) at the grid's leading edge. A section starts a new row and never puts more tiles in a row than
-  the grid has columns; an empty section draws no header and no gap, so with nothing pinned and no window the page is
-  the plain grid of DECK-4 (the grid keeps its 24 pt top inset in that case). Open on this Mac lists each app with a Mac
-  window once, front window first, with the 14 pt accent `macwindow` mark; a click raises through `openOrRaise`
-  (CONV-MAC-11). Pinned keeps at most eight per phone in pin order, in this profile's defaults, never on the phone; the
-  tile's context menu says **Pin** / **Unpin** and the ninth pin is disabled with the help tag "You can pin up to
-  eight apps." While the search field has text the sections collapse to the results alone. With 2+ phones the title is a
-  menu of the remembered phones (the one in use checked, **Phone Settings…** below a divider), and picking one runs the
-  same transition as Settings ▸ Phones ▸ Use This Phone.
-- **Data:** apps and icons come from `AppsCache` (§6.3) first, then refresh from the phone, so the grid
-  is populated at launch before the first connection. Offline/reconnecting: grid `.opacity(0.5)`,
+- **Pages:** the catch-up page and the list of apps: [DESIGN.md](../DESIGN.md) "Deck" and "Motion and touch",
+  [deck.md](../specs/deck.md) DECK-8, 13, 26, 27, 40. With 2+ phones the title is a menu of the remembered phones (the one
+  in use checked, **Phone Settings…** below a divider), and picking one runs the same transition as Settings ▸ Phones ▸ Use
+  This Phone.
+- **Data:** apps and icons come from `AppsCache` (§6.3) first, then refresh from the phone, so the apps
+  are there at launch before the first connection. Offline/reconnecting: they are `.opacity(0.5)`,
   `.allowsHitTesting(false)`.
-- **Loading** (no cache, apps not yet received): one "Loading apps…" `.callout .secondary` line above 12
-  placeholder cells `.redacted(reason: .placeholder)`; the cells themselves say nothing.
-- **No matches:** centered "No apps match “query”" `.callout .secondary`, height 120. A phone that reports no
-  launchable apps: "No apps on this phone." in the same place.
+- **Loading** (no cache, apps not yet received): "Loading apps…" in the list.
+- **No matches:** "No apps match “query”"; a phone that reports no launchable apps: "No apps on this phone".
 - **Banner** (§4.4): `Label(msg, systemImage:)` `.callout`, glass capsule/rect (cornerRadius 14, padding 12), full
   width minus 16, below the toolbar, with at most one trailing button (`.glass .controlSize(.small)`). Appears
   with `.transition(.opacity.combined(with: .move(edge: .top)))`. Only one banner exists at a time.

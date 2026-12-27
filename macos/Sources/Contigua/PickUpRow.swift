@@ -1,5 +1,5 @@
 // "Pick up <App>" in the Mac window (DECK-37): the app open on the phone, as
-// one row that continues it in its own Mac window.
+// one button that continues it in its own Mac window.
 //
 // The page around it carries `.pickUpWatch(visible:)`, never the row itself: an
 // absent row gets no appear events.
@@ -52,28 +52,30 @@ extension ConnectionController {
     }
 }
 
-struct PickUpRow: View {
+/// The app open on the phone, as one button at the end of the page's last line.
+struct PickUpPill: View {
     var look: CoLook = .connected
 
     @Environment(ConnectionController.self) private var controller
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     var body: some View {
         if let offer = controller.pickUpOffer {
-            HStack(spacing: 14) {
-                icon(offer)
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
-                Text(offer.title)
-                    .font(.title3.weight(.bold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Button("Open") { controller.pickUp(offer) }
-                    .buttonStyle(LookButtonStyle(look: look, small: true))
-                    .accessibilityLabel("Open \(offer.label)")
+            Button { controller.pickUp(offer) } label: {
+                HStack(spacing: 8) {
+                    icon(offer).frame(width: 28, height: 28).accessibilityHidden(true)
+                    Text(offer.title).lineLimit(1).truncationMode(.tail)
+                }
+                .padding(.leading, -18)
+                .padding(.trailing, -8)
+                .frame(maxWidth: 220)
+                .fixedSize()
             }
-            .padding(12)
-            .foregroundStyle(look.inkColor)
-            .background(look.inkColor.opacity(0.1), in: .rect(cornerRadius: 24))
+            .buttonStyle(LookButtonStyle(look: look))
+            .accessibilityLabel(offer.title)
+            .id(offer.pkg)
+            .transition(Motion.reduce(system: systemReduceMotion)
+                ? .opacity : .scale(scale: 0.9, anchor: .trailing).combined(with: .opacity))
         }
     }
 
@@ -84,16 +86,16 @@ struct PickUpRow: View {
             Image(nsImage: icon).resizable().interpolation(.high)
         } else {
             Image(systemName: "app.fill")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(look.groundColor)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(look.inkColor)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(look.inkColor, in: LookShape(shape: .cookie))
+                .background(look.groundColor, in: LookShape(shape: .cookie))
         }
     }
 }
 
 extension View {
-    /// Says whether the page that holds a `PickUpRow` can be seen now.
+    /// Says whether the page that holds a `PickUpPill` can be seen now.
     func pickUpWatch(visible: Bool) -> some View { modifier(PickUpWatch(visible: visible)) }
 }
 

@@ -41,7 +41,9 @@ struct DeckRoot: View {
         // Reduce Motion swaps the page without the fade.
         .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
                    value: controller.deckMode)
-        .frame(minWidth: 640, minHeight: 420)
+        .frame(minWidth: DeckPlacement.minimum.width, maxWidth: DeckPlacement.maximum.width,
+               minHeight: DeckPlacement.minimum.height - DeckPlacement.barHeight,
+               maxHeight: DeckPlacement.maximum.height - DeckPlacement.barHeight)
         // The frame the profile remembers (DECK-19): placed once per open from
         // the pure rules in DeckPlacement, saved on every move and resize.
         .background { DeckWindowFrame() }
@@ -531,21 +533,12 @@ struct PhoneDeckView: View {
     /// The page on screen: a search always shows the apps (DECK-13).
     private var place: DeckPlace { .shown(controller.deckPlace, query: query) }
 
-    /// What the keys move over: the page's own tiles.
-    private var pageSections: [DeckSection] {
-        place == .apps ? sections : [controller.deckRow(columns: navigator.columns)]
+    /// What the keys move over: the page's own apps.
+    private var cells: [DeckPageCell] {
+        place == .apps ? DeckPage.cells(listed(query), in: .list) : DeckPage.cells(controller.deckFoot, in: .foot)
     }
 
-    /// The page's sections (DECK-26). While searching the sections collapse to
-    /// the results alone; with no window and no pin this is one All Apps
-    /// section without a header, exactly the grid the Deck had before.
-    private func sections(for query: String) -> [DeckSection] {
-        DeckPage.sections(apps: controller.apps, query: query,
-                          openPkgs: controller.deckOpenPkgs,
-                          pinnedPkgs: controller.deckPins)
-    }
-
-    private var sections: [DeckSection] { sections(for: query) }
+    private func listed(_ query: String) -> [AppInfo] { DeckPage.list(apps: controller.apps, query: query) }
 
     /// What the phone waits for, while there is no page of apps to say it over.
     private var setup: SetupNeeds? {
@@ -554,9 +547,52 @@ struct PhoneDeckView: View {
     }
 
     var body: some View {
+        page
+            .onChange(of: controller.searchFocusRequest) {
+                searchFocused = true
+                controller.deckPlace = .apps
+            }
+            .onChange(of: controller.deckLeaveAppsRequest) { leaveApps() }
+            .onChange(of: controller.deckPanelRequest) { showPanel = true }
+            .onChange(of: controller.deckPanelCloseRequest) { showPanel = false }
+            .onChange(of: controller.sheet) { _, sheet in if sheet == nil { searchFocused = true } }
+            // [DECK-29] Type-to-select: typing filters, and the first match is the
+            // selected app so Return opens it. An empty field clears the selection.
+            .onChange(of: query) { _, typed in
+                let found = DeckPage.cells(listed(typed), in: .list)
+                navigator.selection = typed.trimmingCharacters(in: .whitespaces).isEmpty ? nil : found.first?.id
+            }
+            .onChange(of: controller.deckPlace) { navigator.selection = nil }
+            .onAppear {
+                searchFocused = true
+                installKeys()
+            }
+            .onDisappear { navigator.uninstall() }
+    }
+
+    private func installKeys() {
+        navigator.install(controller: controller,
+                          cells: { self.cells },
+                          rows: { columns in DeckPage.rows(self.cells, columns: columns) },
+                          clearQuery: { query = "" },
+                          hasQuery: { !query.isEmpty },
+                          goBack: {
+                              if controller.deckPlace == .apps {
+                                  controller.deckPlace = .catchUp
+                              } else if controller.deckShowsMore {
+                                  controller.deckShowsMore = false
+                              } else {
+                                  return false
+                              }
+                              return true
+                          },
+                          showApps: { controller.deckPlace = .apps })
+    }
+
+    private var page: some View {
         // [DECK-36] Read once: the section and its animation see one value.
         let agentRows = controller.deckAgentRows
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             if let banner = controller.banner, setup == nil {
                 BannerView(banner: banner)
                     .padding(.horizontal, 16)
@@ -593,15 +629,15 @@ struct PhoneDeckView: View {
                 switch place {
                 case .catchUp:
                     DeckCatchUp(navigator: navigator, showPanel: $showPanel)
-                        .transition(.opacity)
+                        .transition(pageTransition(from: 0.98))
                 case .apps:
-                    AppGrid(sections: sections, query: query, navigator: navigator)
+                    DeckAppList(apps: listed(query), query: query, navigator: navigator)
                         .opacity(controller.presentation.deckInteractive ? 1 : 0.5)
                         .allowsHitTesting(controller.presentation.deckInteractive)
                         .disabled(!controller.presentation.deckInteractive)
                         .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
                                    value: controller.presentation.deckInteractive)
-                        .transition(.opacity)
+                        .transition(pageTransition(from: 1.02))
                 }
             }
         }
@@ -619,7 +655,7 @@ struct PhoneDeckView: View {
         .background { WindowInView(onChange: { _ in }, onClose: { controller.newPhotos.windowClosed() }) }
         .navigationTitle(DeckTitle.isMenu(phoneCount: controller.rememberedPhones.count)
                          ? "" : controller.activePhone.map { controller.displayName(for: $0) } ?? "Contigua")
-        .searchable(text: $query, placement: .toolbar, prompt: "Search apps")
+        .searchable(text: $query, placement: .toolbar, prompt: "Open an app")
         .searchFocused($searchFocused)
         .toolbar {
             // The header packs into two groups at any width: the traffic
@@ -663,38 +699,11 @@ struct PhoneDeckView: View {
             // gear, search field).
             DefaultToolbarItem(kind: .search, placement: .primaryAction)
         }
-        .onChange(of: controller.searchFocusRequest) { searchFocused = true }
-        .onChange(of: controller.deckPanelRequest) { showPanel = true }
-        .onChange(of: controller.deckPanelCloseRequest) { showPanel = false }
-        .onChange(of: controller.sheet) { _, sheet in if sheet == nil { searchFocused = true } }
-        // [DECK-29] Type-to-select: typing filters, and the first match is the
-        // selected tile so Return opens it. An empty field clears the
-        // selection (today's rule).
-        .onChange(of: query) { _, typed in
-            let list = DeckPage.cells(sections(for: typed))
-            navigator.selection = typed.trimmingCharacters(in: .whitespaces).isEmpty
-                ? nil : list.first?.id
-        }
-        .onChange(of: controller.deckPlace) { navigator.selection = nil }
-        .onAppear {
-            searchFocused = true
-            navigator.install(controller: controller,
-                              cells: { DeckPage.cells(self.pageSections) },
-                              rows: { columns in DeckPage.rows(self.pageSections, columns: columns) },
-                              clearQuery: { query = "" },
-                              hasQuery: { !query.isEmpty },
-                              goBack: {
-                                  guard controller.deckPlace == .apps else { return false }
-                                  controller.deckPlace = .catchUp
-                                  return true
-                              },
-                              setZoom: { action in
-                                  let store = Profile.active.defaults
-                                  let next = DeckZoom.applied(action, to: DeckZoom.stored(in: store))
-                                  store.set(Double(next), forKey: DeckZoom.key)
-                              })
-        }
-        .onDisappear { navigator.uninstall() }
+    }
+
+    /// The list comes forward over the page, and the page comes back from behind.
+    private func pageTransition(from scale: CGFloat) -> AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: scale))
     }
 
     private func leaveApps() {
@@ -788,21 +797,22 @@ final class GridNavigator {
     @ObservationIgnored private var hasQuery: () -> Bool = { false }
     /// Leaves All Apps; false when the catch-up page already shows.
     @ObservationIgnored private var goBack: () -> Bool = { false }
-    /// ⌘+/⌘−/⌘0 on the Deck: the action to apply to the profile's choice.
-    @ObservationIgnored private var setZoom: (DeckKeyZoom.Action) -> Void = { _ in }
+    /// A click in the search field opens the list before a letter is typed.
+    @ObservationIgnored private var showApps: () -> Void = {}
+    @ObservationIgnored private var clickMonitor: Any?
 
     func install(controller: ConnectionController, cells: @escaping () -> [DeckPageCell],
                  rows: @escaping (Int) -> [[DeckPageCell]],
                  clearQuery: @escaping () -> Void, hasQuery: @escaping () -> Bool,
                  goBack: @escaping () -> Bool = { false },
-                 setZoom: @escaping (DeckKeyZoom.Action) -> Void = { _ in }) {
+                 showApps: @escaping () -> Void = {}) {
         self.controller = controller
         self.cells = cells
         self.rows = rows
         self.clearQuery = clearQuery
         self.hasQuery = hasQuery
         self.goBack = goBack
-        self.setZoom = setZoom
+        self.showApps = showApps
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let keyCode = event.keyCode
@@ -810,24 +820,25 @@ final class GridNavigator {
             let consumed = MainActor.assumeIsolated { self?.handle(keyCode: keyCode, flags: flags) ?? false }
             return consumed ? nil : event
         }
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                if let window = event.window, window === DeckWindow.window,
+                   DeckSearch.isField(at: event.locationInWindow, in: window) { self?.showApps() }
+            }
+            return event
+        }
     }
 
     func uninstall() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
+        for monitor in [monitor, clickMonitor].compactMap({ $0 }) { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        clickMonitor = nil
     }
 
     /// True when the key was used here and must not reach the search field.
     private func handle(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
         guard let controller, controller.sheet == nil else { return false }
-        // ⌘+ / ⌘− / ⌘0 set the Deck's icon size, not a stream window's density
-        // (DECK-6): the keys are the same, so the key window decides. With a
-        // stream window key the press goes on to that window's own handling.
         let deckIsKey = NSApp.keyWindow === DeckWindow.window
-        if let action = DeckKeyZoom.action(keyCode: keyCode, flags: flags, deckIsKey: deckIsKey) {
-            setZoom(action)
-            return true
-        }
         guard deckIsKey else { return false }
         // ⌘F is the Deck's Find: focus the search field and select what is
         // already typed, like ⌘F in any Mac window. It is not a menu item — a
@@ -839,9 +850,7 @@ final class GridNavigator {
             DeckSearch.focusAndSelect(in: deck) { controller.requestSearchFocus() }
             return true
         }
-        // [DECK-29] ⌘1–⌘9 open the first nine visible tiles in reading order:
-        // the sections count too, so ⌘1 with a window open raises it, and the
-        // ones after it are the pins, then All Apps.
+        // [DECK-29] ⌘1–⌘9 open the page's first nine apps in reading order.
         if flags.intersection([.command, .control, .option, .shift]) == .command,
            let digit = DeckKeyOpen.digit(keyCode: keyCode) {
             let list = cells()
@@ -853,7 +862,9 @@ final class GridNavigator {
         let list = cells()
         switch keyCode {
         case 36, 76: // Return
-            guard let target = list.first(where: { $0.id == selection }) ?? list.first else { return false }
+            // On the first page Return opens only what the arrows chose.
+            guard let target = list.first(where: { $0.id == selection })
+                ?? (list.first?.section == .list ? list.first : nil) else { return false }
             controller.openApp(target.app)
             return true
         case 53: // Esc
@@ -923,11 +934,9 @@ enum DeckShortcutCue {
 
     static func text(_ digit: Int) -> String { "· ⌘\(digit)" }
 
-    /// The tile's help tag: the full name when the drawn line truncates it
-    /// (DECK-3), plus the key while the tile has one.
-    static func help(label: String, truncated: String?, digit: Int?) -> String? {
-        guard let digit else { return truncated }
-        return "\(truncated ?? label) \(text(digit))"
+    /// The app's help tag: its whole name, and its key while it has one.
+    static func help(label: String, digit: Int?) -> String {
+        digit.map { "\(label) \(text($0))" } ?? label
     }
 
     /// The VoiceOver hint that names the key, so the shortcut is discoverable
@@ -951,521 +960,6 @@ enum DeckTileStatus {
         if openOnMac { parts.append(openOnMacWord) }
         if pinned { parts.append(pinnedWord) }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
-    }
-}
-
-/// One drawn cell: the app and the identity the grid keys it by. Two cells with
-/// the same id draw as nothing (the reported empty slot), so the identity lives
-/// in `AppInfo.id` and this type is what the grid and its e2e dump share.
-struct DeckCell: Identifiable, Equatable {
-    let app: AppInfo
-    var id: String { app.id }
-    var label: String { app.displayLabel }
-}
-
-/// The Deck's zoom: ⌘+ / ⌘− / ⌘0 on the Deck scale the whole grid (cell, icon,
-/// gaps and the 880 pt block) together. One stored fraction, clamped to the
-/// same four steps as the app windows' density.
-enum DeckZoom {
-    static let key = "deckZoom"
-    static let options: [CGFloat] = [0.75, 1.0, 1.25, 1.5]
-    static let step: CGFloat = 0.25
-    static let range: ClosedRange<CGFloat> = 0.75...1.5
-    /// What a profile with no stored choice shows, and what ⌘0 returns to:
-    /// 125 %, so a fresh Deck is less dense than 100 %. The only literal for
-    /// the default; the stored read, ⌘0, the menu's checkmark and the tests
-    /// all use this value.
-    static let defaultValue: CGFloat = 1.25
-
-    static func clamped(_ value: CGFloat) -> CGFloat {
-        min(max(value, range.lowerBound), range.upperBound)
-    }
-
-    /// One ⌘+/⌘− step, rounded to three places so 0.75 + 0.25 is exactly 1.
-    static func stepped(from value: CGFloat, by delta: CGFloat) -> CGFloat {
-        clamped((value + delta).rounded(toPlaces: 3))
-    }
-
-    /// The profile's next stored choice after one ⌘+ / ⌘− / ⌘0 press: a step
-    /// from the current value, or the default when the key returns to it.
-    static func applied(_ action: DeckKeyZoom.Action, to value: CGFloat) -> CGFloat {
-        switch action {
-        case .step(let delta): return stepped(from: value, by: delta)
-        case .reset: return defaultValue
-        }
-    }
-
-    /// The default when the profile has no usable value.
-    static func stored(in defaults: UserDefaults) -> CGFloat {
-        let value = defaults.double(forKey: key)
-        return value > 0 ? clamped(value) : defaultValue
-    }
-}
-
-/// The Deck's icon-size keys as a value: ⌘+ / ⌘− step and ⌘0 returns to the
-/// default, 125 %, but only while the Deck is the key window. A stream window's
-/// ⌘+ / ⌘− / ⌘0 belong to that window's density, so the same press there must
-/// not move the Deck's stored choice (DECK-6).
-enum DeckKeyZoom {
-    enum Action: Equatable {
-        case step(CGFloat)
-        case reset
-    }
-
-    static func action(keyCode: UInt16, flags: NSEvent.ModifierFlags, deckIsKey: Bool) -> Action? {
-        guard deckIsKey, flags.contains(.command),
-              flags.intersection([.control, .option]).isEmpty else { return nil }
-        switch keyCode {
-        case 24, 69: return .step(DeckZoom.step)       // = / + and keypad +
-        case 27, 78: return .step(-DeckZoom.step)      // - and keypad -
-        case 29, 82: return .reset                     // 0 and keypad 0
-        default: return nil
-        }
-    }
-}
-
-/// The grid's numbers at one icon-size step. Pure, so the layout, the cell
-/// views, the probe and the unit tests all read the same arithmetic: 64 pt
-/// icons in 96×108 pt cells on a fixed 16 pt pitch, a 24 pt vertical inset, an
-/// 8 pt icon-label gap, a 16 pt hover corner and an 880 pt cap — all of them
-/// times the person's icon size, and none of them a function of the window's
-/// width (DECK-4).
-struct DeckGridSize: Equatable {
-    let zoom: CGFloat
-
-    init(zoom: CGFloat) {
-        self.zoom = DeckZoom.clamped(zoom)
-    }
-
-    var cellWidth: CGFloat { 96 * zoom }
-    var cellHeight: CGFloat { 108 * zoom }
-    var iconSide: CGFloat { 64 * zoom }
-    var columnGap: CGFloat { 16 * zoom }
-    var rowSpacing: CGFloat { 16 * zoom }
-    var verticalInset: CGFloat { 24 * zoom }
-    var iconLabelGap: CGFloat { 8 * zoom }
-    var cornerRadius: CGFloat { 16 * zoom }
-    /// The block stops growing here: 880 pt at the person's icon size. Past it
-    /// a wider window only adds margins.
-    var maxContentWidth: CGFloat { DeckWide.cap * zoom }
-}
-
-/// [DECK-8] What the grid draws when it has no cells: one quiet line over
-/// twelve silent grey cells until the first app list arrives, "No apps on this
-/// phone." when the phone reported none, and the search's own message when a
-/// query filtered them all out. Pure, so the three cases are pinned without a
-/// window.
-enum DeckGridEmpty: Equatable {
-    case placeholders
-    case noApps
-    case noMatches(String)
-
-    /// The skeleton: twelve cells, one line above them.
-    static let placeholderCells = 12
-    static let loadingLine = "Loading apps…"
-    static let noAppsText = "No apps on this phone."
-
-    static func content(query: String, appsLoaded: Bool, phoneHasApps: Bool) -> DeckGridEmpty {
-        if !appsLoaded { return query.isEmpty ? .placeholders : .noMatches(query) }
-        guard phoneHasApps else { return .noApps }
-        return .noMatches(query)
-    }
-}
-
-/// [DECK-3] A cell's help tag: the full app name, but only when the drawn line
-/// truncates it at the cell's own size. The label is `.caption` (the caption1
-/// metrics) inside the cell with 6 pt on each side.
-enum DeckLabel {
-    static let horizontalPadding: CGFloat = 6
-
-    static func truncationHelp(_ label: String, cellWidth: CGFloat) -> String? {
-        let available = cellWidth - 2 * horizontalPadding
-        guard available > 0 else { return label }
-        let font = NSFont.preferredFont(forTextStyle: .caption1)
-        let width = (label as NSString).size(withAttributes: [.font: font]).width
-        return width > available ? label : nil
-    }
-}
-
-/// The grid at 100 %: the D design's numbers, unchanged for callers that carry
-/// neither the run's zoom nor its width.
-enum GridMetrics {
-    static let cellWidth: CGFloat = 96
-    static let cellHeight: CGFloat = 108
-    static let iconSide: CGFloat = 64
-    static let columnGap: CGFloat = 16
-    static let rowSpacing: CGFloat = 16
-    static let verticalInset: CGFloat = 24
-    static let iconLabelGap: CGFloat = 8
-    static let cornerRadius: CGFloat = 16
-    static let maxContentWidth: CGFloat = DeckWide.cap
-}
-
-struct AppGrid: View {
-    @Environment(ConnectionController.self) private var controller
-    let sections: [DeckSection]
-    let query: String
-    let navigator: GridNavigator
-    /// The zoom step as a state, not @AppStorage: SwiftUI's @AppStorage
-    /// re-publishes on every defaults change notification (the system posts
-    /// them about twice a second on some Macs), which re-evaluated this body
-    /// while nothing about it had changed.
-    @State private var zoom = DeckZoom.stored(in: Profile.active.defaults)
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                Group {
-                    if allApps.isEmpty {
-                        switch DeckGridEmpty.content(query: query,
-                                                     appsLoaded: controller.appsLoaded,
-                                                     phoneHasApps: !controller.apps.isEmpty) {
-                        case .placeholders:
-                            VStack(spacing: 8) {
-                                Text(DeckGridEmpty.loadingLine)
-                                    .font(.callout).foregroundStyle(.secondary)
-                                DeckGridLayout(zoom: zoom) {
-                                    ForEach(0..<DeckGridEmpty.placeholderCells, id: \.self) { _ in
-                                        PlaceholderCell(zoom: zoom)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity)
-                                .redacted(reason: .placeholder)
-                            }
-                        case .noApps:
-                            emptyText(DeckGridEmpty.noAppsText)
-                        case .noMatches(let query):
-                            emptyText("No apps match “\(query)”")
-                        }
-                    } else {
-                        DeckStartLayout(zoom: zoom, sections: sections) {
-                            pageSections(digits: shortcutDigits)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            }
-            // The drawn icons are part of the id: a tile's ink is only known
-            // once its render lands (the flat-icon check reads it).
-            .task(id: cells.map(\.id) + ["drawn:\(controller.deckIcons.count)"]) {
-                DeckGridProbe.report(cells, icons: controller.icons,
-                                     rendered: controller.deckIcons,
-                                     missing: controller.missingIcons,
-                                     online: controller.link.isOnline)
-            }
-            // The scroll view's own width: the grid is laid out in it and never
-            // sizes itself, so it follows the window instead of holding an old
-            // width (the clipped edges during a zoom).
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { outer in
-                DeckGridMetrics.noteViewport(outer)
-                // Arrow keys move by the drawn columns. The drawn layout comes
-                // from the layout pass itself (DeckGridLayout); this is only
-                // the keyboard's copy of the same number and no view reads it.
-                let current = DeckGridSize(zoom: zoom)
-                navigator.columns = DeckWide.block(width: outer.width, metrics: current).columns
-                DeckGridProbe.reportGeometry(zoom: zoom, viewport: outer.width)
-            }
-            // The notification comes on the writer's thread; the state is the
-            // main actor's.
-            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
-                .receive(on: RunLoop.main)) { _ in
-                let stored = DeckZoom.stored(in: Profile.active.defaults)
-                if stored != zoom { zoom = stored }
-            }
-            .onChange(of: navigator.selection) { _, pkg in
-                if let pkg {
-                    withAnimation(Motion.animation(.smooth(duration: 0.15),
-                                                   system: systemReduceMotion)) {
-                        proxy.scrollTo(pkg)
-                    }
-                }
-            }
-        }
-    }
-
-    /// The page's subviews in `DeckStartLayout`'s order: each section's header
-    /// (when it draws one), then its cells. One statement per ForEach keeps the
-    /// layout's builder small enough for the type checker.
-    @ViewBuilder
-    private func pageSections(digits: [String: Int]) -> some View {
-        ForEach(sections) { section in
-            if section.showsHeader {
-                DeckSectionHeader(title: section.title)
-            }
-            ForEach(section.apps, id: \.id) { app in
-                DeckPageCellView(section: section.kind, app: app, zoom: zoom,
-                                 selection: navigator.selection,
-                                 shortcutDigit: digits[DeckPageCell(section: section.kind, app: app).id],
-                                 statusValue: DeckTileStatus.value(
-                                     openOnMac: controller.deckOpenPkgs.contains(app.pkg),
-                                     pinned: controller.deckPins.contains(app.pkg)))
-            }
-        }
-    }
-
-    /// [DECK-29] The digits the first nine visible tiles carry (the sections
-    /// included), in the same order the key handler opens. Empty while the
-    /// link is not online: an offline page takes no clicks, so it offers no
-    /// key for one.
-    private var shortcutDigits: [String: Int] {
-        DeckShortcutCue.digits(cells: DeckPage.cells(sections), online: controller.link.isOnline)
-    }
-
-    /// What All Apps draws: one cell per launch target, never two cells with
-    /// the same id (a phone can repeat an entry; SwiftUI draws a repeated id as
-    /// an empty slot). The order All Apps carries is by name (DECK-26).
-    private var allApps: [AppInfo] { sections.first { $0.kind == .allApps }?.apps ?? [] }
-
-    private var cells: [DeckCell] { AppGrid.entries(allApps) }
-
-    /// The cells the grid draws, one per id. Internal for the tests: a
-    /// duplicate id is the person's empty slot.
-    static func entries(_ apps: [AppInfo]) -> [DeckCell] {
-        var seen = Set<String>()
-        return apps.filter { seen.insert($0.id).inserted }.map(DeckCell.init)
-    }
-
-    /// The empty states' one line: the place and height the search's message
-    /// has always used.
-    private func emptyText(_ text: String) -> some View {
-        Text(text)
-            .font(.callout).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, minHeight: 120)
-    }
-}
-
-/// The grid's placement. Columns and the centred block come from the width this
-/// layout is given in the same pass that draws it: a stored width is still the
-/// old one while a zoom or a live resize changes the window, and the fixed-width
-/// columns past the edge are cut in half (the person's zoom-back frames). Tiles
-/// keep 96 pt at 100 % at every width; the pitch stays 16 pt, and a wider window
-/// only adds columns up to the 880 pt cap (DeckWide).
-struct DeckGridLayout: Layout {
-    var zoom: CGFloat = 1
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        MainActor.assumeIsolated { DeckGridMetrics.beginLayout() }
-        let width = proposal.replacingUnspecifiedDimensions().width
-        let metrics = DeckGridSize(zoom: zoom)
-        let block = DeckWide.block(width: width, metrics: metrics)
-        return CGSize(width: width,
-                      height: DeckWide.height(count: subviews.count, block: block, metrics: metrics))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        MainActor.assumeIsolated { DeckGridMetrics.relayouts += 1 }
-        let metrics = DeckGridSize(zoom: zoom)
-        let block = DeckWide.block(width: bounds.width, metrics: metrics)
-        for (index, subview) in subviews.enumerated() {
-            let frame = DeckWide.cellFrame(index, in: block, metrics: metrics, origin: bounds.origin)
-            subview.place(at: frame.origin, anchor: .topLeading,
-                          proposal: ProposedViewSize(width: frame.width, height: frame.height))
-        }
-        MainActor.assumeIsolated { DeckGridMetrics.endLayout() }
-    }
-
-    /// Where cell `index` is drawn in a grid `width` wide at 100 %. Pure, so the
-    /// tests pin the design's 96 pt tiles and fixed 16 pt pitch at any width.
-    static func frame(of index: Int, in width: CGFloat, origin: CGPoint = .zero) -> CGRect {
-        let metrics = DeckGridSize(zoom: 1)
-        let block = DeckWide.block(width: width, metrics: metrics)
-        return DeckWide.cellFrame(index, in: block, metrics: metrics, origin: origin)
-    }
-
-    static func height(for count: Int, width: CGFloat) -> CGFloat {
-        let metrics = DeckGridSize(zoom: 1)
-        let block = DeckWide.block(width: width, metrics: metrics)
-        return DeckWide.height(count: count, block: block, metrics: metrics)
-    }
-}
-
-/// One grid cell: the icon and its label, sized from the frame the grid gives
-/// it. The icon-size step lives in the layout pass, so the tile, the icon, the
-/// gap and the corner follow the person's choice without a stored width.
-struct DeckCellLayout: Layout {
-    var zoom: CGFloat = 1
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let base = DeckGridSize(zoom: zoom)
-        return CGSize(width: proposal.width ?? base.cellWidth,
-                      height: proposal.height ?? base.cellHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count >= 2 else { return }
-        let base = DeckGridSize(zoom: zoom)
-        let scale = bounds.width / base.cellWidth
-        let iconSide = base.iconSide * scale
-        let gap = base.iconLabelGap * scale
-        let label = subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-        let top = bounds.midY - (iconSide + gap + label.height) / 2
-        subviews[0].place(at: CGPoint(x: bounds.midX, y: top), anchor: .top,
-                          proposal: ProposedViewSize(width: iconSide, height: iconSide))
-        subviews[1].place(at: CGPoint(x: bounds.midX, y: top + iconSide + gap), anchor: .top,
-                          proposal: ProposedViewSize(width: label.width, height: label.height))
-    }
-}
-
-/// The cell's hover and selection corner: 16 pt in the 108 pt cell, so it grows
-/// with the cell the layout draws (the same circular corner the tile has always
-/// used).
-struct DeckCellShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path(roundedRect: rect, cornerRadius: rect.height * (16 / 108), style: .circular)
-    }
-}
-
-/// Reports a drawn cell's frame to the zoom probe (`--debug-deck-zoom`). It is
-/// attached only when a measurement was asked for, so a normal run has no
-/// geometry observer on the cells at all.
-private struct DeckCellGeometry: ViewModifier {
-    let id: String
-
-    func body(content: Content) -> some View {
-        if DeckGridMetrics.recording {
-            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                DeckGridMetrics.noteCell(id, frame)
-            }
-        } else {
-            content
-        }
-    }
-}
-
-/// The zoom probe measures All Apps: its cell ids are the grid's, and a pinned
-/// app's copy above must not report under the same id (DECK-5).
-private struct DeckGridGeometry: ViewModifier {
-    let cell: DeckPageCell
-
-    func body(content: Content) -> some View {
-        if cell.section == .allApps {
-            content.modifier(DeckCellGeometry(id: cell.app.id))
-        } else {
-            content
-        }
-    }
-}
-
-private extension View {
-    func deckCellGeometry(_ id: String) -> some View { modifier(DeckCellGeometry(id: id)) }
-}
-
-/// One tile of the start page: the same `AppCell` All Apps draws, keyed by its
-/// section so a pinned app and its All Apps copy are two tiles, never two that
-/// light together (DECK-26/28). Only All Apps reports to the zoom probe.
-struct DeckPageCellView: View {
-    @Environment(ConnectionController.self) private var controller
-    let section: DeckSection.Kind
-    let app: AppInfo
-    let zoom: CGFloat
-    let selection: String?
-    /// [DECK-29] The tile's ⌘ key, nil past the ninth tile or while offline.
-    let shortcutDigit: Int?
-    /// [CONV-MAC-21] The tile's sections as VoiceOver words (open, pinned, or
-    /// both); nil when it is neither.
-    let statusValue: String?
-
-    private var cell: DeckPageCell { DeckPageCell(section: section, app: app) }
-
-    var body: some View {
-        AppCell(app: app,
-                rendered: controller.deckIcons[app.pkg],
-                iconIsMissing: controller.missingIcons.contains(app.pkg) || !controller.link.isOnline,
-                zoom: zoom,
-                selected: selection == cell.id,
-                openMark: section == .openWindows
-                    || (section == .row && controller.deckOpenPkgs.contains(app.pkg)),
-                shortcutDigit: shortcutDigit,
-                statusValue: statusValue) {
-            controller.openApp(app)
-        }
-        .id(cell.id)
-        .modifier(DeckGridGeometry(cell: cell))
-        .contextMenu { DockMenuItems(app: app) }
-    }
-}
-
-struct AppCell: View {
-    let app: AppInfo
-    /// The shared renderer's icon for the tile (docs/design/dock.md §Icons).
-    let rendered: NSImage?
-    let iconIsMissing: Bool
-    /// The grid's icon-size step; the cell's own size comes from the frame the
-    /// grid gives it.
-    let zoom: CGFloat
-    let selected: Bool
-    /// [DECK-27] The small Mac-window mark: this app has a window open on this
-    /// Mac, drawn by the "Open on this Mac" row.
-    var openMark = false
-    /// [DECK-29] The ⌘1–⌘9 key this tile answers to, nil past the ninth tile
-    /// or while the link is not online.
-    var shortcutDigit: Int? = nil
-    /// [CONV-MAC-21] "Open on this Mac", "Pinned", both, or nil.
-    var statusValue: String? = nil
-    let open: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.coLook) private var look
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: open) {
-            DeckCellLayout(zoom: zoom) {
-                icon
-                Text(app.displayLabel)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 6)
-            }
-            .background(selected ? AnyShapeStyle(HierarchicalShapeStyle.primary.opacity(0.26))
-                                 : hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
-                        in: DeckCellShape())
-            .contentShape(DeckCellShape())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .animation(Motion.animation(.smooth(duration: 0.15), system: systemReduceMotion),
-                   value: selected)
-        .animation(Motion.animation(.smooth(duration: 0.2), system: systemReduceMotion),
-                   value: hovering)
-        // [CONV-MAC-21] The selected tile says so to VoiceOver, and its section
-        // status is a value, never the tint alone (CONV-MAC-23).
-        .accessibilityLabel(app.label)
-        .accessibilityValue(statusValue ?? "")
-        .accessibilityHint(DeckShortcutCue.voiceOverHint(shortcutDigit) ?? "")
-        .accessibilityAddTraits(selected ? .isSelected : AccessibilityTraits())
-        // [DECK-29][CONV-MAC-06] The key has no menu item, so the tile's help
-        // tag names it (plus the full name when the line truncates, DECK-3).
-        .modifier(DeckCellHelp(help: DeckShortcutCue.help(
-            label: app.displayLabel,
-            truncated: DeckLabel.truncationHelp(app.displayLabel,
-                                                cellWidth: DeckGridSize(zoom: zoom).cellWidth),
-            digit: shortcutDigit)))
-    }
-
-    /// The icon, with the open-window mark on its bottom-trailing corner. The
-    /// mark is a status dot, not part of the icon: it repeats what the section
-    /// says in one word.
-    @ViewBuilder
-    private var icon: some View {
-        if openMark {
-            ZStack(alignment: .bottomTrailing) {
-                AppIconView(app: app, rendered: rendered, isMissing: iconIsMissing,
-                            hovering: hovering, baseSide: DeckGridSize(zoom: zoom).iconSide)
-                Image(systemName: "macwindow")
-                    .font(.system(size: 7, weight: .bold))
-                    .foregroundStyle(look.groundColor)
-                    .frame(width: 14, height: 14)
-                    .background(Circle().fill(look.inkColor))
-                    .offset(x: 3, y: 3)
-                    .accessibilityHidden(true)
-            }
-        } else {
-            AppIconView(app: app, rendered: rendered, isMissing: iconIsMissing,
-                        hovering: hovering, baseSide: DeckGridSize(zoom: zoom).iconSide)
-        }
     }
 }
 
@@ -1529,36 +1023,9 @@ struct DockMenuItems: View {
     }
 }
 
-/// One grey cell of the loading skeleton: no words of its own — the one
-/// "Loading apps…" line sits above the grid (DECK-8).
-struct PlaceholderCell: View {
-    var zoom: CGFloat = 1
-
-    var body: some View {
-        DeckCellLayout(zoom: zoom) {
-            RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.quaternary)
-            Color.clear
-        }
-    }
-}
-
-/// A help tag only when there is one to show (a truncated app name, DECK-3):
-/// `.help("")` would still arm an empty tooltip.
-private struct DeckCellHelp: ViewModifier {
-    let help: String?
-
-    func body(content: Content) -> some View {
-        if let help {
-            content.help(help)
-        } else {
-            content
-        }
-    }
-}
-
-/// The same rule for a menu item: the ninth pin's disabled row carries the
-/// reason as its help tag and VoiceOver hint (DECK-28); every other row has
-/// none.
+/// The ninth pin's disabled row carries the reason as its help tag and
+/// VoiceOver hint (DECK-28); every other row has none, because `.help("")`
+/// would still arm an empty tooltip.
 private struct DeckMenuHelp: ViewModifier {
     let help: String?
 

@@ -65,7 +65,7 @@ Glass only where something floats over content that moves or changes.
 | Where | Treatment |
 |---|---|
 | Menu bar panel, call card, the Your turn strip, short pills, the Immersive pill | System glass, tinted with the state's colour at about 88 % |
-| Search field over All Apps | System glass, clear |
+| An app's floating name in the Mac window | System glass, clear |
 | Short connection drop, a file dragged over a window | The last picture blurred and darkened |
 | Phone home behind a sheet, Your Macs or the pairing card | Smaller and blurred, following the back gesture; what is in front is solid |
 | Everything else, Out of reach included | Flat |
@@ -129,7 +129,7 @@ calls (#495) and new photos (#496). Each piece is one pull request and names the
 Rules that hold through all of them:
 
 - Waiting for you lists what is on the phone now. It is not a history, which notifications.md excludes.
-- In the Mac window the pins come first in the row of apps. There is no A–Z rail: All Apps has its search field.
+- The Mac window has no grid of apps (2026-12-27): Spotlight, the Dock and its own search open one faster. Its last line has the pins, then the apps opened last. It lists only what a person would pick the phone up for, stops growing at 900×660 and has no full screen, because past that it would be empty.
 - Calls and new photos are off until the person turns them on, each with one switch on the Mac, on that
   phone's Settings page. They are conveniences, like notifications and files: the phone's home gets no new
   switch for them and keeps the three it has, not the six in the mockup.

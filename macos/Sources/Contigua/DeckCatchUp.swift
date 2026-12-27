@@ -1,6 +1,6 @@
 // The Mac window's first page (DECK-13, DECK-26, DECK-40): how the two devices
-// stand, what waits for the person, the photos just taken (photos.md), the app
-// open on the phone (DECK-37), and their apps in one row.
+// stand, what waits for the person, the photos just taken (photos.md), and one
+// line with their apps and the app open on the phone (DECK-37).
 
 import ContiguaCore
 import ContiguaWindowHost
@@ -9,6 +9,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// The state colour the window's content stands on.
     @Entry var coLook: CoLook = .connected
+    /// Whether the row or tile around this view is under a press.
+    @Entry fileprivate var rowPressed = false
 }
 
 extension CoLook {
@@ -43,6 +45,20 @@ extension View {
     }
 }
 
+/// The window's few motions (docs/DESIGN.md "Motion"): nothing bounces.
+enum DeckMotion {
+    /// Things that change place, come or go.
+    static let move = Animation.smooth(duration: 0.34)
+    /// What answers the pointer.
+    static let touch = Animation.smooth(duration: 0.16)
+
+    /// A row or a tile: it grows from where it stands and fades where it stood.
+    static func arrival(reduce: Bool) -> AnyTransition {
+        reduce ? .opacity : .asymmetric(insertion: .scale(scale: 0.86).combined(with: .opacity),
+                                        removal: .scale(scale: 0.96).combined(with: .opacity))
+    }
+}
+
 struct DeckCatchUp: View {
     @Environment(ConnectionController.self) private var controller
 
@@ -53,63 +69,99 @@ struct DeckCatchUp: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var windowSeen = false
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            DeckStateHeader(showPanel: $showPanel)
-            HStack(alignment: .top, spacing: 24) {
-                WaitingSection(navigator: navigator)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                JustTaken(look: look)
-            }
-            PickUpRow(look: look)
-                .frame(maxWidth: 720)
-            DeckAppRow(navigator: navigator)
+    static let margin: CGFloat = 26
+
+    /// Nothing to list: the mark takes the middle of the page.
+    private var isStill: Bool {
+        switch controller.waitingContent {
+        case .hidden: true
+        case .caughtUp: !JustTaken.shows(controller)
+        case .off, .noAccess, .rows: false
         }
-        .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
-                   value: controller.pickUpOffer)
+    }
+
+    var body: some View {
+        let still = isStill
+        VStack(alignment: .leading, spacing: 18) {
+            DeckStateHeader(showPanel: $showPanel, centred: still)
+            if !still {
+                CatchUpColumns {
+                    WaitingSection(navigator: navigator)
+                    if JustTaken.shows(controller) { JustTaken(look: look) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
+            }
+            DeckFoot(navigator: navigator)
+        }
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: still)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: controller.pickUpOffer)
         .pickUpWatch(visible: windowSeen)
         .newPhotosWatch(visible: windowSeen)
         .background { WindowInView { windowSeen = $0 } }
-        .padding(.horizontal, DeckWide.margin)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
-        .onGeometryChange(for: Int.self) { DeckAppRow.columns(width: $0.size.width) } action: { columns in
-            // The keyboard's copy; no view reads it.
-            navigator.columns = columns
+        .padding(.horizontal, Self.margin)
+        .padding(.top, 4)
+        .padding(.bottom, 22)
+    }
+}
+
+/// What waits on the left and the photos on the right. The photos' two columns
+/// decide their own width, so their squares always fit the height too.
+struct CatchUpColumns: Layout {
+    static let gap: CGFloat = 26
+    /// The left column's share against the right one's.
+    static let share: CGFloat = 1.25
+
+    static func photosWidth(in size: CGSize) -> CGFloat {
+        let byWidth = (size.width - gap) / (1 + share)
+        let byHeight = size.height - JustTaken.titleHeight
+        return max(min(byWidth, byHeight), 0)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 708, height: 340))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let waiting = subviews.first else { return }
+        let photos = subviews.count > 1 ? Self.photosWidth(in: bounds.size) : 0
+        let left = photos > 0 ? bounds.width - photos - Self.gap : bounds.width
+        waiting.place(at: bounds.origin, anchor: .topLeading,
+                      proposal: ProposedViewSize(width: left, height: bounds.height))
+        for photo in subviews.dropFirst() {
+            photo.place(at: CGPoint(x: bounds.maxX, y: bounds.minY), anchor: .topTrailing,
+                        proposal: ProposedViewSize(width: photos, height: bounds.height))
         }
     }
 }
 
-/// The mark, the state in words and the battery: one button to the phone's controls.
+/// The mark, the state in words and the battery: one button to the phone's
+/// controls. With nothing to list, the same mark and words stand in the middle.
 private struct DeckStateHeader: View {
     @Environment(ConnectionController.self) private var controller
     @Environment(\.coLook) private var look
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Binding var showPanel: Bool
+    let centred: Bool
+
+    @State private var hovering = false
 
     var body: some View {
+        let layout = centred ? AnyLayout(VStackLayout(spacing: 22)) : AnyLayout(HStackLayout(spacing: 16))
         Button { showPanel = true } label: {
-            HStack(spacing: 18) {
-                LiveMark(state: controller.link.mark, height: 52, looks: look == .looking)
+            layout {
+                LiveMark(state: controller.link.mark, height: centred ? 148 : 52,
+                         looks: look == .looking || hovering)
                 LookHeadline(controller.link.headline, look)
-                Spacer(minLength: 12)
-                if controller.link.isOnline, let status = controller.status {
-                    if status.locked { Image(systemName: "lock.fill").accessibilityLabel("Phone locked") }
-                    if let battery = status.battery {
-                        HStack(spacing: 6) {
-                            Image(systemName: BatterySymbol.name(level: battery, charging: status.charging))
-                                .accessibilityHidden(true)
-                            Text("\(battery) %").monospacedDigit()
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel("Battery")
-                        .accessibilityValue("\(battery) %" + (status.charging ? ", charging" : ""))
-                    }
-                }
+                    .contentTransition(.opacity)
             }
-            .font(.system(size: 15, weight: .bold))
+            .frame(maxWidth: .infinity, maxHeight: centred ? .infinity : nil, alignment: centred ? .center : .leading)
+            .overlay(alignment: centred ? .topTrailing : .trailing) { facts }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowPressStyle(plain: true))
+        .onHover { hovering = $0 }
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: controller.link.headline)
         .help("Phone controls")
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the phone's controls")
@@ -118,15 +170,89 @@ private struct DeckStateHeader: View {
             DeckPhonePopover().environment(controller)
         }
     }
+
+    @ViewBuilder
+    private var facts: some View {
+        if controller.link.isOnline, let status = controller.status {
+            HStack(spacing: 10) {
+                if status.locked { Image(systemName: "lock.fill").accessibilityLabel("Phone locked") }
+                if let battery = status.battery {
+                    HStack(spacing: 6) {
+                        Image(systemName: BatterySymbol.name(level: battery, charging: status.charging))
+                            .contentTransition(.symbolEffect(.replace))
+                            .accessibilityHidden(true)
+                        Text("\(battery) %").monospacedDigit().contentTransition(.numericText())
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Battery")
+                    .accessibilityValue("\(battery) %" + (status.charging ? ", charging" : ""))
+                }
+            }
+            .font(.system(size: 14, weight: .bold))
+            .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: status)
+        }
+    }
+}
+
+/// A row or a tile that answers the pointer: a wash of its own ink under it,
+/// deeper while pressed, and `rowPressed` for the shape inside.
+struct RowPressStyle: ButtonStyle {
+    /// Without the wash: the content answers by itself.
+    var plain = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        RowPressBody(plain: plain, pressed: configuration.isPressed, label: configuration.label)
+    }
+}
+
+private struct RowPressBody<Label: View>: View {
+    let plain: Bool
+    let pressed: Bool
+    let label: Label
+
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    private var wash: Double { plain || !enabled ? 0 : pressed ? 0.2 : hovering ? 0.1 : 0 }
+
+    var body: some View {
+        label
+            .environment(\.rowPressed, pressed)
+            .background {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(.primary.opacity(wash))
+                    .padding(.horizontal, -8)
+            }
+            .onHover { hovering = $0 }
+            .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: pressed)
+            .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: hovering)
+    }
 }
 
 // MARK: - Waiting for you
+
+struct CatchUpTitle: View {
+    let words: String
+
+    init(_ words: String) { self.words = words }
+
+    var body: some View {
+        Text(words)
+            .font(.system(size: 13, weight: .bold))
+            .frame(height: 16)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
 
 private struct WaitingSection: View {
     @Environment(ConnectionController.self) private var controller
     @Environment(\.coLook) private var look
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     let navigator: GridNavigator
+
+    private var showsMore: Bool { controller.deckShowsMore }
+    private var reduce: Bool { Motion.reduce(system: systemReduceMotion) }
 
     var body: some View {
         let content = controller.waitingContent
@@ -135,135 +261,216 @@ private struct WaitingSection: View {
             case .hidden:
                 EmptyView()
             case .off:
-                title
+                CatchUpTitle("Waiting for you")
                 Button("Show notifications…") {
                     controller.openSettingsWindow(selecting: controller.activePhone.map { .phone($0.id) })
                 }
                 .buttonStyle(LookButtonStyle(look: look, small: true))
             case .noAccess:
-                title
+                CatchUpTitle("Waiting for you")
                 Text("Allow notification access on the phone.").font(.callout)
             case .caughtUp:
-                LookHeadline("All caught up", .paused)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .rows(let items):
-                title
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(items) { item in
-                            WaitingRow(item: item, navigator: navigator)
-                        }
-                    }
-                    .frame(maxWidth: 720, alignment: .leading)
-                }
-                .scrollBounceBehavior(.basedOnSize)
+                caughtUp
+            case .rows(let board):
+                if board.first.isEmpty, !showsMore { caughtUp } else { CatchUpTitle("Waiting for you") }
+                list(board)
             }
         }
-        .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion), value: content)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: content)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: showsMore)
     }
 
-    private var title: some View {
-        Text("Waiting for you")
-            .font(.system(size: 13, weight: .bold))
-            .accessibilityAddTraits(.isHeader)
+    private var caughtUp: some View {
+        LookHeadline("All caught up", look)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transition(.opacity)
+    }
+
+    @ViewBuilder
+    private func list(_ board: WaitingBoard) -> some View {
+        let open = showsMore && !board.more.isEmpty
+        // The four fit the window; only what the person asked for scrolls.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                rows(board.first)
+                if open { rows(board.more) }
+            }
+            .padding(.horizontal, 8)
+        }
+        .scrollDisabled(!open)
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
+        // What scrolls out goes softly.
+        .mask {
+            VStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, open ? .clear : .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 18)
+            }
+        }
+        .padding(.horizontal, -8)
+        .frame(maxHeight: board.first.isEmpty && !open ? 0 : .infinity, alignment: .top)
+        .fixedSize(horizontal: false, vertical: !open)
+        if !board.more.isEmpty {
+            Button { controller.deckShowsMore.toggle() } label: {
+                Text(open ? "Less" : "\(board.moreCount) more").contentTransition(.numericText())
+            }
+            .buttonStyle(LookButtonStyle(look: look, small: true, outlined: true))
+            .accessibilityHint(open ? "Shows only what needs you" : "Shows every other notification")
+        }
+    }
+
+    private func rows(_ items: [WaitingRowItem]) -> some View {
+        ForEach(items) { row in
+            WaitingRow(row: row, navigator: navigator)
+                .transition(DeckMotion.arrival(reduce: reduce))
+        }
     }
 }
 
 private struct WaitingRow: View {
     @Environment(ConnectionController.self) private var controller
     @Environment(\.coLook) private var look
-    let item: WaitingItem
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    let row: WaitingRowItem
     let navigator: GridNavigator
 
     @State private var replying = false
     @State private var reply = ""
+    /// What the button just did, said in its place for a moment.
+    @State private var done: String?
     @FocusState private var replyFocused: Bool
 
+    static let height: CGFloat = 54
+
+    private var item: WaitingItem { row.item }
+    private var reduce: Bool { Motion.reduce(system: systemReduceMotion) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
+        HStack(spacing: 12) {
+            if replying, case .reply(let index)? = row.action {
+                WaitingBadge(row: row, icon: controller.deckIcons[item.pkg])
+                field(index).transition(.opacity)
+            } else {
                 Button { controller.openWaiting(item) } label: {
                     HStack(spacing: 12) {
-                        badge
+                        WaitingBadge(row: row, icon: controller.deckIcons[item.pkg])
                         words
-                        Spacer(minLength: 8)
+                        Spacer(minLength: 0)
                     }
+                    .frame(height: Self.height)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(RowPressStyle())
                 .accessibilityElement(children: .combine)
-                if let action = item.action, !replying {
-                    Button(action.label) { act(action) }
-                        .buttonStyle(LookButtonStyle(look: look, small: true))
-                        .lineLimit(1)
-                }
+                button.transition(.opacity)
             }
-            if replying, case .reply(let index)? = item.action { field(index) }
         }
-        .padding(.vertical, 5)
+        .frame(height: Self.height)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: replying)
+        .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: done)
         .onChange(of: replyFocused) { _, focused in navigator.isTypingElsewhere = focused }
         // The phone can take the row away in the middle of an answer.
         .onDisappear { if replying { navigator.isTypingElsewhere = false } }
+        .task(id: done) {
+            guard done != nil else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            if !Task.isCancelled { done = nil }
+        }
     }
 
-    private var badge: some View {
-        Text(item.initial)
-            .font(.system(size: 17, weight: .bold))
-            .foregroundStyle(look.groundColor)
-            .frame(width: 44, height: 44)
-            .background(look.inkColor, in: LookShape(shape: item.shape))
-            .overlay(alignment: .bottomTrailing) {
-                if let icon = controller.deckIcons[item.pkg] {
-                    Image(nsImage: icon).resizable().interpolation(.high).frame(width: 18, height: 18)
+    @ViewBuilder
+    private var button: some View {
+        if let action = row.action {
+            Button { act(action) } label: {
+                HStack(spacing: 5) {
+                    if done != nil { Image(systemName: "checkmark").accessibilityHidden(true) }
+                    Text(done ?? action.label).contentTransition(.opacity)
                 }
             }
-            .accessibilityHidden(true)
+            .buttonStyle(LookButtonStyle(look: look, small: true))
+            .lineLimit(1)
+            .frame(maxWidth: 150, alignment: .trailing)
+            .fixedSize()
+        }
     }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(item.title).font(.system(size: 14, weight: .bold)).lineLimit(1)
-            if let live = item.live {
-                Text(NotifyLiveText.state(live, now: controller.liveTick)).font(.system(size: 13)).monospacedDigit()
-                if let progress = live.progress {
-                    WavyProgress(value: NotifyLiveText.fraction(progress))
-                        .frame(maxWidth: 240)
-                        .accessibilityLabel("Progress")
-                        .accessibilityValue(NotifyLiveText.percent(progress))
+            HStack(spacing: 6) {
+                Text(row.title).font(.system(size: 14.5, weight: .bold)).lineLimit(1)
+                    .monospacedDigit()
+                if row.count > 1 {
+                    Text("\(row.count)")
+                        .font(.system(size: 11, weight: .heavy)).monospacedDigit()
+                        .contentTransition(.numericText())
+                        .foregroundStyle(look.groundColor)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(look.inkColor, in: .capsule)
+                        .accessibilityLabel("\(row.count) notifications")
                 }
-            } else if !item.detail.isEmpty {
-                Text(item.detail).font(.system(size: 13)).lineLimit(1)
+            }
+            if let live = item.live {
+                HStack(spacing: 10) {
+                    if let progress = live.progress {
+                        WavyProgress(value: NotifyLiveText.fraction(progress))
+                            .frame(maxWidth: 200)
+                            .accessibilityLabel("Progress")
+                            .accessibilityValue(NotifyLiveText.percent(progress))
+                    }
+                    Text(NotifyLiveText.state(live, now: controller.liveTick))
+                        .font(.system(size: 13, weight: .medium)).monospacedDigit().lineLimit(1)
+                        .fixedSize()
+                }
+            } else if !row.detail.isEmpty {
+                Text(row.detail).font(.system(size: 13, weight: .medium)).lineLimit(1)
             }
         }
     }
 
+    /// The answer takes the row's own place, so nothing below it moves.
     private func field(_ index: Int) -> some View {
-        HStack(spacing: 8) {
-            TextField("Reply", text: $reply)
+        HStack(spacing: 4) {
+            TextField("Reply to \(row.title)", text: $reply)
                 .textFieldStyle(.plain)
+                .font(.system(size: 14, weight: .medium))
                 .focused($replyFocused)
                 .onSubmit { send(index) }
                 .onExitCommand { close() }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 32)
-                .background(.primary.opacity(0.14), in: .capsule)
-                .accessibilityLabel("Reply to \(item.title)")
-            Button("Send") { send(index) }
-                .buttonStyle(LookButtonStyle(look: look, small: true))
-                .disabled(reply.isEmpty)
+                .padding(.leading, 16)
+                .accessibilityLabel("Reply to \(row.title)")
+            Button { send(index) } label: {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(reply.isEmpty ? look.inkColor : look.groundColor)
+                    .frame(width: 30, height: 30)
+                    .background(look.inkColor.opacity(reply.isEmpty ? 0.2 : 1), in: LookShape(shape: .cookie, swell: reply.isEmpty ? 0 : 1))
+            }
+            .buttonStyle(.plain)
+            .disabled(reply.isEmpty)
+            .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: reply.isEmpty)
+            .accessibilityLabel("Send")
+            .padding(.trailing, 5)
         }
-        .padding(.leading, 56)
+        .frame(height: 40)
+        .overlay { Capsule().strokeBorder(look.inkColor, lineWidth: 1.6) }
         .onAppear { replyFocused = true }
     }
 
     private func act(_ action: WaitingAction) {
-        if case .reply = action { replying = true } else { controller.actOnWaiting(item, action) }
+        if case .reply = action { return replying = true }
+        guard controller.actOnWaiting(item, action) else { return }
+        if case .copyCode = action { done = "Copied" }
     }
 
     private func send(_ index: Int) {
         guard !reply.isEmpty else { return }
         // A refused answer keeps its words in the field.
-        if controller.actOnWaiting(item, .reply(index: index), text: reply) { close() }
+        guard controller.actOnWaiting(item, .reply(index: index), text: reply) else { return }
+        close()
+        done = "Sent"
     }
 
     private func close() {
@@ -271,6 +478,43 @@ private struct WaitingRow: View {
         replyFocused = false
         replying = false
         navigator.isTypingElsewhere = false
+    }
+}
+
+/// The sender's or app's letter in its shape. It draws itself out of a circle
+/// when it arrives, and sinks back towards one under a press.
+private struct WaitingBadge: View {
+    let row: WaitingRowItem
+    let icon: NSImage?
+
+    @Environment(\.coLook) private var look
+    @Environment(\.rowPressed) private var pressed
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var arrived = false
+
+    var body: some View {
+        Group {
+            if row.isApp, let icon {
+                Image(nsImage: icon).resizable().interpolation(.high)
+            } else {
+                Text(row.initial)
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundStyle(look.groundColor)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(look.inkColor, in: LookShape(shape: row.item.shape, swell: !arrived ? 0 : pressed ? 0.25 : 1))
+                    .overlay(alignment: .bottomTrailing) {
+                        if let icon {
+                            Image(nsImage: icon).resizable().interpolation(.high)
+                                .frame(width: 20, height: 20).offset(x: 3, y: 3)
+                        }
+                    }
+            }
+        }
+        .frame(width: 44, height: 44)
+        .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: pressed)
+        .animation(Motion.animation(.smooth(duration: 0.5), system: systemReduceMotion), value: arrived)
+        .onAppear { arrived = true }
+        .accessibilityHidden(true)
     }
 }
 
@@ -317,58 +561,105 @@ struct WaveLine: Shape {
     }
 }
 
-// MARK: - The row of apps
+// MARK: - The line at the foot
 
-private struct DeckAppRow: View {
+/// Their pins and the apps they opened last, then the app open on the phone.
+private struct DeckFoot: View {
     @Environment(ConnectionController.self) private var controller
     @Environment(\.coLook) private var look
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     let navigator: GridNavigator
-
-    /// The row keeps one size: the icon size setting belongs to All Apps.
-    static let zoom: CGFloat = 1
-
-    static func columns(width: CGFloat) -> Int {
-        DeckWide.block(width: width, metrics: DeckGridSize(zoom: zoom)).columns
-    }
-
-    private static let mostColumns = 8
 
     var body: some View {
         let live = controller.presentation.deckInteractive
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Apps").font(.system(size: 13, weight: .bold)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("All apps") { controller.deckPlace = .apps }
-                    .buttonStyle(LookButtonStyle(look: look, small: true))
-                    .accessibilityIdentifier("deck.allApps")
+        let apps = controller.deckFoot
+        let digits = DeckShortcutCue.digits(cells: apps.map { DeckPageCell(section: .foot, app: $0) }, online: live)
+        HStack(spacing: 8) {
+            ForEach(apps, id: \.id) { app in
+                let cell = DeckPageCell(section: .foot, app: app)
+                FootApp(app: app, digit: digits[cell.id], selected: navigator.selection == cell.id)
+                    .transition(DeckMotion.arrival(reduce: Motion.reduce(system: systemReduceMotion)))
             }
-            // The widest line the window holds, from the width being drawn.
-            ViewThatFits(in: .horizontal) {
-                ForEach((1...Self.mostColumns).reversed(), id: \.self) { tiles(columns: $0) }
-            }
-            .frame(maxWidth: .infinity)
-            .opacity(live ? 1 : 0.5)
-            .disabled(!live)
+            Spacer(minLength: 0)
+            PickUpPill(look: look)
         }
+        .frame(height: 48)
+        .opacity(live ? 1 : 0.5)
+        .disabled(!live)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: apps.map(\.id))
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: live)
+        // A name rises over the page, not under it.
+        .zIndex(1)
     }
+}
 
-    private func tiles(columns: Int) -> some View {
-        let section = controller.deckRow(columns: columns)
-        let digits = DeckShortcutCue.digits(cells: DeckPage.cells([section]), online: controller.link.isOnline)
-        let open = controller.deckOpenPkgs
-        let pins = controller.deckPins
-        let column = GridItem(.fixed(GridMetrics.cellWidth), spacing: GridMetrics.columnGap)
-        return LazyVGrid(columns: Array(repeating: column, count: columns), spacing: 8) {
-            ForEach(section.apps, id: \.id) { app in
-                DeckPageCellView(section: section.kind, app: app, zoom: Self.zoom,
-                                 selection: navigator.selection,
-                                 shortcutDigit: digits[DeckPageCell(section: section.kind, app: app).id],
-                                 statusValue: DeckTileStatus.value(openOnMac: open.contains(app.pkg),
-                                                                   pinned: pins.contains(app.pkg)))
-                    .frame(width: GridMetrics.cellWidth, height: GridMetrics.cellHeight)
+/// One app as its icon. Its name floats over it under the pointer, as in the Dock.
+private struct FootApp: View {
+    @Environment(ConnectionController.self) private var controller
+    @Environment(\.coLook) private var look
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    let app: AppInfo
+    let digit: Int?
+    let selected: Bool
+
+    @State private var hovering = false
+
+    var body: some View {
+        let open = controller.deckOpenPkgs.contains(app.pkg)
+        let named = hovering || selected
+        Button { controller.openApp(app) } label: {
+            FootIcon(app: app, lifted: named)
+                .overlay(alignment: .bottom) {
+                    Circle().fill(look.inkColor).frame(width: 5, height: 5)
+                        .scaleEffect(open ? 1 : 0.01).opacity(open ? 1 : 0).offset(y: 5)
+                }
+                .contentShape(.rect)
+        }
+        .buttonStyle(RowPressStyle(plain: true))
+        .onHover { hovering = $0 }
+        .overlay(alignment: .topLeading) {
+            if named {
+                HStack(spacing: 7) {
+                    Text(app.displayLabel)
+                    if let digit {
+                        Text(verbatim: "⌘\(digit)").opacity(0.6)
+                    }
+                }
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 12)
+                    .frame(height: 26)
+                    .glassEffect(.regular, in: .capsule)
+                    .offset(y: -36)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
             }
         }
-        .frame(width: CGFloat(columns) * GridMetrics.cellWidth + CGFloat(columns - 1) * GridMetrics.columnGap)
+        .zIndex(named ? 1 : 0)
+        .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: named)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: open)
+        .contextMenu { DockMenuItems(app: app) }
+        .accessibilityLabel(app.label)
+        .accessibilityValue(DeckTileStatus.value(openOnMac: open, pinned: controller.pins(app)) ?? "")
+        .accessibilityHint(DeckShortcutCue.voiceOverHint(digit) ?? "")
+        .accessibilityAddTraits(selected ? .isSelected : AccessibilityTraits())
+    }
+}
+
+private struct FootIcon: View {
+    @Environment(ConnectionController.self) private var controller
+    @Environment(\.rowPressed) private var pressed
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    let app: AppInfo
+    let lifted: Bool
+
+    var body: some View {
+        AppIconView(app: app, rendered: controller.deckIcons[app.pkg],
+                    isMissing: controller.missingIcons.contains(app.pkg) || !controller.link.isOnline, baseSide: 48)
+            .frame(width: 48, height: 48)
+            .scaleEffect(pressed ? 0.92 : lifted ? 1.1 : 1, anchor: .bottom)
+            .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: pressed)
     }
 }

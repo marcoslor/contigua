@@ -501,7 +501,8 @@ class PdNotificationListener : NotificationListenerService() {
             extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0
         // Rows 5/20: the channel's importance can only make a post quieter. A
         // snapshot's post is quiet by definition, so it reads no ranking.
-        val importance = if (snapshot) null else importanceOf(sbn)
+        val ranked = importanceOf(sbn)
+        val importance = if (snapshot) null else ranked
         if (!snapshot) {
             // A number, or the closed token; never a channel name (privacy).
             if (importance == null) {
@@ -535,6 +536,8 @@ class PdNotificationListener : NotificationListenerService() {
             debugPoster = debugPoster,
             live = live,
             group = groupKey?.let { NotifyEvents.groupHash(sbn.packageName, it) },
+            kind = NotifyEvents.kind(notification.category, extras.containsKey(Notification.EXTRA_MESSAGES)),
+            quiet = NotifyEvents.quietByImportance(ranked),
         ) ?: return null
         // NOTIFY-20: a group summary never lands on top of its children.
         if (groupKey != null) {

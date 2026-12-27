@@ -159,8 +159,8 @@ final class GridNavigationTests: XCTestCase {
         let apps = (0..<count).compactMap {
             AppInfo(json: ["pkg": "com.example.app\($0)", "label": "App \($0)"])
         }
-        let sections = DeckPage.sections(apps: apps, query: "", openPkgs: [], pinnedPkgs: [])
-        return (DeckPage.cells(sections), DeckPage.rows(sections, columns: columns))
+        let cells = DeckPage.cells(apps, in: .list)
+        return (cells, DeckPage.rows(cells, columns: columns))
     }
 
     private func move(_ index: Int?, _ direction: GridDirection,

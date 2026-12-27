@@ -10,6 +10,22 @@ import org.junit.Test
 class NotifyEventsTest {
 
     @Test
+    fun `NOTIFY-27 a post says what it is about only when Android does`() {
+        val table = mapOf("msg" to "message", "missed_call" to "call", "email" to "mail", "reminder" to "reminder",
+                          "event" to "reminder", "alarm" to "reminder", "promo" to null, null to null)
+        for ((category, kind) in table) assertEquals("$category", kind, NotifyEvents.kind(category, conversation = false))
+        assertEquals("message", NotifyEvents.kind(null, conversation = true))
+        assertEquals("mail wins over its thread", "mail", NotifyEvents.kind("email", conversation = true))
+
+        val plain = NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true)!!
+        assertNull(plain["kind"])
+        assertNull(plain["quiet"])
+        val call = NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true, kind = "call", quiet = true)!!
+        assertEquals("call", call["kind"])
+        assertEquals(true, call["quiet"])
+    }
+
+    @Test
     fun `notification event keeps fields and caps`() {
         val event = NotifyEvents.notificationEvent(
             id = "0_com.whatsapp_7_null_10213",

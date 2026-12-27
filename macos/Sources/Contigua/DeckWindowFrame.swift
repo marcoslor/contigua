@@ -44,9 +44,6 @@ struct DeckWindowFrame: NSViewRepresentable {
         private var notices: [NSObjectProtocol] = []
         private var saveTask: Task<Void, Never>?
         private var placed = false
-        /// The window delegate proxy; strong, because NSWindow.delegate does
-        /// not hold it.
-        private var windowDelegate: DeckWindowDelegate?
 
         func attach(to window: NSWindow?) {
             guard let window, self.window !== window else { return }
@@ -65,30 +62,13 @@ struct DeckWindowFrame: NSViewRepresentable {
                 MainActor.assumeIsolated { self?.saveNow() }
             })
             placeIfNeeded(window)
-            installWindowDelegate(on: window)
-        }
-
-        /// DECK-24/DECK-25: the proxy answers the full-screen presentation
-        /// options and forwards every other question to SwiftUI's delegate. The
-        /// standard zoom is AppKit's own: the proxy answers nothing about it, so
-        /// the green button and a title-bar double-click take the system's
-        /// standard frame.
-        private func installWindowDelegate(on window: NSWindow) {
-            guard windowDelegate == nil else { return }
-            let proxy = DeckWindowDelegate()
-            proxy.target = window.delegate
-            window.delegate = proxy
-            windowDelegate = proxy
+            DeckPlacement.refuseFullScreen(window)
         }
 
         func detach() {
             saveNow()
             for notice in notices { NotificationCenter.default.removeObserver(notice) }
             notices = []
-            if let proxy = windowDelegate, let window, window.delegate === proxy {
-                window.delegate = proxy.target
-            }
-            windowDelegate = nil
             window = nil
             placed = false
         }
@@ -98,15 +78,10 @@ struct DeckWindowFrame: NSViewRepresentable {
         func placeIfNeeded(_ window: NSWindow?) {
             guard !placed, let window else { return }
             placed = true
-            // Full screen is not the Deck's frame: the stored frame stays the
-            // window's own one.
-            guard !window.styleMask.contains(.fullScreen) else { return }
             let screens = screenFrames(around: window)
-            let minimum = window.minSize.width > 0 ? window.minSize
-                : CGSize(width: 640, height: 420)
             let saved = DeckPlacement.saved(in: Profile.active.defaults)
             let frame = DeckPlacement.frame(saved: saved, screens: screens.frames,
-                                            visible: screens.visible, minimum: minimum)
+                                            visible: screens.visible, minimum: DeckPlacement.minimum)
             let before = window.frame
             window.setFrame(frame, display: false)
             let home = screens.visible.first ?? .zero
@@ -144,7 +119,7 @@ struct DeckWindowFrame: NSViewRepresentable {
         func saveNow() {
             saveTask?.cancel()
             saveTask = nil
-            guard let window, !window.styleMask.contains(.fullScreen) else { return }
+            guard let window else { return }
             DeckPlacement.save(window.frame, in: Profile.active.defaults)
         }
     }
