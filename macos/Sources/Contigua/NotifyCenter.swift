@@ -708,6 +708,8 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     var onCopy: ((NotifyClick) -> Void)?
     /// Open link was pressed (the click names the notification, NOTIFY-24).
     var onOpenLink: ((NotifyClick) -> Void)?
+    /// The low-battery warning was clicked or its Ring pressed, with its phone (NOTIFY-26).
+    var onLowBattery: ((LowBatteryNotice.Answer, String) -> Void)?
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse,
@@ -747,6 +749,11 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
             case nil:
                 break
             }
+        } else if content.userInfo["kind"] as? String == LowBatteryNotice.kind,
+                  let phoneId = content.userInfo["phone"] as? String,
+                  let answer = LowBatteryNotice.answer(to: response.actionIdentifier) {
+            let answered = onLowBattery ?? { _, _ in }
+            DispatchQueue.main.async { answered(answer, phoneId) }  // gcd: the main-queue hop every banner response above takes
         }
         completionHandler()
     }
@@ -754,7 +761,9 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner])
+        // NOTIFY-26: the warning also stays listed until the phone charges.
+        let stays = notification.request.content.categoryIdentifier == LowBatteryNotice.category
+        completionHandler(stays ? [.banner, .list] : [.banner])
     }
 }
 
@@ -782,6 +791,10 @@ final class NotifyCenter {
     /// A code reached the pasteboard: the Deck says so in one transient line
     /// (`CodeCopy.confirmation`, NOTIFY-10). Never carries the code.
     var onCopied: (() -> Void)?
+    /// The low-battery warning's click or Ring, with its phone (NOTIFY-26).
+    var onLowBattery: ((LowBatteryNotice.Answer, String) -> Void)?
+    /// Brings the Mac window front. Replaceable in tests so no window opens.
+    var openDeck: @MainActor () -> Void = { DeckWindow.open() }
 
     var router = NotificationRouter()
     let categories = NotifyCategoryRegistry()
@@ -913,6 +926,7 @@ final class NotifyCenter {
         router.onOpenLink = { [weak self] click in
             _ = self?.performOpenLink(id: click.id, phoneId: click.phoneId)
         }
+        router.onLowBattery = { [weak self] answer, phoneId in self?.onLowBattery?(answer, phoneId) }
         categories.onUpdate = { [weak self] phoneCategories in self?.register(phoneCategories) }
         UNUserNotificationCenter.current().delegate = router
         register([])
@@ -922,9 +936,57 @@ final class NotifyCenter {
         let show = UNNotificationAction(identifier: SystemShareActions.showAction, title: "Show in Finder")
         let share = UNNotificationCategory(identifier: SystemShareActions.category,
                                            actions: [show], intentIdentifiers: [])
+        let ring = UNNotificationAction(identifier: LowBatteryNotice.ringAction, title: "Ring")
+        let battery = UNNotificationCategory(identifier: LowBatteryNotice.category,
+                                             actions: [ring], intentIdentifiers: [])
         UNUserNotificationCenter.current().setNotificationCategories(
-            Set(phoneCategories + [share]),
+            Set(phoneCategories + [share, battery]),
         )
+    }
+
+    /// The phones whose warning is wanted now: one withdrawn while macOS was
+    /// still asking for the permission must not appear afterwards.
+    private var lowBatteryWanted: Set<String> = []
+
+    /// A unit-test process (or a bare binary) has no Notification Center.
+    private var reachesNotificationCenter: Bool {
+        log == nil && Bundle.main.bundleURL.pathExtension == "app"
+    }
+
+    /// The low-battery warning (NOTIFY-26): one per phone. It is the Mac's own,
+    /// so a disconnect leaves it (`clearAll` knows only forwarded banners).
+    func postLowBattery(phoneId: String, phoneName: String, level: Int) {
+        lowBatteryWanted.insert(phoneId)
+        record(LowBatteryNotice.record(warned: phoneId, level: level))
+        guard reachesNotificationCenter else { return }
+        // A share notification replaces the whole category set, so Ring's is
+        // put back before it is needed.
+        register(categories.all())
+        Task {
+            let granted = (try? await UNUserNotificationCenter.current()
+                .requestAuthorization(options: [.alert, .sound])) ?? false
+            guard granted, lowBatteryWanted.contains(phoneId) else { return }
+            let content = UNMutableNotificationContent()
+            content.title = LowBatteryNotice.title(phoneName: phoneName, level: level)
+            content.categoryIdentifier = LowBatteryNotice.category
+            content.userInfo = ["kind": LowBatteryNotice.kind, "phone": phoneId]
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(
+                identifier: LowBatteryNotice.requestId(phoneId: phoneId), content: content, trigger: nil))
+            // The phone may have started charging while macOS took it in.
+            if !lowBatteryWanted.contains(phoneId) { removeLowBattery(phoneId: phoneId) }
+        }
+    }
+
+    func withdrawLowBattery(phoneId: String) {
+        lowBatteryWanted.remove(phoneId)
+        record(LowBatteryNotice.record(withdrawn: phoneId))
+        guard reachesNotificationCenter else { return }
+        removeLowBattery(phoneId: phoneId)
+    }
+
+    private func removeLowBattery(phoneId: String) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(
+            withIdentifiers: [LowBatteryNotice.requestId(phoneId: phoneId)])
     }
 
     /// Posts one phone notification; the thread groups them under the phone's id.
