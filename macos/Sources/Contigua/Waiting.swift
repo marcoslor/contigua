@@ -55,9 +55,11 @@ struct WaitingItem: Identifiable, Equatable {
     let kind: NotifyKind?
     /// The app put it with the phone's silent ones.
     let quiet: Bool
+    /// The conversation it belongs to, as `share.ways` names it (NOTIFY-28).
+    let chat: String?
 
     init(id: String, pkg: String, phoneId: String, label: String?, title: String?, text: String?,
-         action: WaitingAction?, code: String?, live: NotifyLiveItem?, kind: NotifyKind? = nil, quiet: Bool = false) {
+         action: WaitingAction?, code: String?, live: NotifyLiveItem?, kind: NotifyKind? = nil, quiet: Bool = false, chat: String? = nil) {
         let app = label ?? pkg
         let heading = title.flatMap { $0.isEmpty ? nil : $0 } ?? app
         self.id = id
@@ -70,6 +72,7 @@ struct WaitingItem: Identifiable, Equatable {
         self.app = app
         self.kind = kind
         self.quiet = quiet
+        self.chat = chat
     }
 
     /// Whether a person would reach for the phone over it. The rest is one
@@ -112,6 +115,12 @@ struct WaitingRowItem: Identifiable, Equatable {
     var title: String { isApp ? item.app : item.title }
     var detail: String { isApp && item.title != item.app ? item.title : item.detail }
     var action: WaitingAction? { isApp ? nil : item.action }
+    /// The chat a file dropped here goes to (SHARE-30); a code, a live activity
+    /// or a missed call is no place for one.
+    var chat: String? {
+        guard !isApp, item.live == nil, item.action != .copyCode, item.kind != .call else { return nil }
+        return item.chat
+    }
     var initial: String {
         isApp ? WaitingItem.initial(of: item.app) : item.initial
     }

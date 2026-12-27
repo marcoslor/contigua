@@ -11,9 +11,13 @@ struct DeckDropCatcher: NSViewRepresentable {
     /// A read-able drag is over the Deck, or left it (SHARE-11): the Deck draws
     /// its own drop target. One call per change, so the caller can render it.
     var onHoverChanged: ((Bool) -> Void)?
+    /// It also takes a photo of this window.
+    var takesOwn = false
 
     func makeNSView(context: Context) -> DropView {
-        DropView(onDrop: onDrop, onHoverChanged: onHoverChanged)
+        let view = DropView(onDrop: onDrop, onHoverChanged: onHoverChanged)
+        view.takesOwn = takesOwn
+        return view
     }
 
     func updateNSView(_ view: DropView, context: Context) {
@@ -26,7 +30,7 @@ struct DeckDropCatcher: NSViewRepresentable {
         var onHoverChanged: ((Bool) -> Void)?
         /// The Deck is lit right now, so an exit repeats nothing.
         private(set) var isHovering = false
-        /// An app's icon takes a photo from this window; the window around it does not.
+        /// An app's icon and a person's row take a photo from this window; the window around them does not.
         var takesOwn = false
 
         init(onDrop: @escaping (DropDrag) -> Void, onHoverChanged: ((Bool) -> Void)? = nil) {

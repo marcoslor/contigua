@@ -1,5 +1,7 @@
 package app.contigua.app
 
+import app.contigua.server.ChatId
+
 /**
  * Pure builders for the device events the app's notification listener pushes to
  * the shell service (`pushDeviceEvent`, docs/design/notify.md). JVM-testable: no
@@ -267,6 +269,8 @@ object NotifyEvents {
         group: String? = null,
         kind: String? = null,
         quiet: Boolean = false,
+        /** The app's own id of the conversation; only its one-way [ChatId] leaves (NOTIFY-28). */
+        shortcut: String? = null,
     ): Map<String, Any?>? {
         val validPkg = validPackage(pkg) ?: return null
         if (id.isEmpty() || id.length > 64) return null
@@ -290,6 +294,7 @@ object NotifyEvents {
             group?.let { put("group", it) }
             kind?.let { put("kind", it) }
             if (quiet) put("quiet", true)
+            shortcut?.takeIf { it.isNotEmpty() }?.let { put("chat", ChatId.of(validPkg, it)) }
             val wire = actionWire(actions)
             if (wire.isNotEmpty()) put("actions", wire)
         }

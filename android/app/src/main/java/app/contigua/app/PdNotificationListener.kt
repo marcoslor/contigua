@@ -538,6 +538,7 @@ class PdNotificationListener : NotificationListenerService() {
             group = groupKey?.let { NotifyEvents.groupHash(sbn.packageName, it) },
             kind = NotifyEvents.kind(notification.category, extras.containsKey(Notification.EXTRA_MESSAGES)),
             quiet = NotifyEvents.quietByImportance(ranked),
+            shortcut = notification.shortcutId,
         ) ?: return null
         // NOTIFY-20: a group summary never lands on top of its children.
         if (groupKey != null) {

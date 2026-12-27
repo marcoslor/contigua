@@ -262,6 +262,18 @@ class NotifyWireParityTest {
     }
 
     @Test
+    fun `NOTIFY-28 a chat id crosses, and anything else in its place does not`() {
+        forwarding()
+        val id = ChatId.of("com.chat", "ana")
+        push(post("k-chat", alert = true) + mapOf("chat" to id))
+        assertEquals(id, readUntil("notify.post")["chat"])
+        push(post("k-raw", alert = true) + mapOf("chat" to "+55 11 91234-5678"))
+        val raw = readUntil("notify.post")
+        assertEquals("k-raw", raw["id"])
+        assertFalse(raw.containsKey("chat"))
+    }
+
+    @Test
     fun `a group that is not the builder's hash drops only the group`() {
         forwarding()
         val hash = NotifyEvents.groupHash("com.chat", "chat-1")

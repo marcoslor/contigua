@@ -66,9 +66,9 @@ struct DeckRoot: View {
                             onHoverChanged: { hovering in controller.setDeckDragHover(hovering) })
         }
         .overlay {
-            DeckDropTarget(isTargeted: (controller.deckDragHovering || controller.deckDropPkg != nil) && controller.link.isOnline,
+            DeckDropTarget(isTargeted: controller.deckDragging,
                            phoneName: controller.activePhone.map { controller.displayName(for: $0) } ?? "",
-                           app: controller.apps.first { $0.pkg == controller.deckDropPkg }?.displayLabel,
+                           app: controller.deckDropName,
                            photo: controller.deckPhotoDragging,
                            appsInFront: controller.deckPlace == .apps,
                            look: controller.link.look, drop: controller.deckDrop,
@@ -112,13 +112,13 @@ struct DeckRoot: View {
 // MARK: - Drop target
 
 /// A drop on the window, from the drag to the outcome (SHARE-11, FILES-14):
-/// WHILE a drag hovers the page steps back behind an edge in the ink, and one
+/// WHILE a drag hovers the page has an edge in the ink around it, and one
 /// glass pill says where the drop goes; that same pill then follows the
 /// transfer, with the one button that stops it, and says how it ended.
 struct DeckDropTarget: View {
     let isTargeted: Bool
     let phoneName: String
-    /// The app under the drag, by name (SHARE-27).
+    /// The app or the person under the drag, by name (SHARE-27, SHARE-30).
     var app: String?
     /// A photo of this page: only the apps take it, and they say so themselves (PHOTOS-13).
     var photo = false
@@ -145,12 +145,6 @@ struct DeckDropTarget: View {
         let line = Self.line(isTargeted: isTargeted && !photo, phoneName: phoneName, app: app, drop: drop)
         ZStack(alignment: .bottom) {
             if isTargeted, !photo {
-                // The window's own ground, grain and all, laid over the page but
-                // not over the apps: they are an area of their own.
-                if !appsInFront {
-                    LookGround(look: look, moves: false).opacity(0.72).ignoresSafeArea()
-                        .padding(.bottom, Self.footHeight).transition(.opacity)
-                }
                 DropArea(look: look, taking: app == nil)
                     .padding(.horizontal, 12)
                     .padding(.top, 4)

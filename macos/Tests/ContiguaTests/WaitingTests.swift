@@ -50,6 +50,28 @@ final class WaitingTests: XCTestCase {
         XCTAssertEqual(code.shape, bare.shape, "an app keeps its shape")
     }
 
+    /// [SHARE-30] A file goes to a conversation, not to a code, a call or an app.
+    func testWhoseRowTakesAFile() {
+        func chat(_ item: WaitingItem) -> String? { WaitingBoard.of([item]).first.first?.chat }
+        XCTAssertEqual(chat(note("1", kind: .message, chat: "a1")), "a1", "[SHARE-30]")
+        XCTAssertNil(chat(note("1", kind: .message)), "[SHARE-30] the app named no conversation")
+        XCTAssertNil(chat(note("1", action: .copyCode, code: "482913", chat: "a1")), "[SHARE-30]")
+        XCTAssertNil(chat(note("1", live: true, kind: .message, chat: "a1")), "[SHARE-30]")
+        XCTAssertNil(chat(note("1", kind: .call, chat: "a1")), "[SHARE-30]")
+        XCTAssertNil(WaitingBoard.of([note("1", chat: "a1")]).more.first?.chat, "[SHARE-30] an app's own row")
+        XCTAssertEqual(WaitingBoard.of([note("2", kind: .message, chat: "new"), note("1", kind: .message, chat: "old")]).first.first?.chat,
+                       "new", "[SHARE-30] the newest of them")
+    }
+
+    /// [NOTIFY-28] Anything but the phone's own shape is no chat.
+    func testAChatIdIsReadAsTheWireHasIt() {
+        let id = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+        XCTAssertEqual(ShareChat.id(id), id, "[NOTIFY-28]")
+        for bad in ["", String(id.dropLast()), id + "0", id.uppercased(), "+55 11 91234-5678"] {
+            XCTAssertNil(ShareChat.id(bad), "[NOTIFY-28]")
+        }
+    }
+
     /// [DECK-40] What a person would reach for the phone over, and what not.
     func testWhatNeedsThePerson() {
         XCTAssertTrue(note("1", kind: .message).needsPerson)
@@ -153,10 +175,10 @@ final class WaitingTests: XCTestCase {
     }
 
     private func note(_ id: String, pkg: String = "chat", title: String = "Title", action: WaitingAction? = nil,
-                      code: String? = nil, live: Bool = false, kind: NotifyKind? = nil, quiet: Bool = false) -> WaitingItem {
+                      code: String? = nil, live: Bool = false, kind: NotifyKind? = nil, quiet: Bool = false, chat: String? = nil) -> WaitingItem {
         let item = NotifyLiveItem(id: id, pkg: pkg, label: nil, chip: nil, progress: 0.5, chrono: nil,
                                   countDown: false, updated: Date(timeIntervalSince1970: 0))
         return WaitingItem(id: id, pkg: pkg, phoneId: "p", label: "App", title: title, text: "x", action: action,
-                           code: code, live: live ? item : nil, kind: kind, quiet: quiet)
+                           code: code, live: live ? item : nil, kind: kind, quiet: quiet, chat: chat)
     }
 }
