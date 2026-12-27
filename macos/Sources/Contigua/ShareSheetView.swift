@@ -1,0 +1,191 @@
+// The picker in the Mac's own share sheet (SHARE-30): the phone's chats, then
+// its apps. It uses the system's materials, because it stands in Finder's window
+// and not in one of ours. Built into the app and into the extension.
+
+import AppKit
+import SwiftUI
+
+@MainActor @Observable
+final class ShareSheetModel {
+    struct Picture { var image: NSImage?; var badge: NSImage? }
+
+    private(set) var machine = ShareSheetMachine()
+    private(set) var pictures: [String: Picture] = [:]
+    var query = ""
+    let files: [URL]
+
+    @ObservationIgnored var perform: (ShareSheetMachine.Action) -> Void = { _ in }
+    @ObservationIgnored var askPicture: (String) async -> Picture? = { _ in nil }
+    @ObservationIgnored var cancel: () -> Void = {}
+    @ObservationIgnored private var asked: Set<String> = []
+
+    init(files: [URL]) { self.files = files }
+
+    func handle(_ event: ShareSheetMachine.Event) {
+        for action in machine.handle(event) { perform(action) }
+    }
+
+    /// Once per target, when its tile is seen.
+    func loadPicture(_ id: String) async {
+        guard asked.insert(id).inserted, let picture = await askPicture(id) else { return }
+        pictures[id] = picture
+    }
+}
+
+struct ShareSheetView: View {
+    static let size = CGSize(width: 440, height: 520)
+
+    @Bindable var model: ShareSheetModel
+    @FocusState private var searching: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var space
+
+    var body: some View {
+        VStack(spacing: 12) {
+            header
+            ZStack {
+                switch model.machine.state {
+                case .asking:
+                    status { ProgressView().controlSize(.small); Text("Asking your phone…").foregroundStyle(.secondary) }
+                case .choosing(let targets):
+                    browser(targets.matching(model.query), none: targets.isEmpty).transition(.opacity)
+                case .sending(let target):
+                    outcome(target, "Opening \(target.app)…", done: false)
+                case .opened(let target):
+                    outcome(target, "In \(target.app)", done: true)
+                case .failed(let why):
+                    status {
+                        Image(systemName: "iphone.slash").font(.largeTitle).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text(why.text).multilineTextAlignment(.center)
+                        Button("Try Again") { model.handle(.retried) }.buttonStyle(.glass)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(16)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.86), value: model.machine)
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            if let first = model.files.first {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: first.path)).resizable().frame(width: 32, height: 32)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(model.files.count == 1 ? model.files[0].lastPathComponent : "\(model.files.count) files")
+                    .font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(model.files.contains(where: ShareSheetFile.isFolder) ? "to your phone, as a zip" : "to your phone")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Cancel") { model.cancel() }.buttonStyle(.glass).keyboardShortcut(.cancelAction)
+        }
+    }
+
+    private func browser(_ shown: [ShareSheetTarget], none: Bool) -> some View {
+        let people = shown.filter(\.person)
+        let apps = shown.filter { !$0.person }
+        return VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("Search", text: $model.query).textFieldStyle(.plain).focused($searching)
+                    .onSubmit { if let first = shown.first { model.handle(.picked(id: first.id)) } }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8).background(.quaternary, in: .capsule)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if !people.isEmpty {
+                        title("People")
+                        ScrollView(.horizontal) { LazyHStack(spacing: 4) { ForEach(people) { tile($0) } } }
+                            .scrollIndicators(.never)
+                    }
+                    if !apps.isEmpty {
+                        title("Apps")
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 8) {
+                            ForEach(apps) { tile($0) }
+                        }
+                    }
+                    if shown.isEmpty {
+                        Text(none ? "No app on your phone takes this." : "Nothing called “\(model.query)”.")
+                            .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 48)
+                    }
+                }
+            }
+        }
+        .onAppear { searching = true }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(.headline).accessibilityAddTraits(.isHeader)
+    }
+
+    private func tile(_ target: ShareSheetTarget) -> some View {
+        Button { model.handle(.picked(id: target.id)) } label: {
+            VStack(spacing: 4) {
+                picture(target, 48).matchedGeometryEffect(id: target.id, in: space)
+                Text(target.label).font(.caption).lineLimit(2, reservesSpace: true).multilineTextAlignment(.center)
+            }
+            .frame(width: 92).padding(.vertical, 8).contentShape(.rect(cornerRadius: 14))
+        }
+        .buttonStyle(TileStyle())
+        .help(target.label == target.app ? target.label : "\(target.label), \(target.app)")
+        .accessibilityLabel(target.label == target.app ? target.label : "\(target.label), \(target.app)")
+        .task { await model.loadPicture(target.id) }
+    }
+
+    /// The picture, or the first letter until there is one.
+    private func picture(_ target: ShareSheetTarget, _ size: CGFloat) -> some View {
+        let found = model.pictures[target.id]
+        return ZStack {
+            if let image = found?.image {
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFill().transition(.opacity)
+            } else {
+                Text(target.label.prefix(1).uppercased()).font(.system(size: size * 0.42, weight: .semibold))
+                    .foregroundStyle(.secondary).frame(width: size, height: size).background(.quaternary)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(.rect(cornerRadius: target.person ? size / 2 : size * 0.24))
+        .overlay(alignment: .bottomTrailing) {
+            if let badge = found?.badge {
+                Image(nsImage: badge).resizable().interpolation(.high).frame(width: size * 0.4, height: size * 0.4)
+                    .clipShape(.rect(cornerRadius: size * 0.1)).offset(x: 4, y: 4)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: found?.image == nil)
+        .accessibilityHidden(true)
+    }
+
+    private func outcome(_ target: ShareSheetTarget, _ line: String, done: Bool) -> some View {
+        status {
+            picture(target, 80).matchedGeometryEffect(id: target.id, in: space)
+            HStack(spacing: 8) {
+                if done {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                Text(line).contentTransition(.opacity)
+            }
+        }
+    }
+
+    private func status(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(spacing: 12) { content() }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct TileStyle: ButtonStyle {
+    @State private var over = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(.quaternary.opacity(configuration.isPressed ? 1 : over ? 0.6 : 0), in: .rect(cornerRadius: 14))
+            .onHover { over = $0 }
+            .animation(.smooth(duration: 0.15), value: over)
+    }
+}

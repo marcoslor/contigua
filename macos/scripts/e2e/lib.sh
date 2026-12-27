@@ -948,7 +948,11 @@ share_listed() { pluginkit -m -i "$SHARE_ID" 2>/dev/null | grep -q "$SHARE_ID"; 
 # unregister_share — the e2e bundle and its extension leave LaunchServices and
 # PlugInKit, so nothing of the test copy stays in the person's share menu.
 unregister_share() {
-    [ -d "$E2E_BUNDLE/Contents/PlugIns/Share.appex" ] && pluginkit -r "$E2E_BUNDLE/Contents/PlugIns/Share.appex" >/dev/null 2>&1
+    local appex
+    for appex in Share ShareFile; do
+        appex="$E2E_BUNDLE/Contents/PlugIns/$appex.appex"
+        [ -d "$appex" ] && pluginkit -r "$appex" >/dev/null 2>&1
+    done
     "$LSREGISTER" -u "$E2E_BUNDLE" >/dev/null 2>&1
     return 0
 }

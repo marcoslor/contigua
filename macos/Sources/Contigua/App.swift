@@ -524,6 +524,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBar = MenuBarController(controller: environment.controller,
                                     defaults: environment.profile.defaults)
         environment.controller.start()
+        // Finder's share sheet (SHARE-30). A preview has no phone to share to.
+        if !environment.controller.isPreview {
+            let sheet = ShareSheetHost(controller: environment.controller, folder: environment.profile.supportDirectoryUrl)
+            sheet.start()
+            environment.controller.shareSheet = sheet
+        }
         // The Control Center snapshot and socket (docs/design/controls.md): a
         // release bundle only has one when it carries the extension's group,
         // so the absence of the group simply leaves the controls at rest.
@@ -591,6 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func applicationWillTerminate(_ notification: Notification) {
         controlsHost?.stop()
+        AppEnvironment.shared.controller.shareSheet?.stop()
         AppEnvironment.shared.controller.shutdown()
     }
 }

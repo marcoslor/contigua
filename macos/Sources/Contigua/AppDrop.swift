@@ -18,6 +18,8 @@ struct AppDropMachine: Equatable {
 
     enum Event: Equatable {
         case dropped(pkg: String)
+        /// The app and the place in it are already picked: the Mac's share sheet (SHARE-32).
+        case chosen(pkg: String, pick: SharePick)
         case answered(ShareOffer)
         case picked(SharePick)
         case dismissed
@@ -62,7 +64,10 @@ struct AppDropMachine: Equatable {
         case (.idle, .dropped(let pkg)):
             state = .asking(pkg: pkg)
             return [.ask(pkg: pkg), .wait(seconds: Self.answerWait)]
-        case (.asking, .dropped), (.choosing, .dropped), (.opening, .dropped):
+        case (.idle, .chosen(let pkg, let pick)):
+            return open(pkg, pick)
+        case (.asking, .dropped), (.choosing, .dropped), (.opening, .dropped),
+             (.asking, .chosen), (.choosing, .chosen), (.opening, .chosen):
             return [.busy]
         case (.asking(let pkg), .answered(let offer)):
             guard !offer.isEmpty else {
@@ -149,7 +154,7 @@ extension ConnectionController {
     }
 
     func shareWaysReplied(seq: Int, offer: ShareOffer) {
-        guard seq == shareWaysSeq else { return }
+        guard shareSheet?.waysReplied(seq: seq, offer: offer) != true, seq == shareWaysSeq else { return }
         // The switch may have gone off since the question.
         appDropped(.answered(asksForChats ? offer : ShareOffer(ways: offer.ways)))
     }
@@ -157,8 +162,8 @@ extension ConnectionController {
     private func perform(_ action: AppDropMachine.Action) {
         switch action {
         case .ask(let pkg):
-            shareWaysSeq += 1
-            askShareWays(seq: shareWaysSeq, pkg: pkg)
+            shareWaysSeq = nextShareWays()
+            askShareWays(seq: shareWaysSeq, pkg: pkg, files: appDropFiles)
         case .open(let pkg):
             guard let app = apps.first(where: { $0.pkg == pkg }) else { return }
             openApp(app)
@@ -167,7 +172,10 @@ extension ConnectionController {
         case .share(let pkg, let pick):
             let files = appDropFiles
             appDropFiles = []
+            // A drop into a window may have begun while this one opened.
+            let free = link.isOnline && !dropSender.isBusy
             shareAppDrop(files, target: pkg, pick: pick)
+            settleSheet(free)
         case .wait(let seconds):
             appDropWait?.cancel()
             appDropWait = Task { @MainActor [weak self] in
@@ -185,6 +193,7 @@ extension ConnectionController {
         case .discard:
             appDropFiles = []
             discardResolvedDrop()
+            settleSheet(false)
         }
     }
 

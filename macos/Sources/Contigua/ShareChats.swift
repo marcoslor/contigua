@@ -137,6 +137,7 @@ extension ConnectionController {
 
     /// A picture that comes after the picker went is not kept.
     func chatPictureReplied(id: String, png: Data) {
+        shareSheet?.pictureReplied(id: id, png: png)
         guard case .choosing(_, let offer) = appDrop.state, offer.chats.contains(where: { $0.id == id }),
               let picture = NSImage(data: png) else { return }
         chatPictures[id] = picture

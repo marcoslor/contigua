@@ -9,6 +9,7 @@
 #
 # APP defaults to build/Contigua.app; only that path is ever replaced.
 # The app carries the "Open on Phone" Share extension (Contents/PlugIns/Share.appex),
+# the "Contigua" one for files (Contents/PlugIns/ShareFile.appex),
 # the Dock app executable (Contents/MacOS/ContiguaShim) and the stream-window
 # library (Contents/Frameworks/libContiguaWindowHost.dylib). --with-files adds
 # the "Phone files in Finder" File Provider extension (Contents/PlugIns/Files.appex)
@@ -39,11 +40,13 @@ while [ $# -gt 0 ]; do
     esac
 done
 case "$VARIANT" in
-    release) SHARE_ID="app.contigua.mac.share"; SHARE_TITLE="Open on Phone"; FILES_ID="app.contigua.mac.files"; FILES_TITLE="Contigua Files"
+    release) SHARE_ID="app.contigua.mac.share"; SHARE_TITLE="Open on Phone"
+             SHAREFILE_ID="app.contigua.mac.sharefile"; SHAREFILE_TITLE="Contigua"; SHARE_FOLDER="Contigua"; FILES_ID="app.contigua.mac.files"; FILES_TITLE="Contigua Files"
              FILES_GROUP="group.app.contigua.mac.files"
              CONTROLS_ID="app.contigua.mac.controls"; CONTROLS_TITLE="Contigua Controls" ;;
     *[!a-z0-9]*|"") echo "bundle.sh: --variant must be a-z0-9" >&2; exit 2 ;;
     *) SHARE_ID="app.contigua.mac.share-$VARIANT"; SHARE_TITLE="Open on Phone ($VARIANT)"
+       SHAREFILE_ID="app.contigua.mac.sharefile-$VARIANT"; SHAREFILE_TITLE="Contigua ($VARIANT)"; SHARE_FOLDER="Contigua-$VARIANT"
        FILES_ID="app.contigua.mac.files-$VARIANT"; FILES_TITLE="Contigua Files ($VARIANT)"
        FILES_GROUP="group.app.contigua.mac.files-$VARIANT"
        CONTROLS_ID="app.contigua.mac.controls-$VARIANT"; CONTROLS_TITLE="Contigua Controls ($VARIANT)" ;;
@@ -425,6 +428,22 @@ cat > "$APPEX/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 codesign --force --sign "$SIGN_ID" --entitlements Extensions/Share/Share.entitlements "$APPEX"
+
+# The "Contigua" share extension for files (SHARE-30): the picker, and a sandbox
+# rule for the app's socket in its profile's folder. The release copy talks to
+# the default profile; a variant to the profile of its own name.
+SHAREFILE_APPEX="$APP/Contents/PlugIns/ShareFile.appex"
+SHAREFILE_ENTITLEMENTS="build/ShareFile-$VARIANT.entitlements"
+mkdir -p "$SHAREFILE_APPEX/Contents/MacOS" build
+swiftc -O -application-extension -parse-as-library -module-name ShareFile -target "$(uname -m)-apple-macos26.0" \
+    -swift-version 5 Extensions/ShareFile/ShareFileViewController.swift Sources/Contigua/ShareSheetWire.swift \
+    Sources/Contigua/ShareSheetMachine.swift Sources/Contigua/ShareSheetView.swift \
+    -Xlinker -e -Xlinker _NSExtensionMain -o "$SHAREFILE_APPEX/Contents/MacOS/ShareFile"
+sed -e "s/__SHARE_FOLDER__/$SHARE_FOLDER/" Extensions/ShareFile/ShareFile.entitlements > "$SHAREFILE_ENTITLEMENTS"
+sed -e "s/__SHAREFILE_ID__/$SHAREFILE_ID/" -e "s/__SHAREFILE_TITLE__/$SHAREFILE_TITLE/" \
+    -e "s/__SHARE_FOLDER__/$SHARE_FOLDER/" Extensions/ShareFile/Info.plist > "$SHAREFILE_APPEX/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$SHAREFILE_APPEX/Contents/Info.plist"
+codesign --force --sign "$SIGN_ID" --entitlements "$SHAREFILE_ENTITLEMENTS" "$SHAREFILE_APPEX"
 
 # File Provider extension (docs/design/files.md §1): the same swiftc shape as
 # Share, because SwiftPM cannot link an app extension's entry point. It is a
