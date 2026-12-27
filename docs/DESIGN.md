@@ -43,7 +43,7 @@ The accepted next look for both apps, not built yet, is [design/one-look.md](des
 | Copy, Reply | | | **Copy** says "Copied" for 1.6 s; the reply field takes the row's own place, its send shape swelling with the first letter, then "Sent" |
 | N more | | | the rows open in place, fading at the lower edge; the number rolls |
 | Phone chip | a 20 % wash from 12 % | a 28 % wash, radius 10 from 17; it stays while its controls are open | fades with the link |
-| Photo | its shape opens into a square that shows all of it, 0.28 s | 95 % | grows from 86 %; the others slide; dragged, it is the square |
+| Photo | its shape opens into a square that shows all of it, 0.28 s | 95 % | grows from 86 %; the others slide; dragged, it is the square, the page stays and the pill says "Drop on an app to share" |
 | App icon | rises to 110 % from its foot, its name on a glass pill over it | 92 % | grows from 86 %; the dot of an open one grows; dragged, it is the icon at 48 pt |
 | Pick up | as a pill | as a pill | grows from 90 % at its end of the line |
 | App in the list | a 12 % wash | a 24 % wash, radius 12 | fades; the selection's ink fades between lines |

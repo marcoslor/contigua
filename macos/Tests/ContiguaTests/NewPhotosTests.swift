@@ -355,8 +355,8 @@ final class NewPhotosShelfTests: XCTestCase {
     }
 
     /// [PHOTOS-6] A photo the pointer rested on is a real file by the time it is
-    /// dragged, and one drag has it for good.
-    func testAPreparedOriginalIsDraggedAsAFileOnce() throws {
+    /// dragged, and each drag of it has a file of its own.
+    func testEveryDragOfAPreparedOriginalIsAFileOfItsOwn() throws {
         let rig = looking()
         let photo = try onePhoto(rig)
         rig.shelf.prepare(photo)
@@ -371,7 +371,12 @@ final class NewPhotosShelfTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         XCTAssertEqual(file.lastPathComponent, "IMG_1.jpg", "[PHOTOS-6]")
         XCTAssertEqual(try Data(contentsOf: file), Data([7, 8, 9]), "[PHOTOS-6]")
-        XCTAssertNil(rig.shelf.takeOriginal(photo), "[PHOTOS-6] the next drag gets a file of its own")
+        let next = try XCTUnwrap(PhotoPromise.writer(for: photo, from: rig.shelf) as? URL, "[PHOTOS-6] the next drag too")
+        addTeardownBlock { try? FileManager.default.removeItem(at: next.deletingLastPathComponent()) }
+        XCTAssertNotEqual(next, file, "[PHOTOS-6]")
+        try Data([0]).write(to: file)
+        XCTAssertEqual(try Data(contentsOf: next), Data([7, 8, 9]), "[PHOTOS-6] what one app writes stays its own")
+        XCTAssertEqual(rig.channel.reads.count, 1, "[PHOTOS-6]")
         rig.shelf.windowClosed()
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "[PHOTOS-6] a dragged file outlives the window")
     }
@@ -455,9 +460,60 @@ final class NewPhotosShelfTests: XCTestCase {
         XCTAssertFalse(DragSourceView.isSecondary(nil), "[PHOTOS-12]")
     }
 
+    /// [PHOTOS-13] An app's icon gets the original, fetched into the drop's folder.
+    func testAnAppInContiguaGetsTheOriginal() throws {
+        let rig = looking()
+        let photo = try onePhoto(rig)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("contigua-photo-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        var got: [URL] = []
+        PhotoDrop(photo: photo, shelf: rig.shelf).receive(into: folder) { got = (try? $0.get()) ?? [] }
+        let id = try XCTUnwrap(rig.channel.reads.last?.id)
+        rig.client.data(id: id, bytes: [7, 8, 9])
+        rig.client.readEnd(id: id, size: 3, sha256: sha([7, 8, 9]))
+        XCTAssertEqual(got.map(\.lastPathComponent), ["IMG_1.jpg"], "[PHOTOS-13]")
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(got.first)), Data([7, 8, 9]), "[PHOTOS-13]")
+    }
+
+    /// [PHOTOS-6] However far the pointer is at its first move, the picture hangs
+    /// where it was pressed; and a press that only woke the window is no click.
+    func testADragStartsFromItsPress() throws {
+        func event(_ type: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 20), modifierFlags: [], timestamp: 0,
+                                             windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        let view = DragSourceView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        var starts: [CGFloat] = [], clicks = 0
+        view.drag = { DragOut(item: NSString(string: "a"), image: NSImage(size: NSSize(width: 10, height: 10)), operations: .copy) }
+        view.begin = { _, event in
+            starts.append(event.locationInWindow.x)
+            return nil
+        }
+        view.onClick = { clicks += 1 }
+        for _ in 0..<3 {
+            view.mouseDown(with: try event(.leftMouseDown, 30))
+            view.mouseDragged(with: try event(.leftMouseDragged, 400))
+            view.mouseDragged(with: try event(.leftMouseDragged, 500))
+            view.mouseUp(with: try event(.leftMouseUp, 500))
+        }
+        XCTAssertEqual(starts, [30, 30, 30], "[PHOTOS-6] each press drags once, from where it was")
+        XCTAssertEqual(clicks, 0, "[PHOTOS-6]")
+
+        XCTAssertTrue(view.acceptsFirstMouse(for: nil), "[PHOTOS-6] a window behind another one drags at once")
+        view.mouseDown(with: try event(.leftMouseDown, 30))
+        view.mouseUp(with: try event(.leftMouseUp, 30))
+        XCTAssertEqual(clicks, 0, "[PHOTOS-5] the click that wakes the window opens nothing")
+        view.mouseDown(with: try event(.leftMouseDown, 30))
+        view.mouseUp(with: try event(.leftMouseUp, 30))
+        XCTAssertEqual(clicks, 1, "[PHOTOS-5]")
+    }
+
     func testADragLeavesTheAppAndIsSquare() {
-        XCTAssertEqual(DragSourceView.operations(.copy, for: .outsideApplication), .copy, "[PHOTOS-6]")
-        XCTAssertEqual(DragSourceView.operations(.copy, for: .withinApplication), [], "[PHOTOS-7]")
+        let out = DragOut(item: NSString(), image: NSImage(), operations: .copy, inside: DropDrag())
+        XCTAssertEqual(DragSourceView.operations(out, for: .outsideApplication), .copy, "[PHOTOS-6]")
+        XCTAssertEqual(DragSourceView.operations(out, for: .withinApplication), .copy, "[PHOTOS-13]")
+        XCTAssertEqual(DragSourceView.operations(nil, for: .outsideApplication), [], "[PHOTOS-6]")
         let tall = NSImage(size: NSSize(width: 40, height: 90))
         XCTAssertEqual(PhotoPromise.square(tall, side: 92).size, NSSize(width: 92, height: 92), "[PHOTOS-6]")
         XCTAssertEqual(PhotoPromise.square(nil, side: 92).size, NSSize(width: 92, height: 92), "[PHOTOS-6]")

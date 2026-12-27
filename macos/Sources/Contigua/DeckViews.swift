@@ -69,6 +69,7 @@ struct DeckRoot: View {
             DeckDropTarget(isTargeted: (controller.deckDragHovering || controller.deckDropPkg != nil) && controller.link.isOnline,
                            phoneName: controller.activePhone.map { controller.displayName(for: $0) } ?? "",
                            app: controller.apps.first { $0.pkg == controller.deckDropPkg }?.displayLabel,
+                           photo: controller.deckPhotoDragging && controller.link.isOnline,
                            appsInFront: controller.deckPlace == .apps,
                            look: controller.link.look, drop: controller.deckDrop,
                            cancel: { controller.cancelDrop() })
@@ -119,6 +120,8 @@ struct DeckDropTarget: View {
     let phoneName: String
     /// The app under the drag, by name (SHARE-27).
     var app: String?
+    /// A photo of this page is dragged: it can go to an app, not to the window (PHOTOS-13).
+    var photo = false
     /// The list is up: every line of it takes the drop.
     var appsInFront = false
     let look: CoLook
@@ -131,14 +134,18 @@ struct DeckDropTarget: View {
 
     /// A running transfer keeps the pill; the hint names the phone, and with no
     /// name there is nothing to promise.
-    static func line(isTargeted: Bool, phoneName: String, app: String? = nil, drop: ConnectionController.DeckDrop?) -> String? {
+    static func line(isTargeted: Bool, phoneName: String, app: String? = nil, photo: Bool = false,
+                     drop: ConnectionController.DeckDrop?) -> String? {
         if let drop { return drop.line }
         if isTargeted, let app { return "Drop to share with \(app)" }
+        if photo { return "Drop on an app to share" }
         return isTargeted && !phoneName.isEmpty ? "Drop to send to \(phoneName)" : nil
     }
 
     var body: some View {
-        let line = Self.line(isTargeted: isTargeted, phoneName: phoneName, app: app, drop: drop)
+        let line = Self.line(isTargeted: isTargeted, phoneName: phoneName, app: app, photo: photo, drop: drop)
+        // The page stays as it is under its own photo: the window takes nothing.
+        let isTargeted = isTargeted && !photo
         ZStack(alignment: .bottom) {
             if isTargeted {
                 // The window's own ground, grain and all, laid over the page but

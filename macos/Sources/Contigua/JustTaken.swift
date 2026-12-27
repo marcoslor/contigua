@@ -146,8 +146,11 @@ private struct PhotoTile: View {
                        onPress: { pressed = $0 },
                        onHover: hover,
                        drag: {
-                           DragOut(item: PhotoPromise.writer(for: photo, from: controller.newPhotos),
-                                   image: PhotoPromise.square(picture, side: 120), operations: .copy)
+                           controller.deckPhotoDragging = true
+                           return DragOut(item: PhotoPromise.writer(for: photo, from: controller.newPhotos),
+                                   image: PhotoPromise.square(picture, side: 120), operations: .copy,
+                                   inside: DropDrag(promises: [PhotoDrop(photo: photo, shelf: controller.newPhotos)]),
+                                   ended: { _ in controller.deckPhotoDragging = false })
                        })
         }
         .contextMenu { PhotoMenu(photo: photo) { controller.newPhotos.run($0, on: photo, anchor: DeckWindow.window?.mouseLocationOutsideOfEventStream) } }
@@ -223,6 +226,23 @@ final class PhotoPromise: NSObject, NSFilePromiseProviderDelegate {
             shelf.fetch(photo, to: url) { error in
                 completionHandler(error.map { _ in CocoaError(.fileReadUnknown) })
             }
+        }
+    }
+}
+
+/// The same photo for an app's icon or window in Contigua (PHOTOS-13): the
+/// drop fetches the original into its own folder.
+@MainActor
+final class PhotoDrop: DropPromiseSource {
+    private let photo: NewPhoto
+    private let shelf: NewPhotosShelf
+
+    init(photo: NewPhoto, shelf: NewPhotosShelf) { (self.photo, self.shelf) = (photo, shelf) }
+
+    func receive(into directory: URL, completion: @escaping (Result<[URL], Error>) -> Void) {
+        let file = directory.appendingPathComponent(photo.fileName)
+        shelf.fetch(photo, to: file) { error in
+            completion(error == nil ? .success([file]) : .failure(CocoaError(.fileReadUnknown)))
         }
     }
 }

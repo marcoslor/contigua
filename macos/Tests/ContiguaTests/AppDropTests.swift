@@ -90,8 +90,8 @@ final class AppDragTests: XCTestCase {
         var undone = 0
         func drag(made: Bool) -> DragOut { .app(file, image: NSImage(), made: made) { undone += 1 } }
         XCTAssertEqual(drag(made: true).item as? NSURL, file as NSURL, "[DECK-41]")
-        XCTAssertFalse(DragSourceView.operations(drag(made: true).operations, for: .outsideApplication).isEmpty, "[DECK-41]")
-        XCTAssertEqual(DragSourceView.operations(drag(made: true).operations, for: .withinApplication), [], "[DECK-41]")
+        XCTAssertFalse(DragSourceView.operations(drag(made: true), for: .outsideApplication).isEmpty, "[DECK-41]")
+        XCTAssertEqual(DragSourceView.operations(drag(made: true), for: .withinApplication), [], "[DECK-41]")
 
         drag(made: true).ended(.link)
         drag(made: false).ended([])

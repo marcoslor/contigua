@@ -98,6 +98,8 @@ final class WindowManager {
     var onAppWindowOpened: ((String, UInt32) -> Void)?
     /// The phone answered `window.opened`.
     var onPhoneOpened: (() -> Void)?
+    /// A window that opened without a name learned its app; true for one picked up.
+    var onAppNamed: ((String, Bool) -> Void)?
 
     /// Open Page on Mac's browser (WIN-84): the page a browser window showed,
     /// already validated (`PageFrontURL`). The controller routes it through the
@@ -1931,6 +1933,7 @@ final class WindowManager {
     /// the ledger keeps it for the window's close record (MCP-52).
     func noteAdoptedPackage(_ pkg: String, stream: UInt32) {
         ledger.setPackage(pkg, for: stream)
+        onAppNamed?(pkg, controller(for: stream) is HandoffWindowController)
     }
 
     static func ledgerPackage(_ controller: StreamWindowController) -> String? {

@@ -17,7 +17,11 @@ private final class FakeDraggingInfo: NSObject, NSDraggingInfo {
 
     let mask: NSDragOperation
 
-    init(board: NSPasteboard, mask: NSDragOperation = .copy) { (self.board, self.mask) = (board, mask) }
+    let source: Any?
+
+    init(board: NSPasteboard, mask: NSDragOperation = .copy, source: Any? = nil) {
+        (self.board, self.mask, self.source) = (board, mask, source)
+    }
 
     var draggingDestinationWindow: NSWindow? { nil }
     var draggingSourceOperationMask: NSDragOperation { mask }
@@ -25,7 +29,7 @@ private final class FakeDraggingInfo: NSObject, NSDraggingInfo {
     var draggedImageLocation: NSPoint { .zero }
     var draggedImage: NSImage? { nil }
     var draggingPasteboard: NSPasteboard { board }
-    var draggingSource: Any? { nil }
+    var draggingSource: Any? { source }
     var draggingSequenceNumber: Int { 1 }
     func slideDraggedImage(to screenPoint: NSPoint) {}
     var namesOfPromisedFilesDroppedAtDestination: [String] { [] }
@@ -47,6 +51,11 @@ private final class FakeDraggingInfo: NSObject, NSDraggingInfo {
                                 classes classArray: [AnyClass],
                                 searchOptions: [NSPasteboard.ReadingOptionKey: Any],
                                 using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
+/// A photo dragged from this app's own window.
+private final class OwnPhoto: DropDragSource {
+    let dropDrag: DropDrag? = DropDrag(files: [URL(fileURLWithPath: "/tmp/IMG_1.jpg")])
 }
 
 @MainActor
@@ -105,6 +114,35 @@ final class DragTargetHighlightTests: XCTestCase {
         XCTAssertEqual(drops, 0, "[PHOTOS-7]")
         XCTAssertEqual(hovers, 0, "[PHOTOS-7] and nothing lights")
         XCTAssertEqual(deck.draggingUpdated(fileDrag()), .copy, "[SHARE-11] a Finder file still lands")
+    }
+
+    /// [PHOTOS-7] [PHOTOS-13] A photo of the page goes to an app's icon and to an
+    /// app's window; the window around them and the mirror refuse it unlit.
+    func testAPhotoOfThePageGoesToAnAppOnly() {
+        let photo = FakeDraggingInfo(board: fileDrag().board, source: OwnPhoto())
+        var drops: [Int] = [], hovers: [Bool] = []
+        func target(own: Bool) -> [NSView] {
+            let deck = DeckDropCatcher.DropView(onDrop: { drops.append($0.files.count) }, onHoverChanged: { hovers.append($0) })
+            deck.takesOwn = own
+            let picture = VideoLayerView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+            picture.takesOwnDrags = { own }
+            picture.onDroppedDrag = { drops.append($0.files.count) }
+            picture.onDragHoverChanged = { hovers.append($0) }
+            return [deck, picture]
+        }
+        for view in target(own: false) {
+            XCTAssertEqual(view.draggingEntered(photo), [], "[PHOTOS-7]")
+            XCTAssertEqual(view.draggingUpdated(photo), [], "[PHOTOS-7]")
+            XCTAssertFalse(view.performDragOperation(photo), "[PHOTOS-7]")
+        }
+        XCTAssertEqual(drops, [], "[PHOTOS-7]")
+        XCTAssertEqual(hovers, [], "[PHOTOS-7]")
+        for view in target(own: true) {
+            XCTAssertEqual(view.draggingEntered(photo), .copy, "[PHOTOS-13]")
+            XCTAssertTrue(view.performDragOperation(photo), "[PHOTOS-13]")
+        }
+        XCTAssertEqual(drops, [1, 1], "[PHOTOS-13]")
+        XCTAssertEqual(hovers, [true, false, true, false], "[PHOTOS-13]")
     }
 
     /// [SHARE-11] A drop ends the highlight on the window's picture.

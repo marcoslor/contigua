@@ -332,12 +332,20 @@ final class NewPhotosShelf {
     }
 
     /// The original's file when it is here. Whoever takes it has it for good:
-    /// an app may read it late or write to it, so the next one is fetched anew
-    /// and the day-old sweep removes this one.
+    /// an app may read it late or write to it, and the day-old sweep removes it.
     func takeOriginal(_ photo: NewPhoto) -> URL? {
         guard case .here(let file) = originals[photo.id] else { return nil }
-        originals[photo.id] = nil
-        return FileManager.default.fileExists(atPath: file.path) ? file : nil
+        // A copy for each: the next drag of the same photo has a file too.
+        guard let folder = try? DropScratch.makeFolder() else { return nil }
+        let copy = folder.appendingPathComponent(file.lastPathComponent)
+        do {
+            try FileManager.default.copyItem(at: file, to: copy)
+            return copy
+        } catch {
+            originals[photo.id] = nil
+            DropScratch.remove(folder)
+            return nil
+        }
     }
 
     /// Originals nobody took go with the photos.

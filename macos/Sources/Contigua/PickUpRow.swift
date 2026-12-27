@@ -48,8 +48,7 @@ extension ConnectionController {
     /// the panel's own way to continue it (SHARE-10).
     func pickUp(_ offer: PickUpOffer) {
         guard link.isOnline else { return }
-        noteOpened(offer.pkg)
-        guard !windows.raiseWindow(showing: offer.pkg) else { return }
+        if windows.raiseWindow(showing: offer.pkg) { return noteOpened(offer.pkg) }
         continueOnMac()
     }
 }

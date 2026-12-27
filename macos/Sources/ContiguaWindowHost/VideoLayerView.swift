@@ -355,10 +355,11 @@ public final class VideoLayerView: NSView {
         takes(sender) ? .copy : []
     }
 
-    /// Asked at every step: AppKit performs a drop the last update allowed,
-    /// whatever the first answer was.
+    /// Whether a photo of the phone's own may land here: only where an app takes it.
+    var takesOwnDrags: () -> Bool = { true }
+
     private func takes(_ sender: any NSDraggingInfo) -> Bool {
-        !sender.draggingSourceOperationMask.isEmpty && canReadFiles(in: sender)
+        DropDragReader.takes(sender, own: takesOwnDrags())
     }
 
     public override func draggingExited(_ sender: (any NSDraggingInfo)?) {
@@ -379,7 +380,7 @@ public final class VideoLayerView: NSView {
     public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         // The drop is the end of the hover, success or not.
         setDragHover(false)
-        guard takes(sender), let drag = DropDragReader.read(sender.draggingPasteboard) else { return false }
+        guard takes(sender), let drag = DropDragReader.read(sender) else { return false }
         Log.app.info("drop: \(drag.kind, privacy: .public) on the window")
         if let onDroppedDrag {
             onDroppedDrag(drag)
@@ -389,10 +390,6 @@ public final class VideoLayerView: NSView {
             return false
         }
         return true
-    }
-
-    private func canReadFiles(in sender: any NSDraggingInfo) -> Bool {
-        DropDragReader.canRead(sender.draggingPasteboard)
     }
 
     public override func layout() {

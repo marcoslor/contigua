@@ -31,6 +31,8 @@ final class HandoffWindowController: StreamWindowController {
 
     /// The adopted package, once the phone named it.
     override var pagePackage: String? { pkg }
+    /// A drop is shared with the app that was picked up, as in its own window (SHARE-17).
+    override var dropTargetPackage: String? { pkg }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }

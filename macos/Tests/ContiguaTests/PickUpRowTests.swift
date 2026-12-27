@@ -309,14 +309,22 @@ final class PickUpFlowTests: XCTestCase {
         XCTAssertTrue(spin { count("task.continue") == 1 }, "[DECK-37] the button did not continue the app")
         let handoff = try XCTUnwrap(controller.windows.openStreams.first)
         XCTAssertTrue(controller.windows.controller(for: handoff) is HandoffWindowController, "[DECK-37]")
-        XCTAssertEqual(controller.deckOpenPkgs, ["org.example.maps"], "[DECK-27] a picked-up app is open")
-        XCTAssertEqual(controller.deckFoot.map(\.pkg), ["org.example.maps"], "[DECK-26] and opened last from this Mac")
+        XCTAssertEqual(controller.deckFoot.map(\.pkg), [], "[DECK-26] nothing is open yet")
 
         // The row stays until the phone's next answer: a second click raises.
         controller.pickUp(PickUpOffer(pkg: "org.example.maps", label: "Maps", icon: nil))
         wait(0.2)
         XCTAssertEqual(controller.windows.openStreams, [handoff], "[DECK-37] a second click opened another window")
         XCTAssertEqual(count("task.continue"), 1, "[DECK-37]")
+
+        // The page redraws when the phone names what came: the app that was in
+        // front by then, whatever the offer said.
+        let drawn = controller.openWindowsRevision
+        phone(["t": "window.title", "stream": Int(handoff), "label": "Browser", "pkg": "org.example.browser"])
+        XCTAssertTrue(spin { controller.openWindowsRevision > drawn }, "[DECK-27] nothing told the page")
+        XCTAssertEqual(controller.deckOpenPkgs, ["org.example.browser"], "[DECK-27] a picked-up app is open")
+        XCTAssertEqual(controller.deckFoot.first?.pkg, "org.example.browser", "[DECK-26] and opened last from this Mac")
+        XCTAssertEqual(controller.windows.controller(for: handoff)?.dropTargetPackage, "org.example.browser", "[SHARE-17]")
     }
 
     func testAnAppOpenOnThisMacRaisesItsWindow() throws {

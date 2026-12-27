@@ -13,6 +13,8 @@ struct DragOut {
     var image: NSImage
     /// What another app may do with it.
     var operations: NSDragOperation
+    /// What an app's icon or window in Contigua gets; nil when nothing here takes it.
+    var inside: DropDrag?
     /// The drag is over; empty when nothing took it.
     var ended: (NSDragOperation) -> Void = { _ in }
 }
@@ -32,6 +34,7 @@ struct DragSource: NSViewRepresentable {
         guard let onDrop else { return source }
         // AppKit asks the view under a drag, then the ones around it.
         let target = DeckDropCatcher.DropView(onDrop: onDrop, onHoverChanged: onDropHover)
+        target.takesOwn = true
         source.frame = target.bounds
         source.autoresizingMask = [.width, .height]
         target.addSubview(source)
@@ -52,7 +55,7 @@ struct DragSource: NSViewRepresentable {
     }
 }
 
-final class DragSourceView: NSView, NSDraggingSource {
+final class DragSourceView: NSView, NSDraggingSource, DropDragSource {
     /// A click that moved less than this is still a click.
     static let threshold: CGFloat = 4
 
@@ -60,8 +63,20 @@ final class DragSourceView: NSView, NSDraggingSource {
     var onPress: ((Bool) -> Void)?
     var onHover: ((Bool) -> Void)?
     var drag: (() -> DragOut?)?
-    private var downPoint: NSPoint?
+    /// Starts the drag; a test looks at what it starts with.
+    lazy var begin: (NSDraggingItem, NSEvent) -> NSDraggingSession? = { [weak self] item, event in
+        guard let self else { return nil }
+        return self.beginDraggingSession(with: [item], event: event, source: self)
+    }
+    /// The press a click or a drag comes from.
+    private var press: NSEvent?
+    /// The press also brought the window forward: it is no click, but can drag.
+    private var wakes = false
+    /// The drag that began last. One that still ends must not end it.
     private var out: DragOut?
+    private var current: ObjectIdentifier?
+
+    var dropDrag: DropDrag? { out?.inside }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -73,6 +88,12 @@ final class DragSourceView: NSView, NSDraggingSource {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }  // unrecoverable: built in code only, never decoded from an archive
 
     override var mouseDownCanMoveWindow: Bool { false }
+
+    /// After a drop in another app the next drag starts in a window behind it.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        wakes = true
+        return true
+    }
 
     /// A secondary click is the menu's, which is SwiftUI's, under this view.
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -93,46 +114,55 @@ final class DragSourceView: NSView, NSDraggingSource {
     override func mouseExited(with event: NSEvent) { onHover?(false) }
 
     override func mouseDown(with event: NSEvent) {
-        downPoint = event.locationInWindow
-        onPress?(true)
+        press = event
+        if !wakes { onPress?(true) }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = downPoint,
-              hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) >= Self.threshold
+        guard let press,
+              hypot(event.locationInWindow.x - press.locationInWindow.x,
+                    event.locationInWindow.y - press.locationInWindow.y) >= Self.threshold
         else { return }
-        downPoint = nil
+        self.press = nil
+        wakes = false
         onPress?(false)
         guard let out = drag?() else { return }
-        self.out = out
+        (self.out, current) = (out, nil)
         let item = NSDraggingItem(pasteboardWriter: out.item)
         let size = out.image.size
         item.setDraggingFrame(NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
                                      width: size.width, height: size.height), contents: out.image)
-        beginDraggingSession(with: [item], event: event, source: self)
+        // From the press, not from here: a fast pointer is already far away, and
+        // the picture would trail it by that much.
+        guard let session = begin(item, press) else { return }
+        current = ObjectIdentifier(session)
+        // The way back holds the pointer's next press for as long as it plays.
+        session.animatesToStartingPositionsOnCancelOrFail = false
+        ends[ObjectIdentifier(session)] = out.ended
     }
+
+    private var ends: [ObjectIdentifier: (NSDragOperation) -> Void] = [:]
 
     override func mouseUp(with event: NSEvent) {
         onPress?(false)
-        guard downPoint != nil else { return }
-        downPoint = nil
-        onClick?()
+        let click = press != nil && !wakes
+        (press, wakes) = (nil, false)
+        if click { onClick?() }
     }
 
     func draggingSession(_ session: NSDraggingSession,
                          sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        Self.operations(out?.operations ?? [], for: context)
+        Self.operations(out, for: context)
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        let ended = out?.ended
-        out = nil
-        ended?(operation)
+        let id = ObjectIdentifier(session)
+        if current == id { (out, current) = (nil, nil) }
+        ends.removeValue(forKey: id)?(operation)
     }
 
-    /// Nothing inside Contigua takes it: what came from the phone is there
-    /// already, and a drop back would write a copy (PHOTOS-7).
-    static func operations(_ outside: NSDragOperation, for context: NSDraggingContext) -> NSDragOperation {
-        context == .outsideApplication ? outside : []
+    static func operations(_ out: DragOut?, for context: NSDraggingContext) -> NSDragOperation {
+        guard let out else { return [] }
+        return context == .outsideApplication ? out.operations : out.inside == nil ? [] : .copy
     }
 }

@@ -13,6 +13,10 @@ final class DeckDropPillTests: XCTestCase {
         XCTAssertEqual(DeckDropTarget.line(isTargeted: true, phoneName: "Pixel 9", drop: nil), "Drop to send to Pixel 9")
         XCTAssertEqual(DeckDropTarget.line(isTargeted: true, phoneName: "Pixel 9", app: "Maps", drop: nil),
                        "Drop to share with Maps", "[SHARE-27]")
+        XCTAssertEqual(DeckDropTarget.line(isTargeted: false, phoneName: "Pixel 9", photo: true, drop: nil),
+                       "Drop on an app to share", "[PHOTOS-13]")
+        XCTAssertEqual(DeckDropTarget.line(isTargeted: true, phoneName: "Pixel 9", app: "Maps", photo: true, drop: nil),
+                       "Drop to share with Maps", "[PHOTOS-13]")
         XCTAssertEqual(DeckDropTarget.line(isTargeted: true, phoneName: "Pixel 9", drop: sending), sending.line)
         XCTAssertEqual(DeckDropTarget.line(isTargeted: false, phoneName: "Pixel 9", drop: sending), sending.line)
     }
