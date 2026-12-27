@@ -288,8 +288,8 @@ final class NewPhotosShelfTests: XCTestCase {
         let photo = try onePhoto(rig)
         var opened: [URL] = []
         rig.shelf.openFile = { opened.append($0) }
-        rig.shelf.open(photo)
-        rig.shelf.open(photo)
+        rig.shelf.run(.open, on: photo)
+        rig.shelf.run(.open, on: photo)
         XCTAssertEqual(rig.channel.reads.count, 1, "[PHOTOS-5]")
         let read = try XCTUnwrap(rig.channel.reads.first)
         XCTAssertEqual(read.path, photo.path, "[PHOTOS-5]")
@@ -311,7 +311,7 @@ final class NewPhotosShelfTests: XCTestCase {
         var opened = 0, failed = 0
         rig.shelf.openFile = { _ in opened += 1 }
         rig.shelf.onFailedOriginal = { failed += 1 }
-        rig.shelf.open(photo)
+        rig.shelf.run(.open, on: photo)
         rig.client.failure(id: try XCTUnwrap(rig.channel.reads.last?.id), code: "fs_stale", message: nil)
         XCTAssertEqual(opened, 0, "[PHOTOS-5]")
         XCTAssertEqual(failed, 1, "[PHOTOS-5]")
@@ -321,7 +321,7 @@ final class NewPhotosShelfTests: XCTestCase {
     func testTurningItOffStopsAnOriginalAndClosingTheWindowDoesNot() throws {
         let rig = looking()
         let photo = try onePhoto(rig)
-        rig.shelf.open(photo)
+        rig.shelf.run(.open, on: photo)
         let id = try XCTUnwrap(rig.channel.reads.last?.id)
         rig.shelf.windowClosed()
         XCTAssertFalse(rig.channel.cancels.contains(id), "[PHOTOS-4]")
@@ -388,7 +388,7 @@ final class NewPhotosShelfTests: XCTestCase {
         rig.client.failure(id: try XCTUnwrap(rig.channel.reads.last?.id), code: "fs_stale", message: nil)
         XCTAssertEqual(failed, 0, "[PHOTOS-5]")
         rig.shelf.prepare(photo)
-        rig.shelf.open(photo)
+        rig.shelf.run(.open, on: photo)
         XCTAssertEqual(rig.channel.reads.count, 2, "[PHOTOS-5] the click starts no fetch of its own")
         let id = try XCTUnwrap(rig.channel.reads.last?.id)
         rig.client.data(id: id, bytes: [1, 2, 3])
@@ -399,12 +399,68 @@ final class NewPhotosShelfTests: XCTestCase {
         XCTAssertTrue(rig.shelf.opening.isEmpty, "[PHOTOS-5]")
     }
 
+    /// [PHOTOS-12] Copy gives the Finder a file and other apps the picture; Save
+    /// never writes over a file that is there.
+    func testCopyAndSaveHandOverTheOriginal() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("contigua-photo-\(UUID().uuidString)")
+        let downloads = folder.appendingPathComponent("Downloads")
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("IMG_1.jpg")
+        try Data([1, 2, 3]).write(to: file)
+
+        let board = NSPasteboard.withUniqueName()
+        NewPhotosShelf.copy(file, type: "public.jpeg", to: board)
+        XCTAssertEqual(board.string(forType: .fileURL), file.absoluteString, "[PHOTOS-12]")
+        XCTAssertEqual(board.data(forType: .init("public.jpeg")), Data([1, 2, 3]), "[PHOTOS-12]")
+
+        XCTAssertEqual(NewPhotosShelf.save(file, in: downloads)?.lastPathComponent, "IMG_1.jpg", "[PHOTOS-12]")
+        XCTAssertEqual(NewPhotosShelf.save(file, in: downloads)?.lastPathComponent, "IMG_1 2.jpg", "[PHOTOS-12]")
+        XCTAssertNil(NewPhotosShelf.save(file, in: folder.appendingPathComponent("none")), "[PHOTOS-12]")
+    }
+
+    /// [PHOTOS-12] Quick Look and Save each fetch the original once and change
+    /// nothing on the phone (PHOTOS-7).
+    func testAMenuVerbWaitsForTheOriginal() throws {
+        let rig = looking()
+        let photo = try onePhoto(rig)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("contigua-photo-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        var saved = 0
+        rig.shelf.downloads = { folder }
+        rig.shelf.onSaved = { saved += 1 }
+        for verb in [PhotoVerb.quickLook, .save] {
+            rig.shelf.run(verb, on: photo)
+            let id = try XCTUnwrap(rig.channel.reads.last?.id)
+            rig.client.data(id: id, bytes: [1, 2, 3])
+            rig.client.readEnd(id: id, size: 3, sha256: sha([1, 2, 3]))
+        }
+        XCTAssertEqual(rig.channel.reads.count, 2, "[PHOTOS-12]")
+        XCTAssertEqual(rig.shelf.preview?.lastPathComponent, "IMG_1.jpg", "[PHOTOS-12]")
+        XCTAssertEqual(saved, 1, "[PHOTOS-12]")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["IMG_1.jpg"], "[PHOTOS-12]")
+        XCTAssertEqual(rig.channel.writes, 0, "[PHOTOS-7]")
+    }
+
+    /// [PHOTOS-12] The menu's click reaches the menu under the view that drags.
+    func testASecondaryClickIsTheMenus() throws {
+        func event(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                             context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        XCTAssertTrue(DragSourceView.isSecondary(try event(.rightMouseDown)), "[PHOTOS-12]")
+        XCTAssertTrue(DragSourceView.isSecondary(try event(.leftMouseDown, .control)), "[PHOTOS-12]")
+        XCTAssertFalse(DragSourceView.isSecondary(try event(.leftMouseDown)), "[PHOTOS-12]")
+        XCTAssertFalse(DragSourceView.isSecondary(nil), "[PHOTOS-12]")
+    }
+
     func testADragLeavesTheAppAndIsSquare() {
-        XCTAssertEqual(PhotoPointerView.operations(for: .outsideApplication), .copy, "[PHOTOS-6]")
-        XCTAssertEqual(PhotoPointerView.operations(for: .withinApplication), [], "[PHOTOS-7]")
+        XCTAssertEqual(DragSourceView.operations(.copy, for: .outsideApplication), .copy, "[PHOTOS-6]")
+        XCTAssertEqual(DragSourceView.operations(.copy, for: .withinApplication), [], "[PHOTOS-7]")
         let tall = NSImage(size: NSSize(width: 40, height: 90))
-        XCTAssertEqual(PhotoPointerView.square(tall, side: 92).size, NSSize(width: 92, height: 92), "[PHOTOS-6]")
-        XCTAssertEqual(PhotoPointerView.square(nil, side: 92).size, NSSize(width: 92, height: 92), "[PHOTOS-6]")
+        XCTAssertEqual(PhotoPromise.square(tall, side: 92).size, NSSize(width: 92, height: 92), "[PHOTOS-6]")
+        XCTAssertEqual(PhotoPromise.square(nil, side: 92).size, NSSize(width: 92, height: 92), "[PHOTOS-6]")
     }
 
     func testAPhotoKeepsOneShapeAndNeverTheCircle() {

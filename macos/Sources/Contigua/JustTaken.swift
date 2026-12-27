@@ -114,7 +114,7 @@ private struct PhotoTile: View {
                               turn: photo.shape == .clover ? .pi / 4 : 0)
         // The keyboard and VoiceOver press the button; the pointer's click and
         // drag belong to the AppKit view over it.
-        Button { controller.newPhotos.open(photo) } label: {
+        Button { controller.newPhotos.run(.open, on: photo) } label: {
             Color.clear
                 .overlay {
                     if let picture {
@@ -141,12 +141,16 @@ private struct PhotoTile: View {
         .buttonStyle(.plain)
         .scaleEffect(pressed ? 0.95 : 1)
         .overlay {
-            PhotoPointer(picture: picture,
-                         onClick: { controller.newPhotos.open(photo) },
-                         onPress: { pressed = $0 },
-                         onHover: { hovering = $0 },
-                         writer: { PhotoPromise.writer(for: photo, from: controller.newPhotos) })
+            DragSource(help: "Open the original, or drag it out",
+                       onClick: { controller.newPhotos.run(.open, on: photo) },
+                       onPress: { pressed = $0 },
+                       onHover: hover,
+                       drag: {
+                           DragOut(item: PhotoPromise.writer(for: photo, from: controller.newPhotos),
+                                   image: PhotoPromise.square(picture, side: 120), operations: .copy)
+                       })
         }
+        .contextMenu { PhotoMenu(photo: photo) { controller.newPhotos.run($0, on: photo, anchor: DeckWindow.window?.mouseLocationOutsideOfEventStream) } }
         // A pointer that only passes by fetches nothing.
         .task(id: hovering) {
             guard hovering, (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
@@ -159,6 +163,16 @@ private struct PhotoTile: View {
         .accessibilityLabel(photo.spokenKind)
         .accessibilityValue(opening ? "Opening" : photo.takenAt.formatted(date: .abbreviated, time: .shortened))
         .accessibilityHint("Opens the original on this Mac")
+    }
+
+    /// Space looks at the photo under the pointer, as it does in the Finder.
+    private func hover(_ over: Bool) {
+        hovering = over
+        if over {
+            controller.newPhotos.pointed = photo
+        } else if controller.newPhotos.pointed == photo {
+            controller.newPhotos.pointed = nil
+        }
     }
 }
 
@@ -177,6 +191,17 @@ final class PhotoPromise: NSObject, NSFilePromiseProviderDelegate {
     static func writer(for photo: NewPhoto, from shelf: NewPhotosShelf) -> NSPasteboardWriting {
         if let file = shelf.takeOriginal(photo) { return file as NSURL }
         return provider(for: photo, from: shelf)
+    }
+
+    /// The middle of the picture as a square, or the photo symbol without one.
+    static func square(_ picture: NSImage?, side: CGFloat) -> NSImage {
+        let image = picture ?? NSImage(systemSymbolName: "photo", accessibilityDescription: nil) ?? NSImage()
+        let cut = min(image.size.width, image.size.height)
+        let from = NSRect(x: (image.size.width - cut) / 2, y: (image.size.height - cut) / 2, width: cut, height: cut)
+        return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            image.draw(in: rect, from: from, operation: .sourceOver, fraction: 1)
+            return true
+        }
     }
 
     /// The provider keeps the promise alive, because the tile can go first.
@@ -198,98 +223,6 @@ final class PhotoPromise: NSObject, NSFilePromiseProviderDelegate {
             shelf.fetch(photo, to: url) { error in
                 completionHandler(error.map { _ in CocoaError(.fileReadUnknown) })
             }
-        }
-    }
-}
-
-/// The pointer's half of a tile: a click, or a drag out of the app.
-private struct PhotoPointer: NSViewRepresentable {
-    let picture: NSImage?
-    let onClick: () -> Void
-    let onPress: (Bool) -> Void
-    let onHover: (Bool) -> Void
-    let writer: () -> NSPasteboardWriting
-
-    func makeNSView(context: Context) -> PhotoPointerView { PhotoPointerView() }
-
-    func updateNSView(_ view: PhotoPointerView, context: Context) {
-        view.picture = picture
-        view.onClick = onClick
-        view.onPress = onPress
-        view.onHover = onHover
-        view.writer = writer
-    }
-}
-
-final class PhotoPointerView: NSView, NSDraggingSource {
-    /// A click that moved less than this is still a click.
-    static let dragThreshold: CGFloat = 4
-
-    var picture: NSImage?
-    var onClick: (() -> Void)?
-    var onPress: ((Bool) -> Void)?
-    var onHover: ((Bool) -> Void)?
-    var writer: (() -> NSPasteboardWriting)?
-    private var downPoint: NSPoint?
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        toolTip = "Open the original, or drag it out"
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                                       owner: self))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }  // unrecoverable: built in code only, never decoded from an archive
-
-    override var mouseDownCanMoveWindow: Bool { false }
-
-    override func mouseEntered(with event: NSEvent) { onHover?(true) }
-
-    override func mouseExited(with event: NSEvent) { onHover?(false) }
-
-    override func mouseDown(with event: NSEvent) {
-        downPoint = event.locationInWindow
-        onPress?(true)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let start = downPoint, let writer,
-              hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) >= Self.dragThreshold
-        else { return }
-        downPoint = nil
-        onPress?(false)
-        let item = NSDraggingItem(pasteboardWriter: writer())
-        item.setDraggingFrame(bounds, contents: Self.square(picture, side: bounds.width))
-        beginDraggingSession(with: [item], event: event, source: self)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        onPress?(false)
-        guard downPoint != nil else { return }
-        downPoint = nil
-        onClick?()
-    }
-
-    /// Nothing inside Contigua takes it: the photo is on the phone already, and
-    /// dropping it there would write a copy (PHOTOS-7).
-    func draggingSession(_ session: NSDraggingSession,
-                         sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        Self.operations(for: context)
-    }
-
-    static func operations(for context: NSDraggingContext) -> NSDragOperation {
-        context == .outsideApplication ? .copy : []
-    }
-
-    /// The middle of the picture as a square, or the photo symbol without one.
-    static func square(_ picture: NSImage?, side: CGFloat) -> NSImage {
-        let image = picture ?? NSImage(systemSymbolName: "photo", accessibilityDescription: nil) ?? NSImage()
-        let cut = min(image.size.width, image.size.height)
-        let from = NSRect(x: (image.size.width - cut) / 2, y: (image.size.height - cut) / 2, width: cut, height: cut)
-        return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-            image.draw(in: rect, from: from, operation: .sourceOver, fraction: 1)
-            return true
         }
     }
 }

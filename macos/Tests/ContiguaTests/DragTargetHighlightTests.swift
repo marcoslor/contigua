@@ -15,10 +15,12 @@ import XCTest
 private final class FakeDraggingInfo: NSObject, NSDraggingInfo {
     let board: NSPasteboard
 
-    init(board: NSPasteboard) { self.board = board }
+    let mask: NSDragOperation
+
+    init(board: NSPasteboard, mask: NSDragOperation = .copy) { (self.board, self.mask) = (board, mask) }
 
     var draggingDestinationWindow: NSWindow? { nil }
-    var draggingSourceOperationMask: NSDragOperation { .copy }
+    var draggingSourceOperationMask: NSDragOperation { mask }
     var draggingLocation: NSPoint { .zero }
     var draggedImageLocation: NSPoint { .zero }
     var draggedImage: NSImage? { nil }
@@ -84,6 +86,25 @@ final class DragTargetHighlightTests: XCTestCase {
         XCTAssertEqual([true, false], hover)
         view.draggingEnded(fileDrag())
         XCTAssertEqual([true, false], hover, "the exit already cleared it")
+    }
+
+    /// [PHOTOS-7] A photo dragged from the window and let go over it, or over an
+    /// app's picture, stays where it is: AppKit performs a drop the last update
+    /// allowed, so every step refuses it.
+    func testADragThatOffersNothingIsRefusedAtEveryStep() {
+        let own = FakeDraggingInfo(board: fileDrag().board, mask: [])
+        var drops = 0, hovers = 0
+        let deck = DeckDropCatcher.DropView(onDrop: { _ in drops += 1 }, onHoverChanged: { _ in hovers += 1 })
+        let picture = VideoLayerView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        picture.onDragHoverChanged = { _ in hovers += 1 }
+        for target in [deck, picture] as [NSView] {
+            XCTAssertEqual(target.draggingEntered(own), [], "[PHOTOS-7]")
+            XCTAssertEqual(target.draggingUpdated(own), [], "[PHOTOS-7]")
+            XCTAssertFalse(target.performDragOperation(own), "[PHOTOS-7]")
+        }
+        XCTAssertEqual(drops, 0, "[PHOTOS-7]")
+        XCTAssertEqual(hovers, 0, "[PHOTOS-7] and nothing lights")
+        XCTAssertEqual(deck.draggingUpdated(fileDrag()), .copy, "[SHARE-11] a Finder file still lands")
     }
 
     /// [SHARE-11] A drop ends the highlight on the window's picture.

@@ -91,6 +91,9 @@ struct AppLine: View {
     let open: Bool
     let pinned: Bool
 
+    @State private var hovering = false
+    @State private var held = false
+
     var body: some View {
         // A file over the line lights it as Return would.
         let lit = selected || controller.deckDropPkg == app.pkg
@@ -99,20 +102,20 @@ struct AppLine: View {
                 AppIconView(app: app, rendered: controller.deckIcons[app.pkg],
                             isMissing: controller.missingIcons.contains(app.pkg) || !controller.link.isOnline, baseSide: 36)
                     .frame(width: 36, height: 36)
+                    .overlay(alignment: .bottom) { OpenDot(open: open, color: lit ? look.groundColor : look.inkColor) }
                 Text(app.displayLabel).font(.system(size: 14.5, weight: .bold)).lineLimit(1)
                 Spacer(minLength: 0)
                 if pinned { mark("pin.fill") }
-                if open { mark("macwindow") }
                 if selected { mark("return") }
             }
             .padding(.horizontal, 10)
             .frame(height: 50)
             .contentShape(.rect)
         }
-        .buttonStyle(AppLineStyle(look: look, selected: lit))
-        .modifier(AppDropTarget(app: app))
+        .buttonStyle(AppLineStyle(look: look, selected: lit, held: held))
+        .modifier(AppHandle(app: app, help: DeckShortcutCue.help(label: app.displayLabel, digit: digit),
+                            hovering: $hovering, pressed: $held))
         .contextMenu { DockMenuItems(app: app) }
-        .help(DeckShortcutCue.help(label: app.displayLabel, digit: digit))
         // [CONV-MAC-21] The state is a trait and words, never the ink alone.
         .accessibilityLabel(app.label)
         .accessibilityValue(DeckTileStatus.value(openOnMac: open, pinned: pinned) ?? "")
@@ -128,12 +131,27 @@ struct AppLine: View {
     }
 }
 
+/// Under the icon of an app with a window on this Mac, wherever the window
+/// shows apps (DECK-27); it grows and shrinks in its place.
+struct OpenDot: View {
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    let open: Bool
+    let color: Color
+
+    var body: some View {
+        Circle().fill(color).frame(width: 5, height: 5)
+            .scaleEffect(open ? 1 : 0.01).opacity(open ? 1 : 0).offset(y: 5)
+            .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: open)
+    }
+}
+
 struct AppLineStyle: ButtonStyle {
     let look: CoLook
     let selected: Bool
+    var held = false
 
     func makeBody(configuration: Configuration) -> some View {
-        AppLineBody(look: look, selected: selected, pressed: configuration.isPressed, label: configuration.label)
+        AppLineBody(look: look, selected: selected, pressed: configuration.isPressed || held, label: configuration.label)
     }
 }
 

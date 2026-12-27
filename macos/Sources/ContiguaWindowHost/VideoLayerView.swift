@@ -346,13 +346,19 @@ public final class VideoLayerView: NSView {
     private var dragHovering = false
 
     public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        let readable = !sender.draggingSourceOperationMask.isEmpty && canReadFiles(in: sender)
+        let readable = takes(sender)
         setDragHover(readable)
         return readable ? .copy : []
     }
 
     public override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        canReadFiles(in: sender) ? .copy : []
+        takes(sender) ? .copy : []
+    }
+
+    /// Asked at every step: AppKit performs a drop the last update allowed,
+    /// whatever the first answer was.
+    private func takes(_ sender: any NSDraggingInfo) -> Bool {
+        !sender.draggingSourceOperationMask.isEmpty && canReadFiles(in: sender)
     }
 
     public override func draggingExited(_ sender: (any NSDraggingInfo)?) {
@@ -373,7 +379,7 @@ public final class VideoLayerView: NSView {
     public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         // The drop is the end of the hover, success or not.
         setDragHover(false)
-        guard let drag = DropDragReader.read(sender.draggingPasteboard) else { return false }
+        guard takes(sender), let drag = DropDragReader.read(sender.draggingPasteboard) else { return false }
         Log.app.info("drop: \(drag.kind, privacy: .public) on the window")
         if let onDroppedDrag {
             onDroppedDrag(drag)

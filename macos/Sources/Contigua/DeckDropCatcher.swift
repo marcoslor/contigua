@@ -43,17 +43,22 @@ struct DeckDropCatcher: NSViewRepresentable {
             super.viewWillMove(toWindow: newWindow)
         }
 
+        /// Asked at every step: AppKit performs a drop the last update allowed,
+        /// whatever the first answer was.
+        private static func takes(_ sender: any NSDraggingInfo) -> Bool {
+            !sender.draggingSourceOperationMask.isEmpty && DropDragReader.canRead(sender.draggingPasteboard)
+        }
+
         override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
             // A drag that offers this app nothing, as a phone's own photo does
             // (PHOTOS-6), must not light the target.
-            let readable = !sender.draggingSourceOperationMask.isEmpty
-                && DropDragReader.canRead(sender.draggingPasteboard)
+            let readable = Self.takes(sender)
             setHover(readable)
             return readable ? .copy : []
         }
 
         override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-            DropDragReader.canRead(sender.draggingPasteboard) ? .copy : []
+            Self.takes(sender) ? .copy : []
         }
 
         override func draggingExited(_ sender: (any NSDraggingInfo)?) {
@@ -67,7 +72,7 @@ struct DeckDropCatcher: NSViewRepresentable {
         override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
             // The drop is the end of the hover, success or not.
             setHover(false)
-            guard let drag = DropDragReader.read(sender.draggingPasteboard) else { return false }
+            guard Self.takes(sender), let drag = DropDragReader.read(sender.draggingPasteboard) else { return false }
             onDrop(drag)
             return true
         }

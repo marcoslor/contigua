@@ -119,7 +119,7 @@ enum PanelProbe {
     /// press a key into a non-activating panel, so the check reads where the
     /// ring landed rather than what a key would do.
     static func focusedItem(host: String) -> String? {
-        guard let host = Host(rawValue: host), let state = currentState(),
+        guard let host = Host(rawValue: host), let state = currentState(host),
               let window = window(for: host),
               let responder = window.firstResponder as? NSView else { return nil }
         let items = PhonePanelItem.focusOrder(for: state, showsGear: showsGear(host))
@@ -142,7 +142,7 @@ enum PanelProbe {
     /// hosting view laid out, as JSON.
     static func dump(host: String, to path: String) -> Bool {
         guard let host = Host(rawValue: host) else { return false }
-        guard let state = currentState() else { return false }
+        guard let state = currentState(host) else { return false }
         guard let window = window(for: host) else { return false }
         let items = PhonePanelItem.focusOrder(for: state, showsGear: showsGear(host))
         let focusable = items.filter { $0.isEnabled(in: state) }
@@ -182,7 +182,7 @@ enum PanelProbe {
     /// move the pointer, and synthetic moves do not reach SwiftUI's hover tracking;
     /// a real pointer's hover is the control's own onHover, proved in the VM.
     static func hover(host: String, id: String) -> Bool {
-        guard let host = Host(rawValue: host), let state = currentState(),
+        guard let host = Host(rawValue: host), let state = currentState(host),
               let window = window(for: host) else { return false }
         settle(window, items: focusableItems(state, host: host))
         guard control(for: id, state: state, host: host, in: window) != nil else { return false }
@@ -201,7 +201,7 @@ enum PanelProbe {
     /// `panelpoint HOST ID PATH`: the control's centre in Quartz screen
     /// coordinates, so a visible VM run can move the real pointer onto it.
     static func point(host: String, id: String, to path: String) -> Bool {
-        guard let host = Host(rawValue: host), let state = currentState(),
+        guard let host = Host(rawValue: host), let state = currentState(host),
               let window = window(for: host) else { return false }
         settle(window, items: focusableItems(state, host: host))
         guard let target = control(for: id, state: state, host: host, in: window) else {
@@ -221,7 +221,7 @@ enum PanelProbe {
     /// `panelclick HOST ID`: a click at the control's own frame, through the
     /// app's event queue.
     static func click(host: String, id: String) -> Bool {
-        guard let host = Host(rawValue: host), let state = currentState(),
+        guard let host = Host(rawValue: host), let state = currentState(host),
               let window = window(for: host) else { return false }
         settle(window, items: focusableItems(state, host: host))
         guard let target = control(for: id, state: state, host: host, in: window) else { return false }
@@ -247,7 +247,7 @@ enum PanelProbe {
     /// `paneldrag HOST ID FRACTION`: the volume slider, from its current knob
     /// to the fraction of the track.
     static func drag(host: String, id: String, fraction: Double) -> Bool {
-        guard let host = Host(rawValue: host), let state = currentState(),
+        guard let host = Host(rawValue: host), let state = currentState(host),
               let window = window(for: host) else { return false }
         settle(window, items: focusableItems(state, host: host))
         guard let target = control(for: id, state: state, host: host, in: window) else { return false }
@@ -276,7 +276,7 @@ enum PanelProbe {
     /// mistaken for the pointer. The trace is the display the person sees, not
     /// the phone's last report.
     static func volumeDrag(host: String, fraction: Double, to path: String) -> Bool {
-        guard let host = Host(rawValue: host), let state = currentState(),
+        guard let host = Host(rawValue: host), let state = currentState(host),
               let window = window(for: host) else { return false }
         settle(window, items: focusableItems(state, host: host))
         guard let target = control(for: PhonePanelItem.volume.id, state: state, host: host,
@@ -299,7 +299,7 @@ enum PanelProbe {
             send(.leftMouseDragged, at: CGPoint(x: startX + (endX - startX) * t, y: y),
                  in: window)
             pump(0.02)
-            let current = currentState()
+            let current = currentState(host)
             steps.append(["step": step,
                           "target": startFraction + (clamped - startFraction) * t,
                           "display": PhoneVolumeDebug.display,
@@ -310,7 +310,7 @@ enum PanelProbe {
         pump(0.4)
         steps.append(["step": 11, "target": clamped,
                       "display": PhoneVolumeDebug.display,
-                      "phone": currentState()?.volumeFraction ?? -1,
+                      "phone": currentState(.panel)?.volumeFraction ?? -1,
                       "phase": PhoneVolumeDebug.phase])
         let data = try? JSONSerialization.data(withJSONObject: steps, options: [.prettyPrinted])
         guard let data else { return false }
@@ -322,7 +322,7 @@ enum PanelProbe {
     /// (the same closure the label's Menu builds), and the phone's next `state`
     /// moves the checkmark, never an optimistic local guess.
     static func ringer(host: String, mode: PhoneRingerMode) -> Bool {
-        guard let host = Host(rawValue: host), let state = currentState(),
+        guard let host = Host(rawValue: host), let state = currentState(host),
               let window = window(for: host), let controller else { return false }
         settle(window, items: focusableItems(state, host: host))
         guard PhonePanelItem.ringer.isEnabled(in: state),
@@ -384,9 +384,11 @@ enum PanelProbe {
         }
     }
 
-    private static func currentState() -> PhoneControlsState? {
+    private static func currentState(_ host: Host) -> PhoneControlsState? {
         guard let controller else { return nil }
-        return PhoneControlsState(controller: controller)
+        var state = PhoneControlsState(controller: controller)
+        state.inWindow = host == .deck
+        return state
     }
 
     /// The menu bar panel has the gear; the Deck's popover has neither the gear

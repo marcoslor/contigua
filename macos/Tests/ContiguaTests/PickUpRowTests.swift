@@ -309,6 +309,8 @@ final class PickUpFlowTests: XCTestCase {
         XCTAssertTrue(spin { count("task.continue") == 1 }, "[DECK-37] the button did not continue the app")
         let handoff = try XCTUnwrap(controller.windows.openStreams.first)
         XCTAssertTrue(controller.windows.controller(for: handoff) is HandoffWindowController, "[DECK-37]")
+        XCTAssertEqual(controller.deckOpenPkgs, ["org.example.maps"], "[DECK-27] a picked-up app is open")
+        XCTAssertEqual(controller.deckFoot.map(\.pkg), ["org.example.maps"], "[DECK-26] and opened last from this Mac")
 
         // The row stays until the phone's next answer: a second click raises.
         controller.pickUp(PickUpOffer(pkg: "org.example.maps", label: "Maps", icon: nil))

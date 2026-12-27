@@ -4,6 +4,7 @@
 import AppKit
 import ContiguaCore
 import ContiguaWindowHost
+import QuickLook
 import SwiftUI
 
 extension Color {
@@ -71,6 +72,17 @@ struct DeckRoot: View {
                            appsInFront: controller.deckPlace == .apps,
                            look: controller.link.look, drop: controller.deckDrop,
                            cancel: { controller.cancelDrop() })
+        }
+        // SwiftUI builds the bar after the window and again as pages change.
+        .onReceive(NotificationCenter.default.publisher(for: NSToolbar.willAddItemNotification)) { note in
+            guard let bar = note.object as? NSToolbar, bar === DeckWindow.window?.toolbar,
+                  let item = note.userInfo?["item"] as? NSSearchToolbarItem
+            else { return }
+            DeckSearch.holdWidth(of: item)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            guard let window = note.object as? NSWindow, window === DeckWindow.window else { return }
+            DeckSearch.applyFindHelp(in: window)
         }
         .task {
             // The menu bar panel is AppKit's and outside this scene; keep the
@@ -482,84 +494,13 @@ enum BatterySymbol {
     static func isLow(level: Int, charging: Bool) -> Bool { !charging && level < 13 }
 }
 
-/// The toolbar's status pill. Connected is the green dot alone (the title
-/// already names the phone); every other state says what it is. Lock shows
-/// only while the phone is locked, which is the state Contigua promises to
-/// work in; the battery shows its level in the glyph and the number.
-struct StatusChip: View {
-    @Environment(ConnectionController.self) private var controller
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-
-    private var reduceMotion: Bool { Motion.reduce(system: systemReduceMotion) }
-
-    var body: some View {
-        if let chip = controller.link.chip {
-            HStack(spacing: 6) {
-                Image(systemName: "circle.fill")
-                    .font(.system(size: 7))
-                    .foregroundStyle(color(chip.style))
-                    // [CONV-MAC-22] Reconnecting keeps its orange dot; the
-                    // pulse is decoration and stops under Reduce Motion.
-                    .symbolEffect(.pulse, isActive: chip.style == .pulsingOrange && !reduceMotion)
-                if chip.style != .green { Text(chip.text) }
-                if controller.link.isOnline, let status = controller.status {
-                    if status.locked {
-                        Image(systemName: "lock.fill").foregroundStyle(.secondary)
-                    }
-                    if let battery = status.battery {
-                        let low = BatterySymbol.isLow(level: battery, charging: status.charging)
-                        HStack(spacing: 3) {
-                            Image(systemName: BatterySymbol.name(level: battery, charging: status.charging))
-                            Text("\(battery)%").monospacedDigit()
-                        }
-                        .foregroundStyle(low ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                    }
-                }
-            }
-            .font(.caption)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 28)
-            .contentTransition(.opacity)
-            .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion), value: chip)
-            .help(helpText)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityText(chip))
-        }
-    }
-
-    private var helpText: String {
-        // DECK-14: online the tag names the connection; away it says when the
-        // phone was last seen (the machine's stamp, not a guess).
-        if case .offline = controller.link, let seen = controller.lastSeen {
-            return LastSeen.line(seen)
-        }
-        guard controller.link.isOnline, let status = controller.status else { return "" }
-        let phone = controller.link.phone.map { controller.displayName(for: $0) } ?? "the phone"
-        var parts = ["Connected to \(phone)", status.locked ? "phone locked" : "phone unlocked"]
-        if let battery = status.battery { parts.append("battery \(battery)%" + (status.charging ? ", charging" : "")) }
-        return parts.joined(separator: ", ")
-    }
-
-    private func accessibilityText(_ chip: Chip) -> String {
-        chip.style == .green ? helpText : chip.text
-    }
-
-    private func color(_ style: ChipStyle) -> Color {
-        switch style {
-        case .green: return .green
-        case .orange, .pulsingOrange: return .orange
-        case .grey: return .secondary
-        }
-    }
-}
-
 /// The Deck's status pill opens the same phone controls the menu bar panel
 /// shows (docs/DESIGN.md "Deck"): one component, one copy.
 struct DeckPhonePopover: View {
     @Environment(ConnectionController.self) private var controller
 
     var body: some View {
-        let state = PhoneControlsState(controller: controller)
+        let state = inWindow(PhoneControlsState(controller: controller))
         PhonePanelView(
             state: state,
             actions: PhoneControlsActions(controller: controller) { DeckWindow.show() },
@@ -567,6 +508,12 @@ struct DeckPhonePopover: View {
         .presentationBackground(state.look.groundColor)
         .onAppear { controller.beginPanelFrontWatch() }
         .onDisappear { controller.endPanelFrontWatch() }
+    }
+
+    private func inWindow(_ state: PhoneControlsState) -> PhoneControlsState {
+        var state = state
+        state.inWindow = true
+        return state
     }
 }
 
@@ -603,7 +550,11 @@ struct PhoneDeckView: View {
                 controller.deckPlace = .apps
             }
             .onChange(of: controller.deckLeaveAppsRequest) { leaveApps() }
-            .onChange(of: controller.deckPanelRequest) { showPanel = true }
+            .onChange(of: controller.deckPanelRequest) {
+                // The chip it opens from is on the first page.
+                controller.deckPlace = .catchUp
+                showPanel = true
+            }
             .onChange(of: controller.deckPanelCloseRequest) { showPanel = false }
             .onChange(of: controller.sheet) { _, sheet in if sheet == nil { searchFocused = true } }
             // [DECK-29] Type-to-select: typing filters, and the first match is the
@@ -705,6 +656,7 @@ struct PhoneDeckView: View {
         .background { WindowInView(onChange: { _ in }, onClose: { controller.newPhotos.windowClosed() }) }
         .navigationTitle(DeckTitle.isMenu(phoneCount: controller.rememberedPhones.count)
                          ? "" : controller.activePhone.map { controller.displayName(for: $0) } ?? "Contigua")
+        .quickLookPreview(Bindable(controller.newPhotos).preview)
         .searchable(text: $query, placement: .toolbar, prompt: "Open an app")
         .searchFocused($searchFocused)
         .toolbar {
@@ -717,17 +669,6 @@ struct PhoneDeckView: View {
                 ToolbarItem(placement: .navigation) {
                     Button { leaveApps() } label: { Label("Back", systemImage: "chevron.backward") }
                         .help("Back")
-                }
-                ToolbarItem(placement: .navigation) {
-                    Button { showPanel = true } label: { StatusChip() }
-                        .buttonStyle(.plain)
-                        .help("Phone controls")
-                        .accessibilityLabel("Phone controls")
-                        .accessibilityIdentifier("deck.statusPill")
-                        .popover(isPresented: $showPanel, arrowEdge: .bottom) {
-                            DeckPhonePopover()
-                                .environment(controller)
-                        }
                 }
             }
             // [DECK-31] With 2+ remembered phones the title is the phone menu.
@@ -852,6 +793,7 @@ final class GridNavigator {
     /// A click in the search field opens the list before a letter is typed.
     @ObservationIgnored private var showApps: () -> Void = {}
     @ObservationIgnored private var clickMonitor: Any?
+    @ObservationIgnored private var barPress: NSPoint?
 
     func install(controller: ConnectionController, cells: @escaping () -> [DeckPageCell],
                  rows: @escaping (Int) -> [[DeckPageCell]],
@@ -872,11 +814,8 @@ final class GridNavigator {
             let consumed = MainActor.assumeIsolated { self?.handle(keyCode: keyCode, flags: flags) ?? false }
             return consumed ? nil : event
         }
-        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            MainActor.assumeIsolated {
-                if let window = event.window, window === DeckWindow.window,
-                   DeckSearch.isField(at: event.locationInWindow, in: window) { self?.showApps() }
-            }
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+            MainActor.assumeIsolated { self?.click(event) }
             return event
         }
     }
@@ -885,6 +824,24 @@ final class GridNavigator {
         for monitor in [monitor, clickMonitor].compactMap({ $0 }) { NSEvent.removeMonitor(monitor) }
         monitor = nil
         clickMonitor = nil
+    }
+
+    /// A click in the field opens the list; one on the bar beside it, with
+    /// nothing typed, is the way back (DECK-13). A drag of the bar moves the
+    /// window and is no click.
+    private func click(_ event: NSEvent) {
+        guard let window = event.window, window === DeckWindow.window else { return }
+        let point = event.locationInWindow
+        if event.type == .leftMouseDown {
+            barPress = DeckSearch.isBar(at: point, in: window) ? NSEvent.mouseLocation : nil
+            if DeckSearch.isField(at: point, in: window) { showApps() }
+        } else if let press = barPress {
+            barPress = nil
+            let moved = hypot(NSEvent.mouseLocation.x - press.x, NSEvent.mouseLocation.y - press.y)
+            guard moved < DragSourceView.threshold, !hasQuery() else { return }
+            window.makeFirstResponder(nil)
+            _ = goBack()
+        }
     }
 
     /// True when the key was used here and must not reach the search field.
@@ -922,6 +879,11 @@ final class GridNavigator {
         case 53: // Esc
             guard hasQuery() else { return goBack() }
             clearQuery()
+            return true
+        case 49: // Space, as in the Finder
+            guard let photo = controller.newPhotos.pointed, controller.deckPlace == .catchUp,
+                  !(DeckWindow.window?.firstResponder is NSText) else { return false }
+            controller.newPhotos.run(.quickLook, on: photo)
             return true
         case 123, 124, 125, 126:
             let vertical = keyCode == 125 || keyCode == 126

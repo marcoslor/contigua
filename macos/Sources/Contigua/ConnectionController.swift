@@ -724,6 +724,7 @@ final class ConnectionController {
             guard let self, let session = self.session else { return nil }
             return FsClient(channel: session, watches: self.fsWatchLedger(for: session))
         }
+        newPhotos.onSaved = { [weak self] in self?.sayInPill("Saved to Downloads") }
         newPhotos.onFailedOriginal = { [weak self] in
             self?.showTransient("Couldn't get that photo from the phone.")
         }
@@ -1342,8 +1343,10 @@ final class ConnectionController {
     var deckOpenPkgs: [String] {
         _ = openWindowsRevision
         var seen = Set<String>()
-        return windows.appWindows().map(\.pkg).filter { seen.insert($0).inserted }
+        return (windows.openPackages() + stagedOpen).filter { seen.insert($0).inserted }
     }
+    /// `--preview catch-up`: apps marked open, with no window behind them.
+    private var stagedOpen: [String] = []
 
     /// The catch-up page's last line of apps (DECK-26).
     var deckFoot: [AppInfo] {
@@ -1353,7 +1356,7 @@ final class ConnectionController {
     }
 
     /// An app the person opened from this Mac: the last ones stay at hand.
-    private func noteOpened(_ pkg: String) {
+    func noteOpened(_ pkg: String) {
         guard let id = activePhone?.id, !isPreview else { return }
         if DeckRecents.note(pkg, deviceId: id, in: profile.defaults) { deckRecentsRevision += 1 }
     }
@@ -1484,6 +1487,7 @@ final class ConnectionController {
     /// as the transient banner.
     func continueOnMac() {
         guard link.isOnline else { return }
+        if let pkg = frontApp.pkg { noteOpened(pkg) }
         windows.openHandoffWindow()
     }
 
@@ -2045,6 +2049,19 @@ final class ConnectionController {
         }
         spotlightShortcutChanged(deviceId: id, pkg: app.pkg)
         dockRevision += 1
+    }
+
+    func hasMacApp(_ app: AppInfo, deviceId: String) -> Bool { dockApps.hasShim(deviceId: deviceId, pkg: app.pkg) }
+
+    func askForDockIcon(_ pkg: String) { requestDockIcon(pkg) }
+
+    /// The app's own Mac app, made with the best icon at hand when there is none (DECK-41).
+    func macApp(_ app: AppInfo) -> URL? {
+        guard let phone = link.phone else { return nil }
+        if !hasMacApp(app, deviceId: phone.id) {
+            installShortcut(deviceId: phone.id, pkg: app.pkg, label: app.label, phone: phone)
+        }
+        return dockApps.records().first { $0.deviceId == phone.id && $0.pkg == app.pkg }?.url
     }
 
     private func installShortcut(deviceId: String, pkg: String, label: String, phone: PhoneRef) {
@@ -3095,6 +3112,17 @@ final class ConnectionController {
     /// A made file nobody will send goes.
     func discardResolvedDrop() {
         if dropFlow.isReady { dropFlow.settled() }
+    }
+
+    /// A short word in the pill, for something done here.
+    func sayInPill(_ line: String) {
+        guard !dropSender.isBusy, appDrop.state == .idle else { return }
+        let said = DeckDrop(line: line, fraction: nil, running: false)
+        deckDrop = said
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            if self?.deckDrop == said { self?.deckDrop = nil }
+        }
     }
 
     /// What the pill says before the transfer starts; the transfer's own line follows.
@@ -5585,6 +5613,7 @@ final class ConnectionController {
             if name == "catch-up" {
                 waiting = PreviewData.waiting(phoneId: ref.id)
                 newPhotos.stage(PreviewData.photos)
+                stagedOpen = ["preview.whatsapp", "preview.calendar"]
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .seconds(1.5))
                     self?.stageFrontApp("preview.maps")
