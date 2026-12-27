@@ -1,7 +1,6 @@
-// Panel P3 (docs/design/mac-redesign.md §3.8, the 2026-10-22 deck-panel
-// review): a 2×2 tile grid, a menu on the Ringer tile, the volume slider with
-// its value, one compact WINDOWS row, and the menu bar panel's gear last in
-// Tab order. The pure model is what the e2e's paneldump reads and what the view
+// The panel's layout (docs/specs/panel.md): the state's words and colour, one
+// volume line, four controls in a row, a menu on the Ringer, one WINDOWS row,
+// and the menu bar panel's gear first in Tab order. The pure model is what the e2e's paneldump reads and what the view
 // draws; the hosted view checks pin the frames a pointer hits.
 
 import AppKit
@@ -129,26 +128,93 @@ final class PhonePanelP3Tests: XCTestCase {
                        "Open Current App on Mac")
     }
 
-    /// A disabled module says why on its own second line, in a few words; the
-    /// full sentence stays the reason. While the link is down the four modules
-    /// show no per-module line: the Sound module carries the group's reason.
-    func testADisabledModuleSaysWhyOnItsSecondLine() {
-        let away = state(online: false)
-        XCTAssertNil(PhonePanelItem.dnd.shortReason(in: away))
-        XCTAssertNil(PhonePanelItem.ring.shortReason(in: away))
-        XCTAssertEqual(PhonePanelItem.screen.shortReason(in: away), nil)
+    /// [PANEL-8] [PANEL-19] A disabled module has no value, and its help tag is
+    /// its name and its reason, online and away.
+    func testADisabledModuleSaysWhyInItsHelpTag() {
+        let cases: [(PhonePanelItem, PhoneControlsState, String)] = [
+            (.dnd, state(dnd: nil), "Focus — This phone doesn't report Do Not Disturb."),
+            (.ringer, state(dnd: .priority, ringer: .vibrate),
+             "Ringer — Turn off Do Not Disturb to change the ringer."),
+            (.screen, state(phoneWindow: false), "Turn Off Screen — Open Phone Mirror first."),
+            (.dnd, state(online: false), "Focus — Connect your phone to use these."),
+            (.ringer, state(online: false), "Ringer — Connect your phone to use these."),
+            (.ring, state(online: false), "Ring Phone — Connect your phone to use these."),
+            (.screen, state(online: false), "Turn Off Screen — Connect your phone to use these."),
+        ]
+        for (item, state, help) in cases {
+            XCTAssertEqual(item.help(in: state), help)
+            XCTAssertEqual(item.value(in: state), "", "\(item) claims a state it cannot have")
+        }
+    }
 
-        let closed = state(phoneWindow: false)
-        XCTAssertEqual(PhonePanelItem.screen.shortReason(in: closed), "Open Mirror first")
+    /// [PANEL-6] [PANEL-22] Every connection has its words, its colour and its
+    /// mark; only a pause or a problem says more than Out of reach.
+    func testEveryConnectionHasItsWordsAndColour() {
+        let phone = PhoneRef(id: "p", name: "Phone", model: "M")
+        let table: [(PhoneControlsState.Connection, ContiguaCore.Link?, String, CoLook, CoMarkState)] = [
+            (.online, nil, "In touch", .connected, .joined),
+            (.connecting, nil, "Reaching…", .looking, .apart),
+            (.reconnecting, nil, "Reaching…", .looking, .apart),
+            (.idle, nil, "No phone paired", .looking, .apart),
+            (.needsPairing, nil, PairAgainCopy.banner, .needsYou, .apart),
+            (.settingUp(.starting), nil, "Starting…", .looking, .apart),
+            (.settingUp(.shizukuStopped), nil, "Needs setup", .needsYou, .apart),
+            (.offline, nil, "Out of reach", .offline, .gone),
+            (.offline, .offline(phone, .unreachable), "Out of reach", .offline, .gone),
+            (.offline, .offline(phone, .connectionsOff), "On a break", .paused, .apart),
+            (.offline, .offline(phone, .localNetworkDenied), "Allow Local Network", .needsYou, .apart),
+            // A path outage: the link still says online or reconnecting (PATH-17).
+            (.offline, .reconnecting(phone), "Out of reach", .offline, .gone),
+            // A cause that is not the present state counts for nothing.
+            (.online, .offline(phone, .connectionsOff), "In touch", .connected, .joined),
+        ]
+        for (connection, link, words, look, mark) in table {
+            var state = PhoneControlsState()
+            state.connection = connection
+            state.offlineLink = link
+            XCTAssertEqual(state.headline, words, "\(connection)")
+            XCTAssertEqual(state.look, look, words)
+            XCTAssertEqual(state.look.mark, mark, words)
+        }
+    }
 
-        let dndOn = state(dnd: .priority, ringer: .vibrate)
-        XCTAssertEqual(PhonePanelItem.ringer.shortReason(in: dndOn), "Off while DND is on")
+    /// [PANEL-22] Words on tinted glass are white on the dark colours and the
+    /// ink on the light ones, at 4.5:1 or more on the colour itself.
+    func testWordsOnTheGlassKeepTheirContrast() {
+        func luminance(_ color: NSColor) -> CGFloat {
+            let c = color.usingColorSpace(.sRGB)!
+            func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent)
+        }
+        for look in CoLook.allCases {
+            let words = luminance(NSColor(look.wordsOnGlass)), ground = luminance(look.ground)
+            let ratio = (max(words, ground) + 0.05) / (min(words, ground) + 0.05)
+            XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(look)")
+        }
+    }
 
-        let noDnd = state(dnd: nil)
-        XCTAssertEqual(PhonePanelItem.dnd.shortReason(in: noDnd), "Not on this phone")
+    /// [PANEL-8] A control rests as a circle, is its own shape when on, and
+    /// goes part of the way under the pointer and a press.
+    func testTheControlsShapeSaysWhetherItIsOn() {
+        XCTAssertEqual(PanelShape.swell(isOn: false, hovered: false, pressed: false), 0)
+        XCTAssertEqual(PanelShape.swell(isOn: true, hovered: false, pressed: false), 1)
+        XCTAssertEqual(PanelShape.swell(isOn: true, hovered: true, pressed: false), 1)
+        for (on, rest) in [(false, CGFloat(0)), (true, CGFloat(1))] {
+            let pressed = PanelShape.swell(isOn: on, hovered: true, pressed: true)
+            XCTAssertNotEqual(pressed, rest, accuracy: 0.2, "a press does not show")
+            XCTAssertTrue((0...1).contains(pressed))
+        }
+        XCTAssertGreaterThan(PanelShape.swell(isOn: false, hovered: true, pressed: false), 0)
 
-        XCTAssertNil(PhonePanelItem.dnd.shortReason(in: state()))
-        XCTAssertNil(PhonePanelItem.screen.shortReason(in: state()))
+        let box = CGRect(x: 0, y: 0, width: 52, height: 52)
+        let circle = PanelShape(shape: .burst, swell: 0).path(in: box).cgPath
+        circle.applyWithBlock { element in
+            guard element.pointee.type != .closeSubpath else { return }
+            let point = element.pointee.points[0]
+            XCTAssertEqual(hypot(point.x - 26, point.y - 26), 26, accuracy: 0.01, "at rest it is a plain circle")
+        }
+        XCTAssertEqual(PanelShape(shape: .burst, swell: 1).path(in: box).cgPath,
+                       LookShape(shape: .burst).path(in: box).cgPath)
     }
 
     /// A disabled tile is never drawn as on. With DND on the Ringer reads
@@ -176,7 +242,6 @@ final class PhonePanelP3Tests: XCTestCase {
         let closed = state(phoneWindow: false)
         XCTAssertFalse(PhonePanelItem.screen.isEnabled(in: closed))
         XCTAssertEqual(PhonePanelItem.screen.reason(in: closed), "Open Phone Mirror first.")
-        XCTAssertEqual(PhonePanelItem.screen.shortReason(in: closed), "Open Mirror first")
 
         var on = state()
         on.phoneWindow = true
@@ -193,14 +258,12 @@ final class PhonePanelP3Tests: XCTestCase {
 
     /// PANEL-12/19: with a mirror open but the link down, the module cannot
     /// work: a click would send `phone.panel` into a dead session. The offline
-    /// group reason comes first, so the module says nothing of its own and the
-    /// Sound module carries the one sentence (CONV-PD-02/CONV-PD-03, misses.md M3).
+    /// reason comes first (CONV-PD-02/CONV-PD-03, misses.md M3).
     func testTheScreenModuleIsOffWhileTheLinkIsDown() {
         let offline = state(online: false, phoneWindow: true)
         XCTAssertFalse(PhonePanelItem.screen.isEnabled(in: offline),
                        "Turn Off Screen was enabled with no link, even with a mirror open")
         XCTAssertEqual(PhonePanelItem.screen.reason(in: offline), "Connect your phone to use these.")
-        XCTAssertNil(PhonePanelItem.screen.shortReason(in: offline))
     }
 
     /// PATH-17 + PANEL-12: a live session with no usable path is not
@@ -233,7 +296,7 @@ final class PhonePanelP3Tests: XCTestCase {
         XCTAssertEqual(PhonePanelItem.phoneScreen.label, "Phone Mirror")
         XCTAssertEqual(PhonePanelItem.findApps.label, "Find Apps")
         XCTAssertGreaterThanOrEqual(PhonePanelMetrics.windowMinHeight, 30,
-                                    "normal text needs the 32 pt button")
+                                    "normal text needs a full button")
     }
 
     /// Every other tile says its own reason: DND support, the link, the
@@ -330,16 +393,16 @@ final class PhonePanelP3Tests: XCTestCase {
         control.convert(control.bounds, to: view)
     }
 
-    /// The four modules are two rows of two: 134 pt wide, 8 pt apart, at least
-    /// 62 pt tall; their titles and state lines are the design's (PANEL-8).
-    func testTheModulesAreTwoRowsOfTwoWithTheirTitlesAndStates() throws {
+    /// The four controls are one row: 63 pt wide, 8 pt apart, at least 70 pt
+    /// tall; their names and values are the design's (PANEL-8).
+    func testTheModulesAreOneRowOfFourWithTheirNamesAndStates() throws {
         let state = state()
         XCTAssertEqual(PhonePanelItem.dnd.label, "Focus")
         XCTAssertEqual(PhonePanelItem.ringer.label, "Ringer")
         XCTAssertEqual(PhonePanelItem.ring.label, "Ring Phone")
         XCTAssertEqual(PhonePanelItem.screen.label, "Turn Off Screen")
-        XCTAssertEqual(state.ringSubtitle, "Plays a sound")
-        XCTAssertEqual(state.screenTitle, "Screen on")
+        XCTAssertEqual(PhonePanelItem.ring.value(in: state), "Plays a sound")
+        XCTAssertEqual(PhonePanelItem.screen.value(in: state), "Screen on")
 
         let view = host(state)
         let items = PhonePanelItem.focusOrder(for: state)
@@ -353,19 +416,21 @@ final class PhonePanelP3Tests: XCTestCase {
         let ring = frame(laidOut[dndIndex + 2], in: view)
         let screen = frame(laidOut[dndIndex + 3], in: view)
 
-        XCTAssertEqual(dnd.width, PhonePanelMetrics.tileWidth, accuracy: 1)
-        XCTAssertEqual(ringer.width, PhonePanelMetrics.tileWidth, accuracy: 1)
-        XCTAssertEqual(ringer.minX - dnd.maxX, PhonePanelMetrics.tileGap, accuracy: 1)
-        XCTAssertEqual(dnd.minY, ringer.minY, accuracy: 1, "Focus and Ringer share the top row")
-        XCTAssertEqual(ring.minY, screen.minY, accuracy: 1, "Ring and Screen share the bottom row")
-        XCTAssertGreaterThanOrEqual(dnd.height, PhonePanelMetrics.tileMinHeight - 1)
-        XCTAssertGreaterThanOrEqual(ring.height, PhonePanelMetrics.tileMinHeight - 1)
-        XCTAssertEqual(ring.minY - dnd.minY, dnd.height + PhonePanelMetrics.tileGap, accuracy: 1.5)
-        XCTAssertEqual(ring.minX, dnd.minX, accuracy: 1)
+        let row = [dnd, ringer, ring, screen]
+        for control in row {
+            XCTAssertEqual(control.width, PhonePanelMetrics.tileWidth, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(control.height, PhonePanelMetrics.tileMinHeight - 1)
+            XCTAssertEqual(control.minY, dnd.minY, accuracy: 1, "the four controls share one row")
+        }
+        for (left, right) in zip(row, row.dropFirst()) {
+            XCTAssertEqual(right.minX - left.maxX, PhonePanelMetrics.tileGap, accuracy: 1)
+        }
+        XCTAssertEqual(dnd.minX, PhonePanelMetrics.inset, accuracy: 1)
+        XCTAssertEqual(screen.maxX, PhonePanelView.width - PhonePanelMetrics.inset, accuracy: 1)
     }
 
-    /// The Sound module is the card's first control: the slider above the
-    /// modules, full width, with its percentage (PANEL-13).
+    /// The volume is the card's first control: the slider above the modules,
+    /// with its percentage (PANEL-13).
     func testTheSoundModuleComesFirstAndHoldsTheSlider() {
         let state = state()
         let view = host(state)
@@ -378,32 +443,51 @@ final class PhonePanelP3Tests: XCTestCase {
         let dnd = frame(laidOut[items.firstIndex(of: .dnd)!], in: view)
         XCTAssertEqual(volume.height, 14, accuracy: 0.5)
         XCTAssertGreaterThan(volume.width, 150)
-        XCTAssertLessThan(volume.maxY, dnd.minY, "the Sound module is above the 2×2 modules")
+        XCTAssertLessThan(volume.maxY, dnd.minY, "the volume is above the four controls")
     }
 
-    /// Each module is a real button that reads its title and its state: the
-    /// one help string carries both, and the view applies a VoiceOver value to
-    /// the four modules (PANEL-8/PANEL-21).
+    /// Each module reads its name and its state: the help tag carries both, and
+    /// the view hands VoiceOver the same value (PANEL-8/PANEL-21).
     func testTheModulesReadTheirTitleAndValue() throws {
-        let state = state()
-        let focus = PhonePanelItem.dnd.help(in: state)
-        XCTAssertTrue(focus.contains("Focus"), "the module's help tag lacks its title: \(focus)")
-        XCTAssertTrue(focus.contains("Off"), "the module's help tag lacks its state: \(focus)")
-        let ring = PhonePanelItem.ring.help(in: state)
-        XCTAssertTrue(ring.contains("Plays a sound"), "the ring module lacks its state: \(ring)")
+        XCTAssertEqual(PhonePanelItem.dnd.value(in: state()), "Off")
+        XCTAssertEqual(PhonePanelItem.dnd.value(in: state(dnd: .priority)), "Do Not Disturb")
+        XCTAssertEqual(PhonePanelItem.ringer.value(in: state(ringer: .vibrate)), "Vibrate")
+        XCTAssertEqual(PhonePanelItem.dnd.help(in: state()), "Focus — Off")
+        XCTAssertEqual(PhonePanelItem.ring.help(in: state()), "Ring Phone — Plays a sound")
+        var ringing = state()
+        ringing.ringing = true
+        XCTAssertEqual(PhonePanelItem.ring.help(in: ringing), "Stop Ringing — Ringing")
 
         let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/Contigua/PhonePanel.swift"), encoding: .utf8)
-        let values = source.components(separatedBy: ".accessibilityValue(").count - 1
-        XCTAssertGreaterThanOrEqual(values, 4, "the four modules and the Sound slider carry their value")
+        XCTAssertTrue(source.contains(".accessibilityValue(item.value(in: state))"), "the modules' value")
+        XCTAssertTrue(source.contains(".accessibilityValue(volumeText)"), "the slider's value")
+        XCTAssertEqual(source.components(separatedBy: ".modifier(PanelModule(item:").count - 1, 4,
+                       "all four controls take their value from the item")
     }
 
-    /// The screen module's short reason is also its help tag (PANEL-12).
-    func testTheScreenModulesHelpTagIsItsReason() {
-        let closed = state(phoneWindow: false)
-        XCTAssertEqual(PhonePanelItem.screen.help(in: closed), "Open Mirror first",
-                       "the screen module's help tag is its short reason")
+    /// The menu bar panel's glass wraps the card with one inset, and knows where
+    /// the card is for the gear's menu (PANEL-4).
+    func testTheGlassWrapsTheCardWithOneInset() {
+        let state = state()
+        let view = host(state)
+        window?.contentView = nil
+        let size = view.fittingSize
+        let card = PanelCard(host: view)
+        card.show(state.look)
+        let panel = MenuBarPanel(contentRect: NSRect(x: 0, y: 0, width: size.width + PanelCard.inset * 2,
+                                                     height: size.height + PanelCard.inset * 2),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window?.orderOut(nil)
+        window = panel
+        panel.contentView = card
+        card.layoutSubtreeIfNeeded()
+        XCTAssertEqual(panel.frame.width, 320, accuracy: 0.5, "[PANEL-4]")
+        XCTAssertEqual(card.hostFrame.minX, PanelCard.inset, accuracy: 0.5, "[PANEL-4]")
+        XCTAssertEqual(card.hostFrame.minY, PanelCard.inset, accuracy: 0.5, "[PANEL-4]")
+        XCTAssertEqual(card.hostFrame.width, PhonePanelView.width, accuracy: 0.5, "[PANEL-4]")
+        XCTAssertEqual(card.hostFrame.height, size.height, accuracy: 0.5, "[PANEL-4]")
     }
 
     /// With two phones the name is a pop-up in the header and the card keeps

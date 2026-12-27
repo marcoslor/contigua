@@ -164,29 +164,27 @@ work is disabled, never hidden.
    The same menu's **Add to Applications** puts that one app in Applications as a real Mac app — Launchpad, Spotlight
    and other launchers list it — and **Remove from Applications** takes only that shortcut away; the phone's page can do it for
    every app at once (**Save all apps as shortcuts**).
-3. **Menu bar panel**: a click on the status item opens a Control Center-style card — the phone's symbol, its
-   name (with two or more phones the name is a checkmark pop-up and the card keeps its width), the link as a dot plus
-   words, a lock while it is locked and the battery; away from the phone, the last-seen line; with no phone paired,
-   "Open the Deck to pair a phone." (pairing stays in the Deck, phone settings in Settings). Below: one full-width
-   **Sound** module (speaker, "Sound", the phone's %, the volume slider, and "Plays on this Mac" while a phone window plays its sound here), the 2×2 modules **Focus** (Do Not Disturb /
-   Off), **Ringer**, **Ring Phone** / **Stop Ringing** (Plays a sound / Ringing), **Turn Off Screen** (Screen on /
-   Screen off), **Now playing** with the chosen app when several apps play, one **Live** row per notification (app · state · age, a
-   thin drawn progress bar, an ended row muted for a minute) each
+3. **Menu bar panel**: a click on the status item opens the phone's card, on glass in the state's colour — the mark,
+   the state in words (In touch, Reaching…, Out of reach, or what is wrong), then the phone's name (with two or more
+   phones a checkmark pop-up; the card keeps its width), its battery and a lock while it is locked; away from the
+   phone, the last-seen line; with no phone paired, "Open the Deck to pair a phone." (pairing stays in the Deck, phone
+   settings in Settings). Below: the volume on one line (its symbol is a Mac while a phone window plays the sound
+   here), four controls in one row, **Focus**, **Ringer**, **Ring** / **Stop** and **Screen**, each a circle at rest and
+   its own shape when on, the chosen app when several apps play, one **Live** row per notification (app · state · age, a
+   wavy progress line, an ended row muted for a minute) each
    with its own **Dismiss** (it hides that row on the Mac only), **Open <App> on Mac** ⇧⌘C only while the phone
    reports an app in front ("Open Current App on Mac" with a generic icon when the app list does not know it) — when that
    app is a browser, the phone is unlocked and the person switched on the page read (Settings ▸ the phone ▸ **Browser**),
    the same row grows 8 pt and offers the page first: a globe, **Open <host> on Mac** with the page's title under it
    (never its path), then, after a hairline, the browser's own icon button for **Open <App> on Mac**; a private tab, a
    new tab, a locked phone or the switch off leaves the plain row — and one
-   **WINDOWS** row (**Phone Mirror** ⌘P · **Apps** ⌘K). **Install APK…** is not on the card: it stays in the Phone
+   **WINDOWS** row (**Mirror** ⌘P · **Apps** ⌘K). **Install APK…** is not on the card: it stays in the Phone
    menu, the Deck's drop and Finder's Open With. A **gear** at the card's top-right opens the icon's own menu.
    When the phone no longer trusts this Mac (or its connections switch is off) one banner row sits under the header
    with the same sentence the Deck shows and its **Pair again** action; it cannot be closed. **Ringer** opens
    Ring / Vibrate / Silent with the current mode checked; the volume follows the pointer while it is dragged. A
-   control that cannot work is dimmed as a whole (icon, title and its short second line, e.g. "Open Mirror first"),
-   never accent-tinted; the full sentence is its help tag and VoiceOver hint ("Open Phone Mirror first."). While the
-   phone is away the Sound module shows the one group reason "Connect your phone to use these." and the four modules
-   dim with no line of their own. The card opens with its focus ring on **Focus**, with or without an AI agent
+   control that cannot work is dimmed and writes nothing on the card; its help tag and VoiceOver hint say why ("Open
+   Phone Mirror first.", or "Connect your phone to use these." for all of them while the phone is away). The card opens with its focus ring on **Focus**, with or without an AI agent
    connected, and never on the gear, the phone pop-up or **Disconnect**. The Deck's status pill opens the same card
    in a popover, without the gear.
 

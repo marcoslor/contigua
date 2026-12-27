@@ -654,16 +654,15 @@ OSA
     sleep 1
     shot_panel "panel-offline-light.png"
     result="$(panel_ax)"
-    # The reason is no longer a floating line: each disabled control carries
-    # the short line in its subtitle, and the full sentence is its help tag and
-    # VoiceOver hint (CONV-MAC-26, CONV-MAC-21).
+    # The header says the state; each disabled control's help tag and VoiceOver
+    # hint carry the full sentence (CONV-MAC-21).
     case "$result" in
         *"Connect your phone to use these."*) ok "MENUBAR-VM the disabled controls' help carries the full reason" ;;
         *) bad "MENUBAR-VM no offline reason in a control's help ($(printf '%s' "$result" | head -c 200))" ;;
     esac
     case "$result" in
-        *"Offline"*) ok "MENUBAR-VM the header says Offline" ;;
-        *) bad "MENUBAR-VM the header does not say Offline" ;;
+        *"Out of reach"*) ok "MENUBAR-VM the header says Out of reach" ;;
+        *) bad "MENUBAR-VM the header does not say Out of reach" ;;
     esac
 
     stop_app
@@ -953,8 +952,8 @@ OSA
         && say "shot: $shots/deck-popover-light.png" \
         || bad "MENUBAR-SHOTS no Deck popover window"
 
-    # Offline: away, the card stays and its controls dim as one group with the
-    # Sound module's one reason (PANEL-19).
+    # Offline: away, the card stays and its controls dim with one reason
+    # (PANEL-19).
     stop_fakephone
     wait_until 10 no_fakephone
     sleep 18

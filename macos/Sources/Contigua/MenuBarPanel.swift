@@ -513,8 +513,8 @@ final class MenuBarController: NSObject {
     /// The gear's frame on screen: the card's hosting view inside the panel's
     /// content view, at the panel's own frame. Nil while the card is not up.
     private func gearScreenRect() -> NSRect? {
-        guard let panel, let host = panel.contentView?.subviews.first else { return nil }
-        return MenuBarMenuAnchor.gearRect(host: host.frame, panel: panel.frame)
+        guard let panel, let card = panel.contentView as? PanelCard else { return nil }
+        return MenuBarMenuAnchor.gearRect(host: card.hostFrame, panel: panel.frame)
     }
 
     /// The gear asks for the icon's menu the way the right-click does, but the
@@ -667,27 +667,15 @@ final class MenuBarController: NSObject {
             // A foreground row or a live row arrived/left: keep the card's top
             // under the item and follow the new height (PANEL-4).
             self?.panelContentHeightChanged(height)
+        }, onLookChange: { [weak self] look in
+            (self?.panel?.contentView as? PanelCard)?.show(look)
         }).environment(controller))
         host.layoutSubtreeIfNeeded()
         let content = host.fittingSize
-        let inset: CGFloat = 10
-        let size = NSSize(width: content.width + inset * 2, height: content.height + inset * 2)
-        let effect = NSVisualEffectView()
-        effect.material = .popover
-        effect.blendingMode = .behindWindow
-        effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = 12
-        effect.layer?.masksToBounds = true
-        host.translatesAutoresizingMaskIntoConstraints = false
-        effect.addSubview(host)
-        NSLayoutConstraint.activate([
-            host.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: inset),
-            host.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -inset),
-            host.topAnchor.constraint(equalTo: effect.topAnchor, constant: inset),
-            host.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: -inset),
-        ])
-        panel.contentView = effect
+        let size = NSSize(width: content.width + PanelCard.inset * 2, height: content.height + PanelCard.inset * 2)
+        let card = PanelCard(host: host)
+        card.show(PhoneControlsState(controller: controller).look)
+        panel.contentView = card
         panel.setContentSize(size)
         let anchor = buttonFrame(button)
         var origin = NSPoint(x: anchor.midX - size.width / 2, y: anchor.minY - size.height - 6)
@@ -756,7 +744,7 @@ final class MenuBarController: NSObject {
     /// frame's bottom edge.
     private func panelContentHeightChanged(_ height: CGFloat) {
         guard let panel, panel.isVisible else { return }
-        let size = NSSize(width: panel.frame.width, height: height + 20)
+        let size = NSSize(width: panel.frame.width, height: height + PanelCard.inset * 2)
         guard abs(size.height - panel.frame.height) > 0.5 else { return }
         var frame = panel.frame
         let top = frame.maxY

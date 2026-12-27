@@ -1,14 +1,14 @@
 // The phone controls the menu bar panel and the Deck popover share
 // (docs/design/mac-redesign.md §3.8, docs/DESIGN.md "Deck"): one view, one
-// item model, one copy. The panel is a fixed-width Control Center-style card:
-// a header with the gear that opens the icon's menu, one full-width Sound
-// module, the 2×2 modules Focus / Ringer / Ring Phone / Turn Off Screen, what
+// item model, one copy. A fixed-width card in the state's colours: the mark,
+// the state in words and the phone, with the gear that opens the icon's menu,
+// one volume line, the four controls Focus / Ringer / Ring / Screen as shapes, what
 // the phone plays, its live notifications, the app in front as one read (with
 // the browser's page beside it when the person switched that on, PANEL-31) and
 // the two window buttons. It never reads the track title, performer or
 // artwork: the Mac's own Now Playing already shows those.
 //
-// The layout is fixed (300 pt wide, 134×62 pt modules) so the e2e can drive the
+// The layout is fixed (300 pt wide, four 63 pt controls) so the e2e can drive the
 // real controls at their own frames: `PhonePanelProbe` (PanelProbe.swift) walks
 // the hosting view's key-view proxies, which follow this view's focus order.
 
@@ -26,10 +26,9 @@ struct PhoneControlsState: Equatable {
 
         var text: String {
             switch self {
-            case .online: return "Connected"
-            case .connecting: return "Connecting…"
-            case .reconnecting: return "Reconnecting…"
-            case .offline: return "Offline"
+            case .online: return "In touch"
+            case .connecting, .reconnecting: return "Reaching…"
+            case .offline: return "Out of reach"
             case .needsPairing: return PairAgainCopy.banner
             case .idle: return "No phone paired"
             case .settingUp(let needs): return needs.word
@@ -48,6 +47,9 @@ struct PhoneControlsState: Equatable {
 
     var phoneName = "your phone"
     var connection: Connection = .idle
+    /// While offline, the link that says why: a pause or a problem has its own
+    /// words and colour (one-look.md).
+    var offlineLink: ContiguaCore.Link?
     /// The sticky problem the Deck's banner also shows (PAIR-33/35). A
     /// transient notice (a ring, an install) never reaches this row.
     var notice: Banner?
@@ -91,8 +93,8 @@ struct PhoneControlsState: Equatable {
     /// Rows that ended in the last minute: muted, with their end time.
     var liveEnded: [NotifyLiveItem] = []
     var liveTick = Date()
-    /// Device audio plays on this Mac (the capture runs): the Sound module's
-    /// second line says so.
+    /// Device audio plays on this Mac (the capture runs): the volume
+    /// line's symbol says so.
     var audioOnMac = false
     var installBusy = false
     var installTitle = "Install APK…"
@@ -104,7 +106,25 @@ struct PhoneControlsState: Equatable {
     /// The phone window holds its own panel off (state.panel, "Turn Off Screen").
     var panelOff = false
 
-    /// The Sound module's passive second line: where the phone's sound plays.
+    var look: CoLook {
+        switch connection {
+        case .online: return .connected
+        case .connecting, .reconnecting, .idle: return .looking
+        case .needsPairing: return .needsYou
+        case .settingUp(let needs): return needs == .starting ? .looking : .needsYou
+        case .offline: return offlineCause?.look ?? .offline
+        }
+    }
+
+    var headline: String { offlineCause?.headline ?? connection.text }
+
+    /// Nil when the phone is simply out of reach, a path outage included.
+    private var offlineCause: ContiguaCore.Link? {
+        guard connection == .offline, let offlineLink, case .offline = offlineLink else { return nil }
+        return offlineLink
+    }
+
+    /// Where the phone's sound plays, for the volume line's symbol and its help.
     /// Only while the Mac captures it (a phone window is open and the link is
     /// up); the slider then sets the phone's own media volume.
     var soundRoute: String? {
@@ -402,6 +422,7 @@ extension PhoneControlsState {
         } ?? "your phone"
         connection = .resolve(link: controller.link, pathsDown: controller.pathsDown,
                               pathsOffline: controller.pathsOffline)
+        offlineLink = connection == .offline ? controller.link : nil
         notice = controller.presentation.panelNotice
         battery = controller.status?.battery
         charging = controller.status?.charging ?? false
@@ -525,7 +546,8 @@ enum PhonePanelMetrics {
     static let inset: CGFloat = 12
     /// The header's height at the default text size; it grows with the text
     /// (PANEL-4/CONV-MAC-23), never shrinks below this.
-    static let headerHeight: CGFloat = 44
+    static let headerHeight: CGFloat = 56
+    static let markHeight: CGFloat = 36
 
     /// The gear's button and its top offset from the card's top edge. The
     /// controller reads these to anchor the gear's menu at the button, so the
@@ -535,7 +557,7 @@ enum PhonePanelMetrics {
     /// The header's phone name while it is a pop-up: long names truncate
     /// rather than widen the card or run under the battery and the gear
     /// (PANEL-6/PANEL-27).
-    static let pickerNameWidth: CGFloat = 150
+    static let pickerNameWidth: CGFloat = 130
     static let rowHeight: CGFloat = 28
     static let rowCorner: CGFloat = 6
     static let iconColumn: CGFloat = 18
@@ -543,26 +565,26 @@ enum PhonePanelMetrics {
     /// the next), 12 between sections.
     static let groupGap: CGFloat = 8
     static let sectionGap: CGFloat = 12
-    static let sectionHeight: CGFloat = 16
-    /// P2's modules: two 134 pt modules with 8 pt between them, 62 pt tall.
+    /// The four controls in one row: a 52 pt shape with its word under it.
     static let tileGap: CGFloat = 8
-    static let tileWidth = (rowWidth - tileGap) / 2
-    static let tileMinHeight: CGFloat = 62
-    static let tileCorner: CGFloat = 12
+    static let tileWidth = (rowWidth - tileGap * 3) / 4
+    static let shapeSide: CGFloat = 52
+    static let tileMinHeight: CGFloat = 70
+    static let tileCorner: CGFloat = 14
     static let tilePadding: CGFloat = 10
-    /// The full-width modules: Sound (label row + slider), Now Playing and the
-    /// handoff row.
-    static let soundMinHeight: CGFloat = 54
+    static let volumeMinHeight: CGFloat = 28
     static let nowPlayingMinHeight: CGFloat = 46
     static let handoffMinHeight: CGFloat = 42
     /// The handoff row with the browser's page (PANEL-31): two lines, 8 pt
     /// taller, and the app's own button trailing at 48 pt.
     static let pageHandoffMinHeight: CGFloat = 50
     static let pageAppButtonWidth: CGFloat = 48
-    /// The WINDOWS row: two normal-text buttons, 8 pt apart, 32 pt tall.
+    /// The WINDOWS row: two ink pills, 8 pt apart.
     static let windowGap: CGFloat = 8
-    static let windowMinHeight: CGFloat = 32
-    static let windowCorner: CGFloat = 10
+    static let windowMinHeight: CGFloat = 36
+    static let windowCorner: CGFloat = 18
+    /// A pill under the pointer.
+    static let windowHoverCorner: CGFloat = 11
 
     /// One row's width inside the panel's inset.
     static let rowWidth = width - inset * 2
@@ -574,9 +596,21 @@ enum PhonePanelMetrics {
 extension PhonePanelItem {
     func isEnabled(in state: PhoneControlsState) -> Bool { reason(in: state) == nil }
 
-    /// Whether a module draws as on (accent): the phone's own state, but only
-    /// while the module can act. A disabled module is dimmed neutral, never
-    /// accent, so it cannot read as a control that is on (CONV-MAC-25).
+    /// What a control says besides its name: the phone's state, or nothing while
+    /// the control cannot act (its reason is the help tag and the hint).
+    func value(in state: PhoneControlsState) -> String {
+        guard isEnabled(in: state) else { return "" }
+        switch self {
+        case .dnd: return state.dndOn ? "Do Not Disturb" : "Off"
+        case .ringer: return state.ringerTitle
+        case .ring: return state.ringSubtitle
+        case .screen: return state.screenTitle
+        default: return ""
+        }
+    }
+
+    /// Whether a module draws as on (its own shape, in solid ink): the phone's own state, but only
+    /// while the module can act. A disabled module is a dimmed circle, so it cannot read as a control that is on (CONV-MAC-25).
     func isOn(in state: PhoneControlsState) -> Bool {
         guard isEnabled(in: state) else { return false }
         switch self {
@@ -626,36 +660,15 @@ extension PhonePanelItem {
         unavailable(in: state)?.sentence
     }
 
-    /// A help tag with a disabled module's reason after it, while online. While
-    /// the link is down no module repeats the group's reason; the Screen
-    /// module's help tag is its short reason itself (PANEL-12/PANEL-19). The
-    /// view, the tooltip and VoiceOver read this one string.
+    /// The help tag: the control's name, then its state or why it cannot act.
     func help(in state: PhoneControlsState) -> String {
-        let base: String
-        switch self {
-        case .dnd: base = "\(label) — \(state.dndOn ? "Do Not Disturb" : "Off")"
-        case .ringer: base = "\(label) — \(state.ringerTitle)"
-        case .ring: base = "\(state.ringTitle) — \(state.ringSubtitle)"
-        case .screen: base = "\(label) — \(state.screenTitle)"
-        default: base = label
-        }
-        guard state.connection.isOnline, let reason = reason(in: state) else { return base }
-        if self == .screen, let short = shortReason(in: state) { return short }
-        return "\(base) — \(reason)"
-    }
-
-    /// The line a disabled module shows in place of its state. The full
-    /// sentence is its VoiceOver hint. While the link is down the four modules
-    /// show no line at all: the Sound module carries the group's one reason
-    /// (PANEL-19).
-    func shortReason(in state: PhoneControlsState) -> String? {
-        guard state.connection.isOnline else { return nil }
-        return unavailable(in: state)?.shortLine
+        let name = self == .ring ? state.ringTitle : label
+        let detail = reason(in: state) ?? value(in: state)
+        return detail.isEmpty ? name : "\(name) — \(detail)"
     }
 }
 
-/// Why a panel control cannot work. One value gives both the full sentence and
-/// a tile's short line, so the two never disagree.
+/// Why a panel control cannot work.
 enum PanelUnavailable: Equatable {
     case offline
     case dndUnreported
@@ -676,23 +689,13 @@ enum PanelUnavailable: Equatable {
         case .installBusy: return "An install is already running."
         }
     }
-
-    var shortLine: String {
-        switch self {
-        case .offline: return "Connect phone first"
-        case .dndUnreported, .ringerUnreported, .volumeUnreported: return "Not on this phone"
-        case .ringerNeedsDndOff: return "Off while DND is on"
-        case .mirrorClosed: return "Open Mirror first"
-        case .installBusy: return "Install running"
-        }
-    }
 }
 
 /// [CONV-MAC-23] The card's words use the system's text styles — `.body`,
 /// `.callout`, `.subheadline`, `.caption`, `.caption2` — so they follow the
 /// person's text size, while the fixed 300 pt card keeps its width: a longer
 /// line truncates (`lineLimit(1)`) or scales down (`minimumScaleFactor`), and
-/// the header, rows and modules have minimum heights rather than fixed ones,
+/// the header, rows and controls have minimum heights rather than fixed ones,
 /// so the card grows with its text instead of clipping it. Only the decorative
 /// symbols keep a drawn point size, which is the one place a font size is
 /// fixed.
@@ -707,6 +710,8 @@ struct PhonePanelView: View {
     /// row that arrives or leaves (PANEL-4). The Deck popover and the tests
     /// pass none: their host sizes itself.
     let onSizeChange: ((CGFloat) -> Void)?
+    /// The menu bar panel tints its glass with the state's colour.
+    let onLookChange: ((CoLook) -> Void)?
 
     static let width: CGFloat = PhonePanelMetrics.width
 
@@ -715,6 +720,7 @@ struct PhonePanelView: View {
     static let handoffHelp = FrontAppRow.genericHelp
 
     private let inset: CGFloat = PhonePanelMetrics.inset
+    private var look: CoLook { state.look }
     @State private var volume: PhoneVolumeControl
     @State private var settleTimeout: Task<Void, Never>?
     @State private var dismissed: Set<String> = []
@@ -722,11 +728,13 @@ struct PhonePanelView: View {
 
     init(state: PhoneControlsState, actions: PhoneControlsActions,
          onGear: (() -> Void)? = nil,
-         onSizeChange: ((CGFloat) -> Void)? = nil) {
+         onSizeChange: ((CGFloat) -> Void)? = nil,
+         onLookChange: ((CoLook) -> Void)? = nil) {
         self.state = state
         self.actions = actions
         self.onGear = onGear
         self.onSizeChange = onSizeChange
+        self.onLookChange = onLookChange
         _volume = State(initialValue: PhoneVolumeControl(display: state.volumeFraction ?? 0))
     }
 
@@ -749,6 +757,11 @@ struct PhonePanelView: View {
                     onSizeChange?(height)
                 }
         }
+        .foregroundStyle(look.wordsOnGlass)
+        .tint(look.inkColor)
+        .environment(\.coLook, look)
+        .environment(\.colorScheme, look.scheme)
+        .onChange(of: look, initial: true) { _, look in onLookChange?(look) }
         .onAppear { syncVolume() }
         .onChange(of: state.volumeFraction) { _, _ in syncVolume() }
         .onChange(of: state.live.map(\.id)) { _, ids in
@@ -768,7 +781,7 @@ struct PhonePanelView: View {
             if state.agentCount > 0 || state.handOversWaiting > 0 {
                 agentRow.padding(.top, PhonePanelMetrics.sectionGap)
             }
-            soundModule.padding(.top, PhonePanelMetrics.sectionGap)
+            volumeLine.padding(.top, PhonePanelMetrics.sectionGap)
             modules.padding(.top, PhonePanelMetrics.sectionGap)
             if state.showsPicker { nowPlaying.padding(.top, PhonePanelMetrics.sectionGap) }
             if !visibleLive.isEmpty || !visibleEnded.isEmpty {
@@ -802,7 +815,7 @@ struct PhonePanelView: View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.callout)
-                .foregroundStyle(.orange)
+                .foregroundStyle(look.inkColor)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
                 Text(notice.text)
@@ -811,26 +824,23 @@ struct PhonePanelView: View {
                 if let detail = notice.detail {
                     Text(detail)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let lastSeen = notice.lastSeen {
                     Text(LastSeen.line(lastSeen))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 6)
             if notice.action == .pairAgain {
                 Button(PairAgainCopy.banner, action: actions.pairAgain)
-                    .buttonStyle(.glassProminent)
-                    .controlSize(.small)
+                    .buttonStyle(LookButtonStyle(look: look, small: true))
                     .accessibilityLabel(PairAgainCopy.banner)
             }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.orange.opacity(0.12), in: .rect(cornerRadius: PhonePanelMetrics.rowCorner))
+        .background(look.inkColor.opacity(0.14), in: .rect(cornerRadius: PhonePanelMetrics.tileCorner))
         .accessibilityElement(children: .contain)
     }
 
@@ -868,43 +878,49 @@ struct PhonePanelView: View {
         .frame(minHeight: PhonePanelMetrics.headerHeight)
     }
 
-    /// The phone and its connection, the battery. With two or more phones the
-    /// name is its own pop-up (PANEL-27); the link/lock/battery line is one
+    /// The mark, the state in words, then the phone and its battery. With two or
+    /// more phones the name is its own pop-up (PANEL-27); the state is one
     /// VoiceOver element, so the name and the gear stay controls of their own.
     private var headerIdentity: some View {
-        HStack(spacing: 10) {
-            Image(systemName: state.connection.isOnline ? "iphone.gen3" : "iphone.slash")
-                .font(.system(size: 22))
-                .foregroundStyle(.tint)
-                .frame(width: 26)
-                .accessibilityHidden(true) // decorative: the name line says which phone (PANEL-7)
-            VStack(alignment: .leading, spacing: 2) {
-                nameLine
-                statusLine
+        HStack(spacing: 12) {
+            LiveMark(state: look.mark, height: PhonePanelMetrics.markHeight, looks: look == .looking)
+                .foregroundStyle(look.inkColor)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(state.headline)
+                    .font(.title3.weight(look.headline).width(.expanded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityLabel(headerLabel)
+                if state.connection != .idle { phoneLine }
                 if let hint = state.zeroPhoneHint {
-                    Text(hint)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Text(hint).font(.caption)
                 }
                 if !state.connection.isOnline, let lastSeen = state.lastSeen {
                     Text(LastSeen.line(lastSeen))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.caption)
                         .lineLimit(1)
                 }
             }
-            Spacer(minLength: 6)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var phoneLine: some View {
+        HStack(spacing: 8) {
+            nameLine
             if let battery = state.shownBattery {
-                let low = BatterySymbol.isLow(level: battery, charging: state.charging)
                 HStack(spacing: 3) {
                     Image(systemName: BatterySymbol.name(level: battery, charging: state.charging))
-                    Text("\(battery)%").monospacedDigit()
+                    Text("\(battery) %").monospacedDigit()
                 }
-                .font(.caption)
-                .foregroundStyle(low ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                .fixedSize()
                 .accessibilityHidden(true)
             }
+            if state.connection.isOnline, state.locked {
+                Image(systemName: "lock.fill").accessibilityHidden(true)
+            }
         }
+        .font(.caption.weight(.semibold))
     }
 
     /// One phone: the name, plain. Two or more: a short checkmark pop-up that
@@ -928,11 +944,9 @@ struct PhonePanelView: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(state.phoneName)
-                        .font(.body.weight(.semibold))
                         .lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.tertiary)
                 }
             }
             .menuStyle(.button)
@@ -943,35 +957,13 @@ struct PhonePanelView: View {
             .help("Choose the phone the panel acts on.")
         } else {
             Text(state.phoneName)
-                .font(.body.weight(.semibold))
                 .lineLimit(1)
                 .accessibilityLabel(state.phoneName)
         }
     }
 
-    /// The dot plus the link's words, the lock while the phone is locked, and
-    /// the last-seen line while it is away: one VoiceOver element.
-    private var statusLine: some View {
-        HStack(spacing: 5) {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 6, height: 6)
-            Text(state.connection.text)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            if state.connection.isOnline, state.locked {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(headerLabel)
-    }
-
     private var headerLabel: String {
-        var parts = [state.connection.text]
+        var parts = [state.headline]
         if state.connection.isOnline, state.locked { parts.append("locked") }
         if let battery = state.shownBattery { parts.append("\(battery)% battery") }
         if !state.connection.isOnline, let lastSeen = state.lastSeen {
@@ -1007,8 +999,7 @@ struct PhonePanelView: View {
             Spacer(minLength: 6)
             if state.agentCount > 0 {
                 Button("Disconnect") { actions.disconnectAgent() }
-                    .buttonStyle(.glass)
-                    .controlSize(.mini)
+                    .buttonStyle(LookButtonStyle(look: look, small: true))
                     .accessibilityLabel("Disconnect the AI agent")
                     .accessibilityIdentifier(PhonePanelItem.disconnectAgent.id)
             }
@@ -1016,58 +1007,27 @@ struct PhonePanelView: View {
         .frame(minHeight: 24)
     }
 
-    // MARK: - The Sound module and the 2×2 modules
-
-    /// A module's second line: its state while it can act, else why it cannot
-    /// while online. While the link is down the four modules show no line: the
-    /// Sound module carries the group's one reason (PANEL-19).
-    private func moduleLine(_ item: PhonePanelItem, _ text: String) -> String {
-        guard item.isEnabled(in: state) else { return item.shortReason(in: state) ?? "" }
-        return text
-    }
+    // MARK: - The four controls
 
     private var modules: some View {
-        VStack(spacing: PhonePanelMetrics.tileGap) {
-            HStack(spacing: PhonePanelMetrics.tileGap) {
-                dndModule
-                ringerModule
-            }
-            HStack(spacing: PhonePanelMetrics.tileGap) {
-                ringModule
-                screenModule
-            }
+        HStack(spacing: PhonePanelMetrics.tileGap) {
+            dndModule
+            ringerModule
+            ringModule
+            screenModule
         }
     }
 
     private var dndModule: some View {
-        let item = PhonePanelItem.dnd
-        let enabled = item.isEnabled(in: state)
-        let stateText = state.dndOn ? "Do Not Disturb" : "Off"
-        let line = moduleLine(item, stateText)
-        return Button {
-            actions.setDnd(!state.dndOn)
-        } label: {
-            moduleLabel(symbol: state.dndOn ? "moon.fill" : "moon",
-                        title: item.label,
-                        subtitle: line,
-                        lit: item.isOn(in: state), enabled: enabled)
-        }
-        .buttonStyle(PanelControlStyle(enabled: enabled, active: item.isOn(in: state), hoverID: item.id))
-        .disabled(!enabled)
-        .accessibilityLabel(item.label)
-        .accessibilityValue(enabled ? stateText : (line.isEmpty ? "" : line))
-        .accessibilityHint(item.reason(in: state) ?? "")
-        .accessibilityIdentifier(item.id)
-        .help(item.help(in: state))
+        Button("Focus") { actions.setDnd(!state.dndOn) }
+            .modifier(PanelModule(item: .dnd, state: state, shape: .flower,
+                                  symbol: state.dndOn ? "moon.fill" : "moon"))
     }
 
     /// The Ringer module opens a menu; its own click never cycles the mode. The
-    /// current mode is checked and named under the bell.
+    /// current mode is checked, and its symbol is the control's.
     private var ringerModule: some View {
-        let item = PhonePanelItem.ringer
-        let enabled = item.isEnabled(in: state)
-        let line = moduleLine(item, state.ringerTitle)
-        return Menu {
+        Menu("Ringer") {
             ForEach(state.ringerMenu) { row in
                 Button {
                     actions.setRinger(row.mode)
@@ -1079,65 +1039,25 @@ struct PhonePanelView: View {
                     }
                 }
             }
-        } label: {
-            moduleLabel(symbol: ringerSymbol,
-                        title: item.label,
-                        subtitle: line,
-                        lit: item.isOn(in: state), enabled: enabled)
         }
         .menuStyle(.button)
-        .buttonStyle(PanelControlStyle(enabled: enabled, active: item.isOn(in: state), hoverID: item.id))
         .menuIndicator(.hidden)
-        .disabled(!enabled)
-        .accessibilityLabel(item.label)
-        .accessibilityValue(enabled ? state.ringerTitle : (line.isEmpty ? "" : line))
-        .accessibilityHint(item.reason(in: state) ?? "")
-        .accessibilityIdentifier(item.id)
-        .help(item.help(in: state))
+        .modifier(PanelModule(item: .ringer, state: state, shape: .cookie, symbol: ringerSymbol))
     }
 
     private var ringModule: some View {
-        let item = PhonePanelItem.ring
-        let enabled = item.isEnabled(in: state)
-        let line = moduleLine(item, state.ringSubtitle)
-        return Button {
+        Button(state.ringing ? "Stop" : "Ring") {
             state.ringing ? actions.stopRing() : actions.ring()
-        } label: {
-            moduleLabel(symbol: state.ringing ? "bell.slash" : "iphone.radiowaves.left.and.right",
-                        title: state.ringTitle,
-                        subtitle: line,
-                        lit: item.isOn(in: state), enabled: enabled)
         }
-        .buttonStyle(PanelControlStyle(enabled: enabled, active: item.isOn(in: state), hoverID: item.id))
-        .disabled(!enabled)
-        .accessibilityLabel(state.ringTitle)
-        .accessibilityValue(enabled ? state.ringSubtitle : (line.isEmpty ? "" : line))
-        .accessibilityHint(item.reason(in: state) ?? "")
-        .accessibilityIdentifier(item.id)
-        .help(item.help(in: state))
+        .modifier(PanelModule(item: .ring, state: state, shape: .burst, name: state.ringTitle,
+                              symbol: state.ringing ? "bell.slash" : "iphone.radiowaves.left.and.right"))
     }
 
-    /// Turn Off Screen follows the phone window's held panel: the second line
-    /// is the phone's own state, and the module is lit while it is off.
+    /// Follows the phone window's held panel: on while the phone's screen is off.
     private var screenModule: some View {
-        let item = PhonePanelItem.screen
-        let enabled = item.isEnabled(in: state)
-        let line = moduleLine(item, state.screenTitle)
-        return Button {
-            actions.turnOffScreen()
-        } label: {
-            moduleLabel(symbol: state.panelOff ? "iphone.slash" : "iphone",
-                        title: item.label,
-                        subtitle: line,
-                        lit: item.isOn(in: state), enabled: enabled)
-        }
-        .buttonStyle(PanelControlStyle(enabled: enabled, active: item.isOn(in: state), hoverID: item.id))
-        .disabled(!enabled)
-        .accessibilityLabel(item.label)
-        .accessibilityValue(enabled ? state.screenTitle : (line.isEmpty ? "" : line))
-        .accessibilityHint(item.reason(in: state) ?? "")
-        .accessibilityIdentifier(item.id)
-        .help(item.help(in: state))
+        Button("Screen") { actions.turnOffScreen() }
+            .modifier(PanelModule(item: .screen, state: state, shape: .puff,
+                                  symbol: state.panelOff ? "iphone.slash" : "iphone"))
     }
 
     private var ringerSymbol: String {
@@ -1148,82 +1068,20 @@ struct PhonePanelView: View {
         }
     }
 
-    /// One module's content: symbol, title and its second line. Lit, the type
-    /// is white on the accent. Disabled, all three lines are neutral grey, so
-    /// the module reads as off and not operable (CONV-MAC-25); its fill and
-    /// hover come from PanelControlStyle.
-    private func moduleLabel(symbol: String, title: String, subtitle: String,
-                             lit: Bool, enabled: Bool) -> some View {
-        // `.secondary` still reads near-primary on the panel material. A
-        // disabled module draws every line at a fixed low opacity (35 %), so
-        // its title contrast is under half an enabled title's on both
-        // appearances (reviewer round 2, fix 1c). The fill comes from
-        // PanelControlStyle.
-        let muted = AnyShapeStyle(Color.primary.opacity(0.35))
-        let strong: AnyShapeStyle = lit ? AnyShapeStyle(.white)
-            : enabled ? AnyShapeStyle(.primary) : muted
-        let weak: AnyShapeStyle = lit ? AnyShapeStyle(.white.opacity(0.85))
-            : enabled ? AnyShapeStyle(.secondary) : muted
-        return VStack(alignment: .leading, spacing: 2) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(strong)
-            Spacer(minLength: 2)
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .foregroundStyle(strong)
-            // A module with no state line (offline) keeps its second line's
-            // box, so the group's height never changes with the link.
-            Text(subtitle.isEmpty ? " " : subtitle)
-                .font(.caption2)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .foregroundStyle(weak)
-        }
-        .padding(PhonePanelMetrics.tilePadding)
-        .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.tileMinHeight, alignment: .leading)
-        .contentShape(.rect(cornerRadius: PhonePanelMetrics.tileCorner))
-    }
-
     // MARK: - Sound, Now Playing, Live, handoff, windows
 
-    /// The full-width Sound module: the speaker, the word "Sound" and the
-    /// phone's percentage on one line, the volume slider under it. Where the
-    /// slider would be, a disabled module says why, so the reason sits on the
-    /// control it disables and not in a line of its own (PANEL-13/PANEL-19).
-    private var soundModule: some View {
+    /// The phone's volume on one line. The symbol is this Mac while the sound
+    /// plays here. With no volume to set a plain track stands in, its reason the help
+    /// tag and the VoiceOver hint (PANEL-13/PANEL-19).
+    private var volumeLine: some View {
         let item = PhonePanelItem.volume
         let enabled = item.isEnabled(in: state)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "speaker.fill")
-                    .font(.callout.weight(.medium))
-                Text("Sound")
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 4)
-                Text(volumeText)
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.primary.opacity(0.35)))
-            if let route = state.soundRoute {
-                Label(route, systemImage: "laptopcomputer")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("panel.soundRoute")
-            }
-            if let reason = item.reason(in: state) {
-                Text(reason)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-                    .accessibilityIdentifier("panel.volumeReason")
-            } else {
+        return HStack(spacing: 10) {
+            Image(systemName: state.soundRoute == nil ? "speaker.wave.2.fill" : "laptopcomputer")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            if enabled {
                 Slider(value: Binding(
                     get: {
                         PhoneVolumeDebug.update(volume)
@@ -1246,24 +1104,36 @@ struct PhonePanelView: View {
                 .controlSize(.small)
                 .accessibilityLabel(item.label)
                 .accessibilityValue(volumeText)
+                .accessibilityHint(state.soundRoute ?? "")
                 .accessibilityIdentifier(item.id)
+            } else {
+                // No slider at all: a disabled one would still be in the key order.
+                Capsule()
+                    .fill(.primary.opacity(0.4))
+                    .frame(height: 4)
+                    .accessibilityElement()
+                    .accessibilityLabel(item.label)
+                    .accessibilityHint(item.reason(in: state) ?? "")
+                    .accessibilityIdentifier("panel.volumeReason")
             }
+            Text(volumeText)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .frame(minWidth: 34, alignment: .trailing)
+                .accessibilityHidden(true)
         }
-        .padding(PhonePanelMetrics.tilePadding)
-        .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.soundMinHeight, alignment: .leading)
-        .background(Color.primary.opacity(enabled ? PanelFill.filledRest : PanelFill.filledDisabled),
-                    in: RoundedRectangle(cornerRadius: PhonePanelMetrics.tileCorner))
-        .contentShape(.rect(cornerRadius: PhonePanelMetrics.tileCorner))
-        .accessibilityElement(children: .contain)
+        .opacity(enabled ? 1 : PanelFill.disabledOpacity)
+        .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.volumeMinHeight)
+        .contentShape(.rect)
+        .help(item.reason(in: state) ?? state.soundRoute ?? item.label)
     }
 
     private var volumeText: String {
         guard state.volumeFraction != nil else { return "—" }
-        return "\(Int((volume.display * 100).rounded()))%"
+        return "\(Int((volume.display * 100).rounded())) %"
     }
 
-    /// The Now Playing module: the caption and the chosen app on two lines, the
-    /// session picker behind the chevron (PANEL-14). Only with two or more
+    /// The Now Playing module: the chosen app, the session picker behind the chevron (PANEL-14). Only with two or more
     /// sessions, unchanged in behaviour.
     private var nowPlaying: some View {
         Menu {
@@ -1277,21 +1147,16 @@ struct PhonePanelView: View {
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: "music.note")
-                    .font(.system(size: 13))
-                    .frame(width: 20)
-                    .foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Now playing")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Text(state.pickerApp)
-                        .font(.callout.weight(.semibold))
-                        .lineLimit(1)
-                }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(look.groundColor)
+                    .frame(width: 28, height: 28)
+                    .background(look.inkColor, in: LookShape(shape: .clover))
+                Text(state.pickerApp)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(.tertiary)
             }
             .padding(PhonePanelMetrics.tilePadding)
             .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.nowPlayingMinHeight,
@@ -1317,7 +1182,6 @@ struct PhonePanelView: View {
 
     private var liveSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionLabel("Live")
             ForEach(visibleLive) { item in
                 liveRow(item)
             }
@@ -1340,7 +1204,7 @@ struct PhonePanelView: View {
                 .lineLimit(1)
             Spacer(minLength: 4)
         }
-        .foregroundStyle(.tertiary)
+        .opacity(0.7)
         .frame(minHeight: PhonePanelMetrics.rowHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
@@ -1359,13 +1223,12 @@ struct PhonePanelView: View {
                     Image(systemName: "bell.badge")
                         .font(.callout)
                         .frame(width: PhonePanelMetrics.iconColumn)
-                        .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title)
                             .font(.callout)
                             .lineLimit(1)
                         if let progress = item.progress {
-                            LiveProgressBar(fraction: NotifyLiveText.fraction(progress))
+                            WavyProgress(value: NotifyLiveText.fraction(progress)).accessibilityHidden(true)
                         }
                     }
                     Spacer(minLength: 4)
@@ -1383,7 +1246,6 @@ struct PhonePanelView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
                     .frame(width: 18, height: 18)
                     .background(Color.primary.opacity(0.08), in: .circle)
             }
@@ -1418,7 +1280,6 @@ struct PhonePanelView: View {
                     Image(systemName: "app.fill")
                         .font(.system(size: 13))
                         .frame(width: 18, height: 18)
-                        .foregroundStyle(.secondary)
                 }
                 Text(handoff.title)
                     .font(.callout.weight(.medium))
@@ -1426,7 +1287,6 @@ struct PhonePanelView: View {
                 Spacer(minLength: 4)
                 Image(systemName: "arrow.up.forward")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
             }
             .padding(PhonePanelMetrics.tilePadding)
             .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.handoffMinHeight,
@@ -1455,7 +1315,7 @@ struct PhonePanelView: View {
                     Image(systemName: "globe")
                         .font(.system(size: 14, weight: .medium))
                         .frame(width: 18, height: 18)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(look.inkColor)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(page.actionTitle)
                             .font(.callout.weight(.medium))
@@ -1464,7 +1324,6 @@ struct PhonePanelView: View {
                         if let title = page.title {
                             Text(title)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
@@ -1524,25 +1383,24 @@ struct PhonePanelView: View {
                 } else {
                     Image(systemName: "app.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(.secondary)
                 }
             }
             .frame(width: 22, height: 22)
             Image(systemName: "arrow.up.forward")
                 .font(.system(size: 6, weight: .bold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(look.groundColor)
                 .frame(width: 11, height: 11)
-                .background(.regularMaterial, in: .circle)
+                .background(look.inkColor, in: .circle)
                 .offset(x: 3, y: 3)
         }
         .accessibilityHidden(true)
     }
 
-    /// The two normal-text window buttons, Phone Mirror and Apps, each with its
+    /// The two window buttons, Mirror and Apps, as ink pills, each with its
     /// shortcut in the tooltip and the full name to VoiceOver (PANEL-16).
     private var windowsRow: some View {
         HStack(spacing: PhonePanelMetrics.windowGap) {
-            windowButton(.phoneScreen, title: "Phone Mirror", symbol: "iphone.gen3",
+            windowButton(.phoneScreen, title: "Mirror", symbol: "iphone.gen3",
                          voiceOver: "Phone Mirror", help: "Phone Mirror (⌘P)",
                          action: actions.openPhoneScreen)
             windowButton(.findApps, title: "Apps", symbol: "square.grid.2x2",
@@ -1558,18 +1416,17 @@ struct PhonePanelView: View {
         return Button(action: action) {
             Label {
                 Text(title)
-                    .font(.callout.weight(.medium))
+                    .font(.callout.weight(.bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             } icon: {
                 Image(systemName: symbol)
                     .font(.system(size: 13))
             }
-            .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.windowMinHeight)
             .contentShape(.rect(cornerRadius: PhonePanelMetrics.windowCorner))
         }
-        .buttonStyle(PanelControlStyle(enabled: enabled, corner: PhonePanelMetrics.windowCorner,
+        .buttonStyle(PanelControlStyle(kind: .pill, enabled: enabled, corner: PhonePanelMetrics.windowCorner,
                                        hoverID: item.id))
         .disabled(!enabled)
         .accessibilityLabel(voiceOver)
@@ -1579,25 +1436,8 @@ struct PhonePanelView: View {
     }
 
     private func windowHelp(_ base: String, for item: PhonePanelItem) -> String {
-        guard state.connection.isOnline, let reason = item.reason(in: state) else { return base }
+        guard let reason = item.reason(in: state) else { return base }
         return "\(base) — \(reason)"
-    }
-
-    private func sectionLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .frame(minHeight: PhonePanelMetrics.sectionHeight, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private var statusColor: Color {
-        switch state.connection {
-        case .online: return .green
-        case .reconnecting, .needsPairing: return .orange
-        case .settingUp(let needs): return needs == .starting ? .secondary : .orange
-        case .connecting, .offline, .idle: return .secondary
-        }
     }
 }
 
@@ -1617,71 +1457,31 @@ enum PhonePanelLiveRows {
     }
 }
 
-/// A Live row's progress: a 2 pt capsule drawn in the accent colour over a
-/// faint track, filled to `fraction` (LIVE-11). The percentage is the row's
-/// VoiceOver value, so colour is never the only cue (CONV-MAC-20/23).
-struct LiveProgressBar: View {
-    let fraction: Double
-
-    var body: some View {
-        ZStack {
-            Capsule().fill(Color.primary.opacity(0.12))
-            LiveProgressFill(fraction: fraction).fill(Color.accentColor)
-        }
-        .frame(height: 2)
-        .frame(maxWidth: .infinity)
-        .accessibilityHidden(true)
-    }
-}
-
-/// The filled part: a capsule from the leading edge to `fraction` of the
-/// width it is drawn in, sized at draw time from its own rect.
-struct LiveProgressFill: Shape {
-    var fraction: Double
-
-    var animatableData: Double {
-        get { fraction }
-        set { fraction = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let width = rect.width * min(1, max(0, fraction))
-        guard width > 0 else { return Path() }
-        return Path(roundedRect: CGRect(x: rect.minX, y: rect.minY, width: width, height: rect.height),
-                    cornerRadius: rect.height / 2)
-    }
-}
-
-/// The fill levels, as opacities of the primary colour (white in Dark, black in
-/// Light), so one value reads on both appearances. A tile or WINDOWS button
-/// rests at 10 %, lifts to 25 % on hover and deepens to 34 % pressed: the
-/// prototype's 9 % hover step was too faint, so hover is a step a person sees at
-/// a glance (CONV-MAC-25, Control Center modules). A row rests clear and lifts
-/// to 12 % and 20 %. An on tile lifts with white over the accent. A disabled
-/// tile keeps 5 %, so it reads as present and not operable.
+/// The fill levels of a card's row or button, as opacities of black or white. A
+/// button rests on a fill, lifts on hover and deepens pressed; a row rests clear.
 enum PanelFill {
-    static let filledRest = 0.10
+    static let filledRest = 0.12
     static let filledHover = 0.25
     static let filledPressed = 0.34
-    static let filledDisabled = 0.05
-    static let rowHover = 0.12
-    static let rowPressed = 0.20
-    static let onHover = 0.10
-    static let onPressed = 0.20
+    static let rowHover = 0.14
+    static let rowPressed = 0.22
+    /// A control that cannot act.
+    static let disabledOpacity = 0.4
 }
 
-/// A clickable panel control's look (CONV-MAC-25): a rounded fill that lights on
-/// hover and deepens while pressed, the way a Control Center module does. An on
-/// tile is accent; a disabled control is dimmed neutral and never lights up.
-/// Reduce Motion drops the press scale and the fade (CONV-MAC-22).
+/// A clickable row or button (CONV-MAC-25): it lights on hover and deepens while
+/// pressed, and a pill squares its corners. A disabled one is dimmed and never
+/// lights up. Reduce Motion drops the press scale and the fade (CONV-MAC-22).
 struct PanelControlStyle: ButtonStyle {
-    /// A tile or a WINDOWS button rests on a fill; a row rests clear.
-    enum Kind: Equatable { case filled, row }
+    enum Kind: Equatable {
+        case filled
+        case row
+        /// The card's own way out, in solid ink.
+        case pill
+    }
 
     var kind: Kind = .filled
     var enabled = true
-    /// The tile is on (accent fill). Only an enabled control can be on.
-    var active = false
     var corner: CGFloat = PhonePanelMetrics.tileCorner
     /// The item this control is, for the e2e's forced hover (PanelHoverDebug).
     var hoverID: String?
@@ -1700,45 +1500,134 @@ private struct PanelControlSurface<Content: View>: View {
     let isPressed: Bool
     @ViewBuilder var content: Content
     @State private var hovering = false
+    @Environment(\.coLook) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The pointer's hover, or the e2e's forced hover on this control.
     private var isHovered: Bool {
-        hovering || (style.hoverID != nil && PanelHoverDebug.shared.itemID == style.hoverID)
+        style.enabled && (hovering || (style.hoverID != nil && PanelHoverDebug.shared.itemID == style.hoverID))
     }
 
-    /// The neutral fill's opacity for the state the control is in.
-    private var level: Double {
-        let pressed = style.enabled && isPressed
-        let hovered = style.enabled && isHovered
+    private var pressed: Bool { style.enabled && isPressed }
+
+    private var fill: Color {
         switch style.kind {
+        case .pill: look.inkColor
         case .filled:
-            guard style.enabled else { return PanelFill.filledDisabled }
-            return pressed ? PanelFill.filledPressed : hovered ? PanelFill.filledHover : PanelFill.filledRest
-        case .row:
-            return pressed ? PanelFill.rowPressed : hovered ? PanelFill.rowHover : 0
+            .primary.opacity(pressed ? PanelFill.filledPressed : isHovered ? PanelFill.filledHover : PanelFill.filledRest)
+        case .row: .primary.opacity(pressed ? PanelFill.rowPressed : isHovered ? PanelFill.rowHover : 0)
         }
     }
 
-    /// The white lift over an on tile's accent.
-    private var onLevel: Double {
-        guard style.enabled && style.active else { return 0 }
-        return isPressed ? PanelFill.onPressed : isHovered ? PanelFill.onHover : 0
+    private var corner: CGFloat {
+        style.kind == .pill && (isHovered || pressed) ? PhonePanelMetrics.windowHoverCorner : style.corner
     }
 
     var body: some View {
         content
-            .background {
-                ZStack {
-                    RoundedRectangle(cornerRadius: style.corner)
-                        .fill(style.active && style.enabled ? Color.accentColor : Color.primary.opacity(level))
-                    RoundedRectangle(cornerRadius: style.corner)
-                        .fill(Color.white.opacity(onLevel))
-                }
-            }
-            .scaleEffect(isPressed && style.enabled && !reduceMotion ? 0.98 : 1)
+            .foregroundStyle(style.kind == .pill ? look.groundColor : look.wordsOnGlass)
+            .background(fill, in: RoundedRectangle(cornerRadius: corner))
+            .opacity(style.enabled ? 1 : PanelFill.disabledOpacity)
+            .scaleEffect(pressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: isPressed)
             .onHover { hovering = $0 }
+    }
+}
+
+/// One of the four controls: its look, its state for VoiceOver and why it cannot
+/// act, all from the item.
+private struct PanelModule: ViewModifier {
+    let item: PhonePanelItem
+    let state: PhoneControlsState
+    let shape: CoShape
+    /// The name in full, where it is not the item's own.
+    var name: String?
+    let symbol: String
+
+    func body(content: Content) -> some View {
+        let enabled = item.isEnabled(in: state)
+        content
+            .buttonStyle(PanelShapeStyle(symbol: symbol, shape: shape, isOn: item.isOn(in: state),
+                                         enabled: enabled, hoverID: item.id))
+            .disabled(!enabled)
+            .accessibilityLabel(name ?? item.label)
+            .accessibilityValue(item.value(in: state))
+            .accessibilityHint(item.reason(in: state) ?? "")
+            .accessibilityIdentifier(item.id)
+            .help(item.help(in: state))
+    }
+}
+
+/// A symbol on a shape over its word: a plain circle at rest, its own shape in
+/// solid ink when on, and part of the way between under the pointer.
+private struct PanelShapeStyle: ButtonStyle {
+    let symbol: String
+    let shape: CoShape
+    let isOn: Bool
+    let enabled: Bool
+    let hoverID: String
+
+    func makeBody(configuration: Configuration) -> some View {
+        PanelShapeSurface(style: self, isPressed: configuration.isPressed && enabled) { configuration.label }
+    }
+}
+
+private struct PanelShapeSurface<Word: View>: View {
+    let style: PanelShapeStyle
+    let isPressed: Bool
+    @ViewBuilder var word: Word
+    @State private var hovering = false
+    @Environment(\.coLook) private var look
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    private var isHovered: Bool {
+        style.enabled && (hovering || PanelHoverDebug.shared.itemID == style.hoverID)
+    }
+
+    private var swell: CGFloat {
+        PanelShape.swell(isOn: style.isOn, hovered: isHovered, pressed: isPressed)
+    }
+
+    var body: some View {
+        VStack(spacing: 5) {
+            Image(systemName: style.symbol)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(style.isOn ? look.groundColor : look.wordsOnGlass)
+                .frame(width: PhonePanelMetrics.shapeSide, height: PhonePanelMetrics.shapeSide)
+                .background(look.inkColor.opacity(style.isOn ? 1 : isHovered ? 0.36 : 0.22),
+                            in: PanelShape(shape: style.shape, swell: swell))
+            word
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(look.wordsOnGlass)
+        }
+        .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.tileMinHeight)
+        .contentShape(.rect)
+        .opacity(style.enabled ? 1 : PanelFill.disabledOpacity)
+        .animation(Motion.animation(.spring(duration: 0.35, bounce: 0.15), system: systemReduceMotion), value: swell)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// A look's shape on its way from the circle: 0 is the circle, 1 the shape.
+struct PanelShape: Shape {
+    let shape: CoShape
+    var swell: CGFloat
+
+    var animatableData: CGFloat {
+        get { swell }
+        set { swell = newValue }
+    }
+
+    static func swell(isOn: Bool, hovered: Bool, pressed: Bool) -> CGFloat {
+        if pressed { return isOn ? 0.35 : 0.65 }
+        return isOn ? 1 : hovered ? 0.3 : 0
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path(shape.path(centre: CGPoint(x: rect.midX, y: rect.midY),
+                        radius: min(rect.width, rect.height) / 2, swell: swell))
     }
 }

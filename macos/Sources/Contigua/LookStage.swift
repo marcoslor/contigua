@@ -10,6 +10,9 @@ import SwiftUI
 extension CoLook {
     var groundColor: Color { Color(nsColor: ground) }
     var inkColor: Color { Color(nsColor: ink) }
+    /// Words over tinted glass, where a white window behind takes contrast from
+    /// the ink: white on the dark colours, the ink on the light ones.
+    var wordsOnGlass: Color { scheme == .dark ? .white : inkColor }
 
     /// Heavier the closer the two devices are, as on the phone.
     var headline: Font.Weight {

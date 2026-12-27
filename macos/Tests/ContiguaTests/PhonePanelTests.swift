@@ -178,16 +178,15 @@ final class PhonePanelTests: XCTestCase {
         XCTAssertEqual(state.ringSubtitle, "Ringing")
     }
 
-    /// Offline: one reason for the dimmed group (in the Sound module), and the
-    /// phone controls are off even when the last state still had them.
+    /// Offline: one reason for every dimmed control, and the phone controls are off even when the last state still had them.
     func testOfflineExplainsWhyTheControlsAreOff() {
         let state = panelState(online: false, sessions: [row("a", "Spotify")])
         XCTAssertEqual(state.reason, "Connect your phone to use these.")
         XCTAssertNil(state.volumeFraction)
-        XCTAssertEqual(state.connection.text, "Offline")
+        XCTAssertEqual(state.headline, "Out of reach")
         for item in [PhonePanelItem.dnd, .ringer, .ring, .screen, .phoneScreen] {
             XCTAssertFalse(item.isEnabled(in: state), "\(item) stayed enabled offline")
-            XCTAssertNil(item.shortReason(in: state), "\(item) adds a second offline reason")
+            XCTAssertEqual(item.reason(in: state), state.reason, "\(item) has a reason of its own offline")
         }
         XCTAssertNil(state.handoff, "no handoff row while away")
     }
@@ -471,8 +470,8 @@ final class PhonePanelTests: XCTestCase {
         }
     }
 
-    /// The picker and the Sound module keep the shared text column: the Sound
-    /// slider is a 14 pt control between the speaker and the percentage, the
+    /// The picker and the volume keep their columns: the slider is a 14 pt
+    /// control between the speaker and the percentage, the
     /// picker a full-width module.
     func testThePickerAndTheVolumeKeepTheirColumns() throws {
         var state = panelState(sessions: [row("a", "Spotify"), row("b", "Music", playing: true)])
@@ -495,16 +494,16 @@ final class PhonePanelTests: XCTestCase {
         let picker = controls[items.firstIndex(of: .sessions)!]
         let pickerRect = frame(picker, in: view)
         XCTAssertGreaterThan(pickerRect.width, 200, "the picker spans the module")
-        // With semantic text styles (CONV-MAC-23) the two-line picker can grow
-        // past its minimum height rather than clip its label (matching
-        // tileMinHeight below), while staying shorter than a 2×2 module tile.
+        // With semantic text styles (CONV-MAC-23) the picker can grow past its
+        // minimum height rather than clip its label, while staying shorter than
+        // one of the four controls.
         XCTAssertGreaterThanOrEqual(pickerRect.height, PhonePanelMetrics.nowPlayingMinHeight - 1)
         XCTAssertLessThan(pickerRect.height, PhonePanelMetrics.tileMinHeight)
     }
 
-    /// P2's rhythm: the full-width Sound module, then the 2×2 modules at the
-    /// review's 134 pt size, then the two window buttons.
-    func testThePanelIsP2sSoundThenModulesThenOneWindowsRow() throws {
+    /// The rhythm: the volume, the four controls in one row, then the two
+    /// window buttons.
+    func testThePanelIsVolumeThenOneRowOfControlsThenTheWindows() throws {
         let state = panelState()
         let view = host(state)
         let items = PhonePanelItem.focusOrder(for: state)
@@ -518,13 +517,13 @@ final class PhonePanelTests: XCTestCase {
         let ringer = frame(controls[items.firstIndex(of: .ringer)!], in: view)
         let ring = frame(controls[items.firstIndex(of: .ring)!], in: view)
         let screen = frame(controls[items.firstIndex(of: .screen)!], in: view)
-        XCTAssertLessThan(volume.maxY, dnd.minY, "Sound comes above the modules")
+        XCTAssertLessThan(volume.maxY, dnd.minY, "the volume comes above the controls")
         XCTAssertEqual(dnd.width, PhonePanelMetrics.tileWidth, accuracy: 1)
         XCTAssertEqual(ringer.minX - dnd.maxX, PhonePanelMetrics.tileGap, accuracy: 1)
         XCTAssertEqual(dnd.minY, ringer.minY, accuracy: 1)
-        XCTAssertEqual(ring.minY, screen.minY, accuracy: 1)
+        XCTAssertEqual(ring.minY, dnd.minY, accuracy: 1)
+        XCTAssertEqual(screen.minY, dnd.minY, accuracy: 1)
         XCTAssertGreaterThanOrEqual(dnd.height, PhonePanelMetrics.tileMinHeight - 1)
-        XCTAssertEqual(ring.minY - dnd.minY, dnd.height + PhonePanelMetrics.tileGap, accuracy: 1.5)
 
         let phone = frame(controls[items.firstIndex(of: .phoneScreen)!], in: view)
         let apps = frame(controls[items.firstIndex(of: .findApps)!], in: view)
@@ -534,8 +533,8 @@ final class PhonePanelTests: XCTestCase {
         XCTAssertEqual(items.last, .findApps, "the card ends at the window row")
     }
 
-    /// Away: every phone control is off and the card says why once (in the
-    /// Sound module); the header drops the stale battery and adds last seen.
+    /// Away: every phone control is off and the card says its state once (in
+    /// the header); the header drops the stale battery and adds last seen.
     /// Only the controls that need no phone stay on.
     func testOfflineDimsThePhoneControlsAndShowsLastSeen() throws {
         var state = panelState(online: false, phoneWindow: false)
