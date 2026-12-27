@@ -107,16 +107,17 @@ final class OpeningCoverTests: XCTestCase {
     }
 
     func testTheTitlesAndSentencesAreTheDocumentedOnes() {
-        XCTAssertEqual(OpeningCover.title(name: "Chrome", phone: "Pixel 9", phoneMode: false),
+        XCTAssertEqual(OpeningCover.title(name: "Chrome", phone: "Pixel 9", phoneMode: false), "Chrome")
+        XCTAssertEqual(OpeningCover.title(name: "Pixel 9", phone: "Pixel 9", phoneMode: true), "Pixel 9")
+        XCTAssertEqual(OpeningCover.title(name: "", phone: "", phoneMode: true), "Your phone")
+        XCTAssertEqual(OpeningCover.spokenTitle(name: "Chrome", phone: "Pixel 9", phoneMode: false),
                        "Chrome — opening on Pixel 9")
-        XCTAssertEqual(OpeningCover.title(name: "Pixel 9", phone: "Pixel 9", phoneMode: true),
+        XCTAssertEqual(OpeningCover.spokenTitle(name: "Pixel 9", phone: "Pixel 9", phoneMode: true),
                        "Phone — opening on Pixel 9")
-        XCTAssertEqual(OpeningCover.title(name: "Chrome", phone: "", phoneMode: false),
+        XCTAssertEqual(OpeningCover.spokenTitle(name: "Chrome", phone: "", phoneMode: false),
                        "Chrome — opening on your phone")
-        XCTAssertEqual(OpeningCover.lead(name: "Chrome", phone: "Pixel 9", phoneMode: false),
-                       "Pixel 9 can't open Chrome.")
-        XCTAssertEqual(OpeningCover.lead(name: "Pixel 9", phone: "Pixel 9", phoneMode: true),
-                       "Pixel 9 can't open the phone screen.")
+        XCTAssertEqual(OpeningCover.lead(name: "Chrome", phoneMode: false), "Can't open Chrome")
+        XCTAssertEqual(OpeningCover.lead(name: "Pixel 9", phoneMode: true), "Can't show your phone")
     }
 
     func testTheDisplayFollowsThePhase() {
@@ -129,7 +130,7 @@ final class OpeningCoverTests: XCTestCase {
         XCTAssertEqual(slow?.showsCancel, true)
         let failed = OpeningCover.display(.failed(reason: "The app is disabled on the phone."),
                                           name: "Chrome", phone: "Pixel 9", phoneMode: false)
-        XCTAssertEqual(failed?.lead, "Pixel 9 can't open Chrome.")
+        XCTAssertEqual(failed?.lead, "Can't open Chrome")
         XCTAssertEqual(failed?.reason, "The app is disabled on the phone.")
         XCTAssertEqual(failed?.showsClose, true)
         XCTAssertEqual(failed?.showsCancel, false)
@@ -145,7 +146,9 @@ final class OpeningCoverTests: XCTestCase {
                                           name: "Pixel 9", phone: "Pixel 9", phoneMode: true)
         view.show(failed, icon: nil)
         view.layout()
-        XCTAssertEqual(view.messageText, "Pixel 9 can't open the phone screen.")
+        XCTAssertEqual(view.messageText, "Can't show your phone")
+        XCTAssertEqual(view.backdrop, .look(.needsYou))
+        XCTAssertFalse(view.showsWaitingShape, "nothing is coming any more")
         XCTAssertEqual(view.displayedReason, "This phone can't share its screen with Contigua.")
         XCTAssertGreaterThan(view.messageFrame.height, 15,
                              "the sentence wraps instead of being clipped at the window's edge")
@@ -163,8 +166,7 @@ final class OpeningCoverTests: XCTestCase {
         XCTAssertEqual(view.displayedSecondary, "Taking longer than usual")
         XCTAssertEqual(view.visibleButtonFrames.count, 1, "Cancel alone")
         XCTAssertEqual(view.visibleButtonFrames[0].midX, view.bounds.width / 2, accuracy: 1)
-        XCTAssertEqual(view.sweepFrame.height, 2, "the accent line is 2 pt")
-        XCTAssertEqual(view.sweepFrame.maxY, view.bounds.height, "the line sits under the title bar")
+        XCTAssertTrue(view.showsWaitingShape, "the shape keeps changing while the phone is slow")
     }
 
     /// The opening phase has no buttons at all: the person waits, or the phone
@@ -174,7 +176,10 @@ final class OpeningCoverTests: XCTestCase {
         let view = OpeningCoverView(frame: NSRect(x: 0, y: 0, width: 400, height: 600))
         view.show(OpeningCover.display(.opening, name: "Chrome", phone: "Pixel 9", phoneMode: false), icon: nil)
         view.layout()
-        XCTAssertEqual(view.displayedTitle, "Chrome — opening on Pixel 9")
+        XCTAssertEqual(view.displayedTitle, "Chrome")
+        XCTAssertEqual(view.spokenTitle, "Chrome — opening on Pixel 9")
+        XCTAssertEqual(view.backdrop, .look(.looking))
+        XCTAssertTrue(view.showsWaitingShape)
         XCTAssertTrue(view.visibleButtonFrames.isEmpty)
         XCTAssertTrue(view.displayedSecondary.isEmpty)
         XCTAssertTrue(view.displayedReason.isEmpty)

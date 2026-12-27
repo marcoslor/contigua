@@ -1,7 +1,7 @@
 // The phone window's screen state and the overlay a sleeping panel or a secure
 // surface puts over the last frame (docs/design/phone-mirror.md "Screen off and
 // wake"). The model is pure: time and views stay outside, so the tests pin every
-// transition. The view is the shared frosted cover (FrostedCover.swift, WIN-65)
+// transition. The view is the shared cover (FrostedCover.swift, WIN-65)
 // with an optional Wake Screen button; it forwards no input to the phone.
 
 import AppKit
@@ -276,7 +276,7 @@ public enum BlackFrame: Sendable {
     }
 }
 /// The Phone Mirror's sleeping-panel and secure cover, drawn by the shared
-/// frosted cover (FrostedCover, MIRROR-6/MIRROR-8). A click anywhere on the
+/// cover (FrostedCover, MIRROR-6/MIRROR-8). A click anywhere on the
 /// sleeping cover wakes; the secure cover takes the click and sends nothing.
 public final class PhoneScreenOverlayView: FrostedCoverView {
     /// The person wants the phone's screen back (the window sends `phone.wake`).
@@ -301,11 +301,12 @@ public final class PhoneScreenOverlayView: FrostedCoverView {
         switch cover {
         case .screenOff:
             onPrimary = { [weak self] in self?.wake() }
-            super.show(FrostedCoverContent(title: "The phone's screen is off",
+            super.show(FrostedCoverContent(title: "Screen off",
                                            button: "Wake Screen"), heldFrame: heldFrame)
         case .secure:
             onPrimary = nil
-            super.show(FrostedCoverContent(title: "Android doesn't let Contigua show this screen."),
+            super.show(FrostedCoverContent(title: "Only on your phone",
+                                           spokenTitle: "Android doesn't let Contigua show this screen."),
                        heldFrame: heldFrame)
         case nil:
             onPrimary = nil

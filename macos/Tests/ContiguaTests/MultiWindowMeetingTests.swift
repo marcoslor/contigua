@@ -100,7 +100,7 @@ final class MultiWindowMeetingTests: XCTestCase {
                            "the first second of a drop says nothing")
             window.tickPicture(at: t0 + 1)
             XCTAssertTrue(window.chrome.stallOverlay.isShowing, "stream \(window.stream)")
-            XCTAssertEqual(window.chrome.stallOverlay.titleText, "Reconnecting…")
+            XCTAssertEqual(window.chrome.stallOverlay.titleText, "Reaching…")
         }
 
         fixture.manager.linkPhaseTicked(at: t0 + 15)
@@ -109,7 +109,7 @@ final class MultiWindowMeetingTests: XCTestCase {
         for window in [first, second] {
             window.tickPicture(at: t0 + 15)
             XCTAssertTrue(window.chrome.stallOverlay.isShowing, "stream \(window.stream)")
-            XCTAssertEqual(window.chrome.stallOverlay.titleText, "Phone offline")
+            XCTAssertEqual(window.chrome.stallOverlay.titleText, "Out of reach")
         }
 
         fixture.manager.linkRestored()

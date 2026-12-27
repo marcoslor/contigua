@@ -723,8 +723,8 @@ extension WindowHostShimDriver {
     // MARK: The link (WIN-16, WIN-34)
 
     /// `session.state` (and `welcome`): the windows' covers follow the host's
-    /// link phase, so an outage reads "Reconnecting…" then "Phone offline",
-    /// never the stall's "Not responding".
+    /// link phase, so an outage reads "Reaching…" then "Out of reach",
+    /// never the stall.
     func applySessionState(_ state: WindowHostSessionState) {
         let before = linkPhase
         sessionState = state

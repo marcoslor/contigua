@@ -167,7 +167,7 @@ display id on every injected event.
   again once a second while the silence lasts; a backlogged socket produces no
   `still`, so backpressure cannot hide a real stall. A live stream is
   therefore never quiet for long, which lets the Mac tell a static picture
-  from a stalled encoder (it says "Not responding" after 1.5 s without frames
+  from a stalled encoder (it says "Reaching…" after 1.5 s without frames
   or a `still`).
 - Backpressure: the phone never queues more than ~250 ms of video per stream.
   If the socket can't keep up it drops non-key frames for that stream until the

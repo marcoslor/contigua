@@ -2026,7 +2026,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
         line += " panel_glyph_at=\(panel.glyphAtMs)"
         line += " panel_requests=\(panel.requests)"
         line += " stall=\(isStalled ? 1 : 0) stall_overlay=\(overlay.isShowing ? 1 : 0)"
-        line += " stall_icon=\(overlay.hasIcon ? 1 : 0) stills=\(stills)"
+        line += " stall_mark=\(overlay.markState == .gone ? "gone" : overlay.markState == nil ? "none" : "apart") stills=\(stills)"
         line += " paused=\(isPaused ? 1 : 0) expecting=\(expectsFrames ? 1 : 0) opening=\(isOpening ? 1 : 0)"
         line += " frame_age_ms=\(frameClock.lastFrame.map { Int(((now() - $0) * 1000).rounded()) } ?? -1)"
         line += " drop_pill=\(dropPill?.fadeTarget == 1 ? "shown" : "hidden")"
@@ -2264,7 +2264,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     /// The phone reported `power.locked` (its own power press with our streams
     /// up): the VD group re-lights and the picture can be quiet for a moment.
-    /// Hold the last frame — no "Not responding" pill, no input block — for
+    /// Hold the last frame — no "Reaching…" cover, no input block — for
     /// the watchdog's grace; a real stall after it still says so.
     public func powerLocked() {
         powerLocked(at: ProcessInfo.processInfo.systemUptime)
@@ -2302,7 +2302,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
         case .present(let kind):
             let display = StallOverlayDisplay(kind: kind, phone: host.phoneName)
             // The shared cover blurs the picture held at the moment it comes up.
-            chrome.stallOverlay.show(display, icon: openingIcon, heldFrame: videoView.copyDisplayedFrame())
+            chrome.stallOverlay.show(display, heldFrame: videoView.copyDisplayedFrame())
             chrome.layoutChrome()
             Log.video.notice("stream \(self.stream, privacy: .public): stall=1")
         case .dismiss:
@@ -2315,7 +2315,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Link state
 
     /// The link dropped or came back: the overlay says so after 1 s (a blip
-    /// shows nothing), and "Phone offline" 15 s after the drop.
+    /// shows nothing), and "Out of reach" 15 s after the drop.
     public func setLinkDown(_ down: Bool) {
         setLinkDown(down, at: now())
     }

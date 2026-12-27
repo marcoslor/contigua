@@ -293,7 +293,7 @@ publish running (the network is released at once); a publish callback after
 - Shipping the direct provider to anyone: it is a self-build for one machine and
   one phone, and the public build has none of it.
 - The settings pages' layout and words (settings.md), the Deck's connection chip
-  (deck.md) and the windows' "Not responding" copy (phone-mirror.md).
+  (deck.md) and the windows' "Reaching…" copy (phone-mirror.md).
 - Surviving a phone reboot, an app kill or Clear data: those end the session, as
   today.
 

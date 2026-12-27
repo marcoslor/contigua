@@ -1,6 +1,6 @@
 // The shared cover rule (ISS-55, ISS-66): every full-window cover wraps its
-// words, wears the held picture blurred and darkened (a gradient or black when
-// there is none) and never a flat grey, reaches under the titlebar and keeps
+// words, wears its state's flat colour, or the held picture blurred and darkened
+// (a gradient or black when there is none), never a flat grey, reaches under the titlebar and keeps
 // its text and button label at WCAG AA in both appearances. These checks run
 // against every cover in the inventory, not one view.
 
@@ -51,11 +51,11 @@ final class CoverRuleTests: XCTestCase {
                                                            name: "Settings", phone: "Pixel 9 Pro Fold",
                                                            phoneMode: false), icon: nil)
         case "stalled":
-            chrome.stallOverlay.show(StallOverlayDisplay(kind: .stalled, phone: "Pixel 9 Pro Fold"), icon: nil)
+            chrome.stallOverlay.show(StallOverlayDisplay(kind: .stalled, phone: "Pixel 9 Pro Fold"))
         case "reconnecting":
-            chrome.stallOverlay.show(StallOverlayDisplay(kind: .reconnecting, phone: "Pixel 9 Pro Fold"), icon: nil)
+            chrome.stallOverlay.show(StallOverlayDisplay(kind: .reconnecting, phone: "Pixel 9 Pro Fold"))
         case "offline":
-            chrome.stallOverlay.show(StallOverlayDisplay(kind: .offline, phone: "Pixel 9 Pro Fold"), icon: nil)
+            chrome.stallOverlay.show(StallOverlayDisplay(kind: .offline, phone: "Pixel 9 Pro Fold"))
         default:
             XCTFail("unknown cover state \(state)")
         }
@@ -133,8 +133,8 @@ final class CoverRuleTests: XCTestCase {
 
     // MARK: Never a flat grey; the held picture, a gradient or black; one sheet
 
-    /// A full-size flat fill that is not black: the grey material or ground the
-    /// person reported. A held-picture backdrop carries `contents`, a gradient
+    /// A full-size flat fill that is neither black nor one of the look's own
+    /// colours: the grey material or ground the person reported. A held-picture backdrop carries `contents`, a gradient
     /// carries its colours, black carries a black fill; none of them is a grey.
     private func flatGrey(in view: NSView, bounds: NSRect) -> String? {
         let full = bounds.width * bounds.height > 0
@@ -151,6 +151,7 @@ final class CoverRuleTests: XCTestCase {
             guard layer.frame.width >= bounds.width * 0.9, layer.frame.height >= bounds.height * 0.9 else { continue }
             if layer.contents != nil || layer is CAGradientLayer { continue }
             if let color = layer.backgroundColor.flatMap(NSColor.init(cgColor:)),
+               !CoLook.allCases.contains(where: { $0.ground.cgColor == layer.backgroundColor }),
                color.alphaComponent > 0.6, color.brightness > 0.08, color.brightness < 0.92 {
                 return "a flat \(String(format: "%.2f", color.brightness)) layer"
             }
@@ -184,7 +185,7 @@ final class CoverRuleTests: XCTestCase {
         return nil
     }
 
-    func testEveryCoverIsTheHeldFrameOrAGradientNeverGrey() {
+    func testEveryCoverIsItsColourOrTheHeldPictureNeverGrey() {
         for (kind, width) in minimumWidths {
             for state in states {
                 if kind == "app", state == "screen-off" || state == "secure" { continue }
@@ -198,11 +199,51 @@ final class CoverRuleTests: XCTestCase {
                 XCTAssertNil(flatGrey(in: view, bounds: view.bounds),
                              "\(name): a flat grey fill instead of the held picture")
                 let backdrop = backdropKind(in: view)
-                XCTAssertNotNil(backdrop, "\(name): no held-picture/gradient/black backdrop")
-                XCTAssertTrue(["held", "gradient", "black"].contains(backdrop ?? ""),
-                              "\(name): the backdrop is \(backdrop ?? "none")")
+                XCTAssertNotNil(backdrop, "\(name): no backdrop")
+                // Opening, refused and offline are flat; the rest keep the picture.
+                let expected = ["opening", "slow", "failed", "offline"].contains(state)
+                    ? ["look"] : ["held", "gradient", "black"]
+                XCTAssertTrue(expected.contains(backdrop ?? ""), "\(name): the backdrop is \(backdrop ?? "none")")
             }
         }
+    }
+
+    /// WIN-65: every state's ink reads on its colour, and no colour is a grey.
+    func testEveryLookIsAColourItsInkReadsOn() throws {
+        for look in CoLook.allCases {
+            let ratio = FrostedCoverStyle.contrast(look.ink, look.ground)
+            XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(look): \(String(format: "%.1f", ratio)):1")
+            let ground = try XCTUnwrap(look.ground.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(ground.saturationComponent, 0.2, "\(look) is a grey")
+        }
+    }
+
+    /// WIN-65: only what is waiting moves, and Reduce Motion holds it still.
+    func testOnlyAWaitingCoverMovesAndReduceMotionHoldsItStill() {
+        let moving = ["opening", "slow", "stalled", "reconnecting"]
+        for reduce in [false, true] {
+            for state in states {
+                let chrome = makeChrome(width: 400, height: 650)
+                for cover in [chrome.openingCover, chrome.stallOverlay, chrome.phoneOverlay] as [FrostedCoverView] {
+                    cover.reduceMotion = { reduce }
+                }
+                shows(chrome, state: state)
+                let view = cover(chrome, state: state) as? FrostedCoverView
+                XCTAssertEqual(view?.isMoving, !reduce && moving.contains(state), "\(state), reduce motion \(reduce)")
+            }
+        }
+    }
+
+    /// Nothing keeps drawing behind a cover that has gone.
+    func testACoverThatGoesStopsMoving() {
+        let chrome = makeChrome(width: 400, height: 650)
+        chrome.openingCover.reduceMotion = { false }
+        shows(chrome, state: "opening")
+        XCTAssertTrue(chrome.openingCover.isMoving)
+        chrome.openingCover.show(nil, icon: nil)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.4))
+        XCTAssertTrue(chrome.openingCover.isHidden)
+        XCTAssertFalse(chrome.openingCover.isMoving)
     }
 
     // MARK: AA contrast in both appearances, over a white and a black frame
@@ -277,7 +318,6 @@ final class CoverRuleTests: XCTestCase {
                     shows(chrome, state: state)
                     let view = cover(chrome, state: state)
                     view.appearance = NSAppearance(named: appearance)
-                    if let stall = view as? StallOverlayView { stall.applyAppearanceStyle() }
                     chrome.layoutChrome()
                     chrome.layoutSubtreeIfNeeded()
                     let name = "\(kind) \(state) \(appearance.rawValue)"
@@ -285,7 +325,7 @@ final class CoverRuleTests: XCTestCase {
                         let backing = ground(frame, in: view)
                         for label in labels(in: view) {
                             checked += 1
-                            let ratio = StallOverlayStyle.contrast(ink(label.textColor), backing)
+                            let ratio = FrostedCoverStyle.contrast(ink(label.textColor), backing)
                             XCTAssertGreaterThanOrEqual(ratio, 4.5,
                                                         "\(name): \"\(label.stringValue)\" is \(String(format: "%.1f", ratio)):1")
                         }
@@ -295,7 +335,7 @@ final class CoverRuleTests: XCTestCase {
                             let color = title.length > 0
                                 ? title.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil
                             XCTAssertNotNil(color, "\(name): \"\(button.title)\" has no explicit white label")
-                            let ratio = StallOverlayStyle.contrast(ink(color), backing)
+                            let ratio = FrostedCoverStyle.contrast(ink(color), backing)
                             XCTAssertGreaterThanOrEqual(ratio, 4.5,
                                                         "\(name): the button \"\(button.title)\" is \(String(format: "%.1f", ratio)):1")
                         }

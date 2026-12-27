@@ -70,20 +70,26 @@ public enum CoMark {
     /// The whole mark as one filled outline, so a translucent fill never shows
     /// where the two letters cross.
     public static func outline(_ state: CoMarkState, strokeWidth: CGFloat = strokeWidth) -> CGPath {
-        func inked(_ line: CGPath) -> CGPath {
-            line.copy(strokingWithWidth: strokeWidth, lineCap: .round, lineJoin: .round, miterLimit: 10)
-        }
-        let mac = inked(macLine).normalized(using: .winding)
+        let mac = inked(macLine, strokeWidth).normalized(using: .winding)
+        guard let phone = phoneOutline(state, strokeWidth: strokeWidth) else { return mac }
+        return mac.union(phone, using: .winding)
+    }
+
+    /// The O alone, where the state puts it; nil while it is gone.
+    static func phoneOutline(_ state: CoMarkState, strokeWidth: CGFloat = strokeWidth) -> CGPath? {
         switch state {
         case .gone:
-            return mac
+            return nil
         case .joined:
-            return mac.union(inked(phoneLine), using: .winding)
+            return inked(phoneLine, strokeWidth)
         case .apart:
             var move = CGAffineTransform(translationX: apartOffset.width, y: apartOffset.height)
-            let phone = phoneLine.copy(using: &move) ?? phoneLine
-            return mac.union(inked(phone), using: .winding)
+            return inked(phoneLine.copy(using: &move) ?? phoneLine, strokeWidth)
         }
+    }
+
+    private static func inked(_ line: CGPath, _ width: CGFloat) -> CGPath {
+        line.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10)
     }
 
     /// The box a state is drawn in: as wide as its ink, as high in every state.

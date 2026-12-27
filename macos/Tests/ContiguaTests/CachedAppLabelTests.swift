@@ -50,7 +50,7 @@ final class CachedAppLabelTests: XCTestCase {
         let window = controller.windows.openOrRaise(pkg: Self.aliexpress.pkg)!
 
         XCTAssertEqual(window.appLabel, "AliExpress")
-        XCTAssertEqual(window.chrome.openingCover.displayedTitle, "AliExpress — opening on Pixel 9")
+        XCTAssertEqual(window.chrome.openingCover.spokenTitle, "AliExpress — opening on Pixel 9")
         XCTAssertEqual(window.window?.title, "AliExpress (Pixel 9)")
     }
 
@@ -71,7 +71,7 @@ final class CachedAppLabelTests: XCTestCase {
 
         let window = controller.windows.openOrRaise(pkg: Self.aliexpress.pkg)!
         XCTAssertEqual(window.appLabel, "AliExpress Beta")
-        XCTAssertEqual(window.chrome.openingCover.displayedTitle, "AliExpress Beta — opening on Galaxy")
+        XCTAssertEqual(window.chrome.openingCover.spokenTitle, "AliExpress Beta — opening on Galaxy")
     }
 
     /// The cache keeps whether the app runs more than once and whether it is a
@@ -107,7 +107,7 @@ final class CachedAppLabelTests: XCTestCase {
         // Unknown: the package's last part.
         XCTAssertEqual(fixture.manager.appLabel(for: "com.alibaba.aliexpresshd"), "aliexpresshd")
         let unknown = fixture.manager.openOrRaise(pkg: "com.alibaba.aliexpresshd")!
-        XCTAssertEqual(unknown.chrome.openingCover.displayedTitle, "aliexpresshd — opening on Pixel 9")
+        XCTAssertEqual(unknown.chrome.openingCover.spokenTitle, "aliexpresshd — opening on Pixel 9")
         // Known with a blank label: the same stand-in, never an empty name.
         let blank = fixture.manager.openOrRaise(pkg: "com.example.blank")!
         XCTAssertEqual(blank.appLabel, "blank")

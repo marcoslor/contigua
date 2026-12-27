@@ -154,7 +154,7 @@ final class StreamWindowWatchdogTests: XCTestCase {
     }
 
     /// L2: the phone's own power press with our streams up (`power.locked`).
-    /// The window holds the last frame — no "Not responding" pill, no input
+    /// The window holds the last frame — no "Reaching…" cover, no input
     /// block — through the grace, and a real stall after it still says so.
     func testAPowerPressHoldsTheLastFrameAndARealStallStillShows() throws {
         let manager = makeManager()

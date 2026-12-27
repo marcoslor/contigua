@@ -1,10 +1,9 @@
 // The cover a stream window shows from the moment it opens until its first
-// frame (docs/UX.md "Opening a window", the L1 design): a large app icon on the
-// shared frosted cover (WIN-65), a 2 pt accent line sweeping under the title bar
-// and the title "<App> — opening on <phone>". At 5 s a secondary line and a
-// glass capsule Cancel join it; the phone's refusal or 20 s brings the grey
-// icon, one sentence and a reason line, with Close alone. The phone window wears
-// the same cover with "phone screen" wording.
+// frame (docs/UX.md "Opening a window", the L1 design): the app's icon on a
+// shape that keeps changing, and its name, on the shared cover (WIN-65). At 5 s
+// a secondary line and Cancel join it; the phone's refusal or 20 s turns it
+// yellow with "Can't open <app>" and a reason line, with Close alone. The phone
+// window wears the same cover with its own wording.
 //
 // One explicit machine: a closed set of states, the events it accepts and a
 // pure transition that returns actions (AGENTS.md). The controller runs the
@@ -152,24 +151,29 @@ public struct OpeningCover: Equatable, Sendable {
         }
     }
 
-    /// "<App> — opening on <phone>": what the cover's own title says.
+    /// The cover's headline: the app, or the phone for its own screen.
     static func title(name: String, phone: String, phoneMode: Bool) -> String {
+        guard phoneMode else { return name }
+        return phone.isEmpty ? "Your phone" : phone
+    }
+
+    /// "<App> — opening on <phone>": what VoiceOver reads for the headline.
+    static func spokenTitle(name: String, phone: String, phoneMode: Bool) -> String {
         let subject = phoneMode ? "Phone" : name
         let place = phone.isEmpty ? "your phone" : phone
         return "\(subject) — opening on \(place)"
     }
 
     /// The failure's one sentence, in the app's or the mirror's wording.
-    static func lead(name: String, phone: String, phoneMode: Bool) -> String {
-        let place = phone.isEmpty ? "your phone" : phone
-        return phoneMode ? "\(place) can't open the phone screen."
-                         : "\(place) can't open \(name)."
+    static func lead(name: String, phoneMode: Bool) -> String {
+        phoneMode ? "Can't show your phone" : "Can't open \(name)"
     }
 
     /// What a state shows, as the view draws it. nil once the cover is over.
     struct Display: Equatable {
         var phase: Phase
         var title: String
+        var spokenTitle: String
         var secondary: String?
         var lead: String?
         var reason: String?
@@ -182,15 +186,18 @@ public struct OpeningCover: Equatable, Sendable {
         switch phase {
         case .opening:
             return Display(phase: phase, title: title(name: name, phone: phone, phoneMode: phoneMode),
+                           spokenTitle: spokenTitle(name: name, phone: phone, phoneMode: phoneMode),
                            secondary: nil, lead: nil, reason: nil, showsCancel: false, showsClose: false)
         case .slow:
             return Display(phase: phase, title: title(name: name, phone: phone, phoneMode: phoneMode),
+                           spokenTitle: spokenTitle(name: name, phone: phone, phoneMode: phoneMode),
                            secondary: "Taking longer than usual", lead: nil, reason: nil,
                            showsCancel: true, showsClose: false)
         case .failed(let reason):
             return Display(phase: phase, title: title(name: name, phone: phone, phoneMode: phoneMode),
+                           spokenTitle: spokenTitle(name: name, phone: phone, phoneMode: phoneMode),
                            secondary: nil,
-                           lead: lead(name: name, phone: phone, phoneMode: phoneMode),
+                           lead: lead(name: name, phoneMode: phoneMode),
                            reason: reason, showsCancel: false, showsClose: true)
         }
     }
@@ -207,7 +214,7 @@ public struct OpeningCover: Equatable, Sendable {
     }
 }
 /// The L1 cover drawn by the shared cover (FrostedCover, WIN-65): the app's
-/// icon, the accent sweep, the title and the slow or refused words. A click
+/// icon on a shape that keeps changing, its name, and the slow or refused words. A click
 /// that is not a button is swallowed: the phone sees nothing while it is up.
 public final class OpeningCoverView: FrostedCoverView {
     var onCancel: (() -> Void)?
@@ -249,7 +256,7 @@ public final class OpeningCoverView: FrostedCoverView {
                                            icon: shown,
                                            showsIcon: true,
                                            iconIsDimmed: true,
-                                           showsSweep: false), heldFrame: heldFrame)
+                                           look: .needsYou), heldFrame: heldFrame)
             onPrimary = { [weak self] in self?.onClose?() }
         } else {
             failureLead = ""
@@ -258,8 +265,9 @@ public final class OpeningCoverView: FrostedCoverView {
                                            button: display.showsCancel ? "Cancel" : nil,
                                            icon: picture,
                                            showsIcon: true,
-                                           iconIsDimmed: false,
-                                           showsSweep: true), heldFrame: heldFrame)
+                                           showsWaitingShape: true,
+                                           look: .looking,
+                                           spokenTitle: display.spokenTitle), heldFrame: heldFrame)
             onPrimary = { [weak self] in self?.onCancel?() }
         }
     }

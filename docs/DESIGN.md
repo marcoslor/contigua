@@ -176,11 +176,11 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
     not know is ignored (no migration of the old names).
   - `DebugInput windowstyle framed|compact|immersive|toggle` drives it; `--debug-chrome-state FILE` writes `style=framed|compact|immersive lights=shown|hidden pill=shown|hidden title_visible=yes|no lights_managed=us|appkit fullscreen=yes|no clicks=N`
     (N = clicks the bar's or the frame's background received) there for the e2e check.
-- **Disconnection overlay (stall and link down):** the whole content view — Framed's bar included; Compact's title bar is AppKit's, above it — as one sheet: the last frame under one acrylic
-  (`NSVisualEffectView` `.hudWindow` with a black dim, 0.38 in dark and 0.50 in light so white ink keeps 4.5:1), with the window's icon (96 pt, corner 22),
-  the title "Not responding" / "Reconnecting…" / "Phone offline" (15 pt semibold) and "Waiting for <phone>…" (12.5 pt) centred in the body. No buttons; the
+- **Disconnection overlay (stall and link down):** the whole content view — Framed's bar included; Compact's title bar is AppKit's, above it — as one sheet of the
+  shared cover (WIN-65): the last frame blurred under a 0.55 black dim, with the Co mark (74 pt, its O wandering apart) and "Reaching…"; then flat plum
+  (`CoLook.offline`), the O gone, and "Out of reach". One headline, expanded system face, 26 pt down to 15 pt. No buttons; the
   traffic lights and the bar's controls ride above it, and every other click is the overlay's (the stream is frozen). It comes with the picture's state: 1.5 s
-  of silence, or 1 s after the link drops ("Phone offline" at 15 s); a frame or the reconnect takes it away.
+  of silence, or 1 s after the link drops ("Out of reach" at 15 s); a frame or the reconnect takes it away.
 
 ### Trackpad input (stream windows)
 The phone is a touch screen, the Mac has a pointer and a trackpad. Everything reaches it as the touches, scroll and key frames of docs/PROTOCOL.md; the aim is that the trackpad feels like

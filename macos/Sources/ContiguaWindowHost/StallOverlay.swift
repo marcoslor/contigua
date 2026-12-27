@@ -1,8 +1,8 @@
 // The window's picture state and its one presentation (docs/specs/app-windows.md
 // WIN-39): a live picture, a stall (WIN-17), and the link's two down steps
 // (WIN-16). The overlay is what a stalled picture or a dropped link looks like —
-// the shared frosted cover (WIN-65) over the last frame, the window's icon, the
-// title and "Waiting for <phone>…" — so there are no parallel flags: the
+// the shared cover (WIN-65) with the mark and one short headline, over the last
+// frame for a short drop and flat once offline — so there are no parallel flags: the
 // machine's state is the truth, and the controller runs its actions. Time stays
 // outside (the window's 0.25 s tick feeds it), so every edge is pinned by a test
 // with a fake clock.
@@ -34,7 +34,7 @@ struct PictureState: Equatable {
         case dismiss
     }
 
-    /// WIN-16: "Reconnecting…" 1 s after the drop, "Phone offline" at 15 s.
+    /// WIN-16: "Reaching…" 1 s after the drop, "Out of reach" at 15 s.
     static let reconnectAfter: TimeInterval = 1
     static let offlineAfter: TimeInterval = 15
 
@@ -161,121 +161,46 @@ enum StallOverlayKind: Equatable {
 
     var title: String {
         switch self {
-        case .stalled: return "Not responding"
-        case .reconnecting: return "Reconnecting…"
-        case .offline: return "Phone offline"
+        case .stalled, .reconnecting: return "Reaching…"
+        case .offline: return "Out of reach"
         }
     }
+
+    /// Offline is flat; before that the last picture stays, blurred.
+    var look: CoLook? { self == .offline ? .offline : nil }
+
+    /// The phone's O wanders beside the C, and is gone once offline.
+    var mark: CoMarkState { self == .offline ? .gone : .apart }
 }
 
-/// The two lines the overlay draws.
+/// What the overlay draws, and the sentence VoiceOver reads for it.
 struct StallOverlayDisplay: Equatable {
-    let title: String
-    let secondary: String
+    let kind: StallOverlayKind
+    let spoken: String
+
+    var title: String { kind.title }
 
     init(kind: StallOverlayKind, phone: String) {
-        title = kind.title
+        self.kind = kind
         // The person's own name for the phone when it has one.
-        secondary = "Waiting for \(phone.isEmpty ? "your phone" : phone)…"
+        let name = phone.isEmpty ? "your phone" : phone
+        spoken = kind == .offline ? "\(name) is out of reach" : "Waiting for \(name)…"
     }
 }
-/// The shared cover's ink against the dimmed picture. Both appearances use
-/// white ink over the 0.55 black dim: over a white frame the ground is 0.45
-/// white (4.86:1) and over black it is black.
-struct StallOverlayStyle: Equatable {
-    let name: String
-    let dimAlpha: CGFloat
-    let ground: NSColor
-    let title: NSColor
-    let secondary: NSColor
-    let iconTint: NSColor
 
-    static let dark = StallOverlayStyle(
-        name: "dark",
-        dimAlpha: FrostedCoverStyle.dimAlpha,
-        ground: NSColor(white: 1 - FrostedCoverStyle.dimAlpha, alpha: 1),
-        title: .white,
-        secondary: .white,
-        iconTint: NSColor(white: 0.92, alpha: 1))
-
-    static let light = StallOverlayStyle(
-        name: "light",
-        dimAlpha: FrostedCoverStyle.dimAlpha,
-        ground: NSColor(white: 1 - FrostedCoverStyle.dimAlpha, alpha: 1),
-        title: .white,
-        secondary: .white,
-        iconTint: NSColor(white: 0.92, alpha: 1))
-
-    static func style(for appearance: NSAppearance) -> StallOverlayStyle {
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
-    }
-
-    /// WCAG 2.1 contrast of two opaque colours (1…21).
-    static func contrast(_ a: NSColor, _ b: NSColor) -> Double {
-        let la = luminance(a)
-        let lb = luminance(b)
-        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-    }
-
-    /// WCAG 2.1 relative luminance of an sRGB colour.
-    static func luminance(_ color: NSColor) -> Double {
-        guard let rgb = color.usingColorSpace(.sRGB) else { return 0 }
-        func channel(_ value: CGFloat) -> Double {
-            let c = Double(value)
-            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * channel(rgb.redComponent) + 0.7152 * channel(rgb.greenComponent)
-            + 0.0722 * channel(rgb.blueComponent)
-    }
-
-    var titleContrast: Double { Self.contrast(title, ground) }
-    var secondaryContrast: Double { Self.contrast(secondary, ground) }
-}
-
-/// The disconnection screen (WIN-39) drawn by the shared cover: the last frame
-/// blurred and darkened, the window's icon, the title and the waiting line. It
-/// takes every click that is not the bar's and sends nothing to the phone; it
-/// offers no buttons.
+/// The disconnection screen (WIN-39) drawn by the shared cover: the mark and the
+/// headline, over the blurred last frame or the offline colour. It takes every
+/// click that is not the bar's and sends nothing to the phone; it offers no
+/// buttons.
 final class StallOverlayView: FrostedCoverView {
-    private(set) var style = StallOverlayStyle.dark
-    /// The icon the window passed, not the placeholder: the chrome state and
-    /// the tests read whether the app's own icon had arrived.
-    private(set) var iconImage: NSImage?
-
-    var secondaryText: String { lineText }
-    var secondaryColor: NSColor { .white }
-    override var hasIcon: Bool { iconImage != nil }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        applyAppearanceStyle()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }  // unrecoverable: NSCoder is never used
-
-    /// Shows the screen for `display`, or takes it away.
-    func show(_ display: StallOverlayDisplay, icon: NSImage?, heldFrame: CVPixelBuffer? = nil) {
-        iconImage = icon
-        // Before the app's icon has arrived, the same generic app mark the
-        // opening cover uses keeps the one large picture.
-        super.show(FrostedCoverContent(title: display.title, line: display.secondary,
-                                       icon: icon, showsIcon: true, topInset: topInset),
+    /// Shows the screen for `display`.
+    func show(_ display: StallOverlayDisplay, heldFrame: CVPixelBuffer? = nil) {
+        super.show(FrostedCoverContent(title: display.title, look: display.kind.look, mark: display.kind.mark,
+                                       spokenTitle: display.spoken, topInset: topInset),
                    heldFrame: heldFrame)
     }
 
     func hide() {
         super.show(nil)
-    }
-
-    /// The shared cover's ink is white in both appearances; the style's ground
-    /// is the white-frame worst case the contrast test measures.
-    func applyAppearanceStyle() {
-        style = StallOverlayStyle.style(for: effectiveAppearance)
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        applyAppearanceStyle()
     }
 }

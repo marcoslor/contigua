@@ -1286,7 +1286,7 @@ check_windows() {
         skip_visible "L1 the opening cover's shot"
     fi
     wait_until 10 ax_has "Settings — opening on FakePhone" \
-        && ok "[WIN-11] L1 the cover's title is \"<App> — opening on <phone>\"" \
+        && ok "[WIN-11] L1 the cover's title reads as \"<App> — opening on <phone>\"" \
         || bad "[WIN-11] L1 the cover's title: $(ax_tree | grep -i 'opening' | head -2 | tr '\n' '|')"
     wait_until 12 chrome_has "cover_phase=slow cover_buttons=cancel" \
         && ok "[WIN-11] L1 at 5 s: the slow state shows Cancel" \
@@ -1322,8 +1322,8 @@ check_windows() {
     wait_until 20 chrome_has "cover_phase=failed cover_buttons=close" \
         && ok "[WIN-11] L1 a refused app: the failed state offers Close alone" \
         || bad "[WIN-11] L1 the refused cover: $(chrome_state)"
-    wait_until 10 ax_has "FakePhone can't open Settings." \
-        && ok "[WIN-11] L1 the refusal is \"<phone> can't open <app>.\"" \
+    wait_until 10 ax_has "Can't open Settings" \
+        && ok "[WIN-11] L1 the refusal is \"Can't open <app>\"" \
         || bad "[WIN-11] L1 the refusal sentence: $(ax_tree | grep -i 'can.t open' | head -2 | tr '\n' '|')"
     wait_until 10 ax_has "The app is disabled on the phone." \
         && ok "[WIN-11] L1 the reason line maps the phone's error code" \
@@ -1381,9 +1381,9 @@ check_windows() {
     [ "$(count_events '"t":"nav"' | head -1)" = "$refused_navs" ] \
         && ok "[WIN-22] a click on the disabled Back sent no nav to the phone" \
         || bad "[WIN-22] the disabled Back still reached the phone"
-    wait_until 10 ax_has "FakePhone can't open the phone screen." \
+    wait_until 10 ax_has "Can't show your phone" \
         && ok "[MIRROR-2] the Mirror's sentence uses the phone-screen wording" \
-        || bad "[MIRROR-2] the Mirror's sentence: $(ax_tree | grep -i 'phone screen' | head -2 | tr '\n' '|')"
+        || bad "[MIRROR-2] the Mirror's sentence: $(ax_tree | grep -i 'your phone' | head -2 | tr '\n' '|')"
     wait_until 10 ax_has "This phone can't share its screen with Contigua." \
         && ok "[MIRROR-2] conv-fixes-1's sentence is the refusal's reason line" \
         || bad "[MIRROR-2] the refusal's reason line is missing"

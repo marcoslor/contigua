@@ -154,8 +154,8 @@ work is disabled, never hidden.
    mouse, and the pointer leaving the video (or the window), a click, a drag or the window losing focus ends the hover before the
    touch. Settings → Input → **Hover over Android apps** turns it off.
    New windows cascade (never on top of the Deck) and remember their frame. While the connection is down the window shows
-   its disconnection screen — the last frame under one acrylic, the app's icon, "Reconnecting…" and "Waiting for <phone>…",
-   then "Phone offline" after 15 s — and stays open.
+   its disconnection screen — the last frame blurred with the Co mark and "Reaching…",
+   then "Out of reach" on plum after 15 s — and stays open.
    While an app window is open, its app appears in the Dock and ⌘-Tab as "App (Nickname)" (a link window as the app that
    displays the link; the phone mirror as nothing). Its Dock icon and ⌘-Tab entry raise that app's window;
    Contigua's own Dock icon keeps opening the Deck. The shortcut first gives Contigua the activation and only then
@@ -368,10 +368,9 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
 
 ### Opening a window
 
-The loading state (L1 "Splash"): the app's large icon centred on the window's
-dark background, a 2 pt accent line sweeping under the window's top edge
-(indeterminate, never a made-up percentage) and the title **<App> — opening on
-<phone>**.
+The loading state (L1 "Splash"): the app's icon on one shape that keeps
+changing (never a made-up percentage), on light blue, and the app's name.
+VoiceOver hears **<App> — opening on <phone>**.
 
 The cover is the whole picture area in every style: one sheet from the top of
 the content (in Compact, under the system's title bar), with only the traffic
@@ -381,19 +380,19 @@ controls — the window's actions and Live Text — are hidden until the first
 frame. Framed's frame — its material and rim — and Immersive's pill arrive
 with the first frame; the stored style does not change.
 
-- 0–5 s: the icon, the line and the title.
+- 0–5 s: the icon on its shape and the name.
 - 5–20 s: the same, plus **Taking longer than usual** and **Cancel**. Cancel
   closes the window and cancels the open on the phone.
-- The phone's refusal, or 20 s without a frame: the icon greys out; one sentence
-  **<phone> can't open <App>.** and, when the phone's error code has one, a
+- The phone's refusal, or 20 s without a frame: yellow, the icon faded;
+  **Can't open <App>** and, when the phone's error code has one, a
   reason line (**The app is disabled on the phone.**, **The app isn't installed
   any more.**); **Close** only. No **Try Again**: asking again cannot work.
-- The Phone Mirror wears the same cover: **Phone — opening on <phone>** and
-  **<phone> can't open the phone screen.** A phone that cannot capture its
+- The Phone Mirror wears the same cover: the phone's name and
+  **Can't show your phone**. A phone that cannot capture its
   screen (`mirror_unavailable`) puts its sentence on the reason line:
   **This phone can't share its screen with Contigua.**
 - The cover is a frozen mode: no input reaches the phone, and the bar's
-  phone-side controls are dimmed. The "Not responding" watchdog runs only after
+  phone-side controls are dimmed. The stall watchdog runs only after
   the first frame.
 
 ### A second window of one app

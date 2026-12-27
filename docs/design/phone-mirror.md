@@ -99,7 +99,7 @@ change, from a display listener on display 0 (event driven, no polling). A Mac
 that gets no `screen` field treats the screen as on: nothing is overlaid.
 
 While `screen` is `"off"` the Phone Mirror blurs the frame it is holding,
-dims it, and shows "The phone's screen is off" with a **Wake Screen** button.
+dims it, and shows "Screen off" with a **Wake Screen** button.
 The window no longer shows the last frame as if it were live. A click anywhere
 on the blurred frame is the Wake Screen button, never a touch: while the
 overlay is up the window sends no input at all to the phone. `screen: "on"`
@@ -112,7 +112,7 @@ Android does not let a screen capture read a secure surface: the lock screen's
 PIN/password pad, the keyguard bouncer and any app window with `FLAG_SECURE`
 come back black. `state` carries `secure` (`true` while display 0 shows such a
 surface). The Phone Mirror shows the same blurred, dimmed cover as screen-off,
-with "Android doesn't let Contigua show this screen." and **no button**: there
+with "Only on your phone" and **no button**: there
 is nothing to wake, and a click must never reach the PIN pad. The cover clears
 when the phone reports `secure` false again.
 

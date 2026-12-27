@@ -463,7 +463,7 @@ final class WindowHostParityTests: XCTestCase {
     }
 
     /// WIN-16/WIN-34: the host's link phase reaches every open window (the
-    /// "Reconnecting…" then "Phone offline" covers, never "Not responding"),
+    /// "Reaching…" then "Out of reach" covers, never a stall),
     /// and a window opened mid-outage counts from the drop.
     func testALinkOutageReachesTheShimsWindows_WIN16() {
         let shim = driver()

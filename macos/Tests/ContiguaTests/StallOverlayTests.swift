@@ -1,7 +1,7 @@
 // WIN-39: the disconnection overlay. The picture's stall (WIN-17) and the
-// link's two down steps (WIN-16) are one screen over the last frame — the app's
-// icon, the title, "Waiting for <phone>…" — with the Compact bar under the same
-// acrylic. The machine is pure, so every edge is pinned with a fake clock; the
+// link's two down steps (WIN-16) are one screen over the window — the mark and
+// one headline, "Waiting for <phone>…" for VoiceOver — with the Compact bar under
+// the same sheet. The machine is pure, so every edge is pinned with a fake clock; the
 // window half proves the view is the presentation and that it covers the bar's
 // mirror until a frame restores it.
 
@@ -30,7 +30,7 @@ final class PictureStateTests: XCTestCase {
     }
 
     /// WIN-16: a blip says nothing for 1 s; the overlay then says
-    /// "Reconnecting…", and "Phone offline" 15 s after the drop.
+    /// "Reaching…", and "Out of reach" 15 s after the drop.
     func testTheLinkStepsAtOneAndFifteenSeconds() {
         var picture = PictureState()
         XCTAssertEqual(picture.handle(.linkDown, at: 100), [])
@@ -50,7 +50,7 @@ final class PictureStateTests: XCTestCase {
     }
 
     /// A tick that arrives late must land on the right step, not restart it:
-    /// 20 s of silence is "Phone offline", not a fresh "Reconnecting…".
+    /// 20 s of silence is "Out of reach", not a fresh "Reaching…".
     func testALateTickLandsOnTheRightStep() {
         var picture = PictureState()
         picture.handle(.linkDown, at: 100)
@@ -149,15 +149,6 @@ final class StallOverlayTests: XCTestCase {
         return controller
     }
 
-    private func icon() -> NSImage {
-        let image = NSImage(size: NSSize(width: 64, height: 64))
-        image.lockFocus()
-        NSColor.systemTeal.setFill()
-        NSBezierPath(rect: NSRect(x: 0, y: 0, width: 64, height: 64)).fill()
-        image.unlockFocus()
-        return image
-    }
-
     /// The watchdog's own path: frames stop and the clock is driven by hand.
     private func stall(_ controller: StreamWindowController, at time: TimeInterval) {
         controller.frameClock.note(at: time)
@@ -165,12 +156,10 @@ final class StallOverlayTests: XCTestCase {
         controller.tickFrameWatchdog(at: time + 2)
     }
 
-    /// WIN-39: the stall is the overlay, with the app's icon and both lines.
-    func testTheStallShowsTheOverlayWithTheIconTitleAndWaitingLine() throws {
+    /// WIN-17, WIN-39: the stall is the overlay: the mark apart and one headline.
+    func testTheStallShowsTheMarkApartAndReaching() throws {
         let manager = makeManager()
         manager.setPhoneName("Test Phone")
-        let picture = icon()
-        manager.setIcon(picture, pkg: "com.example.app")
         let controller = try makeWindow(manager)
         defer { controller.window?.close() }
 
@@ -180,10 +169,9 @@ final class StallOverlayTests: XCTestCase {
 
         let overlay = controller.chrome.stallOverlay
         XCTAssertTrue(overlay.isShowing, "the stall presents the overlay")
-        XCTAssertEqual(overlay.titleText, "Not responding")
-        XCTAssertEqual(overlay.secondaryText, "Waiting for Test Phone…")
-        XCTAssertTrue(overlay.hasIcon, "the overlay shows the app's icon")
-        XCTAssertTrue(overlay.iconImage === picture, "the app's own icon, not a placeholder")
+        XCTAssertEqual(overlay.titleText, "Reaching…")
+        XCTAssertEqual(overlay.spokenTitle, "Waiting for Test Phone…")
+        XCTAssertEqual(overlay.markState, .apart, "the phone's O is away from the C")
 
         // A frame: the overlay goes, for good until the next stall.
         controller.frameClock.note(at: t0 + 2.1)
@@ -209,11 +197,14 @@ final class StallOverlayTests: XCTestCase {
 
         controller.tickPicture(at: t0 + 1)
         XCTAssertTrue(overlay.isShowing)
-        XCTAssertEqual(overlay.titleText, "Reconnecting…")
-        XCTAssertEqual(overlay.secondaryText, "Waiting for Test Phone…")
+        XCTAssertEqual(overlay.titleText, "Reaching…")
+        XCTAssertEqual(overlay.spokenTitle, "Waiting for Test Phone…")
 
         controller.tickPicture(at: t0 + 15)
-        XCTAssertEqual(overlay.titleText, "Phone offline")
+        XCTAssertEqual(overlay.titleText, "Out of reach")
+        XCTAssertEqual(overlay.spokenTitle, "Test Phone is out of reach")
+        XCTAssertEqual(overlay.markState, .gone)
+        XCTAssertEqual(overlay.backdrop, .look(.offline))
         XCTAssertTrue(overlay.isShowing)
 
         controller.setLinkDown(false, at: t0 + 16)
@@ -254,7 +245,7 @@ final class StallOverlayTests: XCTestCase {
         let overlay = controller.chrome.stallOverlay
         controller.tickPicture(at: t0 + 1)
         XCTAssertTrue(overlay.isShowing, "the shared 1 s already passed")
-        XCTAssertEqual(overlay.titleText, "Reconnecting…")
+        XCTAssertEqual(overlay.titleText, "Reaching…")
     }
 
     /// R6/WIN-16: a drop drops input; it does not queue it for the reconnect.
@@ -340,33 +331,6 @@ final class StallOverlayTests: XCTestCase {
         stall(controller, at: t0)
         XCTAssertEqual(controller.chrome.stallOverlay.frame, controller.chrome.bounds)
         XCTAssertEqual(controller.chrome.stallOverlay.topInset, 0)
-    }
-
-    /// WIN-39, light mode: the secondary line keeps WCAG AA against the
-    /// acrylic's average colour behind it (the ground each style declares).
-    func testTheSecondaryLineKeepsFourAndAHalfToOneInLightAndDark() {
-        for style in [StallOverlayStyle.dark, StallOverlayStyle.light] {
-            XCTAssertGreaterThanOrEqual(style.secondaryContrast, 4.5,
-                                        "\(style.name): the secondary line's contrast")
-            XCTAssertGreaterThanOrEqual(style.titleContrast, 4.5,
-                                        "\(style.name): the title's contrast")
-        }
-        // The declared grounds are the ones measured from the shots; a ratio
-        // computed against black or white would prove nothing.
-        XCTAssertGreaterThan(StallOverlayStyle.light.ground.brightness, 0.3,
-                             "the light ground is the light acrylic, not the dark one")
-        XCTAssertLessThan(StallOverlayStyle.light.ground.brightness, 0.6,
-                          "the light ground is the light acrylic, not white")
-    }
-
-    func testTheViewWearsTheAppearancesStyle() throws {
-        let view = StallOverlayView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
-        view.appearance = NSAppearance(named: .aqua)
-        view.applyAppearanceStyle()
-        XCTAssertEqual(view.secondaryColor, StallOverlayStyle.light.secondary)
-        view.appearance = NSAppearance(named: .darkAqua)
-        view.applyAppearanceStyle()
-        XCTAssertEqual(view.secondaryColor, StallOverlayStyle.dark.secondary)
     }
 
     /// WIN-39: the overlay takes every click on the content: no input reaches
