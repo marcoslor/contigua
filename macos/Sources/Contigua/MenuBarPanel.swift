@@ -112,10 +112,9 @@ struct MenuBarPanelMachine {
             state = .closed
             return [.hideImmediately, .showMenu(anchor: nil)]
         case (.open, .gear(let anchor)):
-            // The same request from the card's gear: the card hides at once
-            // and the menu opens under the gear, where the person clicked.
-            state = .closed
-            return [.hideImmediately, .showMenu(anchor: anchor)]
+            // The gear is on the card, so the card stays under its menu; the
+            // command that is picked closes it (`openWindow`).
+            return [.showMenu(anchor: anchor)]
         case (.closing, .iconSecondaryClick), (.closing, .gear):
             // The panel is already leaving; a second menu must not stack.
             return []
@@ -222,6 +221,23 @@ final class MenuBarPanel: NSPanel {
             return
         }
         super.keyDown(with: event)
+    }
+}
+
+/// Whether the person moves through the card with the keyboard: only then does
+/// a control show its focus ring (PANEL-20).
+@MainActor
+@Observable
+final class PanelKeyboard {
+    static let shared = PanelKeyboard()
+    var inUse = false
+
+    private static let tab: UInt16 = 48
+    /// Space, Return, Enter and the arrows: they act on the card's own focus.
+    private static let acting: Set<UInt16> = [49, 36, 76, 123, 124, 125, 126]
+
+    static func shows(keyCode: UInt16, onCard: Bool) -> Bool {
+        keyCode == tab || onCard && acting.contains(keyCode)
     }
 }
 
@@ -593,15 +609,26 @@ final class MenuBarController: NSObject {
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            if MainActor.assumeIsolated({ self.machine.state == .open && event.keyCode == 53 }) {
-                MainActor.assumeIsolated { self.handle(.escape) }
-                return nil
-            }
-            return event
+            return MainActor.assumeIsolated { self.localKeyDown(event) } ? nil : event
         }
     }
 
+    /// Whether the key is used up here: Esc closes the card, and the first key
+    /// of a card opened with the pointer only shows where the keyboard is.
+    private func localKeyDown(_ event: NSEvent) -> Bool {
+        let onCard = machine.state == .open && event.window === panel
+        if machine.state == .open, event.keyCode == 53 {
+            handle(.escape)
+            return true
+        }
+        guard !PanelKeyboard.shared.inUse,
+              PanelKeyboard.shows(keyCode: event.keyCode, onCard: onCard) else { return false }
+        PanelKeyboard.shared.inUse = true
+        return onCard
+    }
+
     private func localMouseDown(_ event: NSEvent) {
+        if PanelKeyboard.shared.inUse { PanelKeyboard.shared.inUse = false }
         guard machine.state == .open else { return }
         if let panel, event.window === panel { return }
         // The status item's own click toggles: it is never "outside". Its
@@ -686,6 +713,7 @@ final class MenuBarController: NSObject {
         }
         panel.setFrameOrigin(origin)
         panel.alphaValue = 0
+        PanelKeyboard.shared.inUse = false
         controller.beginPanelFrontWatch()
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -695,12 +723,15 @@ final class MenuBarController: NSObject {
         // while Reduce Motion is on.
         let fade = Motion.duration(Self.panelFadeDuration, system: reduceMotion)
         if fade > 0 {
-            NSAnimationContext.runAnimationGroup { context in
+            NSAnimationContext.runAnimationGroup({ context in
                 context.duration = fade
                 panel.animator().alphaValue = 1
-            }
+            }, completionHandler: { [weak panel] in
+                MainActor.assumeIsolated { panel?.invalidateShadow() }
+            })
         } else {
             panel.alphaValue = 1
+            panel.invalidateShadow()
         }
     }
 

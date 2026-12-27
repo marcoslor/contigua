@@ -2,7 +2,7 @@
 // (docs/design/mac-redesign.md §3.8, docs/DESIGN.md "Deck"): one view, one
 // item model, one copy. A fixed-width card in the state's colours: the mark,
 // the state in words and the phone, with the gear that opens the icon's menu,
-// one volume line, the four controls Focus / Ringer / Ring / Screen as shapes, what
+// one volume line, the four controls (Do Not Disturb, the ringer, Ring Phone, Screen Off) as shapes, what
 // the phone plays, its live notifications, the app in front as one read (with
 // the browser's page beside it when the person switched that on, PANEL-31) and
 // the two window buttons. It never reads the track title, performer or
@@ -470,7 +470,7 @@ enum PhonePanelItem: String, CaseIterable {
         switch self {
         case .phonePicker: return "Phone"
         case .volume: return "Phone volume"
-        case .dnd: return "Focus"
+        case .dnd: return "Do Not Disturb"
         case .ringer: return "Ringer"
         case .ring: return "Ring Phone"
         case .screen: return "Turn Off Screen"
@@ -522,7 +522,7 @@ enum PhonePanelItem: String, CaseIterable {
     /// never the gear or the phone pop-up above it (the person's ask,
     /// 2026-10-27) and never a destructive action (ISS-75). The agent row's
     /// Disconnect and the Sound slider sit above the modules, so the card
-    /// steps past them too: the ring lands on Focus with and without an agent.
+    /// steps past them too: the keyboard starts on Do Not Disturb with and without an agent.
     static func openingFocus(for state: PhoneControlsState) -> PhonePanelItem {
         .dnd
     }
@@ -570,6 +570,8 @@ enum PhonePanelMetrics {
     static let tileWidth = (rowWidth - tileGap * 3) / 4
     static let shapeSide: CGFloat = 52
     static let tileMinHeight: CGFloat = 70
+    /// Between a control and its focus ring.
+    static let focusGap: CGFloat = 3
     static let tileCorner: CGFloat = 14
     static let tilePadding: CGFloat = 10
     static let volumeMinHeight: CGFloat = 28
@@ -601,7 +603,7 @@ extension PhonePanelItem {
     func value(in state: PhoneControlsState) -> String {
         guard isEnabled(in: state) else { return "" }
         switch self {
-        case .dnd: return state.dndOn ? "Do Not Disturb" : "Off"
+        case .dnd: return state.dndOn ? "On" : "Off"
         case .ringer: return state.ringerTitle
         case .ring: return state.ringSubtitle
         case .screen: return state.screenTitle
@@ -724,6 +726,8 @@ struct PhonePanelView: View {
     @State private var volume: PhoneVolumeControl
     @State private var settleTimeout: Task<Void, Never>?
     @State private var dismissed: Set<String> = []
+    /// The control that has the keyboard, by its item's id.
+    @FocusState private var focused: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(state: PhoneControlsState, actions: PhoneControlsActions,
@@ -761,6 +765,8 @@ struct PhonePanelView: View {
         .tint(look.inkColor)
         .environment(\.coLook, look)
         .environment(\.colorScheme, look.scheme)
+        .environment(\.panelFocus, PanelKeyboard.shared.inUse ? focused : nil)
+        .focusEffectDisabled()
         .onChange(of: look, initial: true) { _, look in onLookChange?(look) }
         .onAppear { syncVolume() }
         .onChange(of: state.volumeFraction) { _, _ in syncVolume() }
@@ -835,6 +841,7 @@ struct PhonePanelView: View {
             if notice.action == .pairAgain {
                 Button(PairAgainCopy.banner, action: actions.pairAgain)
                     .buttonStyle(LookButtonStyle(look: look, small: true))
+                    .panelFocus($focused, "panel.pairAgain", corner: PhonePanelMetrics.windowCorner)
                     .accessibilityLabel(PairAgainCopy.banner)
             }
         }
@@ -952,6 +959,7 @@ struct PhonePanelView: View {
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
+            .panelFocus($focused, PhonePanelItem.phonePicker.id, corner: PhonePanelMetrics.rowCorner)
             .accessibilityLabel("\(state.phoneName), phone in use")
             .accessibilityIdentifier(PhonePanelItem.phonePicker.id)
             .help("Choose the phone the panel acts on.")
@@ -984,6 +992,7 @@ struct PhonePanelView: View {
         }
         .buttonStyle(PanelControlStyle(kind: .row, corner: PhonePanelMetrics.rowCorner,
                                        hoverID: PhonePanelItem.gear.id))
+        .focused($focused, equals: PhonePanelItem.gear.id)
         .accessibilityLabel(PhonePanelItem.gear.label)
         .accessibilityIdentifier(PhonePanelItem.gear.id)
         .help("Settings, About and Quit")
@@ -1000,6 +1009,7 @@ struct PhonePanelView: View {
             if state.agentCount > 0 {
                 Button("Disconnect") { actions.disconnectAgent() }
                     .buttonStyle(LookButtonStyle(look: look, small: true))
+                    .panelFocus($focused, PhonePanelItem.disconnectAgent.id, corner: PhonePanelMetrics.windowCorner)
                     .accessibilityLabel("Disconnect the AI agent")
                     .accessibilityIdentifier(PhonePanelItem.disconnectAgent.id)
             }
@@ -1016,18 +1026,20 @@ struct PhonePanelView: View {
             ringModule
             screenModule
         }
+        // One height for the four, whatever their words need.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var dndModule: some View {
-        Button("Focus") { actions.setDnd(!state.dndOn) }
+        Button("Do Not Disturb") { actions.setDnd(!state.dndOn) }
             .modifier(PanelModule(item: .dnd, state: state, shape: .flower,
-                                  symbol: state.dndOn ? "moon.fill" : "moon"))
+                                  symbol: state.dndOn ? "moon.fill" : "moon", focus: $focused))
     }
 
-    /// The Ringer module opens a menu; its own click never cycles the mode. The
-    /// current mode is checked, and its symbol is the control's.
+    /// The Ringer module opens a menu; its own click never cycles the mode. Its
+    /// word and symbol are the current mode's, which is checked in the menu.
     private var ringerModule: some View {
-        Menu("Ringer") {
+        Menu(state.ringer?.displayName ?? "Ringer") {
             ForEach(state.ringerMenu) { row in
                 Button {
                     actions.setRinger(row.mode)
@@ -1042,22 +1054,23 @@ struct PhonePanelView: View {
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .modifier(PanelModule(item: .ringer, state: state, shape: .cookie, symbol: ringerSymbol))
+        .modifier(PanelModule(item: .ringer, state: state, shape: .cookie, symbol: ringerSymbol, focus: $focused))
     }
 
     private var ringModule: some View {
-        Button(state.ringing ? "Stop" : "Ring") {
+        Button(state.ringing ? "Stop" : "Ring Phone") {
             state.ringing ? actions.stopRing() : actions.ring()
         }
         .modifier(PanelModule(item: .ring, state: state, shape: .burst, name: state.ringTitle,
-                              symbol: state.ringing ? "bell.slash" : "iphone.radiowaves.left.and.right"))
+                              symbol: state.ringing ? "bell.slash" : "bell.and.waves.left.and.right",
+                              focus: $focused))
     }
 
     /// Follows the phone window's held panel: on while the phone's screen is off.
     private var screenModule: some View {
-        Button("Screen") { actions.turnOffScreen() }
+        Button("Screen Off") { actions.turnOffScreen() }
             .modifier(PanelModule(item: .screen, state: state, shape: .puff,
-                                  symbol: state.panelOff ? "iphone.slash" : "iphone"))
+                                  symbol: state.panelOff ? "iphone.slash" : "iphone", focus: $focused))
     }
 
     private var ringerSymbol: String {
@@ -1102,6 +1115,7 @@ struct PhonePanelView: View {
                     }
                 })
                 .controlSize(.small)
+                .panelFocus($focused, item.id, corner: PhonePanelMetrics.rowCorner)
                 .accessibilityLabel(item.label)
                 .accessibilityValue(volumeText)
                 .accessibilityHint(state.soundRoute ?? "")
@@ -1167,6 +1181,7 @@ struct PhonePanelView: View {
         .buttonStyle(PanelControlStyle(kind: .filled, corner: PhonePanelMetrics.tileCorner,
                                        hoverID: PhonePanelItem.sessions.id))
         .menuIndicator(.hidden)
+        .focused($focused, equals: PhonePanelItem.sessions.id)
         .accessibilityLabel(state.pickerTitle)
         .accessibilityIdentifier(PhonePanelItem.sessions.id)
         .help(state.pickerTitle)
@@ -1237,7 +1252,8 @@ struct PhonePanelView: View {
                 .contentShape(.rect)
             }
             .buttonStyle(PanelControlStyle(kind: .row, corner: PhonePanelMetrics.rowCorner,
-                                           hoverID: PhonePanelItem.live.id))
+                                           hoverID: PhonePanelItem.live.id, focusID: "panel.live.\(item.id)"))
+            .focused($focused, equals: "panel.live.\(item.id)")
             .accessibilityLabel(title)
             .accessibilityValue(item.progress.map(NotifyLiveText.percent) ?? "")
             .accessibilityIdentifier(PhonePanelItem.live.id)
@@ -1250,7 +1266,9 @@ struct PhonePanelView: View {
                     .background(Color.primary.opacity(0.08), in: .circle)
             }
             .buttonStyle(PanelControlStyle(kind: .row, corner: 9,
-                                           hoverID: PhonePanelItem.liveDismiss.id))
+                                           hoverID: PhonePanelItem.liveDismiss.id,
+                                           focusID: "panel.liveDismiss.\(item.id)"))
+            .focused($focused, equals: "panel.liveDismiss.\(item.id)")
             .accessibilityLabel(PhonePanelItem.liveDismiss.label)
             .accessibilityIdentifier(PhonePanelItem.liveDismiss.id)
             .help("Dismiss")
@@ -1295,6 +1313,7 @@ struct PhonePanelView: View {
         }
         .buttonStyle(PanelControlStyle(kind: .filled, corner: PhonePanelMetrics.tileCorner,
                                        hoverID: item.id))
+        .focused($focused, equals: item.id)
         .accessibilityLabel(handoff.help)
         .accessibilityHint(handoff.help)
         .accessibilityIdentifier(item.id)
@@ -1337,6 +1356,7 @@ struct PhonePanelView: View {
             }
             .buttonStyle(PanelControlStyle(kind: .row, corner: PhonePanelMetrics.tileCorner,
                                            hoverID: PhonePanelItem.openPage.id))
+            .focused($focused, equals: PhonePanelItem.openPage.id)
             .accessibilityLabel(page.actionTitle)
             .accessibilityHint(page.title ?? "")
             .accessibilityIdentifier(PhonePanelItem.openPage.id)
@@ -1358,6 +1378,7 @@ struct PhonePanelView: View {
             }
             .buttonStyle(PanelControlStyle(kind: .row, corner: PhonePanelMetrics.tileCorner,
                                            hoverID: PhonePanelItem.continueOnMac.id))
+            .focused($focused, equals: PhonePanelItem.continueOnMac.id)
             .accessibilityLabel(handoff.title)
             .accessibilityHint(handoff.help)
             .accessibilityIdentifier(PhonePanelItem.continueOnMac.id)
@@ -1429,6 +1450,7 @@ struct PhonePanelView: View {
         .buttonStyle(PanelControlStyle(kind: .pill, enabled: enabled, corner: PhonePanelMetrics.windowCorner,
                                        hoverID: item.id))
         .disabled(!enabled)
+        .focused($focused, equals: item.id)
         .accessibilityLabel(voiceOver)
         .accessibilityHint(item.reason(in: state) ?? "")
         .accessibilityIdentifier(item.id)
@@ -1485,6 +1507,8 @@ struct PanelControlStyle: ButtonStyle {
     var corner: CGFloat = PhonePanelMetrics.tileCorner
     /// The item this control is, for the e2e's forced hover (PanelHoverDebug).
     var hoverID: String?
+    /// The control's own name for the keyboard, where rows share a `hoverID`.
+    var focusID: String?
 
     func makeBody(configuration: Configuration) -> some View {
         PanelControlSurface(style: self, isPressed: configuration.isPressed) {
@@ -1527,6 +1551,8 @@ private struct PanelControlSurface<Content: View>: View {
         content
             .foregroundStyle(style.kind == .pill ? look.groundColor : look.wordsOnGlass)
             .background(fill, in: RoundedRectangle(cornerRadius: corner))
+            .modifier(PanelFocusRing(id: style.focusID ?? style.hoverID, outline: RoundedRectangle(
+                cornerRadius: corner + PhonePanelMetrics.focusGap)))
             .opacity(style.enabled ? 1 : PanelFill.disabledOpacity)
             .scaleEffect(pressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
@@ -1544,10 +1570,12 @@ private struct PanelModule: ViewModifier {
     /// The name in full, where it is not the item's own.
     var name: String?
     let symbol: String
+    var focus: FocusState<String?>.Binding
 
     func body(content: Content) -> some View {
         let enabled = item.isEnabled(in: state)
         content
+            .focused(focus, equals: item.id)
             .buttonStyle(PanelShapeStyle(symbol: symbol, shape: shape, isOn: item.isOn(in: state),
                                          enabled: enabled, hoverID: item.id))
             .disabled(!enabled)
@@ -1556,6 +1584,38 @@ private struct PanelModule: ViewModifier {
             .accessibilityHint(item.reason(in: state) ?? "")
             .accessibilityIdentifier(item.id)
             .help(item.help(in: state))
+    }
+}
+
+extension EnvironmentValues {
+    /// The control that shows the focus ring, while the keyboard is in use.
+    @Entry fileprivate var panelFocus: String?
+}
+
+/// Where the keyboard is, in the control's own outline. The system's ring is a
+/// blue square around the whole control, on a blue card.
+private struct PanelFocusRing<Outline: Shape>: ViewModifier {
+    let id: String?
+    let outline: Outline
+    @Environment(\.panelFocus) private var focus
+    @Environment(\.coLook) private var look
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if let id, id == focus {
+                outline.stroke(look.wordsOnGlass, lineWidth: 2)
+                    .padding(-PhonePanelMetrics.focusGap)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+extension View {
+    /// A control without one of the card's own button styles.
+    fileprivate func panelFocus(_ focus: FocusState<String?>.Binding, _ id: String, corner: CGFloat) -> some View {
+        focused(focus, equals: id)
+            .modifier(PanelFocusRing(id: id, outline: RoundedRectangle(cornerRadius: corner)))
     }
 }
 
@@ -1597,13 +1657,16 @@ private struct PanelShapeSurface<Word: View>: View {
                 .frame(width: PhonePanelMetrics.shapeSide, height: PhonePanelMetrics.shapeSide)
                 .background(look.inkColor.opacity(style.isOn ? 1 : isHovered ? 0.36 : 0.22),
                             in: PanelShape(shape: style.shape, swell: swell))
+                .modifier(PanelFocusRing(id: style.hoverID, outline: PanelShape(shape: style.shape, swell: swell)))
             word
                 .font(.caption.weight(.semibold))
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
                 .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(look.wordsOnGlass)
         }
-        .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.tileMinHeight)
+        .frame(maxWidth: .infinity, minHeight: PhonePanelMetrics.tileMinHeight, maxHeight: .infinity, alignment: .top)
         .contentShape(.rect)
         .opacity(style.enabled ? 1 : PanelFill.disabledOpacity)
         .animation(Motion.animation(.spring(duration: 0.35, bounce: 0.15), system: systemReduceMotion), value: swell)
