@@ -113,34 +113,35 @@ fun shizukuUiState(installed: Boolean, running: Boolean, granted: Boolean): Shiz
     else -> ShizukuUiState.READY
 }
 
-/** The onboarding pager's four steps. */
-enum class OnboardingStep { WELCOME, SHIZUKU, NOTIFICATIONS, PAIR }
+/** The first run's screens (PHONE-35): what is true now decides, so nothing is asked twice. */
+enum class SetupPage { WELCOME, PAIR, CHECKLIST }
 
-data class OnboardingInput(
-    val shizukuRunning: Boolean,
-    val shizukuGranted: Boolean,
+/** What this phone still needs after pairing, in the order it can be done. */
+enum class SetupItem { GET_SHIZUKU, START_SHIZUKU, ALLOW_CONTIGUA, KEEP_RUNNING, NOTIFICATIONS }
+
+data class SetupInput(
+    val shizuku: ShizukuUiState,
+    val keepRunning: Boolean,
     val notificationsGranted: Boolean,
-    val batteryRequested: Boolean,
     val pairedCount: Int,
-    /** The exemption is granted: only then is "keeps running" true (PHONE-19). */
-    val batteryExempt: Boolean = false,
 )
 
-/**
- * Whether a step's condition is already true. Welcome never auto-advances (its
- * action is the **Get started** button); the pair step completes as soon as one
- * Mac is paired.
- *
- * The notifications step completes on the grant itself: the background offer is
- * an offer (docs/UX.md "Android app", step 3), so declining it — or having the
- * switch on while the battery exemption is still missing — must not hold the
- * pager on the step forever (PHONE-11, PHONE-19).
- */
-fun isOnboardingComplete(step: OnboardingStep, input: OnboardingInput): Boolean = when (step) {
-    OnboardingStep.WELCOME -> false
-    OnboardingStep.SHIZUKU -> input.shizukuRunning && input.shizukuGranted
-    OnboardingStep.NOTIFICATIONS -> input.notificationsGranted
-    OnboardingStep.PAIR -> input.pairedCount > 0
+/** Each item and whether the phone reports it done. A later Shizuku step stands on the ones before it. */
+fun setupItems(input: SetupInput): List<Pair<SetupItem, Boolean>> = listOf(
+    SetupItem.GET_SHIZUKU to (input.shizuku != ShizukuUiState.NOT_INSTALLED),
+    SetupItem.START_SHIZUKU to
+        (input.shizuku == ShizukuUiState.PERMISSION_NEEDED || input.shizuku == ShizukuUiState.READY),
+    SetupItem.ALLOW_CONTIGUA to (input.shizuku == ShizukuUiState.READY),
+    SetupItem.KEEP_RUNNING to input.keepRunning,
+    SetupItem.NOTIFICATIONS to input.notificationsGranted,
+)
+
+/** The screen to show; null once there is nothing left to set up. */
+fun setupPage(started: Boolean, pairLater: Boolean, input: SetupInput): SetupPage? = when {
+    !started && input.pairedCount == 0 -> SetupPage.WELCOME
+    input.pairedCount == 0 && !pairLater -> SetupPage.PAIR
+    setupItems(input).any { !it.second } -> SetupPage.CHECKLIST
+    else -> null
 }
 
 data class PairedMacUi(
@@ -201,13 +202,11 @@ data class DeckUiState(
     val shizuku: ShizukuUiState = ShizukuUiState.NOT_INSTALLED,
     val status: DeckStatus = DeckStatus(StatusState.ERROR, AttentionKind.NONE),
 ) {
-    val onboarding: OnboardingInput
-        get() = OnboardingInput(
-            shizukuRunning = shizukuRunning,
-            shizukuGranted = shizukuGranted,
+    val setup: SetupInput
+        get() = SetupInput(
+            shizuku = shizuku,
+            keepRunning = keepRunning != KeepRunningState.OFF,
             notificationsGranted = notificationsGranted,
-            batteryRequested = batteryRequested,
             pairedCount = paired.size,
-            batteryExempt = keepRunning == KeepRunningState.ON_EXEMPT,
         )
 }

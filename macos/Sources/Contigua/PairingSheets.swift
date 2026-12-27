@@ -3,12 +3,29 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import SwiftUI
 
-/// "123456" as "123 456": the grouping both screens use, so the eye can match them.
-func groupedPairingCode(_ code: String) -> String {
-    guard code.count == 6 else { return code }
-    return "\(code.prefix(3)) \(code.suffix(3))"
+/// One digit in the shape that is its own on both screens. The digits are the
+/// check; the shapes make a wrong one stand out.
+private struct PairingDigit: View {
+    let digit: Character
+
+    var body: some View {
+        Text(String(digit))
+            .font(.system(size: 26, weight: .bold).width(.expanded))
+            .foregroundStyle(Color(nsColor: CoLook.connected.ink))
+            .frame(width: 48, height: 48)
+            .background(Color(nsColor: CoLook.connected.ground), in: DigitShape(shape: .of(digit)))
+    }
+}
+
+private struct DigitShape: Shape {
+    let shape: CoShape
+
+    func path(in rect: CGRect) -> Path {
+        Path(shape.path(centre: CGPoint(x: rect.midX, y: rect.midY), radius: min(rect.width, rect.height) / 2))
+    }
 }
 
 /// Numeric comparison: the phone and this sheet show the same code and the
@@ -68,12 +85,15 @@ struct CodeSheet: View {
     }
 
     private func codeView(_ code: String) -> some View {
-        Text(groupedPairingCode(code))
-            .font(.system(size: 52, weight: .semibold, design: .monospaced))
-            .kerning(4)
-            .foregroundStyle(.primary)
-            .accessibilityLabel("Pairing code \(code.map(String.init).joined(separator: " "))")
-            .frame(height: 60)
+        HStack(spacing: 5) {
+            ForEach(Array(code.enumerated()), id: \.offset) { index, digit in
+                PairingDigit(digit: digit)
+                    .padding(.leading, index == code.count / 2 ? 10 : 0)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Pairing code \(code.map(String.init).joined(separator: " "))")
+        .frame(height: 60)
     }
 
     @ViewBuilder
@@ -87,8 +107,7 @@ struct CodeSheet: View {
             }
         case .comparing:
             VStack(spacing: 6) {
-                Text("Tap Allow on your phone if it shows the same code.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(PairingCopy.compare).font(.headline)
                 slowHint
             }
         case .verifying:

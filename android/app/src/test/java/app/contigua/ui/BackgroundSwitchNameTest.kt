@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * CONV-PD-07: one name per thing. The background switch is met in onboarding
+ * CONV-PD-07: one name per thing. The background switch is met in setup
  * and again on the home within a minute, so both render the home's words.
  */
 @RunWith(AndroidJUnit4::class)
@@ -30,22 +30,18 @@ class BackgroundSwitchNameTest {
     private val name = "Keep running in the background"
 
     @Test
-    fun `onboarding and the home use one name for the background switch`() {
+    fun `setup and the home use one name for the background switch`() {
         compose.setContent {
             ContiguaTheme(darkTheme = false, dynamicColor = false) {
                 Surface(modifier = Modifier, color = MaterialTheme.colorScheme.background) {
                     Column {
-                        OnboardingScreen(
-                            state = DeckUiState(enabled = true, shizuku = ShizukuUiState.READY),
-                            onGetShizuku = {},
-                            onOpenShizuku = {},
-                            onAllowShizuku = {},
-                            onAllowNotifications = {},
-                            onKeepRunning = {},
-                            onOpenBatterySettings = {},
+                        SetupScreen(
+                            state = DeckUiState(
+                                shizuku = ShizukuUiState.READY,
+                                paired = listOf(PairedMacUi("1a2b3c4d", "Studio Mac", 0L)),
+                            ),
+                            onFix = {},
                             onFinished = {},
-                            initialPage = 2,
-                            autoAdvance = false,
                         )
                         HomeScreen(
                             state = DeckUiState(
@@ -81,7 +77,7 @@ class BackgroundSwitchNameTest {
         }
         compose.waitForIdle()
 
-        // Onboarding prints the name; the home's tile is called by it.
+        // Setup prints the name; the home's tile is called by it.
         compose.onAllNodesWithText(name).assertCountEquals(1)
         compose.onAllNodesWithContentDescription(name).assertCountEquals(1)
         compose.onNodeWithText("Let Contigua run in the background").assertDoesNotExist()

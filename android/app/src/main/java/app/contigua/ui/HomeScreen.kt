@@ -432,7 +432,7 @@ private fun HomePage(
 
 /** The headline, and the one line a few states need. */
 @Composable
-private fun StatusWords(title: String, line: String?, look: CoLook) {
+internal fun StatusWords(title: String, line: String?, look: CoLook) {
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         targetState = Triple(title, line, look),
@@ -454,7 +454,7 @@ private fun StatusWords(title: String, line: String?, look: CoLook) {
 }
 
 /** Wide and large; a step smaller when a long word would not fit a narrow phone. */
-private fun headlineStyle(text: String, weight: FontWeight): TextStyle {
+internal fun headlineStyle(text: String, weight: FontWeight): TextStyle {
     val long = text.split(' ').maxOf { it.length } > 9
     return TextStyle(
         fontFamily = WideFamily,
@@ -647,7 +647,7 @@ private fun SwitchTile(
 
 /** An icon in a shape: full ink when alive, a faint plain circle at rest. */
 @Composable
-private fun Badge(icon: Int, shape: CoShape, alive: Boolean, look: CoLook, size: Int, touch: InteractionSource? = null) {
+internal fun Badge(icon: Int, shape: CoShape, alive: Boolean, look: CoLook, size: Int, touch: InteractionSource? = null) {
     val life by animateFloatAsState(if (alive) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "badge")
     val source = touch ?: remember { MutableInteractionSource() }
     val press by rememberPress(source)
@@ -686,7 +686,7 @@ private fun Badge(icon: Int, shape: CoShape, alive: Boolean, look: CoLook, size:
  * little; let go, it springs smooth again.
  */
 @Composable
-private fun CoButton(
+internal fun CoButton(
     text: String,
     look: CoLook,
     modifier: Modifier = Modifier,
@@ -900,11 +900,11 @@ private fun statusActionLabel(attention: AttentionKind, shizuku: ShizukuUiState,
 }
 
 @Composable
-private fun screenInset() = if (LocalConfiguration.current.screenWidthDp >= 600) 32.dp else 24.dp
+internal fun screenInset() = if (LocalConfiguration.current.screenWidthDp >= 600) 32.dp else 24.dp
 
 /** The status and navigation bars' icons follow the ground, not the phone's theme. */
 @Composable
-private fun SystemBarIcons(dark: Boolean) {
+internal fun SystemBarIcons(dark: Boolean) {
     val view = LocalView.current
     DisposableEffect(view, dark) {
         view.context.activity()?.window?.let { window ->

@@ -19,8 +19,8 @@ launch option, not a person-facing flow.
 |---|---|---|
 | **Automatic** | Phone appears in "Nearby" via Bonjour → click **Pair** → the sheet shows a 6-digit code | Notification/sheet: "Pair with *Studio Mac*?" shows the same code · **Allow** / Deny |
 
-Automatic flow detail (numeric comparison, nothing is typed): the Mac sheet reads **"Pair with *phone name*"**, the code in
-large monospaced digits grouped "123 456", and the line **"Tap Allow on your phone if it shows the same code."** with **Cancel**.
+Automatic flow detail (numeric comparison, nothing is typed): the Mac sheet reads **"Pair with *phone name*"**, the code's
+six digits three and three, each in a shape that is the same on the phone, and the line **"Same code? Tap Allow on your phone."** with **Cancel**.
 The person compares the two screens and taps **Allow** on the phone; that is the only step. The sheet then shows "Pairing…" and
 a checkmark. States: *Contacting *phone name*…* (before the code arrives) · *Pairing…* · "Pairing was denied on the phone." ·
 "Nobody tapped Allow in time. Try again." (the phone gives up after 120 s) · "Couldn't reach *phone name*. Try again." (after
@@ -247,23 +247,14 @@ without a connection. Errors are one line, inline, never modal.
 
 Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
 
-1. **Onboarding** (first run, pager with a progress indicator, each step auto-advances
-   when its condition becomes true):
-   1. *Welcome* — illustration/icon, "Your Android apps, on your Mac", one line on
-      how ("Open Contigua on your Mac and pick this phone — it stays locked."),
-      **Get started**.
-   2. *Shizuku* — live status row: Not installed (button **Get Shizuku**) → Not running
-      (button **Open Shizuku** + 3-line "How to start it" with wireless debugging) →
-      Permission needed (button **Allow**) → ✓ Ready. Auto-advance on ready.
-   3. *Notifications* — needed for pairing prompts → **Allow** (POST_NOTIFICATIONS);
-      also offers **Keep running in the background** once, with one line why (the home's
-      own words for that switch). The background offer is an offer, not a gate: the
-      step completes on the notification grant alone, so declining it never traps the
-      person here.
-   4. *Pair your Mac* — "Open Contigua on your Mac. It will find this phone." +
-      "Waiting for your Mac…" — completes on first successful pairing.
-   Steps 2 and 3 each carry **Skip for now** under their primary button: it finishes
-   onboarding and lands on Home, which names whatever is still missing.
+1. **The first run** (PHONE-35), one screen that changes colour, mark and headline:
+   1. *Leave it in your pocket* — **Get started**.
+   2. *Open Contigua on your Mac* — the mark's O looks for the C until a Mac is
+      paired. **Later** moves on without one.
+   3. *Three to go* — what this phone still needs, ticked as the phone reports it:
+      Get Shizuku, Start Shizuku, Allow Contigua in Shizuku, Keep running in the
+      background, Allow notifications. One button does the next thing. **Later**
+      goes to Home, which names whatever is still missing.
 2. **Home** (the look: design/one-look.md): one flat colour, the mark, one
    headline and one button at the bottom.
    - **Ready** (light blue) and **In touch** (blue): **Pause**. **On a break** ·
@@ -323,8 +314,8 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      "Shizuku isn't installed", "Shizuku not running", "Shizuku permission
      needed"); "Starting…" only while it has not answered yet. No port numbers.
 3. **Pairing prompt**: high-priority notification with the code and Allow/Deny, and,
-   if the app is in the foreground, a floating Material card with the large code
-   ("Check it matches your Mac.") — 16 dp from the sides and 16 dp above the
+   if the app is in the foreground, a floating card with the code, each digit in its shape
+   ("Same code? Tap Allow.") — 16 dp from the sides and 16 dp above the
    navigation bar, rounded on all corners, not a bottom sheet under the gesture
    handle. Under the hint an "Expires in *m:ss*" line in monospaced digits counts
    down once a second; TalkBack reads the code digit by digit ("Pairing code 4 8

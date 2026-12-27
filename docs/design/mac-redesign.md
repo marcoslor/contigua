@@ -196,7 +196,7 @@ backgrounds), window background default.
   | Pairing state | Line | Code |
   |---|---|---|
   | `contacting` | spinner + "Contacting *phone name*…" `.secondary` | hidden |
-  | `comparing(code)` | "Tap Allow on your phone if it shows the same code." `.secondary` | shown |
+  | `comparing(code)` | "Same code? Tap Allow on your phone." | shown |
   | `verifying` (`pair.ok` received) | spinner + "Pairing…" `.secondary` | hidden |
   | `denied` (`error{pair_denied}`) | "Pairing was denied on the phone." `.red` | hidden; **Try again** `.glassProminent` |
   | `timedOut` (`error{pair_timeout}`, the phone's 120 s) | "Nobody tapped Allow in time. Try again." `.secondary` | hidden; **Try again** `.glassProminent` |

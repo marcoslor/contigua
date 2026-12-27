@@ -270,7 +270,7 @@ class DeckViewModel(
     fun onNotificationPermissionResult() = refresh()
 
     /**
-     * The onboarding step's button: the same action as turning the home switch
+     * The setup list's button: the same action as turning the home switch
      * on (PHONE-19), so the two cannot drift. It stored "asked once" and threw
      * the settings intent away before; nothing turned the pref on.
      */

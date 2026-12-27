@@ -1,11 +1,14 @@
 package app.contigua.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,12 +16,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,31 +30,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.contigua.R
 import app.contigua.app.PairingCountdown
-import app.contigua.app.formatPairingCode
-import app.contigua.ui.theme.pairingCodeStyle
+import app.contigua.ui.theme.CoLook
+import app.contigua.ui.theme.CoShape
+import app.contigua.ui.theme.WideFamily
 import kotlinx.coroutines.delay
 
 /**
- * In-app pairing prompt (docs/UX.md 3, docs/DESIGN.md §2 Pairing prompt). Shown
+ * In-app pairing prompt (PHONE-8, docs/DESIGN.md §2 Pairing prompt). Shown
  * whenever a prompt is pending while the app is in the foreground; the
  * notification carries the same code with Allow/Deny actions.
  *
  * A floating card with 16 dp side margins and 16 dp above the navigation-bar
- * inset, rounded on all corners. It floats over the scrim; Deny/Allow keep the
- * AlertDialog's end-aligned button row.
+ * inset, rounded on all corners, in the colours of being in touch.
  */
 @Composable
 fun PairingDialog(
@@ -76,7 +85,7 @@ fun PairingDialog(
             }
         }
     }
-    val spokenCode = stringResource(R.string.pairing_code_a11y, PairingCountdown.spokenDigits(pending.code))
+    val look = CoLook.CONNECTED
     Dialog(
         // The code stays up until Allow/Deny; dismissing would lose the prompt
         // that the notification is still offering to answer.
@@ -99,41 +108,23 @@ fun PairingDialog(
                     .padding(bottom = 16.dp)
                     .fillMaxWidth()
                     .testTag("pairingCard"),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                shadowElevation = 6.dp,
+                shape = RoundedCornerShape(32.dp),
+                color = look.ink,
+                contentColor = look.ground,
             ) {
-                Column(Modifier.padding(24.dp)) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_link),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                    Spacer(Modifier.height(16.dp))
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {
+                    val title = stringResource(R.string.pairing_title, pending.macName)
                     Text(
-                        text = stringResource(R.string.pairing_title, pending.macName),
-                        style = MaterialTheme.typography.headlineSmall,
+                        text = title,
+                        style = headlineStyle(title, FontWeight.Bold).copy(fontSize = 28.sp, lineHeight = 32.sp),
+                        modifier = Modifier.semantics { heading() },
                     )
+                    Spacer(Modifier.height(20.dp))
+                    PairingCode(pending.code, look)
                     Spacer(Modifier.height(16.dp))
-                    Text(
-                        text = formatPairingCode(pending.code),
-                        style = pairingCodeStyle(),
-                        color = MaterialTheme.colorScheme.primary,
-                        // PAIR-6: TalkBack reads "Pairing code 4 8 2 9 1 3", digit
-                        // by digit, and announces it when the card appears.
-                        modifier = Modifier
-                            .testTag("pairingCode")
-                            .semantics {
-                                contentDescription = spokenCode
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                    )
-                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.pairing_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleMedium,
                     )
                     if (expiresAt != null) {
                         Spacer(Modifier.height(4.dp))
@@ -143,8 +134,7 @@ fun PairingDialog(
                                 R.string.pairing_expires_in,
                                 PairingCountdown.remaining(now, expiresAt),
                             ),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             modifier = Modifier.testTag("pairingExpires"),
                         )
                     }
@@ -153,24 +143,73 @@ fun PairingDialog(
                         Text(
                             text = stringResource(R.string.pairing_notify_off_hint),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Spacer(Modifier.height(24.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = { onAnswer(false) }, shapes = ButtonDefaults.shapes()) {
-                            Text(stringResource(R.string.deny))
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        TextButton(onClick = { onAnswer(true) }, shapes = ButtonDefaults.shapes()) {
-                            Text(stringResource(R.string.allow))
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CoButton(
+                            stringResource(R.string.deny),
+                            look,
+                            modifier = Modifier.weight(1f),
+                            onInk = true,
+                            outlined = true,
+                        ) { onAnswer(false) }
+                        CoButton(
+                            stringResource(R.string.allow),
+                            look,
+                            modifier = Modifier.weight(1f),
+                            onInk = true,
+                        ) { onAnswer(true) }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * The code, three and three, each digit in the shape that is its own on both
+ * screens: the digits are the check, and the shapes make a wrong one stand out.
+ */
+@Composable
+private fun PairingCode(code: String, look: CoLook) {
+    val spoken = stringResource(R.string.pairing_code_a11y, PairingCountdown.spokenDigits(code))
+    Row(
+        // PAIR-6: TalkBack reads "Pairing code 4 8 2 9 1 3", digit by digit,
+        // and announces it when the card appears.
+        modifier = Modifier.fillMaxWidth().clearAndSetSemantics {
+            testTag = "pairingCode"
+            contentDescription = spoken
+            liveRegion = LiveRegionMode.Polite
+        },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        code.forEachIndexed { index, digit ->
+            if (index == code.length / 2) Spacer(Modifier.width(8.dp))
+            PairingDigit(digit, index, look, Modifier.weight(1f))
+        }
+    }
+}
+
+/** A digit whose circle opens into its shape, one after the other as the card arrives. */
+@Composable
+private fun PairingDigit(digit: Char, index: Int, look: CoLook, modifier: Modifier) {
+    val life = remember { Animatable(0f) }
+    val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    LaunchedEffect(Unit) {
+        delay(60L * index)
+        life.animateTo(1f, spring)
+    }
+    // Sized with its shape, not with the font scale: large print must not spill over.
+    val size = with(LocalDensity.current) { 26.dp.toSp() }
+    Box(
+        modifier.aspectRatio(1f).clip(CoShape.of(digit).at(life.value.coerceIn(0f, 1.5f))).background(look.ground),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            digit.toString(),
+            style = TextStyle(fontFamily = WideFamily, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size),
+            color = look.ink,
+        )
     }
 }

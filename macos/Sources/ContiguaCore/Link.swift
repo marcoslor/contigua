@@ -122,6 +122,7 @@ extension Pairing {
 /// The pairing sheet's failure lines that are worth pinning in a test (the
 /// others name the phone and are built there).
 public enum PairingCopy {
+    public static let compare = "Same code? Tap Allow on your phone."
     public static let coolingDown = "Wait a moment, then try again."
     public static let denied = "Pairing was denied on the phone."
 

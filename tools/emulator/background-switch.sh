@@ -157,21 +157,24 @@ if emu shell dumpsys deviceidle whitelist 2>/dev/null | grep -q "$PKG"; then
 fi
 wait_for_text /data/local/tmp/pd-bg.xml 'Get started' 30 || die "the onboarding never appeared"
 tap_text /data/local/tmp/pd-bg.xml 'Get started' || die "could not tap Get started"
+# No Mac here: pairing can wait (PHONE-11).
+wait_for_text /data/local/tmp/pd-bg.xml 'Later' 30 || die "the pair page never appeared"
+tap_text /data/local/tmp/pd-bg.xml 'Later' || die "could not tap Later"
 wait_for_text /data/local/tmp/pd-bg.xml 'Keep running in the background' 30 ||
-  die "the notifications step never appeared"
+  die "the setup list never appeared"
 
 [ "$(pref_enabled)" != "true" ] && pass "before: keep running is off" ||
   fail "before: the pref was already on"
 shot phone-reset-5-onboarding-before
 
-tap_text /data/local/tmp/pd-bg.xml 'Keep running in the background' ||
+tap_text /data/local/tmp/pd-bg.xml 'Turn on' ||
   die "could not tap the keep-running button"
 sleep 3
 # The exemption dialog may be in front of the app; back out of it (the person
-# declining) so the row can be read. The page title is the anchor: the
-# keep-running button is replaced by the row in the other two states.
+# declining): the list asks for notifications next, or, with those granted, has
+# given way to the home.
 for _ in 1 2 3; do
-  if ui_text /data/local/tmp/pd-bg.xml | grep -q 'Allow notifications'; then break; fi
+  if ui_text /data/local/tmp/pd-bg.xml | grep -qE 'Allow notifications|New Macs'; then break; fi
   emu shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
   sleep 2
 done
@@ -186,22 +189,24 @@ if service_running; then
 else
   fail "tap: no foreground service after the tap"
 fi
-if wait_for_text /data/local/tmp/pd-bg.xml 'Battery restriction still on' 8; then
-  pass "tap: the row says the battery restriction is still on"
+# The home names the battery limit; Later gets there when the list is still up.
+if ui_text /data/local/tmp/pd-bg.xml | grep -q 'Later'; then tap_text /data/local/tmp/pd-bg.xml 'Later'; fi
+if wait_for_text /data/local/tmp/pd-bg.xml 'Fix battery limits' 8; then
+  pass "tap: the home says the battery limit is still on"
   shot phone-reset-6-onboarding-after
-  if tap_text /data/local/tmp/pd-bg.xml 'Open battery settings'; then
+  if tap_text /data/local/tmp/pd-bg.xml 'Fix battery limits'; then
     sleep 3
     if emu shell dumpsys window 2>/dev/null | grep -qiE 'mCurrentFocus.*(settings|battery)'; then
-      pass "row: Open battery settings opened a settings screen"
+      pass "home: Fix battery limits opened a settings screen"
     else
-      fail "row: Open battery settings did not open a settings screen"
+      fail "home: Fix battery limits did not open a settings screen"
     fi
     emu shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
   else
-    fail "row: no Open battery settings button"
+    fail "home: no Fix battery limits button"
   fi
 else
-  fail "tap: the row did not say the battery restriction is still on"
+  fail "tap: the home did not say the battery limit is still on"
 fi
 
 # Grant the exemption (the person's Allow) and come back: the row settles and

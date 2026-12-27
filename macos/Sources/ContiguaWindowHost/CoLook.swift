@@ -4,14 +4,14 @@
 import AppKit
 
 /// A state's flat colour and its ink.
-enum CoLook: String, CaseIterable {
+public enum CoLook: String, CaseIterable, Sendable {
     case connected
     case looking
     case needsYou
     case offline
     case paused
 
-    var ground: NSColor {
+    public var ground: NSColor {
         switch self {
         case .connected: Self.srgb(0x2A2BEB)
         case .looking: Self.srgb(0xBFE4FF)
@@ -21,7 +21,7 @@ enum CoLook: String, CaseIterable {
         }
     }
 
-    var ink: NSColor {
+    public var ink: NSColor {
         switch self {
         case .connected: Self.srgb(0xFFC4E9)
         case .looking: Self.srgb(0xA3190B)
@@ -39,7 +39,7 @@ enum CoLook: String, CaseIterable {
 
 /// The expressive shapes: circles whose radius swells `lobes` times. Every one
 /// has the same number of points, so one can turn into another.
-enum CoShape: CaseIterable {
+public enum CoShape: CaseIterable, Sendable {
     case circle
     case cookie
     case clover
@@ -60,8 +60,13 @@ enum CoShape: CaseIterable {
         }
     }
 
+    /// A pairing code's digit wears the same shape here and on the phone (`CoShape.of`).
+    public static func of(_ digit: Character) -> CoShape {
+        allCases[(digit.wholeNumberValue ?? 0) % allCases.count]
+    }
+
     /// The shape inside a circle of `radius` around `centre`, turned by `turn`.
-    func path(centre: CGPoint, radius: CGFloat, turn: CGFloat = 0) -> CGPath {
+    public func path(centre: CGPoint, radius: CGFloat, turn: CGFloat = 0) -> CGPath {
         let path = CGMutablePath()
         for index in 0..<Self.points {
             let angle = CGFloat(index) / CGFloat(Self.points) * 2 * .pi
