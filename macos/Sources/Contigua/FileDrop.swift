@@ -66,7 +66,7 @@ enum DropPreparation {
 /// What the sender needs from a session — the wire is a detail here.
 protocol DropChannel: AnyObject {
     func dropStart(id: UInt32, name: String, mime: String, size: Int, sha256: String,
-                   resume: Int, target: String?, way: String?, index: Int, count: Int)
+                   resume: Int, target: String?, pick: SharePick, index: Int, count: Int)
     func cancelDrop(id: UInt32)
     func sendDropData(id: UInt32, bytes: [UInt8], sent: @escaping @Sendable (Bool) -> Void)
 }
@@ -184,8 +184,8 @@ final class FileDropSender {
     private var resumeHints: [String: (bytes: Int, until: Date)] = [:]
     /// The app window the batch is for; nil for the Deck and a phone window.
     private var target: String?
-    /// The screen of that app the person picked (SHARE-27); nil lets the phone ask.
-    private var way: String?
+    /// The screen or chat of that app the person picked (SHARE-27/29); none lets the phone ask.
+    private var pick = SharePick()
     /// How many files this gesture carries, for the batch fields.
     private var batchCount = 0
 
@@ -241,13 +241,13 @@ final class FileDropSender {
         busyNotice = nil
     }
 
-    func send(_ urls: [URL], session: any DropChannel, target: String? = nil, way: String? = nil) {
+    func send(_ urls: [URL], session: any DropChannel, target: String? = nil, pick: SharePick = SharePick()) {
         guard !isBusy else { return busy() }
         discardNotice()
         clearTask?.cancel()
         self.session = session
         self.target = target
-        self.way = way
+        self.pick = pick
         cancelled = false
         setPhase(.sending("", fraction: 0))
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -290,7 +290,7 @@ final class FileDropSender {
         setPhase(.sending(next.name, fraction: resume > 0 ? Double(resume) / Double(next.size) : 0))
         awaitingOffset = true
         session.dropStart(id: id, name: next.name, mime: next.mime, size: next.size,
-                          sha256: next.sha256, resume: resume, target: target, way: way,
+                          sha256: next.sha256, resume: resume, target: target, pick: pick,
                           index: batchCount - queue.count, count: batchCount)
     }
 
@@ -379,6 +379,8 @@ final class FileDropSender {
             case "busy": finish("The phone is busy with another file.", ok: false, outcome: .busy)
             case "checksum": finish("The phone could not verify that file.", ok: false, outcome: .checksum)
             case "cancelled": finish("Cancelled.", ok: false, outcome: .cancelled)
+            case "chat_gone":
+                finish("That chat isn't there any more. Nothing was shared.", ok: false, outcome: .phone("chat_gone"))
             case "too_large":
                 finish("The phone refused it: \(result.message ?? "too large").", ok: false, outcome: .tooLarge)
             default:

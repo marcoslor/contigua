@@ -97,11 +97,7 @@ struct WaitingItem: Identifiable, Equatable {
     }
 
     /// Each app keeps one shape, never the circle: that one means at rest.
-    var shape: CoShape {
-        let alive = CoShape.allCases.filter { $0 != .circle }
-        let sum = pkg.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 }
-        return alive[sum % alive.count]
-    }
+    var shape: CoShape { CoShape.standing(for: pkg) }
 }
 
 /// One row: a notification and how many more like it stand behind it.

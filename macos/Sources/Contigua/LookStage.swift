@@ -10,6 +10,9 @@ import SwiftUI
 extension CoLook {
     var groundColor: Color { Color(nsColor: ground) }
     var inkColor: Color { Color(nsColor: ink) }
+    /// A panel over the window: 12 % of the ink in its colour, which the arrow
+    /// of a popover takes too, so nothing needs a line around it.
+    var panelColor: Color { Color(nsColor: ground.blended(withFraction: 0.12, of: ink) ?? ground) }
     /// Words over tinted glass, where a white window behind takes contrast from
     /// the ink: white on the dark colours, the ink on the light ones.
     var wordsOnGlass: Color { scheme == .dark ? .white : inkColor }

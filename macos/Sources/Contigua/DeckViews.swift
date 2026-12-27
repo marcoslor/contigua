@@ -531,7 +531,7 @@ struct DeckPhonePopover: View {
             state: state,
             actions: PhoneControlsActions(controller: controller) { DeckWindow.show() },
         )
-        .presentationBackground(state.look.groundColor)
+        .presentationBackground(state.look.panelColor)
         .onAppear { controller.beginPanelFrontWatch() }
         .onDisappear { controller.endPanelFrontWatch() }
     }

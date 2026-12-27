@@ -1305,6 +1305,7 @@ final class ConnectionController {
         SaveAllShortcutsSetting.write(false, for: phone.id, to: profile.defaults)
         lowBatteryForgotten(phone.ref)
         newPhotosForgotten(phone.ref)
+        shareChatsForgotten(phone.ref)
         DeckRecents.forget(deviceId: phone.id, in: profile.defaults)
         dockApps.forget(deviceId: phone.id)
         shortcutGeneration[phone.id, default: 0] += 1
@@ -3127,13 +3128,22 @@ final class ConnectionController {
     @ObservationIgnored var pendingDropApp: AppInfo?
     @ObservationIgnored var appDropWait: Task<Void, Never>?
     @ObservationIgnored var shareWaysSeq = 0
+    /// The pictures of the chats the picker shows, and only while it does (SHARE-29).
+    var chatPictures: [String: NSImage] = [:]
+    @ObservationIgnored var askedChatPictures: Set<String> = []
 
-    func askShareWays(seq: Int, pkg: String) {
-        session?.shareWays(seq: seq, pkg: pkg, mime: DropPreparation.commonMime(appDropFiles), many: appDropFiles.count > 1)
+    func askChatPicture(_ chat: ShareChat, pkg: String) {
+        guard asksForChats, askedChatPictures.insert(chat.id).inserted else { return }
+        session?.requestChatIcon(chat, pkg: pkg, px: 96)
     }
 
-    func shareAppDrop(_ files: [URL], target: String, way: String?) {
-        beginResolvedDrop(files, folder: nil, target: target, way: way)
+    func askShareWays(seq: Int, pkg: String) {
+        session?.shareWays(seq: seq, pkg: pkg, mime: DropPreparation.commonMime(appDropFiles),
+                           many: appDropFiles.count > 1, chats: asksForChats)
+    }
+
+    func shareAppDrop(_ files: [URL], target: String, pick: SharePick) {
+        beginResolvedDrop(files, folder: nil, target: target, pick: pick)
     }
 
     /// A made file nobody will send goes.
@@ -3216,14 +3226,14 @@ final class ConnectionController {
         beginResolvedDrop(files, folder: folder, target: pendingDropTarget)
     }
 
-    private func beginResolvedDrop(_ files: [URL], folder: URL?, target: String?, way: String? = nil) {
+    private func beginResolvedDrop(_ files: [URL], folder: URL?, target: String?, pick: SharePick = SharePick()) {
         guard !files.isEmpty else { return }
         guard link.isOnline, let session else {
             DropScratch.remove(folder)
             showTransient("Connect a phone to send files to it.")
             return
         }
-        dropSender.send(files, session: session, target: target, way: way)
+        dropSender.send(files, session: session, target: target, pick: pick)
     }
 
     private func refuseDrop(_ failure: DropResolveFailure) {
@@ -4034,8 +4044,10 @@ final class ConnectionController {
             runPendingApplicationAdds()
             pumpShortcutWork()
             recheckOpenWindows()
-        case .shareWays(let seq, let ways):
-            shareWaysReplied(seq: seq, ways: ways)
+        case .shareWays(let seq, let offer):
+            shareWaysReplied(seq: seq, offer: offer)
+        case .chatIcon(let id, let png):
+            chatPictureReplied(id: id, png: png)
         case .frontApp(let seq, let pkg, let browser):
             frontReplied(seq: seq, pkg: pkg, browser: browser)
         case .pageFront(let reply):
@@ -5038,7 +5050,7 @@ final class ConnectionController {
             return DeckCellClick.click(label: label, in: deck)
         case "deckdrop":
             // The drop's three looks, staged: a real drag needs a pointer.
-            guard isPreview, let stage = arguments.first else { return "deckdrop hint|photo|app|ways|sending|done|off, in a preview" }
+            guard isPreview, let stage = arguments.first else { return "deckdrop hint|photo|app|ways|chats|sending|done|off, in a preview" }
             setDeckDragHover(stage == "hint")
             deckPhotoDragging = stage == "photo"
             deckDrop = switch stage {
@@ -5047,9 +5059,13 @@ final class ConnectionController {
             default: nil
             }
             deckDropPkg = stage == "app" || arguments.last == "app" ? deckFoot.first?.pkg : nil
-            if stage == "ways", let app = deckFoot.first {
+            if stage == "ways" || stage == "chats", let app = deckFoot.first {
+                let screens = stage == "ways" ? ["Stories", "Reels", "Feed", "Message"] : ["Send"]
+                let people = ["Ana Lima", "Bruno", "Family", "Climbing on Sunday", "Júlia", "Theo Park", "Book club", "Mara"]
                 _ = appDrop.handle(.dropped(pkg: app.pkg))
-                _ = appDrop.handle(.answered(["Stories", "Reels", "Feed", "Message"].map { ShareWay(id: $0, label: $0) }))
+                _ = appDrop.handle(.answered(ShareOffer(
+                    ways: screens.map { ShareWay(id: $0, label: $0) },
+                    chats: stage == "ways" ? [] : people.map { ShareChat(id: $0, label: $0, way: "Send") })))
             }
             return nil
         case "deckpoint":

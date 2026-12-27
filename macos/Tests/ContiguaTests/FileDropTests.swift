@@ -48,7 +48,7 @@ private final class FakeDropChannel: @unchecked Sendable, DropChannel {
     var respond: @Sendable (Bool) -> Void = { _ in true }
 
     func dropStart(id: UInt32, name: String, mime: String, size: Int, sha256: String,
-                   resume: Int, target: String?, way: String?, index: Int, count: Int) {
+                   resume: Int, target: String?, pick: SharePick, index: Int, count: Int) {
         lock.lock(); defer { lock.unlock() }
         starts.append(Start(id: id, name: name, size: size, sha256: sha256, resume: resume,
                             target: target, index: index, count: count))
