@@ -85,6 +85,12 @@ final class NewPhotosShelf {
 
     func windowClosed() { step(.windowClosed) }
 
+    /// `--preview catch-up`: made-up photos, with no phone behind them.
+    func stage(_ staged: [(photo: NewPhoto, picture: NSImage)]) {
+        state.phase = .showing(staged.map(\.photo))
+        thumbs = Dictionary(uniqueKeysWithValues: staged.map { ($0.photo.id, $0.picture) })
+    }
+
     /// The session is gone, and every request on it.
     func sessionEnded() {
         client?.connectionLost()

@@ -32,6 +32,18 @@ enum DeckCellClick {
         return nil
     }
 
+    /// A click `x`, `y` points from the window's top left: a control that is no app.
+    @MainActor
+    static func click(x: Double, y: Double, in window: NSWindow) -> String? {
+        let point = NSPoint(x: x, y: window.frame.height - y)
+        guard let down = mouse(.leftMouseDown, at: point, in: window),
+              let up = mouse(.leftMouseUp, at: point, in: window) else { return "could not build the click" }
+        window.sendEvent(down)
+        window.sendEvent(up)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+        return nil
+    }
+
     /// The cell's centre in Quartz global coordinates (the top-left origin the
     /// window server uses), for a check that posts a real right click there: a
     /// SwiftUI context menu only tracks for a pointer's own click.

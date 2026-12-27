@@ -47,7 +47,7 @@ if titles != ["Contigua", "File", "Edit", "View", "Phone", "Navigate", "Window",
     problems.append("menus: %r" % (titles,))
 WANT = {
     "View": ["Find Apps", "—", "Framed", "Compact", "Immersive", "—", "Hide Controls", "—",
-             "Show Touches", "Live Text", "—", "Icon Size", "—", "Density"],
+             "Show Touches", "Live Text", "—", "Density"],
     "Phone": ["Phone Mirror", "Open … on Mac", "Continue on Phone", "Open Page on Mac", "Recent Pages", "Paste from Phone", "—", "Turn Off Phone Screen",
               "Do Not Disturb", "Ring Phone", "—", "Install APK…"],
     "Navigate": ["Back", "Home", "Recents"],
@@ -569,11 +569,6 @@ PY
 
     open_shared --open com.android.settings --debug-chrome-state "$WORK/chrome.txt" \
         --debug-input-script "$WORK/menus.txt" || return 1
-    # The Deck's icon size is a stored choice: start from 100 %, so the View
-    # menu's checkmark is the known one (DECK-6, MENU-9).
-    control deckzoom 1 >/dev/null || bad "MENUS deckzoom 1: $CONTROL_REPLY"
-    sleep 0.5
-
     # 1: a fresh launch with one stream window open.
     dump_now 1 || { stop_app; stop_fakephone; return 1; }
     if reason="$(full_screen_item_enabled_ok "$WORK/menus-1.json" enabled "dump 1 (an app window can go full screen)" "$fs_required")"; then
@@ -661,24 +656,6 @@ kids = [i for i in hide.get("submenu") or [] if not i["isSeparator"]]
 if kids and any(i["enabled"] for i in kids):
     print("Hide Controls items:", [(i["title"], i["enabled"]) for i in kids]); sys.exit(1)
 PY
-    # The Deck's icon size is a stored choice: its checkmark follows ⌘+ / ⌘−
-    # while the Deck is key (DECK-6, MENU-9). This is the store the keys write;
-    # the menu reads it when it opens.
-    control deckzoom 1.25 >/dev/null || bad "MENUS deckzoom 1.25: $CONTROL_REPLY"
-    sleep 0.5; dump_now 16
-    python3 - "$WORK/menus-16.json" <<'PY' && ok "[MENU-9] after the icon size became 125 %: 125 % is checked and 100 % is not" \
-        || bad "[MENU-9] the View menu did not follow the icon size"
-import json, sys
-root = json.load(open(sys.argv[1]))
-view = next(i for i in root["items"] if i["title"] == "View")
-icon = next(i for i in view["submenu"] if i["title"] == "Icon Size")
-by_title = {i["title"]: i for i in icon["submenu"] if not i["isSeparator"]}
-if by_title["125 %"]["state"] != "on" or by_title["100 %"]["state"] != "off":
-    print("states:", {k: v["state"] for k, v in by_title.items()}); sys.exit(1)
-PY
-    control deckzoom 1 >/dev/null || bad "MENUS deckzoom 1 (restore): $CONTROL_REPLY"
-    sleep 0.5
-
     # 5: after a second stream window opened (a different key window).
     control open --open com.whatsapp --debug-chrome-state "$WORK/chrome.txt" \
         || bad "MENUS shared app: opening a second window answered '$CONTROL_REPLY'"
@@ -777,26 +754,6 @@ if shortcuts != [(checked["title"], "f", ["command", "option"])]:
     print("⌥⌘F on the group:", shortcuts, "checked:", checked["title"]); sys.exit(1)
 if "Toggle Window Style" in by_title:
     print("the separate Toggle Window Style item is still there"); sys.exit(1)
-PY
-
-    python3 - "$WORK/menus-1.json" <<'PY' && ok "[MENU-4] Icon Size is the four percentages, the stored one checked" \
-        || bad "[MENU-4] the Icon Size submenu is wrong"
-import json, sys
-root = json.load(open(sys.argv[1]))
-view = next(i for i in root["items"] if i["title"] == "View")
-icon = next(i for i in view["submenu"] if i["title"] == "Icon Size")
-sub = icon.get("submenu") or []
-seq = ["—" if i["isSeparator"] else i["title"] for i in sub]
-want = ["75 %", "100 %", "125 %", "150 %"]
-if seq != want:
-    print("Icon Size:", seq, "wanted:", want); sys.exit(1)
-checked = [i["title"] for i in sub if not i["isSeparator"] and i["state"] == "on"]
-if checked != ["100 %"]:
-    print("checked:", checked); sys.exit(1)
-if any(i["keyEquivalent"] for i in sub if not i["isSeparator"]):
-    print("an Icon Size item carries a key: the keys stay on Density", sub); sys.exit(1)
-if not icon["hasImage"]:
-    print("Icon Size has no symbol"); sys.exit(1)
 PY
 
     python3 - "$WORK/menus-1.json" <<'PY' && ok "[MENU-4] Density is Default (N%), the other percentages, then Larger/Smaller/Actual Size" \
@@ -942,7 +899,7 @@ root = json.load(open(sys.argv[1]))
 items = list(walk(root["items"]))
 missing = []
 for title in ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Open Page on Mac", "Recent Pages", "Paste from Phone",
-              "Show Touches", "Live Text", "Icon Size", "Density", "Larger", "Smaller", "Actual Size", "Back",
+              "Show Touches", "Live Text", "Density", "Larger", "Smaller", "Actual Size", "Back",
               "Home", "Recents"]:
     found = next((i for i in items if i["title"] == title), None)
     if found is None:
@@ -1200,19 +1157,6 @@ visible = [row for row in marks
            if row["title"] == "Enter Full Screen" and not row["hidden"]]
 if len(visible) != 1:
     problems.append("%d visible Enter Full Screen items" % len(visible))
-icon = one("Icon Size")
-children = {row["title"]: row for row in icon.get("children") or [] if not row["separator"]}
-if scene in ("deck", "icon-100"):
-    wanted, other = "100 %", "75 %"
-elif scene == "icon-75":
-    wanted, other = "75 %", "100 %"
-else:
-    wanted = other = None
-if wanted:
-    if children.get(wanted, {}).get("state") != "on":
-        problems.append("%s checked %r" % (wanted, children.get(wanted, {}).get("state")))
-    if children.get(other, {}).get("state") != "off":
-        problems.append("%s still checked %r" % (other, children.get(other, {}).get("state")))
 if problems:
     print("; ".join(problems))
 sys.exit(1 if problems else 0)
@@ -1332,19 +1276,10 @@ PY
         && ok "[MENU-9] the same keys did not reach the stream window behind the Deck (style, touches and density unchanged)" \
         || bad "[MENU-9] a stream-only key acted on the hidden stream window: $(chrome_state), density $density_before -> $density_after"
 
-    control deckzoom 1 >/dev/null || bad "MENUS deckzoom 1 for the tracked View: $CONTROL_REPLY"
-    sleep 0.5
     tracked_view "$WORK/menus-viewtrack-deck.json"
     view_marks "$WORK/menus-viewtrack-deck.json" deck \
-        && ok "[MENU-9] the Deck key with a stream window open behind it, read while View tracks: every stream-only item is off and disabled, one Enter Full Screen, Icon Size 100 % checked" \
+        && ok "[MENU-9] the Deck key with a stream window open behind it, read while View tracks: every stream-only item is off and disabled, one Enter Full Screen" \
         || bad "[MENU-9] a real View open shows the launch values, not the Deck key's"
-    control menupick "View/Icon Size/75 %" || bad "MENUS icon size pick 75 %: $CONTROL_REPLY"
-    sleep 1
-    tracked_view "$WORK/menus-viewtrack-icon.json"
-    view_marks "$WORK/menus-viewtrack-icon.json" icon-75 \
-        && ok "[MENU-9] after picking 75 %, the first View open marks 75 % (not the previous 100 %)" \
-        || bad "[MENU-9] the Icon Size mark is one pick behind on the first open after the pick"
-    control deckzoom 1 >/dev/null || bad "MENUS deckzoom 1 (restore): $CONTROL_REPLY"
 
     # A relaunch: the same bar, built once from scratch. The shared app is
     # replaced, so the shell takes the new PID for the bookkeeping.

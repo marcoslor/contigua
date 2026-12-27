@@ -1,114 +1,57 @@
-// The Deck as a start page (ISS-74, D1 two rows): sections above All Apps, one
-// shared column grid for every section, and the pins this Mac keeps per phone.
-//
-// The person's correction is the point of this file: a section is a range of
-// cells in the SAME block as All Apps, so a tile in Pinned column 3 sits
-// exactly above the All Apps tile in column 3 at every width. Nothing here
-// stores a width: the layout computes the block from the width of the pass that
-// draws it, as the grid has since the 10-21 zoom regression (DECK-4).
+// The apps in the Mac window: the last line of the first page and the list
+// that a search or ⌘K opens (DECK-3, DECK-8, DECK-26), the pins this Mac keeps
+// per phone and the apps opened last from here (DECK-28). Pure, so every rule
+// is pinned without a window.
 
 import AppKit
 import ContiguaCore
 import SwiftUI
 
-/// [DECK-26] One section of the start page. Order is the reading order: the
-/// windows open on this Mac, the pins, then every app.
-struct DeckSection: Identifiable, Equatable {
-    enum Kind: String, CaseIterable, Equatable {
-        /// The catch-up page's one row.
-        case row = "row"
-        case openWindows = "open"
-        case pinned = "pinned"
-        case allApps = "all"
-    }
-
-    let kind: Kind
-    let title: String
-    let apps: [AppInfo]
-    /// All Apps carries a header only while a section above it is shown, so a
-    /// page with no window and no pin is exactly the grid the Deck had before
-    /// (no header, no gap).
-    let showsHeader: Bool
-
-    var id: String { kind.rawValue }
+/// Where an app is drawn.
+enum DeckSection: String, Equatable {
+    case foot
+    case list
 }
 
-/// [DECK-26] One cell of the page, in reading order. The key carries its
-/// section, so the same app in Pinned and in All Apps is two tiles with two
-/// selections, never two tiles lit at once.
+/// One app on a page, in reading order.
 struct DeckPageCell: Identifiable, Equatable {
-    let section: DeckSection.Kind
+    let section: DeckSection
     let app: AppInfo
 
     var id: String { "\(section.rawValue)/\(app.id)" }
 }
 
-/// [DECK-26] The page's sections, pure: what is shown, in what order, and what
-/// is not shown at all. All Apps is sorted by name (ISS-74); the other two keep
-/// their own order — the windows front to back, the pins in pin order.
 enum DeckPage {
-    static let openTitle = "Open on this Mac"
-    static let pinnedTitle = "Pinned"
-    static let allTitle = "All Apps"
     /// The pins' limit (ISS-74): the ninth tile is refused, not queued.
     static let pinnedLimit = 8
     /// The ninth pin's menu item's help tag (ISS-74).
     static let pinFullHelp = "You can pin up to eight apps."
+    /// How many the last apps opened fill the line up to.
+    static let footCount = 6
 
-    /// The page at one query. While searching the sections collapse to the
-    /// results alone (today's behaviour, DECK-8): one All Apps section, no
-    /// headers, no empty sections.
-    static func sections(apps: [AppInfo], query: String, openPkgs: [String],
-                         pinnedPkgs: [String]) -> [DeckSection] {
-        let visible = sorted(GridNavigation.filter(unique(apps), query: query))
-        guard query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return [DeckSection(kind: .allApps, title: allTitle, apps: visible, showsHeader: false)]
-        }
-        var byPkg: [String: AppInfo] = [:]
-        for app in visible where byPkg[app.pkg] == nil { byPkg[app.pkg] = app }
-
-        var open: [AppInfo] = []
+    /// [DECK-26] Every pin in pin order, then the apps opened last from this
+    /// Mac until the line has six. Never an app nobody asked for.
+    static func foot(apps: [AppInfo], pinnedPkgs: [String], recentPkgs: [String]) -> [AppInfo] {
+        let pins = Array(pinnedPkgs.prefix(pinnedLimit))
         var seen = Set<String>()
-        for pkg in openPkgs where seen.insert(pkg).inserted {
-            if let app = byPkg[pkg] { open.append(app) }
+        let known = (pins + recentPkgs).compactMap { pkg in
+            seen.insert(pkg).inserted ? apps.first { $0.pkg == pkg } : nil
         }
-        var pinned: [AppInfo] = []
-        seen.removeAll()
-        for pkg in pinnedPkgs where seen.insert(pkg).inserted {
-            guard pinned.count < pinnedLimit else { break }
-            if let app = byPkg[pkg] { pinned.append(app) }
-        }
-
-        var sections: [DeckSection] = []
-        if !open.isEmpty {
-            sections.append(DeckSection(kind: .openWindows, title: openTitle,
-                                        apps: open, showsHeader: true))
-        }
-        if !pinned.isEmpty {
-            sections.append(DeckSection(kind: .pinned, title: pinnedTitle,
-                                        apps: pinned, showsHeader: true))
-        }
-        sections.append(DeckSection(kind: .allApps, title: allTitle, apps: visible,
-                                    showsHeader: !sections.isEmpty))
-        return sections
+        return Array(known.prefix(max(footCount, known.filter { pins.contains($0.pkg) }.count)))
     }
 
-    /// [DECK-26] The catch-up page's apps: every pin in pin order, then the apps
-    /// with a window on this Mac, front first, once each. Neither is ever cut;
-    /// the rest of the last line is filled by name.
-    static func row(apps: [AppInfo], openPkgs: [String], pinnedPkgs: [String], columns: Int) -> DeckSection {
-        let all = sorted(unique(apps))
-        var seen = Set<String>()
-        var row = (Array(pinnedPkgs.prefix(pinnedLimit)) + openPkgs).compactMap { pkg in
-            seen.insert(pkg).inserted ? all.first { $0.pkg == pkg } : nil
-        }
-        let width = max(columns, 1)
-        let room = row.isEmpty ? width : (width - row.count % width) % width
-        row += all.filter { !seen.contains($0.pkg) }.prefix(room)
-        return DeckSection(kind: .row, title: "Apps", apps: row, showsHeader: false)
+    /// [DECK-8] The list: every app by name, or what a search finds, with the
+    /// names that begin with it first.
+    static func list(apps: [AppInfo], query: String) -> [AppInfo] {
+        let found = sorted(GridNavigation.filter(unique(apps), query: query))
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return found }
+        let begins = found.filter { $0.displayLabel.range(of: query, options: [.caseInsensitive, .anchored, .diacriticInsensitive]) != nil }
+        let ids = Set(begins.map(\.id))
+        return begins + found.filter { !ids.contains($0.id) }
     }
 
-    /// All Apps sorted by name, the way macOS sorts names ("App 2" before
+    /// Sorted by name, the way macOS sorts names ("App 2" before
     /// "App 10"): never the phone's own order. Equal names keep a
     /// stable order by their id.
     static func sorted(_ apps: [AppInfo]) -> [AppInfo] {
@@ -126,29 +69,14 @@ enum DeckPage {
         return apps.filter { seen.insert($0.id).inserted }
     }
 
-    /// Every visible cell in reading order: sections top to bottom, columns
-    /// left to right.
-    static func cells(_ sections: [DeckSection]) -> [DeckPageCell] {
-        sections.flatMap { section in
-            section.apps.map { DeckPageCell(section: section.kind, app: $0) }
-        }
+    static func cells(_ apps: [AppInfo], in section: DeckSection) -> [DeckPageCell] {
+        apps.map { DeckPageCell(section: section, app: $0) }
     }
 
-    /// The page's visual rows. A row never crosses a section's boundary —
-    /// a section starts a new row — and never holds more cells than the grid
-    /// has columns. The arrow keys move over these rows (DECK-11/29).
-    static func rows(_ sections: [DeckSection], columns: Int) -> [[DeckPageCell]] {
+    /// The page's visual rows, `columns` wide.
+    static func rows(_ cells: [DeckPageCell], columns: Int) -> [[DeckPageCell]] {
         let width = max(columns, 1)
-        var rows: [[DeckPageCell]] = []
-        for section in sections {
-            var row: [DeckPageCell] = []
-            for app in section.apps {
-                row.append(DeckPageCell(section: section.kind, app: app))
-                if row.count == width { rows.append(row); row = [] }
-            }
-            if !row.isEmpty { rows.append(row) }
-        }
-        return rows
+        return stride(from: 0, to: cells.count, by: width).map { Array(cells[$0..<min($0 + width, cells.count)]) }
     }
 
     /// The cell an arrow key moves to, over the page's own rows. The first
@@ -178,132 +106,6 @@ enum DeckPage {
             }
             return rows[target][column].id
         }
-    }
-}
-
-/// [DECK-26] Every frame the start page draws, from one block: the headers and
-/// the cells of every section share the column x positions of All Apps. Pure,
-/// so a test pins the alignment at the brief's widths without a window.
-struct DeckPageLayout: Equatable {
-    /// The page's own rhythm. The header sits at the grid's leading edge; the
-    /// first header has a 10 pt top inset, a section's cells start 6 pt under
-    /// its header, sections are 10 pt apart, and the page ends with the grid's
-    /// own 24 pt inset. With no section above All Apps the grid keeps its
-    /// original 24 pt top inset, so the page is today's grid exactly.
-    static let headerTop: CGFloat = 10
-    static let headerHeight: CGFloat = 13
-    static let headerGap: CGFloat = 6
-    static let sectionGap: CGFloat = 10
-
-    let width: CGFloat
-    let metrics: DeckGridSize
-    let sections: [DeckSection]
-    let block: DeckWide.Block
-    /// One header frame per section that draws one, keyed by its kind.
-    let headers: [DeckSection.Kind: CGRect]
-    /// One frame per cell, section by section, in reading order.
-    let cells: [[CGRect]]
-    let height: CGFloat
-    /// The y where the All Apps cells begin (row 0's top).
-    let allAppsTop: CGFloat
-
-    init(width: CGFloat, metrics: DeckGridSize, sections: [DeckSection]) {
-        self.width = width
-        self.metrics = metrics
-        self.sections = sections
-        let block = DeckWide.block(width: width, metrics: metrics)
-        self.block = block
-        let columns = max(block.columns, 1)
-        var y = sections.first?.showsHeader == true ? Self.headerTop : metrics.verticalInset
-        var headers: [DeckSection.Kind: CGRect] = [:]
-        var cells: [[CGRect]] = []
-        var allAppsTop = y
-        for (index, section) in sections.enumerated() {
-            if section.showsHeader {
-                headers[section.kind] = CGRect(x: block.originX, y: y,
-                                               width: block.span, height: Self.headerHeight)
-                y += Self.headerHeight + Self.headerGap
-            }
-            if section.kind == .allApps { allAppsTop = y }
-            let frames = section.apps.enumerated().map { offset, _ in
-                let column = offset % columns
-                let row = offset / columns
-                return CGRect(
-                    x: block.originX + CGFloat(column) * (metrics.cellWidth + metrics.columnGap),
-                    y: y + CGFloat(row) * (metrics.cellHeight + metrics.rowSpacing),
-                    width: metrics.cellWidth, height: metrics.cellHeight)
-            }
-            cells.append(frames)
-            let rowCount = (section.apps.count + columns - 1) / columns
-            if rowCount > 0 {
-                y += CGFloat(rowCount) * metrics.cellHeight
-                    + CGFloat(rowCount - 1) * metrics.rowSpacing
-            }
-            if index < sections.count - 1 { y += Self.sectionGap }
-        }
-        self.headers = headers
-        self.cells = cells
-        self.allAppsTop = allAppsTop
-        self.height = y + metrics.verticalInset
-    }
-
-    /// The header's frame for a section, nil when it draws none.
-    func headerFrame(_ section: DeckSection) -> CGRect? { headers[section.kind] }
-
-    func cellFrame(section: Int, index: Int) -> CGRect? {
-        guard cells.indices.contains(section), cells[section].indices.contains(index) else { return nil }
-        return cells[section][index]
-    }
-}
-
-/// [DECK-26] The page's one layout pass: it computes the block once and places
-/// every section's header and cells from it. Sections are ranges of cells in
-/// this single layout, never a fixed layout of their own.
-struct DeckStartLayout: Layout {
-    var zoom: CGFloat = 1
-    var sections: [DeckSection] = []
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.replacingUnspecifiedDimensions().width
-        let page = DeckPageLayout(width: width, metrics: DeckGridSize(zoom: zoom), sections: sections)
-        return CGSize(width: width, height: page.height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let page = DeckPageLayout(width: bounds.width, metrics: DeckGridSize(zoom: zoom), sections: sections)
-        var index = 0
-        for (sectionIndex, section) in sections.enumerated() {
-            if let header = page.headerFrame(section), index < subviews.count {
-                subviews[index].place(at: CGPoint(x: bounds.minX + header.minX,
-                                                  y: bounds.minY + header.minY),
-                                      anchor: .topLeading,
-                                      proposal: ProposedViewSize(width: header.width, height: header.height))
-                index += 1
-            }
-            for frame in page.cells[sectionIndex] where index < subviews.count {
-                subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX,
-                                                  y: bounds.minY + frame.minY),
-                                      anchor: .topLeading,
-                                      proposal: ProposedViewSize(width: frame.width, height: frame.height))
-                index += 1
-            }
-        }
-        MainActor.assumeIsolated { DeckGridProbe.reportSections(page) }
-    }
-}
-
-/// [DECK-26] A section's header: the prototype's 11 pt semibold secondary
-/// label, placed at the grid's leading edge by `DeckStartLayout`.
-struct DeckSectionHeader: View {
-    let title: String
-
-    var body: some View {
-        Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -358,6 +160,37 @@ enum DeckPinStore {
     static func save(_ pins: DeckPins, deviceId: String, to defaults: UserDefaults) {
         guard !deviceId.isEmpty else { return }
         defaults.set(pins.pkgs, forKey: key(deviceId: deviceId))
+    }
+}
+
+/// [DECK-26] The apps opened last from this Mac, the newest first: package
+/// names in the profile's defaults, one short list per phone, never on the wire.
+enum DeckRecents {
+    static let limit = 8
+
+    static func key(deviceId: String) -> String { "deckRecents.\(deviceId)" }
+
+    static func load(deviceId: String, from defaults: UserDefaults) -> [String] {
+        guard !deviceId.isEmpty else { return [] }
+        return defaults.stringArray(forKey: key(deviceId: deviceId)) ?? []
+    }
+
+    static func adding(_ pkg: String, to list: [String]) -> [String] {
+        Array(([pkg] + list.filter { $0 != pkg }).prefix(limit))
+    }
+
+    /// Whether the list changed.
+    static func note(_ pkg: String, deviceId: String, in defaults: UserDefaults) -> Bool {
+        guard !deviceId.isEmpty, !pkg.isEmpty else { return false }
+        let old = load(deviceId: deviceId, from: defaults)
+        let new = adding(pkg, to: old)
+        guard new != old else { return false }
+        defaults.set(new, forKey: key(deviceId: deviceId))
+        return true
+    }
+
+    static func forget(deviceId: String, in defaults: UserDefaults) {
+        defaults.removeObject(forKey: key(deviceId: deviceId))
     }
 }
 

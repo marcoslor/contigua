@@ -1,28 +1,23 @@
-// The Deck grid's drawn cells and geometry, for the e2e `deck` check
-// (`--debug-deck-grid FILE`): one JSON line per change, with each cell's id,
-// its label, what its tile shows, and the block the layout drew (columns,
-// cell size, gap, content width and left edge, viewport, zoom). The person's
-// v105 screenshot has an empty slot in the middle of a row; the check pins that
-// both entries of a repeated package are drawn, each with words under it, and
-// that the D block is centred and capped. Ids, labels and icon states of the
-// e2e fixtures only: the flag exists on the test launch line and nothing here
-// runs otherwise.
+// The app list as drawn, for the e2e `deck` check (`--debug-deck-grid FILE`):
+// one JSON line per change, with each app's id, its label and what its icon
+// shows. Both entries of a repeated package are there, each with words. Ids,
+// labels and icon states of the e2e fixtures only: the flag exists on the test
+// launch line and nothing here runs otherwise.
 
 import AppKit
+import ContiguaCore
 import Foundation
 
 enum DeckGridProbe {
-    private nonisolated(unsafe) static var lastGeometry: String?
-
     @MainActor
-    static func report(_ cells: [DeckCell], icons: [String: NSImage],
+    static func report(_ apps: [AppInfo], icons: [String: NSImage],
                        rendered: [String: NSImage], missing: Set<String>, online: Bool) {
         // The flat-icon check reads one pixel of each drawn tile, so the dump
         // must be rewritten when an icon lands, not only when the cells do
-        // (`DeckViews`' task id includes the drawn count for that).
-        let wantsInk = AppEnvironment.shared.options.debugDeckGrid != nil
-        let items: [[String: String]] = cells.map { cell in
-            let pkg = cell.app.pkg
+        // (the list's task id includes the drawn count for that).
+        guard AppEnvironment.shared.options.debugDeckGrid != nil else { return }
+        let items: [[String: String]] = apps.map { app in
+            let pkg = app.pkg
             let icon: String
             if rendered[pkg] != nil {
                 icon = "rendered"
@@ -33,11 +28,11 @@ enum DeckGridProbe {
             } else {
                 icon = "waiting"
             }
-            var item = ["id": cell.id, "label": cell.label, "icon": icon]
-            if wantsInk, let image = rendered[pkg], let ink = edgeInk(image) { item["ink"] = ink }
+            var item = ["id": app.id, "label": app.displayLabel, "icon": icon]
+            if let image = rendered[pkg], let ink = edgeInk(image) { item["ink"] = ink }
             return item
         }
-        append(["count": cells.count, "items": items])
+        append(["count": apps.count, "items": items])
     }
 
     /// The colour the tile drew just inside the body's leading edge, at half
@@ -63,83 +58,8 @@ enum DeckGridProbe {
         return "\(pixel[0]),\(pixel[1]),\(pixel[2])"
     }
 
-    /// The block the layout drew, at the icon-size step and the width the run
-    /// uses. Written on every real geometry change, so a check can resize the
-    /// window and read the settled numbers: the cells keep one size, the block
-    /// is capped and centred, and the column count follows the width (DECK-4).
-    @MainActor
-    static func reportGeometry(zoom: CGFloat, viewport: CGFloat) {
-        let metrics = DeckGridSize(zoom: zoom)
-        let block = DeckWide.block(width: viewport, metrics: metrics)
-        let key = "\(Int(viewport.rounded()))|\(metrics.zoom)|\(block.columns)"
-        guard key != lastGeometry else { return }
-        lastGeometry = key
-        append([
-            "viewport": Double(viewport),
-            "zoom": Double(metrics.zoom),
-            "columns": block.columns,
-            "cell": Double(metrics.cellWidth),
-            "cellHeight": Double(metrics.cellHeight),
-            "gap": Double(metrics.columnGap),
-            "contentWidth": Double(block.span),
-            "contentLeft": Double(block.originX),
-            "cap": Double(metrics.maxContentWidth),
-        ])
-    }
-
-    /// The start page's drawn headers and cells, section by section, from the
-    /// layout pass that placed them (e2e `deckstart`): the alignment proof is
-    /// about what was drawn, not what the model would draw. One line per
-    /// geometry, so a resize rewrites it and a scroll does not.
-    @MainActor
-    static func reportSections(_ page: DeckPageLayout) {
-        guard AppEnvironment.shared.options.debugDeckSections != nil else { return }
-        let key = "\(Int(page.width.rounded()))|\(page.metrics.zoom)|"
-            + page.sections.map { "\($0.kind.rawValue):\($0.apps.count)" }.joined(separator: ",")
-        guard key != lastSections else { return }
-        lastSections = key
-        let sections: [[String: Any]] = page.sections.enumerated().map { index, section in
-            var item: [String: Any] = [
-                "kind": section.kind.rawValue,
-                "header": section.showsHeader,
-                "cells": page.cells[index].enumerated().map { offset, frame in
-                    ["id": DeckPageCell(section: section.kind, app: section.apps[offset]).id,
-                     "pkg": section.apps[offset].pkg,
-                     "label": section.apps[offset].displayLabel,
-                     "x": Double(frame.minX), "y": Double(frame.minY),
-                     "width": Double(frame.width), "height": Double(frame.height)]
-                },
-            ]
-            if let header = page.headerFrame(section) {
-                item["headerX"] = Double(header.minX)
-                item["headerY"] = Double(header.minY)
-                item["headerWidth"] = Double(header.width)
-            }
-            return item
-        }
-        appendSections([
-            "width": Double(page.width),
-            "zoom": Double(page.metrics.zoom),
-            "columns": page.block.columns,
-            "originX": Double(page.block.originX),
-            "span": Double(page.block.span),
-            "cell": Double(page.metrics.cellWidth),
-            "gap": Double(page.metrics.columnGap),
-            "allAppsTop": Double(page.allAppsTop),
-            "height": Double(page.height),
-            "sections": sections,
-        ])
-    }
-
-    private nonisolated(unsafe) static var lastSections: String?
-
     private static func append(_ line: [String: Any]) {
         guard let path = AppEnvironment.shared.options.debugDeckGrid else { return }
-        write(line, to: path)
-    }
-
-    private static func appendSections(_ line: [String: Any]) {
-        guard let path = AppEnvironment.shared.options.debugDeckSections else { return }
         write(line, to: path)
     }
 

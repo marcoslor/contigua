@@ -27,13 +27,6 @@ final class MenuMarksTests: XCTestCase {
             MenuMarks.Item(title: "Show Touches"),
             MenuMarks.Item(title: "Live Text"),
             MenuMarks.Item(title: "", isSeparator: true),
-            MenuMarks.Item(title: "Icon Size", children: [
-                MenuMarks.Item(title: "75 %"),
-                MenuMarks.Item(title: "100 %"),
-                MenuMarks.Item(title: "125 %"),
-                MenuMarks.Item(title: "150 %"),
-            ]),
-            MenuMarks.Item(title: "", isSeparator: true),
             MenuMarks.Item(title: "Density", children: [
                 MenuMarks.Item(title: "Default (100%)"),
                 MenuMarks.Item(title: "", isSeparator: true),
@@ -56,7 +49,6 @@ final class MenuMarksTests: XCTestCase {
                        hasStream: Bool = true,
                        package: String? = "com.android.settings",
                        density: Double? = nil,
-                       iconSize: CGFloat = 1,
                        phoneWindow: Bool = false,
                        phoneOffline: Bool = false) -> StreamMenuState {
         let state = StreamMenuState()
@@ -68,7 +60,6 @@ final class MenuMarksTests: XCTestCase {
         }
         state.revealDelay = reveal
         state.showTouches = touches
-        state.deckZoom = iconSize
         return state
     }
 
@@ -170,13 +161,6 @@ final class MenuMarksTests: XCTestCase {
                       "Live Text is the key stream window's; there is none")
         XCTAssertTrue(writes.contains(.enable(["Live Text"], false)))
         XCTAssertTrue(writes.contains(.enable(["Density"], false)))
-        // The Deck's own items are unchanged: Icon Size is the Deck's stored
-        // choice and Find Apps acts on the Deck.
-        XCTAssertTrue(writes.contains(.mark(["Icon Size", "100 %"], true)))
-        XCTAssertFalse(writes.contains { edit in
-            if case .enable(let path, let on) = edit, path == ["Icon Size"] { return !on }
-            return false
-        })
     }
 
     /// ISS-88 sweep, MENU-6: Back, Home and Recents act on the key stream
@@ -228,56 +212,6 @@ final class MenuMarksTests: XCTestCase {
 
         let noWindow = edits(state(hasStream: false, package: nil))
         XCTAssertTrue(noWindow.contains(.enable(["Density"], false)))
-    }
-
-    /// View ▸ Icon Size checks exactly the stored choice, whatever the window
-    /// key is: the Deck's size is not a function of the key window (DECK-6).
-    func testTheIconSizeCheckmarkFollowsTheStoredChoice() {
-        for option in DeckZoom.options {
-            let writes = edits(state(iconSize: option))
-            for other in DeckZoom.options {
-                XCTAssertTrue(writes.contains(.mark(["Icon Size", MenuModel.iconSizeTitle(other)],
-                                                    abs(other - option) < 0.0005)),
-                              "icon size \(option): \(other) is marked wrong")
-            }
-        }
-        // The checkmark does not depend on a stream window: it is the Deck's.
-        let noWindow = edits(state(hasStream: false, package: nil, iconSize: 1.5))
-        XCTAssertTrue(noWindow.contains(.mark(["Icon Size", "150 %"], true)))
-        XCTAssertTrue(noWindow.contains(.mark(["Icon Size", "100 %"], false)))
-    }
-
-    /// [DECK-6] A profile with no stored choice marks the default, 125 %, when
-    /// the menu opens: the mark is read from the profile at that moment, not
-    /// from a launch-time value.
-    @MainActor
-    func testAFreshProfilesIconSizeMarkIsTheDefault() {
-        let defaults = Profile.active.defaults
-        let saved = defaults.object(forKey: DeckZoom.key)
-        defer {
-            if let saved { defaults.set(saved, forKey: DeckZoom.key) }
-            else { defaults.removeObject(forKey: DeckZoom.key) }
-        }
-        defaults.removeObject(forKey: DeckZoom.key)
-
-        let main = NSMenu(title: "main")
-        let view = NSMenu(title: "View")
-        let icon = NSMenu(title: "Icon Size")
-        for option in DeckZoom.options {
-            icon.addItem(withTitle: MenuModel.iconSizeTitle(option), action: nil, keyEquivalent: "")
-        }
-        let iconItem = NSMenuItem(title: "Icon Size", action: nil, keyEquivalent: "")
-        iconItem.submenu = icon
-        view.addItem(iconItem)
-        let viewItem = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
-        viewItem.submenu = view
-        main.addItem(viewItem)
-
-        MenuMarks.apply(to: main)
-
-        let checked = icon.items.filter { $0.state == .on }.map(\.title)
-        XCTAssertEqual(checked, [MenuModel.iconSizeTitle(DeckZoom.defaultValue)],
-                       "a fresh profile checks the default, 125 %")
     }
 
     func testTheDefaultDensityItemNamesTheSettingsDefault() {
@@ -350,17 +284,13 @@ final class MenuMarksTests: XCTestCase {
     func testApplyingWritesTheValuesOntoSwiftUIsOwnItems() {
         let shared = StreamMenuState.shared
         let savedMachine = shared.machine
-        let saved = (shared.revealDelay, shared.showTouches, shared.deckZoom)
-        let defaults = Profile.active.defaults
-        let savedZoom = defaults.object(forKey: DeckZoom.key)
+        let saved = (shared.revealDelay, shared.showTouches)
         defer {
             shared.handle(.reset)
             if let values = savedMachine.values { shared.handle(.streamBecameKey(values)) }
-            shared.revealDelay = saved.0; shared.showTouches = saved.1; shared.deckZoom = saved.2
-            if let savedZoom { defaults.set(savedZoom, forKey: DeckZoom.key) }
-            else { defaults.removeObject(forKey: DeckZoom.key) }
+            shared.revealDelay = saved.0
+            shared.showTouches = saved.1
         }
-        defaults.set(1.25, forKey: DeckZoom.key)
         shared.handle(.streamBecameKey(StreamMenuValues(
             stream: 1, style: .compact, densityPackage: "com.android.settings")))
         shared.revealDelay = .alwaysVisible
@@ -377,13 +307,6 @@ final class MenuMarksTests: XCTestCase {
         let hideItem = NSMenuItem(title: "Hide Controls", action: nil, keyEquivalent: "")
         hideItem.submenu = hide
         view.addItem(hideItem)
-        let iconSize = NSMenu(title: "Icon Size")
-        for title in ["75 %", "100 %", "125 %", "150 %"] {
-            iconSize.addItem(withTitle: title, action: nil, keyEquivalent: "")
-        }
-        let iconSizeItem = NSMenuItem(title: "Icon Size", action: nil, keyEquivalent: "")
-        iconSizeItem.submenu = iconSize
-        view.addItem(iconSizeItem)
         let density = NSMenu(title: "Density")
         for title in ["Default (100%)", "75%", "125%", "150%"] {
             density.addItem(withTitle: title, action: nil, keyEquivalent: "")
@@ -406,16 +329,15 @@ final class MenuMarksTests: XCTestCase {
         windowItem.submenu = window
         main.addItem(windowItem)
 
-        let before = (view.items.count, hide.items.count, iconSize.items.count,
+        let before = (view.items.count, hide.items.count,
                       density.items.count, window.items.count)
         MenuMarks.apply(to: main)
 
         // Nothing was added or removed: only values changed.
         XCTAssertEqual(view.items.count, before.0)
         XCTAssertEqual(hide.items.count, before.1)
-        XCTAssertEqual(iconSize.items.count, before.2)
-        XCTAssertEqual(density.items.count, before.3)
-        XCTAssertEqual(window.items.count, before.4)
+        XCTAssertEqual(density.items.count, before.2)
+        XCTAssertEqual(window.items.count, before.3)
 
         XCTAssertEqual(view.items.first { $0.title == "Framed" }?.state, .off)
         XCTAssertEqual(view.items.first { $0.title == "Compact" }?.state, .on)
@@ -434,8 +356,6 @@ final class MenuMarksTests: XCTestCase {
         XCTAssertEqual(hide.items.first { $0.title == "Always Visible" }?.isEnabled, false)
         XCTAssertEqual(hide.items.first { $0.title == "Short" }?.isEnabled, false)
         XCTAssertEqual(density.items.first { $0.title.hasPrefix("Default (") }?.state, .on)
-        XCTAssertEqual(iconSize.items.first { $0.title == "125 %" }?.state, .on)
-        XCTAssertEqual(iconSize.items.first { $0.title == "100 %" }?.state, .off)
         XCTAssertTrue(alternate.isHidden)
         XCTAssertTrue(alternate.allowsKeyEquivalentWhenHidden)
         XCTAssertEqual(alternate.keyEquivalent, "f")
@@ -523,7 +443,6 @@ final class MenuMarksTests: XCTestCase {
         main.addItem(viewItem)
         StreamMenuState.shared.handle(.reset)
         StreamMenuState.shared.showTouches = false
-        StreamMenuState.shared.deckZoom = 1
         return main
     }
 

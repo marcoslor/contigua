@@ -1,5 +1,5 @@
 // The catch-up page's rules (DECK-13, DECK-26, DECK-40): what waits, what each
-// row's button does, and which apps the row holds.
+// row's button does.
 
 import XCTest
 @testable import Contigua
@@ -33,7 +33,9 @@ final class WaitingTests: XCTestCase {
         XCTAssertEqual(content(sharing: false, items: [item]), .off)
         XCTAssertEqual(content(missing: true), .noAccess)
         XCTAssertEqual(content(), .caughtUp)
-        XCTAssertEqual(content(items: [item]), .rows([item]))
+        XCTAssertEqual(content(items: [item]), .rows(.of([item])))
+        XCTAssertEqual(content(items: [note("1", pkg: "com.android.systemui")]), .caughtUp,
+                       "the system's notices about itself are nobody's")
     }
 
     /// [DECK-40] The words: a code is the title and its app the line under it;
@@ -46,6 +48,39 @@ final class WaitingTests: XCTestCase {
         XCTAssertEqual(item(title: "Ana", text: "").detail, "Bank")
         XCTAssertNotEqual(code.shape, .circle, "a plain circle means at rest")
         XCTAssertEqual(code.shape, bare.shape, "an app keeps its shape")
+    }
+
+    /// [DECK-40] What a person would reach for the phone over, and what not.
+    func testWhatNeedsThePerson() {
+        XCTAssertTrue(note("1", kind: .message).needsPerson)
+        XCTAssertTrue(note("1", kind: .call).needsPerson)
+        XCTAssertTrue(note("1", kind: .reminder).needsPerson)
+        XCTAssertTrue(note("1", action: .reply(index: 0)).needsPerson, "an answer it takes makes it a message")
+        XCTAssertFalse(note("1", action: .reply(index: 0), kind: .mail).needsPerson, "mail can wait")
+        XCTAssertFalse(note("1").needsPerson)
+        XCTAssertFalse(note("1", kind: .message, quiet: true).needsPerson, "the person silenced it on the phone")
+        XCTAssertTrue(note("1", action: .copyCode, code: "123456", quiet: true).needsPerson, "a code runs out")
+        XCTAssertTrue(note("1", live: true, quiet: true).needsPerson)
+    }
+
+    /// [DECK-40] Four rows at most: a code and a live one first, one row per
+    /// conversation, and the rest as one row per app behind the button.
+    func testTheBoardIsShortAndLosesNothing() {
+        let items = [note("d1", pkg: "files", title: "Done"), note("d2", pkg: "files", title: "Done"),
+                     note("ana2", title: "Ana", kind: .message), note("call2", pkg: "phone", title: "Rui", kind: .call),
+                     note("ana1", title: "Ana", kind: .message), note("call1", pkg: "phone", title: "Tom", kind: .call),
+                     note("tom", title: "Tom", kind: .message), note("eva", title: "Eva", kind: .message),
+                     note("code", pkg: "bank", action: .copyCode, code: "123456"), note("run", pkg: "maps", live: true)]
+        let board = WaitingBoard.of(items)
+        XCTAssertEqual(board.first.map(\.item.id), ["code", "run", "ana2", "call2"])
+        XCTAssertEqual(board.first.map(\.count), [1, 1, 2, 2])
+        XCTAssertEqual(board.more.map(\.item.id), ["tom", "eva", "d1"])
+        XCTAssertEqual(board.moreCount, 4)
+        XCTAssertEqual(board.first.map(\.count).reduce(0, +) + board.moreCount, items.count)
+        let files = board.more.last
+        XCTAssertEqual([files?.title, files?.detail], ["App", "Done"])
+        XCTAssertNil(files?.action, "an app's row only opens")
+        XCTAssertEqual(Set((board.first + board.more).map(\.id)).count, 7)
     }
 
     /// [DECK-40] The rows are the phone's notifications now: a post adds one at
@@ -87,23 +122,6 @@ final class WaitingTests: XCTestCase {
         XCTAssertEqual(DeckPlace.shown(.apps, query: ""), .apps)
     }
 
-    /// [DECK-26] Pins, then open windows, then names to the end of the line.
-    func testTheRowHoldsEveryPinAndOpenAppAndFillsTheLine() {
-        let apps = (0..<12).compactMap {
-            AppInfo(json: ["pkg": "app.\($0)", "label": "App \(String(format: "%02d", $0))"])
-        }
-        func row(open: [String], pins: [String], columns: Int) -> [String] {
-            DeckPage.row(apps: apps, openPkgs: open, pinnedPkgs: pins, columns: columns).apps.map(\.pkg)
-        }
-        XCTAssertEqual(row(open: ["app.9", "app.7"], pins: ["app.7", "app.3"], columns: 5),
-                       ["app.7", "app.3", "app.9", "app.0", "app.1"])
-        XCTAssertEqual(row(open: [], pins: [], columns: 3), ["app.0", "app.1", "app.2"])
-        XCTAssertEqual(row(open: [], pins: ["gone", "app.4", "app.5", "app.6"], columns: 3),
-                       ["app.4", "app.5", "app.6"], "a full line takes nobody else in")
-        XCTAssertEqual(row(open: ["app.1"], pins: ["app.4", "app.5", "app.6"], columns: 3).count, 6,
-                       "a second line rather than a hidden pin")
-    }
-
     /// [DECK-14] Every state has its words, its colour and its mark.
     func testEveryStateHasItsWordsColourAndMark() {
         let phone = PhoneRef(id: "p", name: "Phone", model: "M")
@@ -132,5 +150,13 @@ final class WaitingTests: XCTestCase {
     private func item(title: String?, text: String?, action: WaitingAction? = nil, code: String? = nil) -> WaitingItem {
         WaitingItem(id: "1", pkg: "a.bank", phoneId: "p", label: "Bank", title: title, text: text,
                     action: action, code: code, live: nil)
+    }
+
+    private func note(_ id: String, pkg: String = "chat", title: String = "Title", action: WaitingAction? = nil,
+                      code: String? = nil, live: Bool = false, kind: NotifyKind? = nil, quiet: Bool = false) -> WaitingItem {
+        let item = NotifyLiveItem(id: id, pkg: pkg, label: nil, chip: nil, progress: 0.5, chrono: nil,
+                                  countDown: false, updated: Date(timeIntervalSince1970: 0))
+        return WaitingItem(id: id, pkg: pkg, phoneId: "p", label: "App", title: title, text: "x", action: action,
+                           code: code, live: live ? item : nil, kind: kind, quiet: quiet)
     }
 }

@@ -167,6 +167,21 @@ object NotifyEvents {
      */
     fun quietByImportance(importance: Int?): Boolean = importance != null && importance <= IMPORTANCE_LOW
 
+    /**
+     * What a notification is about (NOTIFY-27), from Android's own category and
+     * its messaging style. Null when the app does not say, or says something the
+     * Mac treats like any other.
+     */
+    fun kind(category: String?, conversation: Boolean): String? = when (category) {
+        "email" -> "mail"
+        "msg" -> "message"
+        "missed_call" -> "call"
+        "reminder", "event", "alarm" -> "reminder"
+        else -> if (conversation) "message" else null
+    }
+
+    val KINDS: Set<String> = setOf("message", "call", "mail", "reminder")
+
     /** 64 bits of SHA-256 over the content: updates are compared by this, never by text. */
     fun contentHash(title: String?, text: String?): String = digest("content", title.orEmpty(), text.orEmpty())
 
@@ -250,6 +265,8 @@ object NotifyEvents {
         debugPoster: Boolean = false,
         live: Map<String, Any?>? = null,
         group: String? = null,
+        kind: String? = null,
+        quiet: Boolean = false,
     ): Map<String, Any?>? {
         val validPkg = validPackage(pkg) ?: return null
         if (id.isEmpty() || id.length > 64) return null
@@ -271,6 +288,8 @@ object NotifyEvents {
             if (ongoing) put("ongoing", true)
             live?.let { put("live", it) }
             group?.let { put("group", it) }
+            kind?.let { put("kind", it) }
+            if (quiet) put("quiet", true)
             val wire = actionWire(actions)
             if (wire.isNotEmpty()) put("actions", wire)
         }

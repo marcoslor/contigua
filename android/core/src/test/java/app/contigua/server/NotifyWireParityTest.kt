@@ -248,6 +248,20 @@ class NotifyWireParityTest {
     }
 
     @Test
+    fun `NOTIFY-27 kind and quiet cross, and an unknown kind drops only the kind`() {
+        forwarding()
+        push(post("k-kind", alert = true) + mapOf("kind" to "call", "quiet" to true))
+        val call = readUntil("notify.post")
+        assertEquals("call", call["kind"])
+        assertEquals(true, call["quiet"])
+        push(post("k-odd", alert = true) + mapOf("kind" to "Ana", "quiet" to "yes"))
+        val odd = readUntil("notify.post")
+        assertEquals("k-odd", odd["id"])
+        assertFalse(odd.containsKey("kind"))
+        assertFalse(odd.containsKey("quiet"))
+    }
+
+    @Test
     fun `a group that is not the builder's hash drops only the group`() {
         forwarding()
         val hash = NotifyEvents.groupHash("com.chat", "chat-1")

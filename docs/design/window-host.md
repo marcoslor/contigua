@@ -395,7 +395,7 @@ applied when tracking ends.
   Window ⌘N (`window.openAdditional`; the new window attaches to this same shim),
   Open <App> on Mac ⇧⌘C, Continue on Phone ⇧⌘↩, Open Page on Mac ⌥⌘O, Recent
   Pages, Paste from Phone ⌥⌘V, Do Not Disturb, Ring Phone.
-- **Not in a shim's bar**: Icon Size (the Deck's) and Turn Off Phone Screen (the
+- **Not in a shim's bar**: Turn Off Phone Screen (the
   Phone Mirror's only; it is never enabled in an app window).
 - **TCC and the pasteboard stay in `Contigua.app`**: Paste, Paste from Phone,
   ClipboardSync, Live Text's copy (the shim writes its own pasteboard only for a
@@ -451,7 +451,7 @@ Live rows change in the PR that ships the behaviour and its test
 | WIN-33 | pictures held in `Contigua.app` | held in the shim; `WindowMemoryTests` gains a shim-side variant | 4B |
 | WIN-88 | `CloseFocusHold` for every window | native in a shim plus A2's windowless-until-resign-active; the hold only for host-owned windows | 4–5 |
 | WIN-90 | marker in the in-process bar | carried by `window.attach{agent}` and `window.agentHold` | 4B |
-| MENU-1, MENU-7, MENU-12, MENU-13 | one bar named Contigua | a section for a shim's bar: app menu "<App> (Phone)", local vs forwarded items, no Icon Size | 4A |
+| MENU-1, MENU-7, MENU-12, MENU-13 | one bar named Contigua | a section for a shim's bar: app menu "<App> (Phone)", local vs forwarded items | 4A |
 | MENU-17 | one model, 250 ms | the same model built in the shim from `session.state` + local facts | 4A |
 | MCP-124, MCP-125 | agent windows in process | a visible agent window in its app's shim (`agent: true`, launched without activating); closed on the connection's end the same way | 4B |
 | MCP-127 | hidden agent windows | stay in `Contigua.app` (no Dock identity while hidden) | 4B |

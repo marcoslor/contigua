@@ -9,11 +9,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension NewPhoto {
-    /// Each photo keeps one shape, never the circle: that one means at rest.
+    /// Each photo keeps one of the gentle shapes. A screenshot has none: its
+    /// words reach its edges.
     var shape: CoShape {
-        let alive = CoShape.allCases.filter { $0 != .circle }
+        let gentle: [CoShape] = [.cookie, .clover, .puff, .flower]
         let sum = path.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 }
-        return alive[sum % alive.count]
+        return gentle[sum % gentle.count]
     }
 
     /// What VoiceOver calls it: a file's name says less than its kind.
@@ -33,46 +34,69 @@ struct JustTaken: View {
     let look: CoLook
 
     @Environment(ConnectionController.self) private var controller
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
-    static let columns = 2
-    static let gap: CGFloat = 8
+    /// Large enough to know a photo by; the rest is in Finder.
+    static let shown = 4
+    static let gap: CGFloat = 10
+    /// The title and the space under it.
+    static let titleHeight: CGFloat = 24
+
+    static func shows(_ controller: ConnectionController) -> Bool {
+        guard controller.link.isOnline else { return false }
+        switch controller.newPhotos.state.phase {
+        case .off, .offline, .loading, .empty: return false
+        case .denied, .showing: return true
+        }
+    }
 
     var body: some View {
-        if controller.link.isOnline {
-            switch controller.newPhotos.state.phase {
-            case .off, .offline, .loading, .empty:
-                EmptyView()
-            case .denied:
-                section { Text("The phone won't show its photos.").font(.callout) }
-            case .showing(let photos):
-                section {
-                    ScrollView {
-                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(PhotoTile.side), spacing: Self.gap),
-                                                 count: Self.columns), spacing: Self.gap) {
-                            ForEach(photos) { photo in
-                                PhotoTile(photo: photo, look: look)
-                            }
-                        }
+        let photos = Array(controller.newPhotos.photos.prefix(Self.shown))
+        VStack(alignment: .leading, spacing: 8) {
+            CatchUpTitle("Just taken")
+            if photos.isEmpty {
+                Text("The phone won't show its photos.").font(.callout)
+            } else {
+                PhotoSquares(gap: Self.gap) {
+                    ForEach(photos) { photo in
+                        PhotoTile(photo: photo, look: look)
+                            .transition(DeckMotion.arrival(reduce: Motion.reduce(system: systemReduceMotion)))
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollIndicators(.never)
                 }
             }
         }
-    }
-
-    private func section(@ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Just taken")
-                .font(.system(size: 13, weight: .bold))
-                .accessibilityAddTraits(.isHeader)
-            content()
-        }
-        .frame(width: CGFloat(Self.columns) * PhotoTile.side + CGFloat(Self.columns - 1) * Self.gap,
-               alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: photos.map(\.id))
     }
 }
 
+/// One photo as large as the column, or squares two by two.
+struct PhotoSquares: Layout {
+    let gap: CGFloat
+
+    static func side(count: Int, width: CGFloat, gap: CGFloat) -> CGFloat {
+        count == 1 ? width : max((width - gap) / 2, 0)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 300, height: 300)).width
+        let side = Self.side(count: subviews.count, width: width, gap: gap)
+        let rows = CGFloat((subviews.count + 1) / 2)
+        return CGSize(width: width, height: rows * side + max(rows - 1, 0) * gap)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let side = Self.side(count: subviews.count, width: bounds.width, gap: gap)
+        for (index, view) in subviews.enumerated() {
+            view.place(at: CGPoint(x: bounds.minX + CGFloat(index % 2) * (side + gap),
+                                   y: bounds.minY + CGFloat(index / 2) * (side + gap)),
+                       anchor: .topLeading, proposal: ProposedViewSize(width: side, height: side))
+        }
+    }
+}
+
+/// A photo in its shape. Under the pointer it opens into a square, so all of
+/// it shows before it is opened or dragged out.
 private struct PhotoTile: View {
     let photo: NewPhoto
     let look: CoLook
@@ -82,34 +106,40 @@ private struct PhotoTile: View {
     @State private var hovering = false
     @State private var pressed = false
 
-    static let side: CGFloat = 92
-
     var body: some View {
         let picture = controller.newPhotos.thumbs[photo.id]
         let opening = controller.newPhotos.opening.contains(photo.id)
+        // Half the swell: enough to be a shape, too little to hide a face.
+        let shape = LookShape(shape: photo.shape, swell: 0.55, open: hovering || opening || photo.kind == .screenshot ? 1 : 0,
+                              turn: photo.shape == .clover ? .pi / 4 : 0)
         // The keyboard and VoiceOver press the button; the pointer's click and
         // drag belong to the AppKit view over it.
         Button { controller.newPhotos.open(photo) } label: {
-            ZStack {
-                look.inkColor
-                if let picture {
-                    Image(nsImage: picture).resizable().interpolation(.high).scaledToFill()
-                } else {
-                    Image(systemName: "photo")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(look.groundColor)
+            Color.clear
+                .overlay {
+                    if let picture {
+                        Image(nsImage: picture).resizable().interpolation(.high).scaledToFill()
+                            .transition(.opacity)
+                    } else {
+                        look.inkColor.opacity(0.18)
+                        Image(systemName: "photo").font(.system(size: 26, weight: .medium))
+                            .foregroundStyle(look.inkColor.opacity(0.6))
+                            .transition(.opacity)
+                    }
                 }
-                if opening {
-                    Color.black.opacity(0.45)
-                    ProgressView().controlSize(.small).environment(\.colorScheme, .dark)
+                .overlay {
+                    if opening {
+                        Color.black.opacity(0.45)
+                        ProgressView().controlSize(.regular).environment(\.colorScheme, .dark)
+                    }
                 }
-            }
-            .frame(width: Self.side, height: Self.side)
-            .clipShape(LookShape(shape: photo.shape))
+                .clipShape(shape)
+                // Our own screens are the window's colour: the edge keeps them apart.
+                .overlay { shape.stroke(look.inkColor, lineWidth: 2.5) }
+                .padding(1.5)
         }
         .buttonStyle(.plain)
-        .brightness(hovering ? 0.08 : 0)
-        .scaleEffect(pressed ? 0.96 : 1)
+        .scaleEffect(pressed ? 0.95 : 1)
         .overlay {
             PhotoPointer(picture: picture,
                          onClick: { controller.newPhotos.open(photo) },
@@ -117,7 +147,10 @@ private struct PhotoTile: View {
                          onHover: { hovering = $0 },
                          promise: { PhotoPromise.provider(for: photo, from: controller.newPhotos) })
         }
-        .animation(Motion.animation(.snappy(duration: 0.2), system: systemReduceMotion), value: pressed)
+        .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: pressed)
+        .animation(Motion.animation(.smooth(duration: 0.28), system: systemReduceMotion), value: hovering)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: picture == nil)
+        .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: opening)
         .accessibilityLabel(photo.spokenKind)
         .accessibilityValue(opening ? "Opening" : photo.takenAt.formatted(date: .abbreviated, time: .shortened))
         .accessibilityHint("Opens the original on this Mac")

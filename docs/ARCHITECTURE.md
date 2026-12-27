@@ -10,7 +10,7 @@ phone stays locked**. LAN only. Open source.
 │ ConnectionController ────────┼───────────────►│ App process (app.contigua)       │
 │ Session (paths) + Protocol   │  (PROTOCOL.md) │  MainActivity, PairingPrompt,      │
 │ Path providers: lan, direct  │◄───────────────┤  NsdAdvertiser, ShizukuClient,     │
-│ Deck (app grid, search)      │                │  PdNotificationListener, prefs     │
+│ Deck (what waits, apps)      │                │  PdNotificationListener, prefs     │
 │ AppWindow/StreamWindow +     │                │        │ AIDL (control only)       │
 │  WindowStyle chrome          │                │ Shell service (UID 2000, Shizuku)  │
 │  VideoLayerView              │                │  DeckService (IDeckService.aidl)   │
@@ -219,7 +219,7 @@ system-privileged steps):
   `NotifyCenter`/`NowPlaying`, `DockApps` (shim bundles in
   `~/Applications/Contigua Apps/` with the real icon), `Spotlight`,
   `HandoffWindow` (⌘⇧C / menu continuing the phone's foreground task).
-- **Deck**: the launcher window — app grid, search, battery/lock chips,
+- **Deck**: the home window — what waits, new photos, a few apps, search, battery/lock chips,
   drops as AP target, per-app context menu (Add to Dock, style).
 
 References per feature: docs/design/*.md (also mac-audit.md). The wire is

@@ -262,7 +262,7 @@ final class PickUpFlowTests: XCTestCase {
             if present {
                 VStack(spacing: 20) {
                     Color.clear.frame(height: 10)
-                    PickUpRow()
+                    PickUpPill()
                 }
                 .frame(width: 440)
                 .pickUpWatch(visible: visible)
@@ -303,7 +303,7 @@ final class PickUpFlowTests: XCTestCase {
         let view = host()
         XCTAssertEqual(view.fittingSize.height, 10, accuracy: 0.5, "[DECK-37] an absent row left a gap")
         try answer("org.example.maps")
-        XCTAssertTrue(spin { view.fittingSize.height > 70 }, "[DECK-37] the row never came")
+        XCTAssertTrue(spin { view.fittingSize.height > 60 }, "[DECK-37] the row never came")
 
         try clickOpen(in: view)
         XCTAssertTrue(spin { count("task.continue") == 1 }, "[DECK-37] the button did not continue the app")
@@ -336,8 +336,8 @@ final class PickUpFlowTests: XCTestCase {
         let size = view.fittingSize
         window.setContentSize(size)
         view.layoutSubtreeIfNeeded()
-        // The row is the page's last 68 pt; its button ends 12 pt from the edge.
-        let point = CGPoint(x: size.width - 12 - 25, y: 34)
+        // The button is the page's last 44 pt, in its middle.
+        let point = CGPoint(x: size.width / 2, y: 22)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try XCTUnwrap(NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

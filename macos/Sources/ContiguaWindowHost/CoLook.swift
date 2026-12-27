@@ -66,13 +66,19 @@ public enum CoShape: CaseIterable, Sendable {
     }
 
     /// The shape inside a circle of `radius` around `centre`, turned by `turn`.
-    /// A `swell` under 1 is that far from the plain circle to the shape.
-    public func path(centre: CGPoint, radius: CGFloat, turn: CGFloat = 0, swell amount: CGFloat = 1) -> CGPath {
+    /// A `swell` under 1 is that far from the plain circle to the shape; `open`
+    /// is how far it has opened into a rounded square, which cuts nothing off.
+    public func path(centre: CGPoint, radius: CGFloat, turn: CGFloat = 0, swell amount: CGFloat = 1,
+                     open: CGFloat = 0) -> CGPath {
         let depth = swell.depth * amount
         let path = CGMutablePath()
         for index in 0..<Self.points {
             let angle = CGFloat(index) / CGFloat(Self.points) * 2 * .pi
-            let r = radius * (1 - depth + depth * cos(swell.lobes * angle))
+            var r = radius * (1 - depth + depth * cos(swell.lobes * angle))
+            if open > 0 {
+                let square = radius / pow(pow(abs(cos(angle + turn)), 6) + pow(abs(sin(angle + turn)), 6), 1 / 6)
+                r += (square - r) * open
+            }
             let point = CGPoint(x: centre.x + r * cos(angle + turn), y: centre.y + r * sin(angle + turn))
             if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }

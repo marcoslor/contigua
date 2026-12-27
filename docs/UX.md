@@ -42,8 +42,7 @@ on either side removes the key; the other side gets `auth_failed` next time and 
 Menu-bar presence + Dock icon. One home window, the **Deck**, plus the app windows.
 Detail, states, copy and the connection state machine: [design/mac-redesign.md](design/mac-redesign.md).
 The app's own menu items carry SF Symbols, as Apple's apps draw theirs, and the menus have no section titles. **View** holds
-Find Apps · Framed / Compact / Immersive (⌥⌘F cycles) · Hide Controls › (enabled only while the window is Immersive; disabled, never hidden, otherwise) · Show Touches · Live Text · Icon Size › (75 %, 100 %,
-125 %, 150 %, the current one checked; 125 % until the person picks another) · Density › (Default, the other percentages, Larger ⌘+, Smaller ⌘−, Actual Size ⌘0) · the
+Find Apps · Framed / Compact / Immersive (⌥⌘F cycles) · Hide Controls › (enabled only while the window is Immersive; disabled, never hidden, otherwise) · Show Touches · Live Text · Density › (Default, the other percentages, Larger ⌘+, Smaller ⌘−, Actual Size ⌘0) · the
 system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · Continue on Phone ⇧⌘↩ (the key app window back to the phone's screen; see below) · **Open Page on Mac** ⌥⌘O
 (enabled only while a live browser window is key and the phone is online; disabled with its reason otherwise) · **Recent Pages ›** (the phone's pages this run — those the Mac opened (Open Page on Mac, the card's page row, Send to Mac links) and those viewed in a browser on the phone, which the phone sends while its Browser switch is on and it is unlocked, or from a streamed browser window, and which are only listed, never opened by themselves — newest first, at most 8, then Clear Menu; "No Recent Pages" when there are none; memory only, gone when the phone disconnects) · Paste from Phone ⌥⌘V (one read of the phone's clipboard onto this Mac's, disabled while the phone is away; clipboard sharing stays as it is) · Turn Off Phone
 Screen · Do Not Disturb · Ring Phone / Stop Ringing · Install APK…. **Navigate** holds Back · Home · Recents, **Window** the
@@ -83,18 +82,18 @@ work is disabled, never hidden.
      owns a window and none waits for you; it stays while searching and is not dimmed while the phone is
      away.
      The window opens on its **catch-up page**: the mark and the state in words (**In touch**, with the battery), which
-     open the phone's controls; **Waiting for you**, the notifications on the phone now, each with one button
-     (Copy, Reply, Open link or the phone's own); beside it, with **New photos** on, **Just taken**, the newest photos
-     and screenshots (a click opens the original, a drag out gives it); and one row of apps, the pinned ones first, then those with a Mac
-     window. **All apps**, or typing, shows every app; Back or esc returns.
-     All Apps, top to bottom: **Open on this Mac** (the apps with a Mac window, front window first; a click
-     raises it; a small Mac-window mark on the tile), **Pinned** (up to eight, kept on this Mac per phone, from the
-     tile's context menu **Pin** / **Unpin**), then **All Apps** sorted by name. Every section sits on All Apps'
-     columns and its header starts at the grid's edge; an empty section is not shown, so with nothing pinned and no
-     window the page is the plain grid. **Single click opens, arrows move across the sections as one page, ↩ opens,
-     esc clears; typing filters and the first match is selected; ⌘1–⌘9 open the first nine visible tiles in reading
-     order; ⌘F puts the keyboard in the search field.** While searching, only the results are shown.
-     The grid is there at launch from the last session and is dimmed — the sections with it, as one page — while the phone is away. A problem is one banner
+     open the phone's controls; **Waiting for you**, at most four rows of what a person would pick the phone up for (codes,
+     live activities, missed calls, messages, reminders), each with one button (Copy, Reply, Open link or the phone's own),
+     and **N more** for everything else, one row per app; beside it, with **New photos** on, **Just taken**, the four newest
+     photos and screenshots (a click opens the original, a drag out gives it); and one line of icons, the pinned apps (up to
+     eight, from an app's context menu **Pin** / **Unpin**) then the last ones opened from this Mac, with **Pick up <App>**
+     at its end. A dot marks an app with a Mac window, and a click raises it. With nothing to list, the mark stands large
+     in the middle.
+     A click in the search field, ⌘K or typing lists **every app by name**; Back, esc or opening one returns. **Single
+     click opens, arrows move, ↩ opens, esc clears; typing filters and the first app is selected; ⌘1–⌘9 open the page's
+     first nine apps; ⌘F puts the keyboard in the search field.**
+     The window is as large as what it holds: from 700×572 to 900×660, with no full screen.
+     The apps are there at launch from the last session and dimmed while the phone is away. A problem is one banner
      line with at most one button (Try now / Pair again); while the phone is away the banner and the chip's help tag say
      when it was last seen. A phone that no longer trusts this Mac, or whose connections
      switch is off, keeps its banner until it is fixed: it has no close control, it survives a relaunch, and the

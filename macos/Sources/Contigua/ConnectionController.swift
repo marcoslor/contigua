@@ -534,6 +534,11 @@ final class ConnectionController {
     var searchFocusRequest = 0
     /// The page the window shows while nothing is searched (DECK-13).
     var deckPlace = DeckPlace.catchUp
+    /// Whether the first page lists what does not need the person too.
+    var deckShowsMore = false
+    /// Bumped when an app was opened from the list, which then steps back.
+    private(set) var deckLeaveAppsRequest = 0
+    private var deckRecentsRevision = 0
 
     var deckMode: DeckMode {
         if !rememberedPhones.isEmpty { return .phone }
@@ -760,7 +765,7 @@ final class ConnectionController {
             }
         }
         // The grid's own checks measure the grid: they start on it.
-        if options.debugDeckGrid != nil || options.debugDeckSections != nil || options.debugDeckZoom != nil {
+        if options.debugDeckGrid != nil {
             deckPlace = .apps
         }
         notifyCenter.onCopied = { [weak self] in
@@ -1279,6 +1284,7 @@ final class ConnectionController {
         SaveAllShortcutsSetting.write(false, for: phone.id, to: profile.defaults)
         lowBatteryForgotten(phone.ref)
         newPhotosForgotten(phone.ref)
+        DeckRecents.forget(deviceId: phone.id, in: profile.defaults)
         dockApps.forget(deviceId: phone.id)
         shortcutGeneration[phone.id, default: 0] += 1
         shortcutWork = shortcutWork.filter { $0.value.deviceId != phone.id }
@@ -1315,6 +1321,9 @@ final class ConnectionController {
 
     func openApp(_ app: AppInfo) {
         guard link.isOnline else { return }
+        noteOpened(app.pkg)
+        // The app is on its way: the page behind it goes back to what waits.
+        deckLeaveAppsRequest += 1
         windows.openOrRaise(pkg: app.pkg, activity: app.activity)
     }
 
@@ -1330,9 +1339,17 @@ final class ConnectionController {
         return windows.appWindows().map(\.pkg).filter { seen.insert($0).inserted }
     }
 
-    /// The catch-up page's one row of apps (DECK-26).
-    func deckRow(columns: Int) -> DeckSection {
-        DeckPage.row(apps: apps, openPkgs: deckOpenPkgs, pinnedPkgs: deckPins, columns: columns)
+    /// The catch-up page's last line of apps (DECK-26).
+    var deckFoot: [AppInfo] {
+        _ = deckRecentsRevision
+        let recent = activePhone.map { DeckRecents.load(deviceId: $0.id, from: profile.defaults) } ?? []
+        return DeckPage.foot(apps: apps, pinnedPkgs: deckPins, recentPkgs: recent)
+    }
+
+    /// An app the person opened from this Mac: the last ones stay at hand.
+    private func noteOpened(_ pkg: String) {
+        guard let id = activePhone?.id, !isPreview else { return }
+        if DeckRecents.note(pkg, deviceId: id, in: profile.defaults) { deckRecentsRevision += 1 }
     }
 
     /// [DECK-40] What the catch-up page lists, from the phone in use.
@@ -1895,6 +1912,7 @@ final class ConnectionController {
 
     func openFromSpotlight(_ request: SpotlightOpenRequest) {
         if link.isOnline, link.phone?.id == request.deviceId {
+            noteOpened(request.pkg)
             windows.openOrRaise(pkg: request.pkg)
             return
         }
@@ -3825,7 +3843,7 @@ final class ConnectionController {
                 notifyCenter.clearAll()
             }
         case .notifyPosted(let id, let pkg, let when, let title, let text, let actions, let ongoing, let live,
-                          let alert, let group):
+                          let alert, let group, let kind, let quiet):
             let ref = link.phone?.id.isEmpty == false ? link.phone
                 : session?.phone.map { PhoneRef(id: $0.id, name: $0.name, model: $0.model) }
             guard let phone = ref, !phone.id.isEmpty else { break }
@@ -3839,7 +3857,7 @@ final class ConnectionController {
             notifyCenter.post(
                 PhoneNotification(id: id, pkg: pkg, when: when, title: title, text: text,
                                   ongoing: ongoing, actions: actions, live: live,
-                                  alert: alert, group: group),
+                                  alert: alert, group: group, kind: kind, quiet: quiet),
                 phoneId: phone.id,
                 phoneName: displayName(for: phone, fallback: "your phone"),
                 // NOTIFY-4: the name suffixes a banner title only with 2+
@@ -4900,6 +4918,13 @@ final class ConnectionController {
             guard let deck = DeckWindow.window else { return "no deck window" }
             showAllAppsForCheck()
             return DeckCellClick.click(label: label, in: deck)
+        case "deckpoint":
+            // A click at a point of the window, from its top left.
+            guard arguments.count == 2, let x = Double(arguments[0]), let y = Double(arguments[1]) else {
+                return "deckpoint needs X Y"
+            }
+            guard let deck = DeckWindow.window else { return "no deck window" }
+            return DeckCellClick.click(x: x, y: y, in: deck)
         case "deckcellpoint":
             // The cell's own place in Quartz coordinates (a read): the check
             // posts a real right click there, so the cell's menu is the one a
@@ -5181,14 +5206,6 @@ final class ConnectionController {
                 return "panelringer needs HOST and MODE (normal, vibrate, silent)"
             }
             return PanelProbe.ringer(host: arguments[0], mode: mode) ? nil : "panelringer failed"
-        case "deckzoom":
-            // The Deck's zoom step, for a run that wants 125 %: the same store
-            // ⌘+ / ⌘− write, which the grid follows.
-            guard let raw = arguments.first, let value = Double(raw) else {
-                return "deckzoom needs a value"
-            }
-            Profile.active.defaults.set(value, forKey: DeckZoom.key)
-            return nil
         case "deckpin", "deckunpin":
             // The Pin / Unpin menu item's action (DECK-28), for a quiet run
             // that cannot click a context menu: setup, the same controller
@@ -5424,6 +5441,12 @@ final class ConnectionController {
     /// `--preview NAME`: drives the UI with a scripted state, without sockets,
     /// the pair keys or the profile. Used for the screenshots of states that
     /// cannot be staged against a fake phone.
+    private func stageFrontApp(_ pkg: String) {
+        frontApp.ask(seq: 1)
+        _ = frontApp.reply(seq: 1, pkg: pkg, browser: false)
+        frontAppRepliedAt = Date()
+    }
+
     private func applyPreview(_ name: String) {
         isPreview = true
         DevicesPreview.reset()
@@ -5473,6 +5496,22 @@ final class ConnectionController {
         case "deck-5": deck(.online(ref), battery: 5)
         case "deck-24": deck(.online(ref), battery: 24, locked: false)
         case "deck-100": deck(.online(ref), battery: 100, charging: true)
+        case "catch-up", "catch-up-quiet":
+            // The first page as a full day leaves it, and with nothing on it.
+            deck(.online(ref))
+            previewNotify[ref.id] = PreviewNotify(enabled: true, muted: [], seen: [])
+            deckIcons = PreviewData.icons.mapValues(PreviewData.rounded)
+            for pkg in ["spotify", "maps", "calendar", "drive", "chrome", "whatsapp"] {
+                _ = DeckRecents.note("preview.\(pkg)", deviceId: ref.id, in: profile.defaults)
+            }
+            if name == "catch-up" {
+                waiting = PreviewData.waiting(phoneId: ref.id)
+                newPhotos.stage(PreviewData.photos)
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(1.5))
+                    self?.stageFrontApp("preview.maps")
+                }
+            }
         case "connecting": deck(.connecting(ref))
         case "reconnecting": deck(.reconnecting(ref))
         case "offline": deck(.offline(ref, .unreachable))

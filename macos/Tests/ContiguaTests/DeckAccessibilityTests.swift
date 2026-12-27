@@ -39,7 +39,7 @@ final class DeckAccessibilityTests: XCTestCase {
                        MenuBarController.panelFadeDuration)
     }
 
-    /// [CONV-MAC-21][CONV-MAC-23] A tile's section is words, never colour
+    /// [DECK-27][CONV-MAC-21][CONV-MAC-23] An app open on this Mac, or pinned, says so in words, never colour
     /// alone, and the view attaches the selected trait and that value.
     func testTheDeckTilesSayTheirSelectionAndStatus() throws {
         XCTAssertNil(DeckTileStatus.value(openOnMac: false, pinned: false))
@@ -49,10 +49,10 @@ final class DeckAccessibilityTests: XCTestCase {
                        "Open on this Mac, Pinned",
                        "an app with a window open and a pin says both, in section order")
 
-        let source = try deckViewsSource()
+        let source = try listSource()
         XCTAssertTrue(source.contains(".accessibilityAddTraits(selected ? .isSelected"),
                       "the selected tile does not carry the selected trait")
-        XCTAssertTrue(source.contains(".accessibilityValue(statusValue"),
+        XCTAssertTrue(source.contains(".accessibilityValue(DeckTileStatus.value("),
                       "the tile does not carry its section as a VoiceOver value")
     }
 
@@ -98,7 +98,7 @@ final class DeckAccessibilityTests: XCTestCase {
             apps.append(try XCTUnwrap(AppInfo(json: ["pkg": "com.example.app\(index)",
                                                      "label": "App \(index)"])))
         }
-        let cells = apps.map { DeckPageCell(section: .allApps, app: $0) }
+        let cells = apps.map { DeckPageCell(section: .list, app: $0) }
 
         let online = DeckShortcutCue.digits(cells: cells, online: true)
         XCTAssertEqual(online.count, DeckShortcutCue.count)
@@ -112,21 +112,16 @@ final class DeckAccessibilityTests: XCTestCase {
                       "an offline page offered a key")
         XCTAssertNil(DeckShortcutCue.digit(index: 0, online: false))
 
-        XCTAssertEqual(DeckShortcutCue.help(label: "Maps", truncated: nil, digit: 1),
-                       "Maps · ⌘1")
-        XCTAssertEqual(DeckShortcutCue.help(label: "Maps", truncated: "Google Maps", digit: 2),
-                       "Google Maps · ⌘2",
-                       "a truncated name keeps its full name before the key (DECK-3)")
-        XCTAssertEqual(DeckShortcutCue.help(label: "Maps", truncated: "Google Maps", digit: nil),
-                       "Google Maps")
-        XCTAssertNil(DeckShortcutCue.help(label: "Maps", truncated: nil, digit: nil))
+        XCTAssertEqual(DeckShortcutCue.help(label: "Maps", digit: 1), "Maps · ⌘1")
+        XCTAssertEqual(DeckShortcutCue.help(label: "Google Maps", digit: nil), "Google Maps",
+                       "a name the line cuts is whole in its help tag (DECK-3)")
         XCTAssertEqual(DeckShortcutCue.voiceOverHint(9), "Press ⌘9 to open this app.")
         XCTAssertNil(DeckShortcutCue.voiceOverHint(nil))
     }
 
-    private func deckViewsSource() throws -> String {
+    private func listSource() throws -> String {
         try String(contentsOf: URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/Contigua/DeckViews.swift"), encoding: .utf8)
+            .appendingPathComponent("Sources/Contigua/DeckAppList.swift"), encoding: .utf8)
     }
 }

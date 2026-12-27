@@ -59,11 +59,6 @@ struct LaunchOptions {
     var debugBanner: String?
     /// `--debug-deck-grid FILE`: the app grid's drawn cells (e2e `deck`).
     var debugDeckGrid: String?
-    /// `--debug-deck-sections FILE`: the start page's drawn headers and cells,
-    /// section by section (e2e `deckstart`).
-    var debugDeckSections: String?
-    /// `--debug-deck-zoom FILE`: the Deck's double-click zoom, measured (e2e `deck`).
-    var debugDeckZoom: String?
     /// `--debug-stream-zoom FILE`: a live stream window's double-click zoom,
     /// measured against a scripted drag (e2e `zoom`).
     var debugStreamZoom: String?
@@ -171,7 +166,6 @@ struct LaunchOptions {
         "--debug-chrome-state": true,
         "--debug-frame-log": true,
         "--debug-banner": true,
-        "--debug-deck-sections": true,
         "--audio-stats": true,
         "--share-log": true,
         "--preview": true,
@@ -280,10 +274,6 @@ struct LaunchOptions {
                 options.debugBanner = next()
             case "--debug-deck-grid":
                 options.debugDeckGrid = next()
-            case "--debug-deck-sections":
-                options.debugDeckSections = next()
-            case "--debug-deck-zoom":
-                options.debugDeckZoom = next()
             case "--debug-stream-zoom":
                 options.debugStreamZoom = next()
             case "--audio-stats":
@@ -514,9 +504,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // call (LiveTextWarmer): pay that while the app starts, not when the
         // person presses Live Text.
         LiveTextWarmer.start()
-        if let path = environment.options.debugDeckZoom {
-            DeckZoomProbe.start(path: path)
-        }
         if let path = environment.options.debugStreamZoom {
             StreamZoomProbe.start(path: path)
         }
@@ -722,8 +709,8 @@ struct ContiguaApp: App {
             DeckRoot()
                 .environment(controller)
         }
-        .defaultSize(width: 760, height: 600)
-        .windowResizability(.contentMinSize)
+        .defaultSize(DeckPlacement.defaultSize)
+        .windowResizability(.contentSize)
         // A saved state from an older build (or none) must never leave the app without its window.
         .defaultLaunchBehavior(.presented)
         .restorationBehavior(.disabled)

@@ -55,9 +55,8 @@ let productID: UInt32 = 0xE2E0
 /// The run's screen, 1280x800 at 1x by default. Small on purpose — the display's
 /// pixels are what WindowServer composites and what colorsync re-profiles every
 /// time a display appears or goes away, and the phone's video is scaled into the
-/// window anyway. `--size WxH` gives the one check whose window is bigger than
-/// the default screen (the Deck's 1960x1100; DECK-4/DECK-24) a display it fits
-/// on. 1x because nothing in the app or the checks needs Retina pixels here.
+/// window anyway. `--size WxH` gives a check whose window is bigger than the
+/// default screen a display it fits on. 1x because nothing in the app or the checks needs Retina pixels here.
 struct Screen {
     var width: UInt = 1280
     var height: UInt = 800

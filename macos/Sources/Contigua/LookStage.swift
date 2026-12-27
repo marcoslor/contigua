@@ -74,24 +74,52 @@ struct LookHeadline: View {
     }
 }
 
-/// The ink as a pill, its words in the ground's colour. It gives a little under a press.
+/// The ink as a pill, its words in the ground's colour, or its outline alone.
+/// Under a press it squares up a little, as the phone's buttons do.
 struct LookButtonStyle: ButtonStyle {
     let look: CoLook
     var small = false
-
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    var outlined = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        LookButtonBody(look: look, small: small, outlined: outlined, pressed: configuration.isPressed,
+                       label: configuration.label)
+    }
+}
+
+private struct LookButtonBody<Label: View>: View {
+    let look: CoLook
+    let small: Bool
+    let outlined: Bool
+    let pressed: Bool
+    let label: Label
+
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    private var height: CGFloat { small ? 30 : 44 }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: pressed ? height * 0.28 : height / 2, style: .continuous)
+        label
             .font(.system(size: small ? 13 : 15, weight: .bold))
-            .foregroundStyle(look.groundColor)
+            .foregroundStyle(outlined ? look.inkColor : look.groundColor)
             .padding(.horizontal, small ? 16 : 28)
-            .frame(minHeight: small ? 30 : 44)
-            .background(look.inkColor, in: .capsule)
-            .contentShape(.capsule)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(Motion.animation(.snappy(duration: 0.2), system: systemReduceMotion),
-                       value: configuration.isPressed)
+            .frame(minHeight: height)
+            .background(look.inkColor.opacity(outlined ? (hovering ? 0.16 : 0) : 1), in: shape)
+            .overlay {
+                if outlined {
+                    shape.strokeBorder(look.inkColor, lineWidth: 1.6)
+                } else if hovering, !pressed {
+                    shape.fill(.white.opacity(0.22)).allowsHitTesting(false)
+                }
+            }
+            .contentShape(shape)
+            .opacity(enabled ? 1 : 0.45)
+            .onHover { hovering = $0 }
+            .animation(Motion.animation(.smooth(duration: 0.16), system: systemReduceMotion), value: pressed)
+            .animation(Motion.animation(.smooth(duration: 0.16), system: systemReduceMotion), value: hovering)
     }
 }
 
@@ -121,6 +149,8 @@ struct LiveMark: View {
                 .animation(Motion.animation(Self.settle, system: systemReduceMotion), value: state)
         }
         .frame(width: CoMark.box(.apart).width * scale, height: height)
+        // Joined, the O stands closer, and gone it leaves: what is beside the mark follows.
+        .frame(width: CoMark.box(state).width * scale, alignment: .leading)
         .onAppear { near = looks && !still }
         .onChange(of: looks) { _, looks in near = looks && !still }
         // The words beside it say the same.
@@ -139,12 +169,22 @@ private struct MarkPart: Shape {
     }
 }
 
-/// One of the look's shapes, as large as fits.
+/// One of the look's shapes, as large as fits. Its swell and its opening move,
+/// so a press, an arrival or a pointer changes the shape and not its place.
 struct LookShape: Shape {
     let shape: CoShape
+    var swell: CGFloat = 1
+    var open: CGFloat = 0
+    var turn: CGFloat = 0
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(swell, open) }
+        set { (swell, open) = (newValue.first, newValue.second) }
+    }
 
     func path(in rect: CGRect) -> Path {
-        Path(shape.path(centre: CGPoint(x: rect.midX, y: rect.midY), radius: min(rect.width, rect.height) / 2))
+        Path(shape.path(centre: CGPoint(x: rect.midX, y: rect.midY), radius: min(rect.width, rect.height) / 2,
+                        turn: turn, swell: swell, open: open))
     }
 }
 

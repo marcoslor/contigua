@@ -3489,6 +3489,8 @@ class Session(
         if (ongoing) message["ongoing"] = true
         if (live != null) message["live"] = live
         if (group != null) message["group"] = group
+        Json.str(obj["kind"])?.takeIf { it in NotifyEvents.KINDS }?.let { message["kind"] = it }
+        if (Json.bool(obj["quiet"]) == true) message["quiet"] = true
         if (actions.isNotEmpty()) message["actions"] = actions
         sendJson(message)
     }

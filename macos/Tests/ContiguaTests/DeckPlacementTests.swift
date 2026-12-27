@@ -10,16 +10,16 @@ import XCTest
 
 final class DeckPlacementTests: XCTestCase {
     private let screen = CGRect(x: 0, y: 0, width: 1280, height: 800)
-    private let minimum = CGSize(width: 640, height: 420)
+    private let minimum = DeckPlacement.minimum
 
     func testNoStoredFrameOpensAtTheDefaultCentred() {
         let frame = DeckPlacement.frame(saved: nil, screens: [screen], visible: [screen], minimum: minimum)
-        XCTAssertEqual(frame.size, CGSize(width: 760, height: 600))
+        XCTAssertEqual(frame.size, DeckPlacement.defaultSize)
         XCTAssertEqual(frame.origin, DeckPlacement.centred(frame.size, in: screen).origin)
     }
 
     func testAStoredFrameThatFitsComesBackExactly() {
-        let saved = CGRect(x: 100, y: 20, width: 1000, height: 770)
+        let saved = CGRect(x: 100, y: 20, width: 880, height: 630)
         let frame = DeckPlacement.frame(saved: saved, screens: [screen], visible: [screen], minimum: minimum)
         XCTAssertEqual(frame, saved)
     }
@@ -28,10 +28,10 @@ final class DeckPlacementTests: XCTestCase {
     /// the Deck opens centred on the home screen with the size the person chose
     /// (as long as the home screen can hold it).
     func testAFrameOnNoScreenOpensCentredWithItsSize() {
-        let saved = CGRect(x: 4000, y: 4000, width: 900, height: 700)
+        let saved = CGRect(x: 4000, y: 4000, width: 860, height: 620)
         let frame = DeckPlacement.frame(saved: saved, screens: [screen], visible: [screen], minimum: minimum)
-        XCTAssertEqual(frame.size, CGSize(width: 900, height: 700))
-        XCTAssertEqual(frame, DeckPlacement.centred(CGSize(width: 900, height: 700), in: screen))
+        XCTAssertEqual(frame.size, CGSize(width: 860, height: 620))
+        XCTAssertEqual(frame, DeckPlacement.centred(CGSize(width: 860, height: 620), in: screen))
     }
 
     /// A frame that fits on the second screen stays there: the home screen only
@@ -51,18 +51,22 @@ final class DeckPlacementTests: XCTestCase {
     func testAFrameUnderTheDockComesBack() {
         let full = CGRect(x: 1440, y: 100, width: 1280, height: 800)
         let visible = CGRect(x: 1440, y: 100, width: 1280, height: 770)
-        let saved = CGRect(x: 1700, y: 200, width: 1000, height: 700)
+        let saved = CGRect(x: 1700, y: 280, width: 880, height: 610)
         XCTAssertFalse(visible.contains(saved), "the frame reaches under the Dock")
         let frame = DeckPlacement.frame(saved: saved, screens: [full], visible: [visible],
                                         minimum: minimum)
         XCTAssertEqual(frame, saved)
     }
 
-    func testAFrameLargerThanTheScreenIsShrunkAndCentred() {
+    /// [DECK-24] A frame from before the limit comes back at the limit, and a
+    /// small screen keeps it smaller still.
+    func testTheWindowStopsAtItsLargestSizeAndAtTheScreen() {
         let saved = CGRect(x: -400, y: -300, width: 3000, height: 2000)
-        let frame = DeckPlacement.frame(saved: saved, screens: [screen], visible: [screen], minimum: minimum)
-        XCTAssertEqual(frame.size, screen.size, "never larger than the screen")
-        XCTAssertEqual(frame, screen)
+        XCTAssertEqual(DeckPlacement.frame(saved: saved, screens: [screen], visible: [screen], minimum: minimum),
+                       DeckPlacement.centred(DeckPlacement.maximum, in: screen))
+        let small = CGRect(x: 0, y: 0, width: 800, height: 600)
+        XCTAssertEqual(DeckPlacement.frame(saved: saved, screens: [small], visible: [small], minimum: minimum).size,
+                       small.size, "never larger than the screen")
     }
 
     /// A stored frame below the Deck's minimum is raised to it where it stands:
@@ -70,7 +74,17 @@ final class DeckPlacementTests: XCTestCase {
     func testTheMinimumWinsOverATinyStoredFrame() {
         let saved = CGRect(x: 10, y: 10, width: 200, height: 100)
         let frame = DeckPlacement.frame(saved: saved, screens: [screen], visible: [screen], minimum: minimum)
-        XCTAssertEqual(frame, CGRect(x: 10, y: 10, width: 640, height: 420))
+        XCTAssertEqual(frame, CGRect(origin: saved.origin, size: minimum))
+    }
+
+    /// [DECK-25] No full screen, whatever AppKit or SwiftUI had put there.
+    @MainActor
+    func testTheWindowRefusesFullScreen() {
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: DeckPlacement.defaultSize),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.collectionBehavior = [.fullScreenPrimary, .moveToActiveSpace]
+        DeckPlacement.refuseFullScreen(window)
+        XCTAssertEqual(window.collectionBehavior, [.fullScreenNone, .moveToActiveSpace])
     }
 
     /// The store is four numbers, per profile. Anything else is no frame at all,
