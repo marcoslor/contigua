@@ -193,7 +193,7 @@ fun SetupScreen(
 private fun StepRow(item: SetupItem, done: Boolean, current: Boolean, look: CoLook) {
     val told = stringResource(if (done) R.string.setup_done else if (current) R.string.setup_next else R.string.setup_ahead)
     val there by animateFloatAsState(
-        if (done || current) 1f else 0.55f,
+        if (done || current) 1f else 0.75f,
         MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "stepThere",
     )

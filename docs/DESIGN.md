@@ -289,7 +289,7 @@ using the phone with fingers.
 
 ### The first run
 - `SetupScreen` (PHONE-35), one screen in the one look: the 104 dp mark, the home's headline (`StatusWords`), the list, one or two `CoButton`s at the bottom (**Later** outlined). Pink for the hello, light blue while pairing with the O drifting, yellow for the list with the O in the C once a Mac is paired, light blue again when nothing is left. The ground changes on `slowEffectsSpec`, and the home fades in over it on the same.
-- A row: a 44 dp shape, `titleMedium`, and under the next one at most one short `bodyMedium` line. Done is a cookie with a tick, which grows by 18 % and settles as it lands, with a `Confirm` haptic; next is a clover that turns and becomes another shape and back every 2.8 s; the rest are plain circles at 18 % with their words at 55 %.
+- A row: a 44 dp shape, `titleMedium`, and under the next one at most one short `bodyMedium` line. Done is a cookie with a tick, which grows by 18 % and settles as it lands, with a `Confirm` haptic; next is a clover that turns and becomes another shape and back every 2.8 s; the rest are plain circles at 18 % with their words at 75 %, which still read at 4.5:1.
 
 ### Home
 - The one look (design/one-look.md), in `ui/theme/Look.kt`: `CoLook` (ground, ink and headline weight per state; `homeLook` maps the status), `CoShape`, `CoMark`, `Modifier.coGround` (the flat colour and its grain) and `WideFamily`, Roboto Flex at its widest (`res/font`, cut to Latin, Greek and Cyrillic and the weights 300–800; licence in `res/raw`). Other scripts fall back to the system font.
