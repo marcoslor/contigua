@@ -73,6 +73,8 @@ struct PhoneControlsState: Equatable {
     /// handoff row shows a browser, the phone is unlocked and the person
     /// switched the read on. It upgrades the handoff row to two actions.
     var frontPage: FrontPage?
+    /// The phone's browser has pages to show, or may have (DECK-43).
+    var showsPages = false
 
     /// The battery the header draws: none while the phone is away. The last
     /// reading belongs to a phone that isn't there any more, and a stale level
@@ -340,6 +342,8 @@ struct PhoneControlsActions {
     var openLive: (String) -> Void = { _ in }
     var openPhoneScreen: () -> Void = {}
     var findApps: () -> Void = {}
+    /// The Mac window with the browser's pages open (DECK-43).
+    var openPages: () -> Void = {}
     var continueOnMac: () -> Void = {}
     /// The handoff row's page button: the browser's page in the Mac's default
     /// browser (PANEL-31).
@@ -365,6 +369,10 @@ struct PhoneControlsActions {
         findApps = { [weak controller] in
             openDeck()
             controller?.requestSearchFocus()
+        }
+        openPages = { [weak controller] in
+            openDeck()
+            controller?.openDeckPages()
         }
         continueOnMac = { [weak controller] in controller?.continueOnMac() }
         openFrontPage = { [weak controller] in controller?.openFrontPage() }
@@ -435,6 +443,7 @@ extension PhoneControlsState {
         frontFresh = controller.frontAppFresh
         frontNone = controller.frontAppNone
         frontPage = controller.frontPage
+        showsPages = controller.showsPages
         agentCount = controller.mcp.clientCount
         handOversWaiting = controller.mcp.handOversWaiting
         media = controller.mediaNow
@@ -458,7 +467,7 @@ extension PhoneControlsState {
 /// through and what `PhonePanelProbe` maps the hosting view's key views to.
 enum PhonePanelItem: String, CaseIterable {
     case phonePicker, volume, dnd, ringer, ring, sessions, live, liveDismiss,
-         openPage, continueOnMac, phoneScreen, findApps, installApk, disconnectAgent, gear
+         openPage, continueOnMac, phoneScreen, findApps, pages, installApk, disconnectAgent, gear
 
     var id: String { "panel.\(rawValue)" }
 
@@ -476,6 +485,7 @@ enum PhonePanelItem: String, CaseIterable {
         case .continueOnMac: return "Open Current App on Mac"
         case .phoneScreen: return "Phone Mirror"
         case .findApps: return "Find Apps"
+        case .pages: return "Browser Pages"
         /// Kept for the Phone menu's item; the card does not draw it (PANEL-16).
         case .installApk: return "Install APK…"
         case .disconnectAgent: return "Disconnect the AI agent"
@@ -511,6 +521,7 @@ enum PhonePanelItem: String, CaseIterable {
             items.append(.continueOnMac)
         }
         items += [.phoneScreen, .findApps]
+        if state.showsPages { items.append(.pages) }
         return items
     }
 
@@ -639,7 +650,7 @@ extension PhonePanelItem {
         case .installApk:
             guard state.connection.isOnline else { return .offline }
             return state.installBusy ? .installBusy : nil
-        case .phonePicker, .sessions, .live, .liveDismiss, .findApps, .disconnectAgent, .gear:
+        case .phonePicker, .sessions, .live, .liveDismiss, .findApps, .pages, .disconnectAgent, .gear:
             return nil
         }
     }
@@ -1406,7 +1417,7 @@ struct PhonePanelView: View {
         .accessibilityHidden(true)
     }
 
-    /// The two window buttons, Mirror and Apps, as ink pills, each with its
+    /// The window buttons, Mirror, Apps and the browser's Pages, as ink pills, each with its
     /// shortcut in the tooltip and the full name to VoiceOver (PANEL-16).
     private var windowsRow: some View {
         HStack(spacing: PhonePanelMetrics.windowGap) {
@@ -1416,6 +1427,11 @@ struct PhonePanelView: View {
             windowButton(.findApps, title: "Apps", symbol: "square.grid.2x2",
                          voiceOver: "Find Apps", help: "Find Apps (⌘K)",
                          action: actions.findApps)
+            if state.showsPages {
+                windowButton(.pages, title: "Pages", symbol: "globe",
+                             voiceOver: PhonePanelItem.pages.label, help: PhonePanelItem.pages.label,
+                             action: actions.openPages)
+            }
         }
     }
 

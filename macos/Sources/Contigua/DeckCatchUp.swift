@@ -606,7 +606,8 @@ struct WaveLine: Shape {
 
 // MARK: - The line at the foot
 
-/// Their pins and the apps they opened last, then the app open on the phone.
+/// Their pins and the apps they opened last, then the browser's pages and the
+/// app open on the phone.
 private struct DeckFoot: View {
     @Environment(ConnectionController.self) private var controller
     @Environment(\.coLook) private var look
@@ -624,6 +625,7 @@ private struct DeckFoot: View {
                     .transition(DeckMotion.arrival(reduce: Motion.reduce(system: systemReduceMotion)))
             }
             Spacer(minLength: 0)
+            PagesButton(look: look)
             PickUpPill(look: look)
         }
         .frame(height: 48)
@@ -631,6 +633,7 @@ private struct DeckFoot: View {
         .disabled(!live)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: apps.map(\.id))
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: live)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: controller.showsPages)
         // A name rises over the page, not under it.
         .zIndex(1)
     }

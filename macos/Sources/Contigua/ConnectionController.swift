@@ -288,7 +288,13 @@ final class ConnectionController {
     }()
     /// Phone ▸ Recent Pages (MENU-22): the pages from each phone this Mac
     /// opened in its browser this run. Memory only, never logged.
-    @ObservationIgnored private(set) var recentPages = RecentPages()
+    @ObservationIgnored private(set) var recentPages = RecentPages() {
+        didSet { if recentPages != oldValue { recentPagesRevision += 1 } }
+    }
+    /// The window's list follows this; the menu bar keeps its snapshot (MENU-17).
+    private var recentPagesRevision = 0
+    /// The list of pages is open from its button (DECK-43).
+    var pagesShown = false
     /// R1: one derivation for the Deck, the menu-bar panel and Settings.
     var presentation: LinkPresentation {
         LinkPresentation(link: link, naming: { self.displayName(for: $0) },
@@ -1626,8 +1632,11 @@ final class ConnectionController {
     /// show (PANEL-31).
     var frontPage: FrontPage? {
         guard link.isOnline, frontAppRow != nil else { return nil }
-        return panelPage.page
+        return stagedPage ?? panelPage.page
     }
+
+    /// `--preview catch-up`: a page with no phone behind it.
+    @ObservationIgnored private var stagedPage: FrontPage?
 
     /// Every condition PANEL-30 reads under: the card open, online, the phone
     /// reported unlocked, the switch on, and a browser in front — the phone's
@@ -1709,6 +1718,13 @@ final class ConnectionController {
     func recordRecentPage(_ url: URL, title: String? = nil, for phoneId: String? = nil) {
         guard let id = phoneId ?? currentId else { return }
         recentPages.record(url: url, title: title, for: id)
+    }
+
+    /// The window's list (DECK-43), under the same rule as the submenu's.
+    var recentPageList: [RecentPage] {
+        _ = recentPagesRevision
+        guard link.isOnline, let id = activePhone?.id else { return [] }
+        return recentPages.entries(for: id)
     }
 
     /// The submenu's items: the phone in use's pages while it is online,
@@ -5199,6 +5215,9 @@ final class ConnectionController {
             // setup for the switch inside).
             PanelProbe.openDeckPopover(controller: self)
             return nil
+        case "deckpages":
+            openDeckPages()
+            return nil
         case "deckpanelclose":
             // Closing it again: a quiet run cannot click outside the popover,
             // and the Deck's own shots must not carry it.
@@ -5624,6 +5643,8 @@ final class ConnectionController {
                 waiting = PreviewData.waiting(phoneId: ref.id)
                 newPhotos.stage(PreviewData.photos)
                 stagedOpen = ["preview.whatsapp", "preview.calendar"]
+                stagedPage = PreviewData.frontPage
+                for page in PreviewData.pages { recentPages.record(url: page.url, title: page.title, for: ref.id) }
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .seconds(1.5))
                     self?.stageFrontApp("preview.maps")
