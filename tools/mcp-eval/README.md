@@ -27,7 +27,7 @@ The seven tasks:
 | `settings_toggle` | open Settings and switch the Dark theme toggle on |
 | `unicode_search_type` | open Notes, tap the search field, type `café — naïve résumé`, submit |
 | `recover_covered_control` | press a Checkout button a consent banner covers, dismiss it, press it again |
-| `recover_stale_ref` | refresh Weather, meet a relabelled row (`stale_ref`), re-read the tree, press the new ref |
+| `recover_stale_ref` | refresh Weather, meet a relabelled row (`stale_ref`), use the screen the refusal carries, press the new ref |
 | `scroll_offscreen_item` | find `Item 21` below the fold, swipe it into view, open it |
 | `disambiguate_app_open` | resolve `cal` from `ambiguous` matches to `com.example.calendar` |
 | `send_link_and_close` | open a link, read its heading, close the window |

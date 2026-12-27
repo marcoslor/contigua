@@ -88,6 +88,8 @@ class _ClientBase:
             message["params"] = params
         self._write(message)
         reply = self._read(timeout)
+        while "id" not in reply:  # a notification (`tools/list_changed`, MCP-128)
+            reply = self._read(timeout)
         if reply.get("id") != self.next_id:
             raise RuntimeError("reply id %r for request %r"
                                % (reply.get("id"), self.next_id))

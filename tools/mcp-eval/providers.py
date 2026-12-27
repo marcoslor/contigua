@@ -15,6 +15,7 @@ number of turns and a per-call timeout. Token counts come from the API's
 """
 
 import json
+import re
 import os
 import urllib.error
 import urllib.request
@@ -116,24 +117,70 @@ class ScriptedEvalAgent:
 
     def _observe(self, step, result, ctx):
         if not result.ok:
+            _remember_screen(ctx, result.error)  # MCP-131
             return
         answer = result.answer or {}
         if step.tool in ("open_app", "send_link"):
             ctx["window"] = answer.get("window")
-            if answer.get("tree"):
-                _remember_tree(ctx, answer["tree"])
+            _remember_screen(ctx, answer)
         elif step.tool == "ui_tree":
             if step.args.get("find") is not None:
                 # A find answer keeps only its matches: the full tree (with the
                 # scrollable a `$list` names) stays the one before it.
-                ctx["find"] = answer
+                ctx["find"] = _screen(answer)
             else:
-                _remember_tree(ctx, answer)
+                _remember_screen(ctx, answer)
         elif step.tool == "wait":
             if answer.get("match"):
                 ctx["heading"] = answer["match"].get("text") or ctx["heading"]
-            if answer.get("tree"):
-                _remember_tree(ctx, answer["tree"])
+            _remember_screen(ctx, answer)
+        elif step.tool in ACTS:
+            _remember_screen(ctx, answer)
+
+
+ACTS = ("tap", "swipe", "type_text", "press_key")
+
+# `label [e12 Role state…, more]`: one line of the text view (MCP-74).
+TEXT_LINE = re.compile(r"^(?P<label>.*?) ?\[(?P<ref>e\d+) (?P<inside>[^\]]*)\]$")
+
+
+def text_rows(text):
+    """The text view's lines as rows, as a model reads them: a label, a ref
+    where something acts, and the states the script language needs."""
+    rows = []
+    for line in text.split("\n"):
+        found = TEXT_LINE.match(line)
+        label = found.group("label") if found else line
+        row = {"heading": label.startswith("# ")}
+        label = label[2:] if row["heading"] else label
+        label = label[:-len(" (hint)")] if label.endswith(" (hint)") else label
+        row["text"], _, desc = label.partition(" \u2014 ")
+        row["label"] = label
+        if desc:
+            row["desc"] = desc
+        if found:
+            states = found.group("inside").split(",")[0].split()
+            row.update(ref=found.group("ref"), role=states[0], scroll="scroll" in states[1:],
+                       off="off" in states[1:])
+        rows.append(row)
+    return rows
+
+
+def _screen(answer):
+    """The screen an answer or a refusal carries, as a tree; None without one."""
+    if (answer or {}).get("tree"):
+        return answer["tree"]
+    if (answer or {}).get("nodes") is not None:
+        return answer
+    if (answer or {}).get("text") is not None:
+        return {"nodes": text_rows(answer["text"])}
+    return None
+
+
+def _remember_screen(ctx, answer):
+    tree = _screen(answer)
+    if tree is not None:
+        _remember_tree(ctx, tree)
 
 
 def _remember_tree(ctx, tree):
@@ -198,7 +245,7 @@ def _find_node(tree, label):
     for node in tree.get("nodes", []):
         if node.get("off"):
             continue
-        for field in ("text", "hintText", "desc"):
+        for field in ("text", "hintText", "desc", "label"):
             if node.get(field) and normalize(node[field]) == normalize(label):
                 return node
     return None
@@ -216,8 +263,8 @@ def _find_scrollable(tree):
 SYSTEM_PROMPT = (
     "You drive a phone through Contigua's MCP tools. Each tool call is a fact "
     "from the phone: read its answer, then act. Refs look like e12 and name one "
-    "element for as long as it is on screen; a refused ref means the screen "
-    "changed, so call ui_tree again instead of guessing. Never tap a point when "
+    "element for as long as it is on screen; a refused ref comes back "
+    "with the screen as it is now, so use a ref from that instead of guessing. Never tap a point when "
     "a ref is available. When the task is done, answer in one short sentence."
 )
 
@@ -247,19 +294,16 @@ class _ProviderBase:
                                "message": result.message})
         if name in ("open_app", "send_link") and result.ok:
             ctx["window"] = (result.answer or {}).get("window")
-            if (result.answer or {}).get("tree"):
-                _remember_tree(ctx, result.answer["tree"])
+            _remember_screen(ctx, result.answer)
         elif name == "ui_tree" and result.ok:
-            _remember_tree(ctx, result.answer or {})
+            _remember_screen(ctx, result.answer)
         elif name == "wait" and result.ok:
             answer = result.answer or {}
             if answer.get("match"):
                 ctx["heading"] = answer["match"].get("text") or ctx["heading"]
-            if answer.get("tree"):
-                _remember_tree(ctx, answer["tree"])
-        elif name in ("tap", "swipe", "type_text", "press_key") and result.ok:
-            if (result.answer or {}).get("tree"):
-                _remember_tree(ctx, result.answer["tree"])
+            _remember_screen(ctx, answer)
+        elif name in ACTS:
+            _remember_screen(ctx, result.answer if result.ok else result.error)
         if result.ok:
             return result.text, False
         return json.dumps({"error": result.error}, ensure_ascii=False), True
