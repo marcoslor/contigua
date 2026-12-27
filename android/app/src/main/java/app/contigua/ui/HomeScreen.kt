@@ -1,553 +1,810 @@
 package app.contigua.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import app.contigua.R
 import app.contigua.app.PauseLength
 import app.contigua.app.formatResumeTime
+import app.contigua.ui.theme.CoLook
+import app.contigua.ui.theme.CoMark
+import app.contigua.ui.theme.CoShape
+import app.contigua.ui.theme.Rise
+import app.contigua.ui.theme.RiseBackHandler
+import app.contigua.ui.theme.WideFamily
+import app.contigua.ui.theme.coGround
+import app.contigua.ui.theme.dims
+import app.contigua.ui.theme.recedes
+import app.contigua.ui.theme.rememberRise
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** The question open over the home. */
+private enum class HomeSheet { PAUSE, FORGET_ALL }
+
 /** Home (docs/UX.md "Home", docs/DESIGN.md §2 Home). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: DeckUiState,
     onToggleEnabled: (Boolean) -> Unit,
     onOpenBatterySettings: () -> Unit,
-    onToggleAllowConnections: (Boolean) -> Unit,
     onToggleAllowPairings: (Boolean) -> Unit,
     onStatusAction: (AttentionKind) -> Unit,
     onForget: (PairedMacUi) -> String,
     onUndoForget: (PairedMacUi) -> Unit,
     onForgetAll: () -> Unit,
-    /** PHONE-25: the top bar's overflow saves and shares the redacted report. */
+    /** PHONE-25: the overflow saves and shares the redacted report. */
     onExportDiagnostics: () -> Unit = {},
-    /** PHONE-31: the "Share open webpage" switch (SHARE-25). */
+    /** PHONE-31: the web page switch (SHARE-25). */
     onToggleAllowPageRead: (Boolean) -> Unit = {},
-    /** PHONE-28: turns Allow connections off and returns the snackbar text. */
+    /** PHONE-28: turns connections off and returns the snackbar text. */
     onDisconnect: () -> String = { "" },
-    /** PHONE-28: Disconnect's Undo. */
+    /** PHONE-28: its Undo. */
     onUndoDisconnect: () -> Unit = {},
-    /** PHONE-29: the top bar's pause items, while connections are on. */
+    /** PHONE-29: a pause with an end. */
     onPause: (PauseLength) -> Unit = {},
     relativeTime: (Long) -> String = { DateUtils.getRelativeTimeSpanString(it).toString() },
-    /** PHONE-29: "Back on at <time>"; null formats in the phone's own locale and zone. */
+    /** PHONE-29: "Back at <time>"; null formats in the phone's own locale and zone. */
     resumeTime: ((Long) -> String)? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    /** How far something outside this screen, the pairing card, pushes it back. */
+    behind: () -> Float = { 0f },
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val scope = rememberCoroutineScope()
-    val horizontal = if (LocalConfiguration.current.screenWidthDp >= 600) 24.dp else 16.dp
-    var forgetAllOpen by remember { mutableStateOf(false) }
-    var overflowOpen by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val formatResume: (Long) -> String = resumeTime ?: { formatResumeTime(context, it) }
+    val look = homeLook(state.status)
+    var showsMacs by rememberSaveable { mutableStateOf(false) }
+    // A page that was up before the screen turned is up at once.
+    val page = rememberRise(open = showsMacs)
+    val question = rememberRise()
+    val homeScroll = rememberScrollState()
+    var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
     val undoLabel = stringResource(R.string.undo)
+    SystemBarIcons(dark = look.groundIsLight)
 
     // PHONE-28: the pref flips at once (the session drops now); the snackbar
     // is PHONE-10's four-second Undo.
-    fun runDisconnect() {
+    fun turnOff() {
         val message = onDisconnect()
         scope.launch {
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = undoLabel,
-                duration = SnackbarDuration.Short,
-            )
+            val result = snackbarHostState.showSnackbar(message, undoLabel, duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) onUndoDisconnect()
         }
     }
 
+    // The page rises and the home steps back by the same amount. The spring
+    // has no bounce: past its end the page would leave a gap at the bottom.
+    val slide = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    LaunchedEffect(showsMacs) {
+        if (showsMacs) page.back.snapTo(0f)
+        animate(page.open, if (showsMacs) 1f else 0f, animationSpec = slide) { value, _ -> page.open = value.coerceIn(0f, 1f) }
+        if (!showsMacs) page.back.snapTo(0f)
+    }
+    val pageCovers by remember { derivedStateOf { page.open == 1f && page.back.value == 0f } }
+    val pageIsUp by remember { derivedStateOf { page.open > 0f } }
+    val still = sheet != null || showsMacs
+
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            LargeTopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
-                actions = {
-                    // PHONE-25: support actions live behind the overflow, so the
-                    // home keeps exactly its four switches (PHONE-5).
-                    Box {
-                        IconButton(
-                            onClick = { overflowOpen = true },
-                            modifier = Modifier.testTag("home_overflow"),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_more_vert),
-                                contentDescription = stringResource(R.string.home_more_actions),
-                            )
-                        }
-                        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
-                            // PHONE-29: a pause is offered only while connections are on.
-                            if (state.allowConnections) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.home_pause_hour)) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onPause(PauseLength.ONE_HOUR)
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.home_pause_tomorrow)) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onPause(PauseLength.UNTIL_TOMORROW)
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.diagnostics_export)) },
-                                onClick = {
-                                    overflowOpen = false
-                                    onExportDiagnostics()
-                                },
-                            )
-                        }
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
+        // The ground stays; only what is on it steps back.
+        modifier = Modifier.coGround(look, moves = look == CoLook.LOOKING && !still),
+        containerColor = Color.Transparent,
+        contentColor = look.ink,
+        contentWindowInsets = WindowInsets(0),
+        snackbarHost = {
+            SnackbarHost(snackbarHostState, Modifier.navigationBarsPadding()) {
+                Snackbar(it, containerColor = look.ink, contentColor = look.ground, actionColor = look.ground)
+            }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(top = horizontal)
-                .padding(bottom = 16.dp),
-        ) {
-            StatusCard(
-                state = state,
-                onAction = onStatusAction,
-                onDisconnect = { runDisconnect() },
-                resumeTime = formatResume,
-                modifier = Modifier.padding(horizontal = horizontal),
-            )
-            Spacer(Modifier.height(16.dp))
-            KeepRunningRow(
-                state = state.keepRunning,
-                onToggle = onToggleEnabled,
-                onOpenBattery = onOpenBatterySettings,
-            )
-            HorizontalDivider(Modifier.padding(horizontal = horizontal, vertical = 8.dp))
-            SwitchRow(
-                headline = stringResource(R.string.home_allow_connections),
-                checked = state.allowConnections,
-                onToggle = onToggleAllowConnections,
-            )
-            SwitchRow(
-                headline = stringResource(R.string.home_allow_pairings),
-                checked = state.allowPairings,
-                enabled = state.allowConnections,
-                onToggle = onToggleAllowPairings,
-                supporting = if (!state.allowConnections) {
-                    stringResource(R.string.home_allow_pairings_hint)
-                } else {
-                    null
-                },
-            )
-            // PHONE-31: off until the person turns it on; greyed out with its
-            // value kept while Allow connections is off, like the row above.
-            SwitchRow(
-                headline = stringResource(R.string.home_allow_page_read),
-                checked = state.allowPageRead,
-                enabled = state.allowConnections,
-                onToggle = onToggleAllowPageRead,
-                supporting = stringResource(R.string.home_allow_page_read_hint),
-            )
-            Spacer(Modifier.height(24.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = horizontal),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.home_paired_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                // The other end of the trust: one action for every Mac at once,
-                // with a fresh identity so the old pins can never match again.
-                if (state.paired.isNotEmpty()) {
-                    TextButton(onClick = { forgetAllOpen = true }, shapes = ButtonDefaults.shapes()) {
-                        Text(stringResource(R.string.home_forget_all))
-                    }
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            // Under a page that covers it the home is not there at all: nothing
+            // to draw, and nothing for a screen reader to find.
+            if (!pageCovers) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .dims { maxOf(question.depth, page.depth) }
+                        .recedes { maxOf(behind(), question.depth, page.depth) }
+                        .safeDrawingPadding(),
+                ) {
+                    HomePage(
+                        state = state,
+                        look = look,
+                        scroll = homeScroll,
+                        // To pause is to part: the O leaves as the question rises.
+                        parts = { if (sheet == HomeSheet.PAUSE) question.depth else 0f },
+                        resumeTime = resumeTime,
+                        onOpenMacs = { showsMacs = true },
+                        onPause = { sheet = HomeSheet.PAUSE },
+                        onStatusAction = onStatusAction,
+                        onToggleEnabled = onToggleEnabled,
+                        onOpenBatterySettings = onOpenBatterySettings,
+                        onToggleAllowPairings = onToggleAllowPairings,
+                        onToggleAllowPageRead = onToggleAllowPageRead,
+                        onExportDiagnostics = onExportDiagnostics,
+                    )
                 }
             }
-            if (forgetAllOpen) {
-                AlertDialog(
-                    onDismissRequest = { forgetAllOpen = false },
-                    title = { Text(stringResource(R.string.home_forget_all_title)) },
-                    text = { Text(stringResource(R.string.home_forget_all_body)) },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                forgetAllOpen = false
-                                onForgetAll()
-                            },
-                            shapes = ButtonDefaults.shapes(),
-                        ) {
-                            Text(stringResource(R.string.home_forget_all_confirm))
+            if (pageIsUp || showsMacs) {
+                RiseBackHandler(page, enabled = showsMacs) { showsMacs = false }
+                // A drawer as tall as the screen: it leaves downwards like the
+                // sheets, so one gesture means one movement from either edge.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationY = (1 - page.depth) * size.height
+                            val corner = 32.dp * ((1 - page.depth) * 8).coerceAtMost(1f)
+                            shape = RoundedCornerShape(topStart = corner, topEnd = corner)
+                            clip = true
                         }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { forgetAllOpen = false }, shapes = ButtonDefaults.shapes()) {
-                            Text(stringResource(R.string.cancel))
-                        }
-                    },
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            if (state.paired.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.home_no_paired),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = horizontal, vertical = 8.dp),
-                )
-            } else {
-                // Relative times go stale while the screen stays visible: the
-                // rows re-render on the next whole minute instead of on a timer
-                // that keeps the UI busy between ticks.
-                val now = rememberMinuteTick()
-                state.paired.forEach { mac ->
-                    key(mac.clientId) {
-                        PairedMacRow(
-                            mac = mac,
-                            now = now,
+                        .coGround(look, moves = false)
+                        .dims { question.depth },
+                ) {
+                    Box(Modifier.fillMaxSize().recedes { maxOf(behind(), question.depth) }.safeDrawingPadding()) {
+                        MacsPage(
+                            state = state,
+                            look = look,
                             relativeTime = relativeTime,
+                            onBack = { showsMacs = false },
                             onForget = onForget,
                             onUndoForget = onUndoForget,
-                            onDisconnect = { runDisconnect() },
+                            onForgetAll = { sheet = HomeSheet.FORGET_ALL },
                             snackbarHostState = snackbarHostState,
                             scope = scope,
                         )
                     }
                 }
             }
-            if (app.contigua.server.DebugFlags.autoApprovePairing()) {
+        }
+    }
+
+    when (sheet) {
+        // A pause is offered only while connections are on (PHONE-29).
+        HomeSheet.PAUSE -> QuestionSheet(
+            stringResource(R.string.home_pause),
+            look,
+            question,
+            onDismiss = { sheet = null },
+            stands = state.allowConnections,
+        ) { answer ->
+            CoButton(stringResource(R.string.home_pause_hour), look, onInk = true) {
+                answer { onPause(PauseLength.ONE_HOUR) }
+            }
+            CoButton(stringResource(R.string.home_pause_tomorrow), look, onInk = true) {
+                answer { onPause(PauseLength.UNTIL_TOMORROW) }
+            }
+            CoButton(stringResource(R.string.home_pause_open), look, onInk = true, outlined = true) {
+                answer { turnOff() }
+            }
+        }
+
+        // The other end of the trust: one action for every Mac at once, with a
+        // fresh identity so the old pins can never match again (PHONE-18).
+        HomeSheet.FORGET_ALL -> QuestionSheet(
+            stringResource(R.string.home_forget_all_title),
+            CoLook.NEEDS_YOU,
+            question,
+            onDismiss = { sheet = null },
+            line = stringResource(R.string.home_forget_all_body),
+        ) { answer ->
+            CoButton(stringResource(R.string.home_forget_all_confirm), CoLook.NEEDS_YOU, onInk = true) {
+                answer {
+                    showsMacs = false
+                    onForgetAll()
+                }
+            }
+            CoButton(stringResource(R.string.home_forget_all_keep), CoLook.NEEDS_YOU, onInk = true, outlined = true) {
+                answer {}
+            }
+        }
+
+        null -> Unit
+    }
+}
+
+@Composable
+private fun HomePage(
+    state: DeckUiState,
+    look: CoLook,
+    scroll: ScrollState,
+    parts: () -> Float,
+    resumeTime: ((Long) -> String)?,
+    onOpenMacs: () -> Unit,
+    onPause: () -> Unit,
+    onStatusAction: (AttentionKind) -> Unit,
+    onToggleEnabled: (Boolean) -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onToggleAllowPairings: (Boolean) -> Unit,
+    onToggleAllowPageRead: (Boolean) -> Unit,
+    onExportDiagnostics: () -> Unit,
+) {
+    val context = LocalContext.current
+    val formatResume = resumeTime ?: { formatResumeTime(context, it) }
+    val pausesFromButton = state.status.state == StatusState.READY || state.status.state == StatusState.CONNECTED
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val inset = screenInset()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scroll)
+                .heightIn(min = maxHeight)
+                .padding(horizontal = inset)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column {
+                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MacsChip(state.connectedMac, look, onOpenMacs, Modifier.weight(1f))
+                    Overflow(
+                        offersPause = state.allowConnections && !pausesFromButton,
+                        onPause = onPause,
+                        onExportDiagnostics = onExportDiagnostics,
+                    )
+                }
+                Spacer(Modifier.height(24.dp))
+                CoMark(
+                    homeMark(state.status),
+                    look.ink,
+                    height = 104.dp,
+                    looking = look == CoLook.LOOKING,
+                    parts = parts,
+                )
+                Spacer(Modifier.height(28.dp))
+                StatusWords(statusTitle(state), statusLine(state, formatResume), look)
+                Spacer(Modifier.height(32.dp))
+            }
+            Column {
+                Switches(state, look, onToggleEnabled, onToggleAllowPairings, onToggleAllowPageRead)
+                if (state.keepRunning == KeepRunningState.ON_RESTRICTED) {
+                    TextButton(
+                        onClick = onOpenBatterySettings,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = look.ink),
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text(stringResource(R.string.home_battery_limits))
+                    }
+                }
+                if (app.contigua.server.DebugFlags.autoApprovePairing()) {
+                    Text(
+                        text = "Debug build: auto-approve pairing is on; any Mac on this network can connect",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+                Spacer(Modifier.height(24.dp))
+                if (pausesFromButton) {
+                    CoButton(stringResource(R.string.home_pause), look, onClick = onPause)
+                } else {
+                    val action = statusActionLabel(state.status.attention, state.shizuku, state.status.pausedUntilMs != null)
+                    if (action != 0) {
+                        CoButton(stringResource(action), look) { onStatusAction(state.status.attention) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The headline, and the one line a few states need. */
+@Composable
+private fun StatusWords(title: String, line: String?, look: CoLook) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+        targetState = Triple(title, line, look),
+        transitionSpec = {
+            (fadeIn(motion.defaultEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it / 4 }) togetherWith
+                fadeOut(motion.fastEffectsSpec())
+        },
+        label = "status",
+        modifier = Modifier.fillMaxWidth().testTag("status"),
+    ) { (headline, supporting, at) ->
+        Column {
+            Text(headline, style = headlineStyle(headline, at.headline), color = at.ink, modifier = Modifier.semantics { heading() })
+            if (supporting != null) {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "Debug build: auto-approve pairing is on; any Mac on this network can connect",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = horizontal, vertical = 8.dp),
+                Text(supporting, style = MaterialTheme.typography.titleMedium, color = at.ink)
+            }
+        }
+    }
+}
+
+/** Wide and large; a step smaller when a long word would not fit a narrow phone. */
+private fun headlineStyle(text: String, weight: FontWeight): TextStyle {
+    val long = text.split(' ').maxOf { it.length } > 9
+    return TextStyle(
+        fontFamily = WideFamily,
+        fontWeight = weight,
+        fontSize = if (long) 32.sp else 42.sp,
+        lineHeight = if (long) 36.sp else 46.sp,
+        letterSpacing = (-0.5).sp,
+    )
+}
+
+/** The Mac in touch, or "Your Macs": the way to the list. */
+@Composable
+private fun MacsChip(connected: String?, look: CoLook, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val page = stringResource(R.string.home_paired_title)
+    Box(modifier) {
+        Row(
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.extraLarge)
+                .clickable(onClickLabel = page, role = Role.Button, onClick = onOpen)
+                .semantics { contentDescription = if (connected == null) page else "$page, $connected" }
+                .testTag("homeMacs")
+                .heightIn(min = 48.dp)
+                .padding(end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Badge(R.drawable.ic_laptop_mac, CoShape.COOKIE, alive = connected != null, look, size = 40)
+            Spacer(Modifier.width(12.dp))
+            Text(connected ?: page, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+            Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun Overflow(offersPause: Boolean, onPause: () -> Unit, onExportDiagnostics: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("home_overflow")) {
+            Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.home_more_actions))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            // While something needs fixing the page's button is the fix, so
+            // pausing waits here (PHONE-29).
+            if (offersPause) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.home_pause)) },
+                    onClick = {
+                        open = false
+                        onPause()
+                    },
                 )
             }
-            Spacer(Modifier.height(24.dp))
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.diagnostics_export)) },
+                onClick = {
+                    open = false
+                    onExportDiagnostics()
+                },
+            )
         }
+    }
+}
+
+/** PHONE-5: the phone's own switches. On wears its shape, off is a plain circle. */
+@Composable
+private fun Switches(
+    state: DeckUiState,
+    look: CoLook,
+    onToggleEnabled: (Boolean) -> Unit,
+    onToggleAllowPairings: (Boolean) -> Unit,
+    onToggleAllowPageRead: (Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SwitchTile(
+            label = stringResource(R.string.tile_keep_running),
+            name = stringResource(R.string.home_keep_running),
+            hint = stringResource(
+                when (state.keepRunning) {
+                    KeepRunningState.OFF -> R.string.home_keep_running_off
+                    KeepRunningState.ON_EXEMPT -> R.string.home_keep_running_on
+                    KeepRunningState.ON_RESTRICTED -> R.string.home_keep_running_restricted
+                },
+            ),
+            icon = R.drawable.ic_keep_running,
+            shape = CoShape.FLOWER,
+            checked = state.keepRunning != KeepRunningState.OFF,
+            enabled = true,
+            look = look,
+            onToggle = onToggleEnabled,
+            modifier = Modifier.weight(1f),
+        )
+        SwitchTile(
+            label = stringResource(R.string.tile_new_macs),
+            name = stringResource(R.string.home_allow_pairings),
+            hint = null,
+            icon = R.drawable.ic_link,
+            shape = CoShape.CLOVER,
+            checked = state.allowPairings,
+            enabled = state.allowConnections,
+            look = look,
+            onToggle = onToggleAllowPairings,
+            modifier = Modifier.weight(1f),
+        )
+        // PHONE-31: off until the person turns it on.
+        SwitchTile(
+            label = stringResource(R.string.tile_web_page),
+            name = stringResource(R.string.home_allow_page_read),
+            hint = stringResource(R.string.home_allow_page_read_hint),
+            icon = R.drawable.ic_web,
+            shape = CoShape.PUFF,
+            checked = state.allowPageRead,
+            enabled = state.allowConnections,
+            look = look,
+            onToggle = onToggleAllowPageRead,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 /**
- * "Keep running in the background": the switch is the pref, and the supporting
- * line says what the pref plus the battery exemption actually mean
- * (docs/specs/phone-app.md PHONE-19). A missing exemption is one tap away.
+ * One switch. The page shows a short [label]; a screen reader hears the full
+ * [name], on or off, and the [hint] the page no longer prints.
  */
 @Composable
-private fun KeepRunningRow(
-    state: KeepRunningState,
-    onToggle: (Boolean) -> Unit,
-    onOpenBattery: () -> Unit,
-) {
-    val supporting = when (state) {
-        KeepRunningState.OFF -> stringResource(R.string.home_keep_running_off)
-        KeepRunningState.ON_EXEMPT -> stringResource(R.string.home_keep_running_on)
-        KeepRunningState.ON_RESTRICTED -> stringResource(R.string.home_keep_running_restricted)
-    }
-    ListItem(
-        supportingContent = {
-            Column {
-                Text(supporting)
-                if (state == KeepRunningState.ON_RESTRICTED) {
-                    TextButton(
-                        onClick = onOpenBattery,
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                    ) {
-                        Text(stringResource(R.string.action_open_battery_settings))
-                    }
-                }
-            }
-        },
-        trailingContent = {
-            Switch(
-                checked = state != KeepRunningState.OFF,
-                onCheckedChange = null,
-            )
-        },
-        modifier = Modifier.toggleable(
-            value = state != KeepRunningState.OFF,
-            onValueChange = onToggle,
-            role = androidx.compose.ui.semantics.Role.Switch,
-        ),
-    ) {
-        Text(stringResource(R.string.home_keep_running))
-    }
-}
-
-@Composable
-private fun SwitchRow(
-    headline: String,
+private fun SwitchTile(
+    label: String,
+    name: String,
+    hint: String?,
+    icon: Int,
+    shape: CoShape,
     checked: Boolean,
+    enabled: Boolean,
+    look: CoLook,
     onToggle: (Boolean) -> Unit,
-    enabled: Boolean = true,
-    supporting: String? = null,
-) {
-    ListItem(
-        supportingContent = supporting?.let { text -> { Text(text) } },
-        trailingContent = {
-            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-        },
-        modifier = Modifier.toggleable(
-            value = checked,
-            enabled = enabled,
-            onValueChange = onToggle,
-            role = androidx.compose.ui.semantics.Role.Switch,
-        ),
-    ) {
-        Text(headline)
-    }
-}
-
-@Composable
-private fun StatusCard(
-    state: DeckUiState,
-    onAction: (AttentionKind) -> Unit,
-    onDisconnect: () -> Unit,
-    resumeTime: (Long) -> String,
     modifier: Modifier = Modifier,
 ) {
-    val status = state.status
-    val (container, content, iconRes) = statusAppearance(status)
-    val title = statusTitle(state)
-    val subtitle = statusSubtitle(state, resumeTime)
-    // PHONE-28: the Connected card's one action is Disconnect.
-    val connected = status.state == StatusState.CONNECTED
-    val actionLabel = if (connected) {
-        R.string.action_disconnect
-    } else {
-        statusActionLabel(status.attention, state.shizuku, paused = status.pausedUntilMs != null)
-    }
-
-    ElevatedCard(
+    val value = stringResource(if (checked) R.string.switch_on else R.string.switch_off)
+    Column(
         modifier = modifier
-            .fillMaxWidth()
-            .testTag("statusCard"),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.elevatedCardColors(containerColor = container, contentColor = content),
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp),
-                )
-                Spacer(Modifier.width(16.dp))
-                // Expressive springs (docs/DESIGN.md §2 Motion): the new line
-                // fades and rises in, the old one fades out quickly.
-                val motion = MaterialTheme.motionScheme
-                AnimatedContent(
-                    targetState = title to subtitle,
-                    transitionSpec = {
-                        (fadeIn(motion.defaultEffectsSpec()) +
-                            slideInVertically(motion.defaultSpatialSpec()) { it / 4 }) togetherWith
-                            fadeOut(motion.fastEffectsSpec())
-                    },
-                    label = "statusCard",
-                    modifier = Modifier.weight(1f),
-                ) { (headline, supporting) ->
-                    Column {
-                        Text(text = headline, style = MaterialTheme.typography.titleLarge)
-                        Text(text = supporting, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+            .clip(MaterialTheme.shapes.extraLarge)
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = look.ink),
+                onValueChange = onToggle,
+            )
+            .semantics {
+                contentDescription = name
+                stateDescription = if (hint == null) value else "$value. $hint"
             }
-            if (actionLabel != 0) {
-                Spacer(Modifier.height(16.dp))
-                FilledTonalButton(
-                    onClick = { if (connected) onDisconnect() else onAction(status.attention) },
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Text(stringResource(actionLabel))
+            .alpha(if (enabled) 1f else 0.4f)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Badge(icon, shape, alive = checked, look, size = 72)
+        Spacer(Modifier.height(8.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+    }
+}
+
+/** An icon in a shape: full ink when alive, a faint plain circle at rest. */
+@Composable
+private fun Badge(icon: Int, shape: CoShape, alive: Boolean, look: CoLook, size: Int) {
+    val life by animateFloatAsState(if (alive) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "badge")
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(shape.at(life.coerceIn(0f, 1f)))
+            .background(if (alive) look.ink else look.ink.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            tint = if (alive) look.ground else look.ink,
+            modifier = Modifier.size((size * 0.42f).dp),
+        )
+    }
+}
+
+/** A full-width button in the state's two colours; [onInk] swaps them for a sheet. */
+@Composable
+private fun CoButton(
+    text: String,
+    look: CoLook,
+    modifier: Modifier = Modifier,
+    onInk: Boolean = false,
+    outlined: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val front = if (onInk) look.ground else look.ink
+    val back = if (onInk) look.ink else look.ground
+    val size = modifier.fillMaxWidth().heightIn(min = 56.dp)
+    val label = @Composable { Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+    if (outlined) {
+        OutlinedButton(
+            onClick = onClick,
+            shapes = ButtonDefaults.shapes(),
+            modifier = size,
+            border = BorderStroke(2.dp, front),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = front),
+        ) { label() }
+    } else {
+        Button(
+            onClick = onClick,
+            shapes = ButtonDefaults.shapes(),
+            modifier = size,
+            colors = ButtonDefaults.buttonColors(containerColor = front, contentColor = back),
+        ) { label() }
+    }
+}
+
+/**
+ * A question over the home. [rise] follows the sheet wherever it is, dragged,
+ * animated or pulled by the back gesture, and the home behind reads it. An
+ * answer acts at once, and only once, while the sheet is on its way down.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuestionSheet(
+    title: String,
+    look: CoLook,
+    rise: Rise,
+    onDismiss: () -> Unit,
+    line: String? = null,
+    /** Whether the question still makes sense; when it stops, the sheet leaves. */
+    stands: Boolean = true,
+    answers: @Composable (answer: (() -> Unit) -> Unit) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    var sheetHeight by remember { mutableIntStateOf(0) }
+    val currentDismiss by rememberUpdatedState(onDismiss)
+    var leaving by remember { mutableStateOf(false) }
+    fun leave() {
+        if (leaving) return
+        leaving = true
+        scope.launch { sheetState.hide() }.invokeOnCompletion { currentDismiss() }
+    }
+    LaunchedEffect(sheetState, windowHeight) {
+        rise.back.snapTo(0f)
+        snapshotFlow {
+            // No offset until the sheet is first laid out.
+            val top = runCatching { sheetState.requireOffset() }.getOrDefault(windowHeight.toFloat())
+            if (sheetHeight == 0) 0f else ((windowHeight - top) / sheetHeight).coerceIn(0f, 1f)
+        }.collect { rise.open = it }
+    }
+    DisposableEffect(rise) { onDispose { rise.open = 0f } }
+    LaunchedEffect(stands) { if (!stands) leave() }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = look.ink,
+        contentColor = look.ground,
+        dragHandle = null,
+        // The home dims itself, so the dark lifts with the gesture as well.
+        scrimColor = Color.Transparent,
+        // The gesture is followed below, where the home can follow it too.
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+        modifier = Modifier
+            .onSizeChanged { sheetHeight = it.height }
+            .graphicsLayer {
+                // The library moves the sheet by [Rise.open]; the gesture lowers it further.
+                translationY = (rise.open - rise.depth) * size.height
+            },
+    ) {
+        RiseBackHandler(rise) { leave() }
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                title,
+                style = headlineStyle(title, FontWeight.Bold).copy(fontSize = 28.sp, lineHeight = 32.sp),
+                modifier = Modifier.semantics { heading() },
+            )
+            if (line != null) Text(line, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(4.dp))
+            answers { act ->
+                if (!leaving && stands) {
+                    act()
+                    leave()
                 }
             }
         }
     }
 }
 
+/** Every paired Mac (PHONE-9, PHONE-10, PHONE-18). */
 @Composable
-private fun statusTitle(state: DeckUiState): String = when (state.status.state) {
-    StatusState.READY -> stringResource(R.string.status_ready)
-    StatusState.CONNECTED -> stringResource(R.string.status_connected, state.connectedMac.orEmpty())
-    StatusState.NEEDS_ATTENTION -> when (state.status.attention) {
-        AttentionKind.CONNECTIONS_OFF -> stringResource(R.string.status_connections_off)
-        // A phone without the app is a different fix from one that has it
-        // stopped, and it is the same state until the install page opens.
-        AttentionKind.SHIZUKU_NOT_RUNNING -> stringResource(
-            if (state.shizuku == ShizukuUiState.NOT_INSTALLED) {
-                R.string.status_shizuku_not_installed
-            } else {
-                R.string.status_shizuku_not_running
-            },
-        )
-
-        AttentionKind.SHIZUKU_PERMISSION -> stringResource(R.string.status_permission)
-        AttentionKind.NOTIFY_ACCESS -> stringResource(R.string.status_notify_access)
-        AttentionKind.PAIR_NOTIFY -> stringResource(R.string.status_pair_notify)
-        AttentionKind.VERSION -> stringResource(R.string.status_version)
-        AttentionKind.SHELL_NOT_ANSWERING -> stringResource(R.string.status_shell_not_answering)
-        AttentionKind.SHIZUKU_ROOT_FAILED -> stringResource(R.string.status_shizuku_root_failed)
-        AttentionKind.NOT_VISIBLE -> stringResource(R.string.status_not_visible)
-        else -> stringResource(R.string.status_ready)
+private fun MacsPage(
+    state: DeckUiState,
+    look: CoLook,
+    relativeTime: (Long) -> String,
+    onBack: () -> Unit,
+    onForget: (PairedMacUi) -> String,
+    onUndoForget: (PairedMacUi) -> Unit,
+    onForgetAll: () -> Unit,
+    snackbarHostState: SnackbarHostState,
+    scope: CoroutineScope,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val inset = screenInset()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column {
+                Box(Modifier.height(64.dp).padding(horizontal = inset - 12.dp), contentAlignment = Alignment.CenterStart) {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_back), stringResource(R.string.home_back))
+                    }
+                }
+                Text(
+                    stringResource(R.string.home_paired_title),
+                    style = headlineStyle("", FontWeight.Bold),
+                    modifier = Modifier.padding(horizontal = inset).semantics { heading() },
+                )
+                Spacer(Modifier.height(24.dp))
+                if (state.paired.isEmpty()) {
+                    Text(
+                        stringResource(R.string.home_no_paired),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = inset),
+                    )
+                }
+                // Relative times go stale while the page stays open: the rows
+                // re-render on the next whole minute, not on a busy timer.
+                val now = rememberMinuteTick()
+                state.paired.forEach { mac ->
+                    key(mac.clientId) {
+                        PairedMacRow(mac, look, now, relativeTime, onForget, onUndoForget, snackbarHostState, scope)
+                    }
+                }
+            }
+            if (state.paired.isNotEmpty()) {
+                CoButton(
+                    stringResource(R.string.home_forget_all),
+                    look,
+                    modifier = Modifier.padding(horizontal = inset).padding(top = 24.dp),
+                    outlined = true,
+                    onClick = onForgetAll,
+                )
+            }
+        }
     }
-
-    StatusState.ERROR -> stringResource(R.string.status_error)
 }
 
 @Composable
-private fun statusSubtitle(state: DeckUiState, resumeTime: (Long) -> String): String = when (state.status.state) {
-    StatusState.READY -> if (state.status.untilTaskClosed) {
-        stringResource(R.string.status_ready_until_closed_body)
-    } else {
-        stringResource(
-            R.string.status_visible_on,
-            state.wifiName ?: stringResource(R.string.wifi_default),
-        )
-    }
+private fun statusTitle(state: DeckUiState): String = stringResource(
+    when (state.status.state) {
+        StatusState.READY -> R.string.status_ready
+        StatusState.CONNECTED -> R.string.status_connected
+        StatusState.ERROR -> R.string.status_error
+        StatusState.NEEDS_ATTENTION -> when (state.status.attention) {
+            AttentionKind.CONNECTIONS_OFF ->
+                if (state.status.pausedUntilMs != null) R.string.status_paused else R.string.status_connections_off
+            // A phone without the app is a different fix from one that has it
+            // stopped, and it is the same state until the install page opens.
+            AttentionKind.SHIZUKU_NOT_RUNNING ->
+                if (state.shizuku == ShizukuUiState.NOT_INSTALLED) {
+                    R.string.status_shizuku_not_installed
+                } else {
+                    R.string.status_shizuku_not_running
+                }
 
-    StatusState.CONNECTED -> if (state.windows == 1) {
-        stringResource(R.string.status_windows_one)
-    } else {
-        stringResource(R.string.status_windows, state.windows)
-    }
+            AttentionKind.SHIZUKU_PERMISSION -> R.string.status_permission
+            AttentionKind.NOTIFY_ACCESS -> R.string.status_notify_access
+            AttentionKind.PAIR_NOTIFY -> R.string.status_pair_notify
+            AttentionKind.VERSION -> R.string.status_version
+            AttentionKind.SHELL_NOT_ANSWERING -> R.string.status_shell_not_answering
+            AttentionKind.SHIZUKU_ROOT_FAILED -> R.string.status_shizuku_root_failed
+            AttentionKind.NOT_VISIBLE -> R.string.status_not_visible
+            AttentionKind.RETRY, AttentionKind.NONE -> R.string.status_ready
+        }
+    },
+)
 
-    StatusState.NEEDS_ATTENTION -> when (state.status.attention) {
-        // PHONE-29: a pause says when it ends instead of asking for the switch.
-        AttentionKind.CONNECTIONS_OFF -> state.status.pausedUntilMs
-            ?.let { stringResource(R.string.status_connections_paused_body, resumeTime(it)) }
-            ?: stringResource(R.string.status_connections_off_body)
-        AttentionKind.SHIZUKU_NOT_RUNNING -> stringResource(
-            if (state.shizuku == ShizukuUiState.NOT_INSTALLED) {
-                R.string.status_shizuku_not_installed_body
-            } else {
-                R.string.status_shizuku_not_running_body
-            },
-        )
-
-        AttentionKind.SHIZUKU_PERMISSION -> stringResource(R.string.status_permission_body)
-        AttentionKind.NOTIFY_ACCESS -> stringResource(R.string.status_notify_access_body)
-        AttentionKind.PAIR_NOTIFY -> stringResource(R.string.status_pair_notify_body)
-        AttentionKind.VERSION -> state.versionSentence
-            ?: stringResource(R.string.status_version_body)
-        AttentionKind.SHELL_NOT_ANSWERING -> stringResource(R.string.status_shell_not_answering_body)
-        AttentionKind.SHIZUKU_ROOT_FAILED -> stringResource(R.string.status_shizuku_root_failed_body)
-        AttentionKind.NOT_VISIBLE -> stringResource(
-            R.string.status_not_visible_body,
-            state.wifiName ?: stringResource(R.string.wifi_default),
-        )
-        else -> ""
-    }
-
-    StatusState.ERROR -> stringResource(R.string.status_error_body)
-}
-
+/** The states whose headline and button cannot say the whole of it. */
 @Composable
-private fun statusAppearance(status: DeckStatus): Triple<Color, Color, Int> =
-    when (status.state) {
-        StatusState.READY -> Triple(
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer,
-            R.drawable.ic_check_circle,
-        )
-
-        StatusState.CONNECTED -> Triple(
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
-            R.drawable.ic_desktop_mac,
-        )
-
-        StatusState.NEEDS_ATTENTION -> Triple(
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer,
-            R.drawable.ic_warning,
-        )
-
-        StatusState.ERROR -> Triple(
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer,
-            R.drawable.ic_error,
-        )
-    }
+private fun statusLine(state: DeckUiState, resumeTime: (Long) -> String): String? = when (state.status.attention) {
+    // PHONE-29: a pause says when it ends.
+    AttentionKind.CONNECTIONS_OFF -> state.status.pausedUntilMs
+        ?.let { stringResource(R.string.status_connections_paused_body, resumeTime(it)) }
+    AttentionKind.VERSION -> state.versionSentence ?: stringResource(R.string.status_version_body)
+    AttentionKind.SHIZUKU_ROOT_FAILED -> stringResource(R.string.status_shizuku_root_failed_body)
+    else -> null
+}
 
 private fun statusActionLabel(attention: AttentionKind, shizuku: ShizukuUiState, paused: Boolean): Int = when (attention) {
     AttentionKind.CONNECTIONS_OFF -> if (paused) R.string.action_turn_on_now else R.string.action_turn_on
@@ -565,21 +822,44 @@ private fun statusActionLabel(attention: AttentionKind, shizuku: ShizukuUiState,
     AttentionKind.NONE -> 0
 }
 
+@Composable
+private fun screenInset() = if (LocalConfiguration.current.screenWidthDp >= 600) 32.dp else 24.dp
+
+/** The status and navigation bars' icons follow the ground, not the phone's theme. */
+@Composable
+private fun SystemBarIcons(dark: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, dark) {
+        view.context.activity()?.window?.let { window ->
+            WindowCompat.getInsetsController(window, view).run {
+                isAppearanceLightStatusBars = dark
+                isAppearanceLightNavigationBars = dark
+            }
+        }
+        onDispose {}
+    }
+}
+
+private tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PairedMacRow(
     mac: PairedMacUi,
+    look: CoLook,
     now: Long,
     relativeTime: (Long) -> String,
     onForget: (PairedMacUi) -> String,
     onUndoForget: (PairedMacUi) -> Unit,
-    onDisconnect: () -> Unit,
     snackbarHostState: SnackbarHostState,
     scope: CoroutineScope,
 ) {
     val undoLabel = stringResource(R.string.undo)
     val forgetLabel = stringResource(R.string.home_forget)
-    val disconnectLabel = stringResource(R.string.action_disconnect)
     val moreOptionsLabel = stringResource(R.string.home_more_options, mac.name)
 
     fun runForget() {
@@ -603,77 +883,64 @@ private fun PairedMacRow(
         { value: SwipeToDismissBoxValue -> if (value == SwipeToDismissBoxValue.EndToStart) currentRunForget() }
     }
 
+    // Only a moving row covers what is behind it; a resting one keeps the grain.
+    val swiping = dismissState.dismissDirection != SwipeToDismissBoxValue.Settled
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = false,
         onDismiss = onDismiss,
         backgroundContent = {
+            if (!swiping) return@SwipeToDismissBox
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(MaterialTheme.shapes.large)
-                    .background(MaterialTheme.colorScheme.errorContainer),
+                    .background(CoLook.NEEDS_YOU.ink),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_delete),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    tint = CoLook.NEEDS_YOU.ground,
                     modifier = Modifier.padding(end = 24.dp),
                 )
             }
         },
     ) {
         var menuOpen by remember { mutableStateOf(false) }
-        ListItem(
-            leadingContent = { Icon(painterResource(R.drawable.ic_laptop_mac), contentDescription = null) },
-            supportingContent = {
-                when {
-                    mac.connected -> Text(
-                        text = stringResource(R.string.home_connected_now),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    // now is read so the row recomposes on the minute tick.
-                    mac.lastConnected in 1..now -> Text(
-                        stringResource(R.string.home_last_connected, relativeTime(mac.lastConnected)),
-                    )
-                }
-            },
-            trailingContent = {
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(painterResource(R.drawable.ic_more_vert), contentDescription = moreOptionsLabel)
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        // PHONE-28: only the live Mac can be disconnected, above Forget.
-                        if (mac.connected) {
-                            DropdownMenuItem(
-                                text = { Text(disconnectLabel) },
-                                onClick = {
-                                    menuOpen = false
-                                    onDisconnect()
-                                },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(forgetLabel) },
-                            onClick = {
-                                menuOpen = false
-                                runForget()
-                            },
-                        )
-                    }
-                }
-            },
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (swiping) look.ground else Color.Transparent)
+                .padding(start = screenInset(), end = screenInset() - 12.dp)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(mac.name)
+            Badge(R.drawable.ic_laptop_mac, CoShape.COOKIE, alive = mac.connected, look, size = 64)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(mac.name, style = MaterialTheme.typography.titleLarge)
+                when {
+                    mac.connected -> Text(stringResource(R.string.status_connected))
+                    // now is read so the row recomposes on the minute tick.
+                    mac.lastConnected in 1..now -> Text(stringResource(R.string.home_last_connected, relativeTime(mac.lastConnected)))
+                }
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(painterResource(R.drawable.ic_more_vert), contentDescription = moreOptionsLabel, tint = LocalContentColor.current)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(forgetLabel) },
+                        onClick = {
+                            menuOpen = false
+                            runForget()
+                        },
+                    )
+                }
+            }
         }
     }
-    HorizontalDivider(
-        Modifier.padding(
-            horizontal = if (LocalConfiguration.current.screenWidthDp >= 600) 24.dp else 16.dp,
-        ),
-    )
 }
 
 /**

@@ -3,34 +3,32 @@ package app.contigua.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.contigua.ui.theme.CoLook
+import app.contigua.ui.theme.CoMarkState
 import app.contigua.ui.theme.ContiguaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/**
- * The home screen's status card when "Keep running in the background" is off:
- * the service still runs with the task, so the card is information, not a
- * warning with a fix button.
- */
+/** The home (docs/specs/phone-app.md): its words, its switches, its Macs and its questions. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class HomeScreenTest {
@@ -50,7 +48,6 @@ class HomeScreenTest {
                         state = state,
                         onToggleEnabled = {},
                         onOpenBatterySettings = {},
-                        onToggleAllowConnections = {},
                         onToggleAllowPairings = {},
                         onStatusAction = {},
                         onForget = { "" },
@@ -103,41 +100,67 @@ class HomeScreenTest {
         ),
     )
 
-    @Test
-    fun `the forget all dialog names the companion device`() {
-        // PHONE-18/PHONE-24: the association app windows need is the phone's one
-        // lasting change, and the action that removes it says so.
-        shoot(state(enabled = true).copy(paired = listOf(PairedMacUi("c1", "Studio", 0L))))
-        compose.onNodeWithText("Forget All Macs…").performSemanticsAction(SemanticsActions.OnClick)
+    private fun open(text: String) {
+        compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
+    }
+
+    private fun switch(name: String) = compose.onNode(
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and hasContentDescription(name),
+    )
+
+    private fun hears(name: String): String =
+        switch(name).fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+
+    @Test
+    fun `PHONE-18 forget all names the companion device and asks first`() {
+        // PHONE-24: the association app windows need is the phone's one lasting
+        // change, and the action that removes it says so.
+        shoot(state(enabled = true).copy(paired = listOf(PairedMacUi("c1", "Studio", 0L))))
+        open("Your Macs")
+        open("Forget all")
+        compose.onNodeWithText("Forget all Macs?").fetchSemanticsNode()
         compose.onNodeWithText(
             "Contigua will create a new identity for this phone and remove the companion device it uses " +
                 "for app windows. Every Mac must pair again.",
         ).fetchSemanticsNode()
+        open("Keep")
+        compose.onNodeWithText("Forget all Macs?").assertDoesNotExist()
     }
 
     @Test
-    fun `background off says the service stops with the task`() {
+    fun `PHONE-18 an empty list has nothing to forget`() {
+        shoot(state(enabled = true))
+        open("Your Macs")
+        compose.onNodeWithText("None yet").fetchSemanticsNode()
+        compose.onNodeWithText("Forget all").assertDoesNotExist()
+    }
+
+    @Test
+    fun `PHONE-19 the background switch tells a screen reader what it means`() {
         shoot(state(enabled = false))
-        compose.onNodeWithText("Stops when you close Contigua from recent apps.").fetchSemanticsNode()
-        compose.onNodeWithText("Runs only while Contigua is open.").fetchSemanticsNode()
+        assertEquals("Off. Runs only while Contigua is open.", hears("Keep running in the background"))
         compose.onNodeWithText("Ready").fetchSemanticsNode()
     }
 
     @Test
-    fun `background on with the exemption says what it survives`() {
+    fun `PHONE-19 background on with the exemption says what it survives`() {
         shoot(state(enabled = true, batteryExempt = true))
-        compose.onNodeWithText(
-            "Keeps running after you swipe it away and starts when the phone restarts.",
-        ).fetchSemanticsNode()
-        compose.onNodeWithText("Open battery settings").assertDoesNotExist()
+        assertEquals(
+            "On. Keeps running after you swipe it away and starts when the phone restarts.",
+            hears("Keep running in the background"),
+        )
+        compose.onNodeWithText("Fix battery limits").assertDoesNotExist()
     }
 
     @Test
-    fun `background on without the exemption says what is missing and offers the setting`() {
+    fun `PHONE-19 background on without the exemption offers the setting`() {
         shoot(state(enabled = true, batteryExempt = false))
-        compose.onNodeWithText("Battery restriction still on — Android may stop it.").fetchSemanticsNode()
-        compose.onNodeWithText("Open battery settings").fetchSemanticsNode()
+        assertEquals(
+            "On. Battery restriction still on — Android may stop it.",
+            hears("Keep running in the background"),
+        )
+        compose.onNodeWithText("Fix battery limits").assertHasClickAction()
     }
 
     @Test
@@ -147,23 +170,13 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `the card, the first switch label and the paired title share a left edge`() {
-        shoot(state(enabled = true))
-        val card = compose.onNodeWithTag("statusCard").getUnclippedBoundsInRoot().left.value
-        val row = compose.onNodeWithText("Keep running in the background", useUnmergedTree = true)
-            .getUnclippedBoundsInRoot().left.value
-        val paired = compose.onNodeWithText("Paired Macs").getUnclippedBoundsInRoot().left.value
-        assertEquals("switch row must not be indented inside the card's edge", card, row, 1f)
-        assertEquals("Paired Macs title must share the same edge", card, paired, 1f)
-    }
-
-    @Test
     fun `the paired row overflow is named for its Mac`() {
         shoot(
             state(enabled = true).copy(
                 paired = listOf(PairedMacUi("client-1", "Studio Mac", 5)),
             ),
         )
+        open("Your Macs")
         compose.onNodeWithContentDescription("More options for Studio Mac")
             .fetchSemanticsNode()
     }
@@ -176,9 +189,9 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `the overflow offers export diagnostics and keeps four switches`() {
+    fun `the overflow offers export diagnostics and keeps three switches`() {
         // [PHONE-25] One item behind the top bar's overflow; the home's
-        // switches stay the four of PHONE-5 (PHONE-31 added the fourth).
+        // switches stay the three of PHONE-5.
         var exports = 0
         shoot(state(enabled = true), onExportDiagnostics = { exports++ })
         compose.onNodeWithText("Export diagnostics").assertDoesNotExist()
@@ -190,19 +203,20 @@ class HomeScreenTest {
         compose.onNodeWithText("Export diagnostics").assertDoesNotExist()
         val switches = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState))
             .fetchSemanticsNodes().size
-        assertEquals(4, switches)
+        assertEquals(3, switches)
     }
 
-    /** [PHONE-31] the webpage switch: its name, its supporting line, off by default, a tap reports the new value. */
+    /** [PHONE-31] the webpage switch: its name, its hint, off by default, a tap reports the new value. */
     @Test
     fun `share open webpage is off by default and a tap turns it on`() {
         val toggles = mutableListOf<Boolean>()
         assertEquals(false, DeckUiState().allowPageRead)
         shoot(state(enabled = true), onToggleAllowPageRead = { toggles += it })
-        compose.onNodeWithText("Lets your Mac offer the page open on this phone while it is unlocked.").fetchSemanticsNode()
-        val row = compose.onNode(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and hasText("Share open webpage"),
+        assertEquals(
+            "Off. Lets your Mac offer the page open on this phone while it is unlocked.",
+            hears("Share open webpage"),
         )
+        val row = switch("Share open webpage")
         row.assertIsOff()
         row.assertIsEnabled()
         row.performSemanticsAction(SemanticsActions.OnClick)
@@ -215,9 +229,7 @@ class HomeScreenTest {
     fun `share open webpage on shows on and a tap turns it off`() {
         val toggles = mutableListOf<Boolean>()
         shoot(state(enabled = true, allowPageRead = true), onToggleAllowPageRead = { toggles += it })
-        val row = compose.onNode(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and hasText("Share open webpage"),
-        )
+        val row = switch("Share open webpage")
         row.assertIsOn()
         row.performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
@@ -228,9 +240,7 @@ class HomeScreenTest {
     @Test
     fun `share open webpage is disabled while connections are off and keeps its value`() {
         shoot(state(enabled = true, allowConnections = false, allowPageRead = true))
-        val row = compose.onNode(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and hasText("Share open webpage"),
-        )
+        val row = switch("Share open webpage")
         row.assertIsNotEnabled()
         row.assertIsOn()
     }
@@ -238,23 +248,21 @@ class HomeScreenTest {
     @Test
     fun `a missing listener grant while the Mac asked shows the attention item`() {
         shoot(state(enabled = true, notifyNoAccess = true))
-        compose.onNodeWithText("Notification access is off").fetchSemanticsNode()
-        compose.onNodeWithText("Allow Contigua to read notifications on this phone.").fetchSemanticsNode()
+        compose.onNodeWithText("Can't read notifications").fetchSemanticsNode()
         compose.onNodeWithText("Allow").fetchSemanticsNode()
     }
 
     @Test
     fun `a pairing prompt with notifications denied shows the attention item`() {
         shoot(state(enabled = true, pairNotifyMissing = true))
-        compose.onNodeWithText("Notifications are off").fetchSemanticsNode()
-        compose.onNodeWithText("Allow notifications so your Mac can ask to pair.").fetchSemanticsNode()
+        compose.onNodeWithText("Can't show pairing requests").fetchSemanticsNode()
         compose.onNodeWithText("Allow").fetchSemanticsNode()
     }
 
     @Test
     fun `connections off still warns and offers turn on`() {
         shoot(state(enabled = true, allowConnections = false))
-        compose.onNodeWithText("Connections are off").fetchSemanticsNode()
+        compose.onNodeWithText("Turned off").fetchSemanticsNode()
         compose.onNodeWithText("Turn on").fetchSemanticsNode()
     }
 
@@ -262,10 +270,8 @@ class HomeScreenTest {
     @Test
     fun `a root shizuku that cannot reach the shell user says so and opens shizuku`() {
         shoot(state(enabled = true, shellRootFailed = true))
-        compose.onNodeWithText("Shizuku is running as root").fetchSemanticsNode()
-        compose.onNodeWithText(
-            "Contigua couldn't switch to the shell user. Start Shizuku with Wireless debugging instead.",
-        ).fetchSemanticsNode()
+        compose.onNodeWithText("Shizuku runs as root").fetchSemanticsNode()
+        compose.onNodeWithText("Start it with Wireless debugging.").fetchSemanticsNode()
         compose.onNodeWithText("Open Shizuku").fetchSemanticsNode()
         compose.onNodeWithText("Try again").assertDoesNotExist()
     }
@@ -278,12 +284,11 @@ class HomeScreenTest {
     fun `a phone without Shizuku offers to get it`() {
         shoot(state(enabled = true, shizukuInstalled = false, shizukuRunning = false))
         compose.onNodeWithText("Shizuku isn't installed").fetchSemanticsNode()
-        compose.onNodeWithText("Install Shizuku to use Contigua.").fetchSemanticsNode()
         compose.onNodeWithText("Get Shizuku").fetchSemanticsNode()
         compose.onNodeWithText("Open Shizuku").assertDoesNotExist()
     }
 
-    /** [PHONE-2] [PHONE-26] a registration that gave up says so, names the network and offers Try again. */
+    /** [PHONE-2] [PHONE-26] a registration that gave up says so and offers Try again. */
     @Test
     fun `an advertisement that gave up says not visible and offers try again`() {
         val base = state(enabled = true)
@@ -306,7 +311,6 @@ class HomeScreenTest {
                     state = gaveUp,
                     onToggleEnabled = {},
                     onOpenBatterySettings = {},
-                    onToggleAllowConnections = {},
                     onToggleAllowPairings = {},
                     onStatusAction = { kind: AttentionKind -> actions += kind },
                     onForget = { "" },
@@ -317,11 +321,8 @@ class HomeScreenTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("Not visible to Macs").fetchSemanticsNode()
-        compose.onNodeWithText(
-            "Contigua couldn't announce this phone on Home Wi-Fi. Try again, or check that your Mac is on the same network.",
-        ).fetchSemanticsNode()
-        compose.onNodeWithText("Visible to Macs on Home Wi-Fi").assertDoesNotExist()
+        compose.onNodeWithText("Macs can't see this phone").fetchSemanticsNode()
+        compose.onNodeWithText("Ready").assertDoesNotExist()
         compose.onNodeWithText("Try again").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertEquals(listOf(AttentionKind.NOT_VISIBLE), actions)
@@ -348,7 +349,6 @@ class HomeScreenTest {
                     state = state,
                     onToggleEnabled = {},
                     onOpenBatterySettings = {},
-                    onToggleAllowConnections = {},
                     onToggleAllowPairings = {},
                     onStatusAction = { actions += it },
                     onForget = { "" },
@@ -356,7 +356,7 @@ class HomeScreenTest {
                     onForgetAll = {},
                     onDisconnect = {
                         disconnects += "disconnect"
-                        "Disconnected. Allow connections is off."
+                        "Turned off"
                     },
                     onUndoDisconnect = { disconnects += "undo" },
                     onPause = { pauses += it },
@@ -379,49 +379,56 @@ class HomeScreenTest {
     )
 
     @Test
-    fun `PHONE-28 the connected card disconnects with a four second undo`() {
+    fun `PHONE-28 pausing until I turn it on disconnects with a four second undo`() {
         val calls = mutableListOf<String>()
         quick(connected(), disconnects = calls)
+        open("Pause")
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithText("Disconnect").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Until I turn it on").performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeBy(1_000)
         assertEquals(listOf("disconnect"), calls)
-        compose.onNodeWithText("Disconnected. Allow connections is off.").fetchSemanticsNode()
+        compose.onNodeWithText("Turned off").fetchSemanticsNode()
         compose.onNodeWithText("Undo").performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeBy(1_000)
         assertEquals(listOf("disconnect", "undo"), calls)
     }
 
     @Test
-    fun `PHONE-28 the live Mac's overflow offers disconnect above forget`() {
-        val calls = mutableListOf<String>()
-        quick(connected(), disconnects = calls)
-        compose.onNodeWithContentDescription("More options for Studio Mac")
-            .performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
-        // The menu's items in their order: Disconnect, then Forget.
-        val forget = compose.onNodeWithText("Forget").fetchSemanticsNode()
-        val items = checkNotNull(forget.parent).children.map { node ->
-            node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString { it.text }
-        }.filter { it.isNotEmpty() }
-        assertEquals(listOf("Disconnect", "Forget"), items)
-    }
-
-    @Test
-    fun `PHONE-28 a Mac that is not connected offers no disconnect`() {
+    fun `PHONE-9 the Macs page says who is in touch and goes back`() {
         quick(connected())
-        compose.onNodeWithContentDescription("More options for Mac mini")
-            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("In touch").fetchSemanticsNode()
+        open("Studio Mac")
+        compose.onNodeWithText("In touch").fetchSemanticsNode()
+        compose.onNodeWithText("5 minutes ago").fetchSemanticsNode()
+        compose.onNodeWithContentDescription("Back").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
-        compose.onNodeWithText("Forget").fetchSemanticsNode()
-        // Only the card's action: the idle Mac's menu has none.
-        assertEquals(1, compose.onAllNodesWithText("Disconnect").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Pause").fetchSemanticsNode()
     }
 
     @Test
-    fun `PHONE-28 a home with no live Mac offers no disconnect`() {
-        quick(state(enabled = true).copy(paired = listOf(PairedMacUi("c2", "Mac mini", 5))))
-        compose.onNodeWithText("Disconnect").assertDoesNotExist()
+    fun `PHONE-2 each status has its colour and its mark`() {
+        fun at(state: StatusState, kind: AttentionKind = AttentionKind.NONE, until: Long? = null) =
+            DeckStatus(state, kind, pausedUntilMs = until).let { homeLook(it) to homeMark(it) }
+        assertEquals(CoLook.CONNECTED to CoMarkState.JOINED, at(StatusState.CONNECTED))
+        assertEquals(CoLook.LOOKING to CoMarkState.APART, at(StatusState.READY))
+        assertEquals(CoLook.NEEDS_YOU to CoMarkState.APART, at(StatusState.ERROR, AttentionKind.RETRY))
+        assertEquals(CoLook.PAUSED to CoMarkState.APART, at(StatusState.NEEDS_ATTENTION, AttentionKind.CONNECTIONS_OFF, 42L))
+        assertEquals(CoLook.PAUSED to CoMarkState.GONE, at(StatusState.NEEDS_ATTENTION, AttentionKind.CONNECTIONS_OFF))
+        assertEquals(CoLook.NEEDS_YOU to CoMarkState.GONE, at(StatusState.NEEDS_ATTENTION, AttentionKind.NOT_VISIBLE))
+        for (kind in AttentionKind.entries - setOf(AttentionKind.CONNECTIONS_OFF, AttentionKind.NOT_VISIBLE)) {
+            assertEquals("$kind", CoLook.NEEDS_YOU to CoMarkState.APART, at(StatusState.NEEDS_ATTENTION, kind))
+        }
+    }
+
+    /** WCAG AA for every state's words on its colour, both ways round (a sheet swaps them). */
+    @Test
+    fun `PHONE-2 every ink reads on its ground`() {
+        for (look in CoLook.entries) {
+            val a = look.ground.luminance() + 0.05f
+            val b = look.ink.luminance() + 0.05f
+            val ratio = maxOf(a, b) / minOf(a, b)
+            assertTrue("$look is $ratio", ratio >= 4.5f)
+        }
     }
 
     @Test
@@ -434,26 +441,22 @@ class HomeScreenTest {
             )
         }
         quick(paused, actions = actions)
-        compose.onNodeWithText("Connections are off").fetchSemanticsNode()
-        compose.onNodeWithText("Back on at 8:00 AM.").fetchSemanticsNode()
-        compose.onNodeWithText("Turn on Allow connections.").assertDoesNotExist()
+        compose.onNodeWithText("On a break").fetchSemanticsNode()
+        compose.onNodeWithText("Back at 8:00 AM").fetchSemanticsNode()
+        compose.onNodeWithText("Turned off").assertDoesNotExist()
         compose.onNodeWithText("Turn on now").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertEquals(listOf(AttentionKind.CONNECTIONS_OFF), actions)
     }
 
     @Test
-    fun `PHONE-29 the overflow offers both pauses while connections are on`() {
+    fun `PHONE-29 Pause offers both ends while connections are on`() {
         val pauses = mutableListOf<app.contigua.app.PauseLength>()
         quick(state(enabled = true), pauses = pauses)
-        compose.onNodeWithContentDescription("More options").performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
-        compose.onNodeWithText("Pause connections for 1 hour").performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("More options").performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
-        compose.onNodeWithText("Pause connections until tomorrow").performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
+        open("Pause")
+        open("An hour")
+        open("Pause")
+        open("Until tomorrow")
         assertEquals(
             listOf(app.contigua.app.PauseLength.ONE_HOUR, app.contigua.app.PauseLength.UNTIL_TOMORROW),
             pauses,
@@ -461,12 +464,32 @@ class HomeScreenTest {
     }
 
     @Test
+    fun `PHONE-29 while something needs fixing the overflow still pauses`() {
+        val pauses = mutableListOf<app.contigua.app.PauseLength>()
+        quick(state(enabled = true, shizukuRunning = false), pauses = pauses)
+        compose.onNodeWithText("Pause").assertDoesNotExist()
+        compose.onNodeWithContentDescription("More options").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        open("Pause")
+        open("An hour")
+        assertEquals(listOf(app.contigua.app.PauseLength.ONE_HOUR), pauses)
+    }
+
+    @Test
     fun `PHONE-29 no pause is offered while connections are off`() {
         quick(state(enabled = true, allowConnections = false))
+        compose.onNodeWithText("Pause").assertDoesNotExist()
         compose.onNodeWithContentDescription("More options").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose.onNodeWithText("Export diagnostics").fetchSemanticsNode()
-        compose.onNodeWithText("Pause connections for 1 hour").assertDoesNotExist()
-        compose.onNodeWithText("Pause connections until tomorrow").assertDoesNotExist()
+        compose.onNodeWithText("Pause").assertDoesNotExist()
+    }
+
+    @Test
+    fun `PHONE-5 new Macs is disabled while connections are off and keeps its value`() {
+        shoot(state(enabled = true, allowConnections = false))
+        switch("Allow new pairings").assertIsNotEnabled()
+        switch("Allow new pairings").assertIsOn()
+        switch("Keep running in the background").assertIsEnabled()
     }
 }

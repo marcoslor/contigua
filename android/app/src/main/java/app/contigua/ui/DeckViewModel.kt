@@ -436,7 +436,7 @@ class DeckViewModel(
     }
 
     /**
-     * Paired Macs ▸ Forget All Macs…: rotate the phone's identity and drop every
+     * Your Macs ▸ Forget all: rotate the phone's identity and drop every
      * pairing. The shell service sees a different fingerprint on the next push,
      * so it closes the live session and forgets what it cached; every Mac's pin
      * then reads Pair again (docs/specs/pairing.md PAIR-20).

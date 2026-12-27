@@ -65,7 +65,7 @@ object PhoneIdentity {
 
     /**
      * Replace the identity with a fresh key and certificate. Only the person's
-     * Paired Macs ▸ Forget All Macs… does this: every Mac's pin then fails, and
+     * Your Macs ▸ Forget all does this: every Mac's pin then fails, and
      * the shell service sees a different fingerprint (docs/specs/pairing.md
      * PAIR-20). A plain relaunch never rotates it.
      */

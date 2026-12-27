@@ -174,7 +174,7 @@ check_gates() {
     wait_until 10 grep -qF "Connections are turned off on FakePhone." "$banner" \
         && ok "[PAIR-13] B3 connections off: Mac shows \"$(cat "$banner")\"" \
         || bad "[PAIR-13] B3 connections off: banner '$(cat "$banner" 2>/dev/null)'"
-    grep -qF "Turn on Allow connections in Contigua on your phone." "$banner" \
+    grep -qF "Open Contigua on your phone and tap Turn on." "$banner" \
         && ok "[PAIR-35] B3 connections off: the banner names the phone's switch" \
         || bad "[PAIR-35] B3 connections off: no switch line in '$(cat "$banner" 2>/dev/null)'"
     # PAIR-35: one attempt per 30 s, never the 1/2/4 s loop.

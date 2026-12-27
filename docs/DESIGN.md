@@ -268,10 +268,10 @@ using the phone with fingers.
 
 ### Theme
 - `ContiguaTheme` is a `MaterialExpressiveTheme` (Compose BOM 2026.11.01, `material3` 1.5.0): `dynamicLight/DarkColorScheme(context)` (every supported release has dynamic color), dark from `isSystemInDarkTheme()`, `motionScheme = MotionScheme.expressive()` (Motion below). Colour, shapes and type are passed explicitly, so the expressive theme changes motion only.
-- Fallback schemes: generate with Material Theme Builder from **seed `#5B6CF0`** (scheme "Tonal Spot"), paste all roles into `ui/theme/Color.kt`. No other hex in code.
-- Typography: default `Typography()`; used styles: `headlineMedium` (onboarding titles), `titleLarge` (status card title), `titleMedium` (list headers), `bodyLarge`/`bodyMedium`, `labelLarge` (buttons), `labelSmall` (grid labels).
+- Fallback schemes: generate with Material Theme Builder from **seed `#5B6CF0`** (scheme "Tonal Spot"), paste all roles into `ui/theme/Color.kt`. No other hex in code but the one look's (Home below).
+- Typography: default `Typography()`; used styles: `headlineMedium` (onboarding titles), `titleLarge` (a Mac's name), `titleMedium` (chip, buttons), `bodyLarge`/`bodyMedium`, `labelLarge` (buttons), `labelSmall` (grid labels).
 - Pairing code: `displayLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = 6.sp, fontFeatureSettings = "tnum")`, formatted "482 913", color `primary`.
-- Shapes: default `Shapes()` (4/8/12/16/28). Status card `extraLarge`, list group `large`; grid app icons are drawn as the system provides them (already masked), no extra clip.
+- Shapes: default `Shapes()` (4/8/12/16/28). Grid app icons are drawn as the system provides them (already masked), no extra clip.
 - Buttons: every `Button`, `FilledTonalButton`, `OutlinedButton` and `TextButton` passes `shapes = ButtonDefaults.shapes()` — round at rest, morphing to a small-corner shape while pressed (the expressive press feedback; no other state is drawn by shape) — and so takes the expressive small-button padding (16 dp at the sides). `OutlinedButton` uses material3 1.5.0's own colours (`outlineVariant` border, `onSurfaceVariant` label). The Ring face's Stop uses `ButtonDefaults.shapesFor(64.dp)`.
 - Icons: Material Symbols Rounded exported as vector drawables in `res/drawable/ic_*.xml` (no icons-extended dependency).
 
@@ -281,8 +281,9 @@ using the phone with fingers.
 
 ### Motion
 - Springs, not curves: `MotionScheme.expressive()` (`ui/theme/Motion.kt`), read through `MaterialTheme.motionScheme`; no screen keeps an easing or a duration of its own. Spatial specs move or grow things (default: damping 0.8, stiffness 380; slow: 0.8, 200 — a slight settle), effects specs fade (default: damping 1, stiffness 1600; fast: 1, 3800 — no bounce).
-- Status card content: `AnimatedContent` with `fadeIn(defaultEffectsSpec) + slideInVertically(defaultSpatialSpec) { it / 4 }` togetherWith `fadeOut(fastEffectsSpec)`. Onboarding: the progress bar grows on `defaultSpatialSpec`, the pager advances with `animateScrollToPage(…, slowSpatialSpec)`.
+- The home's headline: `AnimatedContent` with `fadeIn(defaultEffectsSpec) + slideInVertically(defaultSpatialSpec) { it / 4 }` togetherWith `fadeOut(fastEffectsSpec)`. Onboarding: the progress bar grows on `defaultSpatialSpec`, the pager advances with `animateScrollToPage(…, slowSpatialSpec)`.
 - `Settings.Global.ANIMATOR_DURATION_SCALE` is respected through Compose's `MotionDurationScale`: at 0 ("Remove animations") a spring lands on its end value at once and the indeterminate indicator holds still.
+- Depth (PHONE-33, `ui/theme/Depth.kt`): what is behind a sheet, a page or the pairing card scales to 0.92 and blurs by 20 dp, like the wallpaper behind an opening app; behind a sheet or page it also darkens by 32 %. The ground does not scale, so no edge shows. One `Rise` per layer turns where the layer is and how far the back gesture has pulled into one `depth`, 1 to 0, and everything reads it: the sheet's place, the scale, the blur, the dark, and the mark's O, which leaves the C as Pause rises. Sheets and Your Macs all leave downwards, whichever edge the gesture starts from; Your Macs has 32 dp top corners on its way and rises on `slowEffectsSpec`, since a bounce would open a gap at the bottom.
 
 ### Onboarding
 - `Scaffold` without top bar; top: `LinearProgressIndicator(progress = { (page + 1) / 4f }, Modifier.fillMaxWidth())` with `animateFloatAsState`. `HorizontalPager(state, userScrollEnabled = false)`; each page: Column, 24.dp padding, illustration/icon 96.dp at top, `headlineMedium` title, one `bodyLarge` line, actions pinned bottom (`Button` full width primary, `OutlinedButton` secondary).
@@ -291,22 +292,23 @@ using the phone with fingers.
 - Pair page: indeterminate `CircularWavyProgressIndicator` 32.dp (default colours and wave) + "Waiting for your Mac…" `bodyMedium onSurfaceVariant`. The step bar at the top stays a flat `LinearProgressIndicator`: a page count is not a wait.
 
 ### Home
-- `LargeTopAppBar(title = "Contigua")` + `exitUntilCollapsedScrollBehavior`; the top bar's overflow (`ic_more_vert`, "More options") holds `DropdownMenuItem`s "Pause connections for 1 hour" and "Pause connections until tomorrow" while connections are on (PHONE-29), then "Export diagnostics" (PHONE-25).
-- Status `ElevatedCard(shape = extraLarge)`, padding 20.dp, Row: icon 40.dp · Column(`titleLarge` title, `bodyMedium` subtitle). Colors via `CardDefaults.elevatedCardColors(containerColor = …)`:
+- The one look (design/one-look.md), in `ui/theme/Look.kt`: `CoLook` (ground, ink and headline weight per state; `homeLook` maps the status), `CoShape`, `CoMark`, `Modifier.coGround` (the flat colour and its grain) and `WideFamily`, Roboto Flex at its widest (`res/font`, cut to Latin, Greek and Cyrillic and the weights 300–800; licence in `res/raw`). Other scripts fall back to the system font.
 
-| State | Container / content | Icon |
+| State | Look | Mark |
 |---|---|---|
-| Ready | `secondaryContainer` / `onSecondaryContainer` | `ic_check_circle` |
-| Connected | `primaryContainer` / `onPrimaryContainer` | `ic_desktop_mac` + `FilledTonalButton` **Disconnect** (PHONE-28) |
-| Needs attention (Shizuku not running, connections off) | `tertiaryContainer` / `onTertiaryContainer` | `ic_warning` + `FilledTonalButton` fix |
-| Error | `errorContainer` / `onErrorContainer` | `ic_error` + `FilledTonalButton` retry |
+| In touch | `CONNECTED` | joined |
+| Ready | `LOOKING` | apart, drifting |
+| On a break | `PAUSED` | apart |
+| Turned off | `PAUSED` | gone |
+| Macs can't see this phone | `NEEDS_YOU` | gone |
+| Every other problem | `NEEDS_YOU` | apart |
 
-- One left edge: list rows are full-bleed and keep `ListItem`'s own 16 dp start padding; the status card, the "Paired Macs" title and the dividers carry the screen inset (16 dp, 24 dp ≥ 600 dp). No double indent: the first switch label, the card's left edge and the section title all start at 16 dp.
-- Switch rows are one `SwitchRow` `ListItem` (headline, optional supporting line, `Switch` at the end; whole row toggles). Order: "Keep running in the background" | `HorizontalDivider(padding vertical 8.dp)` | "Allow connections" (master) and "Allow new pairings" (disabled while the master is off, keeping its value). Notification sharing has no switch here: the Mac holds the only one, and a missing listener grant on the phone is the status card's "Notification access is off" attention item with an **Allow** action.
-- Background switch off = `START_NOT_STICKY` and no boot start; the service still starts with the screen's task, and `onTaskRemoved` stops it and calls `stopServer()` on the shell service. On = `START_STICKY` and `BootReceiver` starts it after boot/update. The status card maps off to Ready with `untilTaskClosed = true`, so its subtitle is "Stops when you close Contigua from recent apps." and it has no action; the attention colours are only for Allow connections off and Shizuku problems.
-- "Paired Macs" header `titleMedium` `primary`; rows `ListItem` (leading `ic_laptop_mac`, headline name, supporting "Last connected *relative*", trailing `IconButton` overflow → `DropdownMenu` "Disconnect" (the connected Mac only, PHONE-28) then "Forget"), wrapped in `SwipeToDismissBox` (end-to-start, background `errorContainer` + `ic_delete`). Forget → `Snackbar` with **Undo** (4 s) before the key is deleted. Disconnect → the gate is off at once, then the same `Snackbar` ("Disconnected. Allow connections is off.", **Undo**, 4 s).
-- Paused (PHONE-29): the Needs-attention card, subtitle "Back on at *time*." (`DateUtils` time; the abbreviated weekday too when not today), action **Turn on now**.
-- Quick Settings tile (PHONE-27): `ConnectionsTileService`, icon `ic_mark`, label "Contigua", `Tile.STATE_ACTIVE` with subtitle "Connections on", `STATE_INACTIVE` with "Connections off" or "Back on at *time*"; the subtitle is also the state description. Empty: `bodyMedium onSurfaceVariant` "No Macs paired yet."
+- One column, inset 24 dp (32 dp ≥ 600 dp), its top half at the top and its switches and button at the bottom; it scrolls when it does not fit. Top row 64 dp: the Macs chip (40 dp cookie badge, `titleMedium`, chevron) and the overflow. Mark 104 dp; headline 42 sp, or 32 sp when a word is longer than 9 letters; an optional `titleMedium` line.
+- Switch tiles: 72 dp badge, icon 42 % of it, `labelLarge` name; on = the switch's own shape filled with ink, off = a circle at 18 % ink. The whole tile toggles; the full name and the hint are its semantics.
+- `CoButton`: full width, ≥ 56 dp, `ButtonDefaults.shapes()`, ink on ground; swapped on a sheet, outlined 2 dp for the quieter answer. `QuestionSheet`: a `ModalBottomSheet` in the ink colour over the home, which steps back (Depth).
+- Your Macs: rows with a 64 dp cookie badge, `titleLarge` name and one line, in a `SwipeToDismissBox` (end-to-start); **Forget all** outlined at the bottom. Forget → `Snackbar` with **Undo** (4 s) before the key is deleted.
+- The system bars' icons are dark on every ground but blue (`SystemBarIcons`), whatever the phone's theme.
+- Quick Settings tile (PHONE-27): `ConnectionsTileService`, icon `ic_mark`, label "Contigua", `Tile.STATE_ACTIVE` with subtitle "Connections on", `STATE_INACTIVE` with "Connections off" or "Back on at *time*"; the subtitle is also the state description.
 - No floating action button: a pairing starts on the Mac and arrives as the prompt (#384).
 
 ### Pairing prompt
@@ -346,6 +348,6 @@ grid ≤ 56 pt icons (generated initial tile when the phone has none), one-line 
 **Mac — Settings:** one source list (Phones first, then General · Input · Automation; no tabs) · the chosen page is the detail · General ends with what this copy can do · Forget is red and last.
 **Mac — Menu bar:** status line first · items in the order listed · icon changes with connection state.
 **Android — Onboarding:** progress bar at top advances per step · no swipe between pages · one primary button per page · Shizuku row shows current state text + matching button · the pair page waits, with no button.
-**Android — Home:** large title collapses on scroll · status card color matches the table for each state · "Keep Contigua running", "Allow connections" and "Allow new pairings" switches · Paired Macs rows with last connected · a top-bar overflow with the two pause items (while connections are on) and "Export diagnostics" · the Connected card's **Disconnect** · a paused card reads "Back on at *time*." with **Turn on now** · no FAB · content not under status/nav bars.
+**Android — Home:** one flat colour per state, the same in light and dark · mark, one headline, at most one button · three switch tiles, a shape on and a circle off · Pause asks for how long · the chip opens Your Macs · bar icons readable on every colour · no FAB · content not under status/nav bars.
 **Android — Pairing prompt:** heads-up notification with code + Allow/Deny · in-app dialog code in large monospace, grouped 3+3.
 **Copy (all):** sentence case · no "virtual display/stream/HMAC/port" outside diagnostics · max one helper line per element.

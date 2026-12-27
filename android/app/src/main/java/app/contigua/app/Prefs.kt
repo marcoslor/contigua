@@ -20,7 +20,7 @@ object Prefs {
     private const val KEY_PAIRED = "paired"
 
     /**
-     * Forget All Macs owes the shell the removal of Contigua's companion
+     * Forget all owes the shell the removal of Contigua's companion
      * association (PHONE-24) until a push carried it to a bound shell service.
      */
     private const val KEY_FORGET_ASSOCIATION = "forget_association"
@@ -210,11 +210,11 @@ object Prefs {
         if (owed) sp(ctx).edit().remove(KEY_FORGET_ASSOCIATION).apply()
     }
 
-    /** True while Forget All Macs still owes the shell the association's removal. */
+    /** True while Forget all still owes the shell the association's removal. */
     fun associationRemovalOwed(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_FORGET_ASSOCIATION, false)
 
     /**
-     * Paired Macs ▸ Forget All Macs…: a fresh identity and no pairings, so no
+     * Your Macs ▸ Forget all: a fresh identity and no pairings, so no
      * Mac's pin matches this phone again and every live session is dropped
      * (docs/specs/pairing.md PAIR-20). Contigua's companion association goes
      * too, on the next push that reaches the shell (PHONE-24).

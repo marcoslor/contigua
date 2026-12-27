@@ -33,7 +33,7 @@ phone has no second switch: its notification-listener grant is the phone-side ha
 - `notify.enable on` → if the listener is not granted, the phone asks the shell service to run
   `cmd notification allow_listener app.contigua/app.contigua.app.PdNotificationListener`
   (verified above). If that fails the phone answers `notify.state {on:false, reason:"no_access"}`,
-  its home shows a "Notification access is off" attention item that opens
+  its home shows a "Can't read notifications" attention item that opens
   `ACTION_NOTIFICATION_LISTENER_SETTINGS`, and the Mac's Devices row says "Allow notification
   access on the phone" under the switch. A later grant is announced by the listener and turns
   forwarding on without another Mac toggle. `notify.enable off` just stops forwarding (the grant

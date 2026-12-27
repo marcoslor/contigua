@@ -12,10 +12,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dropbox.differ.SimpleImageComparator
@@ -137,12 +139,36 @@ class ScreenshotTest {
     fun homeKeepRunningRestrictedDark() =
         shootHome("home_keep_running_restricted_dark", true, homeState(batteryExempt = false))
 
+    /** [PHONE-9] the Macs page: who is in touch, and when the others were. */
     @Test
-    fun homeConnectedRowSaysConnectedNow() {
-        shootHome("home_connected_row_light", dark = false, state = homeState(connectedMac = "Studio Mac", liveClientId = "1a2b3c4d"))
-        compose.onNodeWithText("Connected now").fetchSemanticsNode()
-        compose.onNodeWithText("Last connected 5 minutes ago").fetchSemanticsNode()
+    fun homeMacsLight() {
+        // In touch holds the mark and the grain still, so the idle screen is one picture.
+        setHome(dark = false, state = homeState(connectedMac = "Studio Mac", liveClientId = "1a2b3c4d"))
+        compose.onNodeWithTag("homeMacs").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("5 minutes ago").fetchSemanticsNode()
+        compose.onRoot().captureRoboImage("src/test/screenshots/home_macs_light.png", roborazziOptions = VERIFY_OPTIONS)
     }
+
+    /** [PHONE-29] the pause question over the home. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun homePauseSheetLight() {
+        // In touch holds the mark and the grain still, so the idle screen is one picture.
+        setHome(dark = false, state = homeState(connectedMac = "Studio Mac", liveClientId = "1a2b3c4d"))
+        compose.onNodeWithText("Pause").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        captureScreenRoboImage("src/test/screenshots/home_pause_sheet_light.png", roborazziOptions = VERIFY_OPTIONS)
+    }
+
+    @Test
+    fun homeTurnedOffLight() = shootHome(
+        "home_turned_off_light", false,
+        homeState().copy(
+            allowConnections = false,
+            status = DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.CONNECTIONS_OFF),
+        ),
+    )
 
     /** [PHONE-29] a pause says when it ends and offers Turn on now. */
     @Test
@@ -307,21 +333,27 @@ class ScreenshotTest {
     }
 
     private fun shootHome(name: String, dark: Boolean, state: DeckUiState) {
-        capture(name, dark) {
-            HomeScreen(
-                state = state,
-                onToggleEnabled = {},
-                onOpenBatterySettings = {},
-                onToggleAllowConnections = {},
-                onToggleAllowPairings = {},
-                onStatusAction = {},
-                onForget = { "" },
-                onUndoForget = {},
-                onForgetAll = {},
-                relativeTime = { "5 minutes ago" },
-                resumeTime = { "8:00 AM" },
-            )
-        }
+        capture(name, dark) { Home(state) }
+    }
+
+    private fun setHome(dark: Boolean, state: DeckUiState) = compose.setContent {
+        ContiguaTheme(darkTheme = dark, dynamicColor = false) { Home(state) }
+    }
+
+    @Composable
+    private fun Home(state: DeckUiState) {
+        HomeScreen(
+            state = state,
+            onToggleEnabled = {},
+            onOpenBatterySettings = {},
+            onToggleAllowPairings = {},
+            onStatusAction = {},
+            onForget = { "" },
+            onUndoForget = {},
+            onForgetAll = {},
+            relativeTime = { "5 minutes ago" },
+            resumeTime = { "8:00 AM" },
+        )
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
@@ -397,7 +429,7 @@ class ScreenshotTest {
         // Cross-OS Skia/FreeType rounding between macOS and Linux CI is at most
         // 2/255 per channel (~0.008); allow up to 3/255 (0.012f) per pixel with
         // zero pixel-count slack so any real visual change still fails.
-        private val VERIFY_OPTIONS = RoborazziOptions(
+        internal val VERIFY_OPTIONS = RoborazziOptions(
             compareOptions = RoborazziOptions.CompareOptions(
                 changeThreshold = 0f,
                 imageComparator = SimpleImageComparator(maxDistance = 0.012f),

@@ -2110,9 +2110,8 @@ the `stream`: the phone released the display and launched nothing, and the Mac's
 not allowed), `bad_size` (`task.continue` without w/h) — plus the device commands'
 own codes: `dnd_on` (a `phone.ringer` while Do Not Disturb is on) and `unavailable`
 (the phone would not write the ringer setting or the music volume), `connections_off` (the phone's
-"Allow connections" switch is off: the Mac shows "Connections are turned off on
-<phone name>." with the line "Turn on Allow connections in Contigua on your
-phone." and slows to one attempt per 30 s), `pairing_off` (the phone's "Allow new pairings" switch is off and
+connections are off: the Mac shows "Connections are turned off on
+<phone name>." with the line "Open Contigua on your phone and tap Turn on." and slows to one attempt per 30 s), `pairing_off` (the phone's "Allow new pairings" switch is off and
 this Mac is not paired: "<phone name> isn't accepting new pairings."),
 `not_available` (the phone can't
 report its foreground app, e.g. no task manager access, for `task.continue` or `task.front`), `nothing_to_continue` (the

@@ -30,6 +30,7 @@
     </queries>
 
     <application
+        android:enableOnBackInvokedCallback="true"
         android:name=".app.DeckApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

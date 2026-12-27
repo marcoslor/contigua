@@ -37,7 +37,7 @@ final class TrustLossTests: XCTestCase {
     func testThePanelShowsTheConnectionsOffHint() {
         let notice = PhonePanelNotice.banner(for: .offline(phone, .connectionsOff))
         XCTAssertEqual(notice?.text, "Connections are turned off on Pixel 9.")
-        XCTAssertEqual(notice?.detail, "Turn on Allow connections in Contigua on your phone.")
+        XCTAssertEqual(notice?.detail, "Open Contigua on your phone and tap Turn on.")
         XCTAssertNil(notice?.action)
     }
 

@@ -33,7 +33,7 @@ the whole 120 s; Cancel hangs up and the phone dismisses its prompt. The code is
 certificate fingerprints, so it is only ever displayed, never typed.
 
 **Pairing manager:** Mac → Settings → Phones (paired phones: name, nickname, model, last seen,
-**Rename…**, **Use**, **Forget**). Phone → home screen "Paired Macs" (name, last connected, Forget). Forgetting
+**Rename…**, **Use**, **Forget**). Phone → home ▸ Your Macs (name, last connected, Forget). Forgetting
 on either side removes the key; the other side gets `auth_failed` next time and shows
 "Pair again".
 
@@ -263,74 +263,53 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    4. *Pair your Mac* — "Open Contigua on your Mac. It will find this phone." +
       "Waiting for your Mac…" — completes on first successful pairing.
    Steps 2 and 3 each carry **Skip for now** under their primary button: it finishes
-   onboarding and lands on Home, whose status card names whatever is still missing.
-2. **Home**:
-   - Big status card: **Ready** · "Visible to Macs on *Wi-Fi name*" / **Connected to
-     *Mac name*** · "*N* windows open" / **Shizuku not running** (with fix button), or
-     **Shizuku isn't installed** with **Get Shizuku** when the app is absent. When
-     Shizuku runs but its shell service keeps timing out the card says
-     **Shizuku isn't answering** · "Contigua can't reach Shizuku. Try again
-     restarts Contigua's connection." with **Try again**. When Shizuku was
-     started with root and Contigua could not switch to the shell user, it says
-     **Shizuku is running as root** · "Contigua couldn't switch to the shell
-     user. Start Shizuku with Wireless debugging instead." with **Open
-     Shizuku**. While
-     a pairing prompt waits and this phone's notifications are off the card says
-     **Notifications are off** · "Allow notifications so your Mac can ask to pair."
-     with **Allow** (the runtime permission). When the phone could not announce
-     itself on the network after its retries (PHONE-26) the card says **Not
-     visible to Macs** · "Contigua couldn't announce this phone on *Wi-Fi
-     name*. Try again, or check that your Mac is on the same network." with
-     **Try again**; it never claims "Visible to Macs" for an announcement that
-     failed. With the background switch off the
-     card still says **Ready**, with
-     "Stops when you close Contigua from recent apps." — information, not a
-     warning, and no button.
-   - Switch: "Keep running in the background". On: the service survives the app
-     being swiped away from Recents and starts at boot. Off: it runs only while
-     Contigua's task is open, then stops (and closes its listening socket)
-     when the task is swiped away; no boot start. Default off.
-   - Divider, then the connection switches:
-   - Switch: "Allow connections" (master: off refuses every Mac, paired or not,
-     drops live sessions and stops advertising). Default on. Independent of the
-     background switch: turning it on flips only this one. While it is off the
-     card says **Connections are off** · "Turn on Allow connections." with
-     **Turn on**.
-   - Switch: "Allow new pairings" (off refuses unknown Macs before any code;
-     paired Macs still connect). Greyed out while "Allow connections" is off.
-     Default on.
+   onboarding and lands on Home, which names whatever is still missing.
+2. **Home** (the look: design/one-look.md): one flat colour, the mark, one
+   headline and one button at the bottom.
+   - **Ready** (light blue) and **In touch** (blue): **Pause**. **On a break** ·
+     "Back at *time*" (the weekday too when it is not today): **Turn on now**.
+     **Turned off**: **Turn on** (both pink).
+   - Yellow when something is wrong, the headline naming it and the button
+     fixing it: **Shizuku stopped** (**Open Shizuku**), **Shizuku isn't
+     installed** (**Get Shizuku**), **Allow Shizuku** (**Allow**), **Shizuku isn't
+     answering** (**Try again**), **Shizuku runs as root** · "Start it with
+     Wireless debugging." (**Open Shizuku**), **Can't read notifications** and
+     **Can't show pairing requests** (**Allow**), **Versions don't match** · which
+     side to update, **Macs can't see this phone** (**Try again**), **Couldn't
+     start** (**Retry**). Only these three states print a second line.
+   - Three switches, a shape when on and a plain circle when off: **Keep
+     running**, **New Macs** and **Web page**. A screen reader hears their full
+     names (Keep running in the background, Allow new pairings, Share open
+     webpage), On or Off, and what that means. The last two are greyed out while
+     connections are off. Without the battery exemption **Fix battery limits**
+     sits under them.
+   - Keep running on: the service survives the app being swiped away from
+     Recents and starts at boot. Off (the default): it runs only while Contigua's
+     task is open, then stops and closes its listening socket.
+   - New Macs off refuses unknown Macs before any code; paired Macs still
+     connect. Default on.
+   - Web page is the same switch as the Mac's Settings ▸ the phone ▸ **Browser**,
+     mirrored both ways (`page.enable` / `page.state`). Default off; private tabs
+     are never read, and the phone answers only while it is unlocked with the
+     screen on.
    - No notification-sharing switch: the switch lives on the Mac, per phone
      (Settings ▸ Phones). When a Mac turns it on, the phone asks for
-     notification-listener access by itself; if that fails, the status card
-     shows **Notification access is off** with **Allow**, which opens the
-     system's Notification access screen. A later grant starts forwarding on
-     its own.
-   - Switch: the browser page read (its words in docs/specs/phone-app.md) — the
-     same switch as the Mac's Settings ▸ the phone ▸ **Browser**, mirrored both
-     ways (`page.enable` / `page.state`). Default off; private tabs are never
-     read, and the phone answers only while it is unlocked with the screen on.
-   - The card, every switch row and the "Paired Macs" title share one left
-     edge; no extra indent on the list rows.
-   - "Paired Macs" list (name, last connected, Forget via swipe or overflow).
-   - **Disconnect** (PHONE-28): while a Mac is connected, the Connected card's
-     action and the first item of that Mac's row overflow (above **Forget**).
-     It turns Allow connections off at once — the session ends and the Mac's
-     reconnect is refused, so it says connections are off instead of coming
-     straight back — and keeps the pairing; a snackbar says "Disconnected.
-     Allow connections is off." with **Undo** for 4 s.
-   - **Pause** (PHONE-29): while connections are on, the top bar's overflow
-     offers **Pause connections for 1 hour** and **Pause connections until
-     tomorrow** (08:00 the next day). A pause is off with an end: the card says
-     **Connections are off** · "Back on at *time*." (the weekday too when it is
-     not today) with **Turn on now**, and the phone turns connections back on
-     by itself at that time.
+     notification-listener access by itself; if that fails the home says so, and
+     a later grant starts forwarding on its own.
+   - **Pause** (PHONE-28, PHONE-29) asks **An hour**, **Until tomorrow** (08:00
+     the next day) or **Until I turn it on**. All three end the session at once
+     and keep every pairing; the first two come back by themselves, the last
+     says "Turned off" with **Undo** for 4 s. While the button is a fix, Pause
+     waits in the overflow.
+   - The chip at the top, the connected Mac's name or **Your Macs**, opens the
+     list: each Mac, **In touch** or when it last was, **Forget** by swipe or
+     overflow, and **Forget all**.
    - **Quick Settings tile** (PHONE-27): **Contigua**, on with "Connections on",
      off with "Connections off" or "Back on at *time*" while paused. A tap
      turns connections off, or on; on a locked phone it only turns them off.
    - No pairing button: a pairing starts on the Mac and arrives as the
      prompt. A finished pairing says "Paired with *Mac name*." once.
-   - The top bar's overflow (**More options**) holds the two pause items while
-     connections are on, then **Export diagnostics**: a
+   - The overflow (**More options**) holds **Export diagnostics**: a
      redacted text report (versions, health, counts and recent state
      transitions; never names, Wi-Fi names, codes, paths or keys) handed to
      the share sheet (PHONE-25).

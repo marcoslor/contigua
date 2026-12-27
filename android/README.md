@@ -59,7 +59,7 @@ after an install unless the number grows, so bump it on every device install.
 
 Shizuku must be running. The first-run onboarding walks through installing and
 starting it, granting the app permission and turning **Keep Contigua running** on
-(**Allow connections** stays on unless someone turns it off).
+(connections stay on until someone pauses them).
 
 ## How it works
 

@@ -147,7 +147,7 @@ data class PairedMacUi(
     val clientId: String,
     val name: String,
     val lastConnected: Long,
-    /** True while this Mac has a live session; the row then says "Connected now". */
+    /** True while this Mac has a live session; the row then says "In touch". */
     val connected: Boolean = false,
 )
 

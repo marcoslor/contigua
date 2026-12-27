@@ -59,40 +59,25 @@
 
     <!-- home -->
     <string name="status_ready">Ready</string>
-    <string name="status_ready_until_closed_body">Stops when you close Contigua from recent apps.</string>
-    <string name="wifi_default">Wi-Fi</string>
-    <string name="status_visible_on">Visible to Macs on %1$s</string>
-    <string name="status_connected">Connected to %1$s</string>
-    <string name="status_windows_one">1 window open</string>
-    <string name="status_windows">%1$d windows open</string>
-    <string name="status_shizuku_not_running">Shizuku not running</string>
-    <string name="status_shizuku_not_running_body">Start it in the Shizuku app.</string>
+    <string name="status_connected">In touch</string>
+    <string name="status_shizuku_not_running">Shizuku stopped</string>
     <string name="status_shizuku_not_installed">Shizuku isn\'t installed</string>
-    <string name="status_shizuku_not_installed_body">Install Shizuku to use Contigua.</string>
-    <string name="status_permission">Shizuku permission needed</string>
-    <string name="status_permission_body">Allow Contigua to use Shizuku.</string>
-    <string name="status_connections_off">Connections are off</string>
-    <string name="status_connections_off_body">Turn on Allow connections.</string>
-    <string name="status_connections_paused_body">Back on at %1$s.</string>
-    <string name="status_notify_access">Notification access is off</string>
-    <string name="status_notify_access_body">Allow Contigua to read notifications on this phone.</string>
-    <string name="status_pair_notify">Notifications are off</string>
-    <string name="status_pair_notify_body">Allow notifications so your Mac can ask to pair.</string>
+    <string name="status_permission">Allow Shizuku</string>
+    <string name="status_connections_off">Turned off</string>
+    <string name="status_connections_paused_body">Back at %1$s</string>
+    <string name="status_notify_access">Can\'t read notifications</string>
+    <string name="status_pair_notify">Can\'t show pairing requests</string>
     <string name="status_version">Versions don\'t match</string>
     <string name="status_version_body">Update Contigua on the other device.</string>
     <string name="status_error">Couldn\'t start</string>
-    <string name="status_error_body">Something stopped Contigua\'s connection.</string>
     <string name="status_shell_not_answering">Shizuku isn\'t answering</string>
-    <string name="status_shell_not_answering_body">Contigua can\'t reach Shizuku. Try again restarts Contigua\'s connection.</string>
-    <string name="status_shizuku_root_failed">Shizuku is running as root</string>
-    <string name="status_not_visible">Not visible to Macs</string>
-    <string name="status_not_visible_body">Contigua couldn\'t announce this phone on %1$s. Try again, or check that your Mac is on the same network.</string>
-    <string name="status_shizuku_root_failed_body">Contigua couldn\'t switch to the shell user. Start Shizuku with Wireless debugging instead.</string>
+    <string name="status_shizuku_root_failed">Shizuku runs as root</string>
+    <string name="status_not_visible">Macs can\'t see this phone</string>
+    <string name="status_shizuku_root_failed_body">Start it with Wireless debugging.</string>
     <string name="action_open_shizuku">Open Shizuku</string>
     <string name="action_allow">Allow</string>
     <string name="action_turn_on">Turn on</string>
     <string name="action_turn_on_now">Turn on now</string>
-    <string name="action_disconnect">Disconnect</string>
     <string name="action_retry">Retry</string>
     <string name="action_try_again">Try again</string>
 
@@ -104,32 +89,28 @@
     <string name="keep_running_settings_failed">Couldn\'t open battery settings. Open Settings › Apps › Contigua › Battery.</string>
     <string name="onboarding_keep_running_on">On — Contigua keeps running in the background</string>
     <string name="onboarding_keep_running_restricted">Battery restriction still on</string>
-    <string name="home_allow_connections">Allow connections</string>
     <string name="home_allow_pairings">Allow new pairings</string>
-    <string name="home_allow_pairings_hint">Turn on Allow connections first.</string>
     <!-- PHONE-31, SHARE-25: the Display-0 webpage switch, mirrored with the Mac's Browser setting. -->
     <string name="home_allow_page_read">Share open webpage</string>
     <string name="home_allow_page_read_hint">Lets your Mac offer the page open on this phone while it is unlocked.</string>
-    <string name="home_paired_title">Paired Macs</string>
-    <string name="home_last_connected">Last connected %1$s</string>
-    <string name="home_connected_now">Connected now</string>
+    <string name="home_paired_title">Your Macs</string>
+    <string name="home_last_connected">%1$s</string>
     <string name="home_forget">Forget</string>
     <string name="home_more_options">More options for %1$s</string>
-    <string name="home_no_paired">No Macs paired yet.</string>
-    <string name="home_forget_all">Forget All Macs…</string>
+    <string name="home_no_paired">None yet</string>
+    <string name="home_forget_all">Forget all</string>
     <string name="home_forget_all_title">Forget all Macs?</string>
     <string name="home_forget_all_body">Contigua will create a new identity for this phone and remove the companion device it uses for app windows. Every Mac must pair again.</string>
-    <string name="home_forget_all_confirm">Forget All</string>
-    <string name="cancel">Cancel</string>
+    <string name="home_forget_all_confirm">Forget all</string>
     <string name="home_more_actions">More options</string>
     <string name="diagnostics_export">Export diagnostics</string>
     <string name="diagnostics_share_title">Share diagnostics</string>
     <string name="diagnostics_subject">Contigua phone diagnostics</string>
     <string name="home_forgotten">Forgot %1$s.</string>
     <string name="undo">Undo</string>
-    <string name="home_disconnected">Disconnected. Allow connections is off.</string>
-    <string name="home_pause_hour">Pause connections for 1 hour</string>
-    <string name="home_pause_tomorrow">Pause connections until tomorrow</string>
+    <string name="home_disconnected">Turned off</string>
+    <string name="home_pause_hour">An hour</string>
+    <string name="home_pause_tomorrow">Until tomorrow</string>
 
     <!-- Quick Settings tile (PHONE-27); its label is app_name -->
     <string name="tile_connections_on">Connections on</string>
@@ -144,4 +125,17 @@
 
     <!-- Pairing feedback -->
     <string name="paired_with">Paired with %1$s.</string>
+
+    <!-- the home's one look (docs/design/one-look.md) -->
+    <string name="status_paused">On a break</string>
+    <string name="home_pause">Pause</string>
+    <string name="home_pause_open">Until I turn it on</string>
+    <string name="home_forget_all_keep">Keep</string>
+    <string name="home_back">Back</string>
+    <string name="home_battery_limits">Fix battery limits</string>
+    <string name="tile_keep_running">Keep running</string>
+    <string name="tile_new_macs">New Macs</string>
+    <string name="tile_web_page">Web page</string>
+    <string name="switch_on">On</string>
+    <string name="switch_off">Off</string>
 </resources>
