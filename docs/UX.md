@@ -169,7 +169,7 @@ work is disabled, never hidden.
    phones a checkmark pop-up; the card keeps its width), its battery and a lock while it is locked; away from the
    phone, the last-seen line; with no phone paired, "Open the Deck to pair a phone." (pairing stays in the Deck, phone
    settings in Settings). Below: the volume on one line (its symbol is a Mac while a phone window plays the sound
-   here), four controls in one row, **Do Not Disturb**, the ringer's mode (**Sound**, **Vibrate** or **Silent**), **Ring Phone** / **Stop** and **Screen Off**, each a circle at rest and
+   here), three controls in one row, **Do Not Disturb**, the ringer's mode (**Sound**, **Vibrate** or **Silent**) and **Ring Phone** / **Stop**, each a circle at rest and
    its own shape when on, the chosen app when several apps play, one **Live** row per notification (app · state · age, a
    wavy progress line, an ended row muted for a minute) each
    with its own **Dismiss** (it hides that row on the Mac only), **Open <App> on Mac** ⇧⌘C only while the phone

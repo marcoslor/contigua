@@ -120,8 +120,10 @@ files in `ShareBatch` and offers one SEND after the last one: `ACTION_SEND` for 
 `android/app/src/main/java/app/contigua/drop/ShareTrampoline.kt`; the trampoline gets each
 staged file's bytes through `IDeckService.openStaged` (the shell opens it; the app cannot open
 the shell-written path, boot 5), copies them into `cacheDir/shared`, and its `offer` builds the SEND,
-calls `setPackage(pkg)`, and shows the intent only when `resolveActivity` returns a component for
-it; otherwise it clears the package and shows today's chooser. No paste key is sent for files.
+calls `setPackage(pkg)`, and counts the exported activities that take it: one is started, several
+go into the system's chooser, limited to that package, and with none it clears the package and
+shows the chooser of every app. The `am start` names the display of the package's window used last
+(`dropDisplay`), because without one the share opens on the phone's own, locked, screen. No paste key is sent for files.
 
 **V3, sources.** `DropDragReader` (`DropSources.swift`) reads a pasteboard in D1's order — a file
 URL > a file promise > image data > an `http(s)` link — and only the winner is materialised, so a

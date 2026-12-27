@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 
 /**
  * SHARE-17's aimed share: the send goes to the window's package when it
- * resolves, and every log line carries the outcome, the count and the type,
+ * takes one, and every log line carries the outcome, the count and the type,
  * never the target package (R-PRIV-1, #419).
  */
 @RunWith(AndroidJUnit4::class)
@@ -21,40 +21,54 @@ class ShareTargetTest {
     private val target = "com.test.logtarget"
     private val logs = ArrayList<String>()
     private val started = ArrayList<Intent>()
+    private val chosen = ArrayList<Intent>()
     private val send = Intent(Intent.ACTION_SEND).setType("image/png")
 
     @Test
     fun aResolvingTargetIsStartedAndLoggedWithoutItsPackage() {
-        val ok = ShareTarget.offer(send, target, 1, "image/png", resolves = { true }, start = { started.add(it) }, log = { logs.add(it) })
+        val ok = ShareTarget.offer(send, target, 1, "image/png", choices = { 1 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })
 
         assertTrue(ok)
         assertEquals(target, started.single().`package`)
+        assertTrue(chosen.isEmpty())
         assertNoTarget()
-        assertEquals(listOf("share: target resolves=true", "share offered for 1 file(s) to the target (image/png)"), logs)
+        assertEquals(listOf("share: target choices=1", "share offered for 1 file(s) to the target (image/png)"), logs)
     }
 
     @Test
     fun aTargetThatDoesNotResolveFallsBackAndIsLoggedWithoutItsPackage() {
-        val ok = ShareTarget.offer(send, target, 2, "*/*", resolves = { false }, start = { started.add(it) }, log = { logs.add(it) })
+        val ok = ShareTarget.offer(send, target, 2, "*/*", choices = { 0 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })
 
         assertFalse(ok)
         assertTrue(started.isEmpty())
         assertNoTarget()
-        assertEquals(listOf("share: target resolves=false"), logs)
+        assertEquals(listOf("share: target choices=0"), logs)
     }
 
     @Test
     fun aTargetThatRefusesToStartIsLoggedWithTheErrorClassOnly() {
         val ok = ShareTarget.offer(
             send, target, 1, "image/png",
-            resolves = { true },
+            choices = { 1 },
             start = { throw SecurityException("Permission Denial: starting $target") },
+            choose = { chosen.add(it) },
             log = { logs.add(it) },
         )
 
         assertFalse(ok)
         assertNoTarget()
-        assertEquals(listOf("share: target resolves=true", "share: target did not start: SecurityException"), logs)
+        assertEquals(listOf("share: target choices=1", "share: target did not start: SecurityException"), logs)
+    }
+
+    /** [SHARE-17] Several share screens are a choice among that app's own. */
+    @Test
+    fun aTargetWithSeveralShareScreensAsksWhichOne() {
+        val ok = ShareTarget.offer(send, target, 1, "image/png", choices = { 3 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })
+
+        assertTrue(ok)
+        assertTrue(started.isEmpty())
+        assertEquals(target, chosen.single().`package`)
+        assertNoTarget()
     }
 
     private fun assertNoTarget() {

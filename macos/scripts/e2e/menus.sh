@@ -591,17 +591,17 @@ PY
     rm -f "$WORK/menus-icon.json"
     control iconmenu "$WORK/menus-icon.json" \
         || bad "MENUS iconmenu: $CONTROL_REPLY"
-    python3 - "$WORK/menus-icon.json" <<'PY' && ok "[CONV-MAC-10] [PANEL-3] the icon's menu is Settings… ⌘, · About Contigua · rule · Quit Contigua ⌘Q" \
+    python3 - "$WORK/menus-icon.json" <<'PY' && ok "[CONV-MAC-10] [PANEL-3] the icon's menu is Settings… ⌘, · About Contigua · rule · Hide from Menu Bar · Quit Contigua ⌘Q" \
         || bad "[PANEL-3] the icon's menu is not Settings…/About/Quit"
 import json, sys
 rows = json.load(open(sys.argv[1]))
 titles = [row["title"] for row in rows]
-if titles != ["Settings…", "About Contigua", "-", "Quit Contigua"]:
+if titles != ["Settings…", "About Contigua", "-", "Hide from Menu Bar", "Quit Contigua"]:
     print("titles:", titles); sys.exit(1)
 keys = [row["key"] for row in rows]
-if keys != [",", "", "", "q"]:
+if keys != [",", "", "", "", "q"]:
     print("keys:", keys); sys.exit(1)
-if [row["separator"] for row in rows] != [False, False, True, False]:
+if [row["separator"] for row in rows] != [False, False, True, False, False]:
     print("separators:", rows); sys.exit(1)
 if not all(row["command"] for row in rows if not row["separator"] and row["key"]):
     print("keys are not ⌘ shortcuts:", rows); sys.exit(1)
@@ -949,7 +949,7 @@ root = json.load(open(sys.argv[1]))
 if root["width"] != 300:
     print("width:", root["width"]); sys.exit(1)
 kinds = [row["kind"] for row in root["items"]]
-for kind in ["gear", "volume", "dnd", "ringer", "ring", "screen", "phoneScreen", "findApps"]:
+for kind in ["gear", "volume", "dnd", "ringer", "ring", "phoneScreen", "findApps"]:
     if kind not in kinds:
         print("missing", kind, kinds); sys.exit(1)
 if "installApk" in kinds:

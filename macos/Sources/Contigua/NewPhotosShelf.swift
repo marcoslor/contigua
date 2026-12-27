@@ -290,12 +290,59 @@ final class NewPhotosShelf {
         if !thumbs.isEmpty { thumbs = [:] }
         withoutThumb = []
         listed = [:]
+        dropOriginals()
     }
 
     // MARK: Originals
 
+    /// An original ahead of its click or drag: on its way, with who waits for
+    /// it, or in a temporary folder of its own.
+    private enum Original {
+        case coming([(FsError?) -> Void])
+        case here(URL)
+    }
+
+    /// The largest original fetched before it is asked for.
+    static let aheadLimit = 40 * 1024 * 1024
+    @ObservationIgnored private var originals: [NewPhoto.ID: Original] = [:]
+
+    /// The pointer rests on a photo: its original comes now, so the click opens
+    /// it at once and the drag carries a file any app takes (PHOTOS-6). One that
+    /// does not come says nothing: nobody asked for it yet.
+    func prepare(_ photo: NewPhoto) {
+        guard photo.size <= Self.aheadLimit, originals[photo.id] == nil,
+              state.phase != .off, state.phase != .offline,
+              let folder = try? DropScratch.makeFolder() else { return }
+        originals[photo.id] = .coming([])
+        let file = folder.appendingPathComponent(photo.fileName)
+        read(photo, to: file) { [weak self] error in
+            guard let self, case .coming(let waiting) = self.originals[photo.id] else {
+                return DropScratch.remove(folder)
+            }
+            self.originals[photo.id] = error == nil ? .here(file) : nil
+            if error != nil { DropScratch.remove(folder) }
+            for answer in waiting { answer(error) }
+        }
+    }
+
+    /// The original's file when it is here. Whoever takes it has it for good:
+    /// an app may read it late or write to it, so the next one is fetched anew
+    /// and the day-old sweep removes this one.
+    func takeOriginal(_ photo: NewPhoto) -> URL? {
+        guard case .here(let file) = originals[photo.id] else { return nil }
+        originals[photo.id] = nil
+        return FileManager.default.fileExists(atPath: file.path) ? file : nil
+    }
+
+    /// Originals nobody took go with the photos.
+    private func dropOriginals() {
+        for case .here(let file) in originals.values { DropScratch.remove(file.deletingLastPathComponent()) }
+        originals = originals.filter { if case .coming = $0.value { true } else { false } }
+    }
+
     /// A click: the original goes to a temporary folder and opens in its app.
     func open(_ photo: NewPhoto) {
+        if let file = takeOriginal(photo) { return openFile(file) }
         guard !opening.contains(photo.id) else { return }
         guard let folder = try? DropScratch.makeFolder() else { return onFailedOriginal() }
         opening.insert(photo.id)
@@ -306,20 +353,50 @@ final class NewPhotosShelf {
         }
     }
 
-    /// The original's bytes into `file`, checked against the phone's digest.
+    /// The original into `file`: the one that is here or on its way, else a
+    /// fetch. A failure is said, because a person asked.
     func fetch(_ photo: NewPhoto, to file: URL, completion: @escaping (FsError?) -> Void) {
-        guard state.phase != .off, state.phase != .offline, let client = liveClient() else {
+        if case .coming(let waiting) = originals[photo.id] {
+            originals[photo.id] = .coming(waiting + [{ [weak self] error in
+                guard let self else { return completion(FsError(code: "cancelled")) }
+                if let error {
+                    if error.code != "cancelled" { self.onFailedOriginal() }
+                    return completion(error)
+                }
+                self.fetch(photo, to: file, completion: completion)
+            }])
+            return
+        }
+        if let here = takeOriginal(photo) {
+            defer { DropScratch.remove(here.deletingLastPathComponent()) }
+            do {
+                try FileManager.default.copyItem(at: here, to: file)
+                return completion(nil)
+            } catch {
+                onFailedOriginal()
+                return completion(FsError(code: "failed"))
+            }
+        }
+        guard state.phase != .off, state.phase != .offline else {
             onFailedOriginal()
             return completion(FsError(code: "offline"))
         }
-        client.read(path: photo.path, offset: 0, length: photo.size, etag: photo.etag, to: file) { [weak self] result in
+        read(photo, to: file) { [weak self] error in
+            if let error, error.code != "cancelled" { self?.onFailedOriginal() }
+            completion(error)
+        }
+    }
+
+    /// The original's bytes into `file`, checked against the phone's digest.
+    private func read(_ photo: NewPhoto, to file: URL, completion: @escaping (FsError?) -> Void) {
+        guard let client = liveClient() else { return completion(FsError(code: "offline")) }
+        client.read(path: photo.path, offset: 0, length: photo.size, etag: photo.etag, to: file) { result in
             switch result {
             case .success(let read):
                 Log.files.notice("photos: original bytes=\(read.bytes, privacy: .public)")
                 completion(nil)
             case .failure(let error):
                 Log.files.notice("photos: original failed code=\(error.code, privacy: .public)")
-                if error.code != "cancelled" { self?.onFailedOriginal() }
                 completion(error)
             }
         }

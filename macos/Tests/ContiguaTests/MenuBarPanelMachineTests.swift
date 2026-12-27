@@ -144,16 +144,16 @@ final class MenuBarPanelMachineTests: XCTestCase {
 
     // MARK: - The menu
 
-    /// The icon's menu is Settings… ⌘, · About Contigua · rule · Quit
-    /// Contigua ⌘Q, in that order, with nothing enabled by the responder
+    /// The icon's menu is Settings… ⌘, · About Contigua · rule · Hide from
+    /// Menu Bar · Quit Contigua ⌘Q, in that order, with nothing enabled by the responder
     /// chain (the status item is outside the app's windows).
-    func testTheIconMenuIsSettingsAboutQuit() throws {
+    func testTheIconMenuIsSettingsAboutHideQuit() throws {
         let target = NSObject()
         let menu = MenuBarMenu.make(target: target)
         XCTAssertEqual(menu.items.map(\.title),
                        [MenuBarMenu.settingsTitle, MenuBarMenu.aboutTitle, "",
-                        MenuBarMenu.quitTitle])
-        XCTAssertEqual(menu.items.map(\.keyEquivalent), [",", "", "", "q"])
+                        MenuBarMenu.hideTitle, MenuBarMenu.quitTitle])
+        XCTAssertEqual(menu.items.map(\.keyEquivalent), [",", "", "", "", "q"])
         XCTAssertTrue(menu.items.allSatisfy { $0.keyEquivalentModifierMask.contains(.command) },
                       "both keys are ⌘ shortcuts (CONV-MAC-06)")
         XCTAssertEqual(menu.items[2].isSeparatorItem, true)
@@ -163,7 +163,7 @@ final class MenuBarPanelMachineTests: XCTestCase {
             XCTAssertTrue(item.target === target)
             XCTAssertNotNil(item.action)
         }
-        XCTAssertEqual(Set(menu.items.compactMap(\.action)).count, 3, "one action per command")
+        XCTAssertEqual(Set(menu.items.compactMap(\.action)).count, 4, "one action per command")
     }
 }
 

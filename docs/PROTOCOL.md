@@ -1074,9 +1074,10 @@ they land; after the **last** one (`index` = `count`) the phone offers one SEND 
 with the app's FileProvider content URIs (docs/design/dragdrop.md): `ACTION_SEND` for one file,
 `ACTION_SEND_MULTIPLE` for 2–5, with `FLAG_GRANT_READ_URI_PERMISSION` and the ClipData grant on
 every URI. With more than 5 files it saves all of them and offers no SEND. When `target` is
-present and that package resolves the SEND intent for the batch's MIME the SEND is aimed at it
-with `setPackage` and shows no chooser; a package that is absent, not installed or has no
-matching activity gets today's chooser. A new target, a repeated `index` 1 or a different
+present and that package takes the SEND intent for the batch's MIME the SEND is aimed at it with
+`setPackage`, on the display of that package's window used last: one share screen opens at once,
+several are offered in a chooser of that package alone. A package that is absent, not installed or
+has no matching activity gets the chooser of every app. A new target, a repeated `index` 1 or a different
 `count` starts a new batch, so a lost file can never block the next gesture.
 
 ## Phone files

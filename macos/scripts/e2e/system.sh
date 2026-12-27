@@ -783,7 +783,7 @@ check_controls() {
     # them (CONV-MAC-10).
     control panelopen || bad "CONTROLS panelopen: $CONTROL_REPLY"
     control paneldump panel "$WORK/controls-panel.json" || bad "CONTROLS paneldump: $CONTROL_REPLY"
-    python3 - "$WORK/controls-panel.json" <<'PY' && ok "[PANEL-5] the panel has the gear first and the volume above the four controls; [PANEL-26] no handoff row before the phone answers task.front" \
+    python3 - "$WORK/controls-panel.json" <<'PY' && ok "[PANEL-5] the panel has the gear first and the volume above the three controls; [PANEL-26] no handoff row before the phone answers task.front" \
         || bad "[PANEL-5] the panel is not the phone card"
 import json, sys
 root = json.load(open(sys.argv[1]))
@@ -792,7 +792,7 @@ if root["width"] != 300:
 if not root["mapped"]:
     print("items:", len(root["items"]), "controls:", len(root["controls"])); sys.exit(1)
 kinds = [row["kind"] for row in root["items"]]
-if kinds[:6] != ["gear", "volume", "dnd", "ringer", "ring", "screen"]:
+if kinds[:5] != ["gear", "volume", "dnd", "ringer", "ring"]:
     print("items:", kinds); sys.exit(1)
 if "installApk" in kinds:
     print("Install APK… is a card row again:", kinds); sys.exit(1)
@@ -888,7 +888,7 @@ try:
 except (OSError, ValueError) as error:
     print("no dump:", error); sys.exit(1)
 kinds = [row["kind"] for row in root["items"]]
-want = ["volume", "dnd", "ringer", "ring", "screen", "phoneScreen", "findApps"]
+want = ["volume", "dnd", "ringer", "ring", "phoneScreen", "findApps"]
 if kinds != want:
     print("items:", kinds); sys.exit(1)
 if "settings" in kinds or "quit" in kinds:

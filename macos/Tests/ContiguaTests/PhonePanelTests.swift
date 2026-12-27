@@ -113,8 +113,7 @@ final class PhonePanelTests: XCTestCase {
 
     private func panelState(online: Bool = true, sessions: [MediaSessionRow] = [],
                        dnd: PhoneDndMode? = .off, volume: Int? = 8,
-                       ringer: PhoneRingerMode? = .normal,
-                       phoneWindow: Bool = true) -> PhoneControlsState {
+                       ringer: PhoneRingerMode? = .normal) -> PhoneControlsState {
         var state = PhoneControlsState()
         state.phoneName = "Pixel 9"
         state.connection = online ? .online : .offline
@@ -124,7 +123,6 @@ final class PhonePanelTests: XCTestCase {
         state.sessions = sessions
         state.dnd = dnd
         state.ringer = ringer
-        state.phoneWindow = phoneWindow
         return state
     }
 
@@ -144,7 +142,7 @@ final class PhonePanelTests: XCTestCase {
                                      chip: nil, progress: nil, chrono: nil, countDown: false,
                                      updated: Date())]
         XCTAssertEqual(PhonePanelItem.focusOrder(for: state),
-                       [.volume, .dnd, .ringer, .ring, .screen, .sessions, .live, .liveDismiss,
+                       [.volume, .dnd, .ringer, .ring, .sessions, .live, .liveDismiss,
                         .phoneScreen, .findApps])
 
         // The agent row's Disconnect button sits after the gear and before the
@@ -155,7 +153,7 @@ final class PhonePanelTests: XCTestCase {
         // Without live rows and with one session the picker is not there.
         state = panelState(sessions: [row("a", "Spotify")])
         XCTAssertEqual(PhonePanelItem.focusOrder(for: state),
-                       [.volume, .dnd, .ringer, .ring, .screen,
+                       [.volume, .dnd, .ringer, .ring,
                         .phoneScreen, .findApps])
     }
 
@@ -184,7 +182,7 @@ final class PhonePanelTests: XCTestCase {
         XCTAssertEqual(state.reason, "Connect your phone to use these.")
         XCTAssertNil(state.volumeFraction)
         XCTAssertEqual(state.headline, "Out of reach")
-        for item in [PhonePanelItem.dnd, .ringer, .ring, .screen, .phoneScreen] {
+        for item in [PhonePanelItem.dnd, .ringer, .ring, .phoneScreen] {
             XCTAssertFalse(item.isEnabled(in: state), "\(item) stayed enabled offline")
             XCTAssertEqual(item.reason(in: state), state.reason, "\(item) has a reason of its own offline")
         }
@@ -202,8 +200,6 @@ final class PhonePanelTests: XCTestCase {
         XCTAssertNil(PhonePanelItem.dnd.reason(in: panelState()))
         XCTAssertEqual(PhonePanelItem.ringer.reason(in: panelState(ringer: nil)),
                        "This phone doesn't report a ringer.")
-        XCTAssertEqual(PhonePanelItem.screen.reason(in: panelState(phoneWindow: false)),
-                       "Open Phone Mirror first.")
         // A volume without a maximum is not a fraction.
         var noMax = panelState()
         noMax.volumeMax = nil
@@ -501,7 +497,7 @@ final class PhonePanelTests: XCTestCase {
         XCTAssertLessThan(pickerRect.height, PhonePanelMetrics.tileMinHeight)
     }
 
-    /// The rhythm: the volume, the four controls in one row, then the two
+    /// The rhythm: the volume, the three controls in one row, then the two
     /// window buttons.
     func testThePanelIsVolumeThenOneRowOfControlsThenTheWindows() throws {
         let state = panelState()
@@ -516,19 +512,17 @@ final class PhonePanelTests: XCTestCase {
         let dnd = frame(controls[items.firstIndex(of: .dnd)!], in: view)
         let ringer = frame(controls[items.firstIndex(of: .ringer)!], in: view)
         let ring = frame(controls[items.firstIndex(of: .ring)!], in: view)
-        let screen = frame(controls[items.firstIndex(of: .screen)!], in: view)
         XCTAssertLessThan(volume.maxY, dnd.minY, "the volume comes above the controls")
         XCTAssertEqual(dnd.width, PhonePanelMetrics.tileWidth, accuracy: 1)
         XCTAssertEqual(ringer.minX - dnd.maxX, PhonePanelMetrics.tileGap, accuracy: 1)
         XCTAssertEqual(dnd.minY, ringer.minY, accuracy: 1)
         XCTAssertEqual(ring.minY, dnd.minY, accuracy: 1)
-        XCTAssertEqual(screen.minY, dnd.minY, accuracy: 1)
         XCTAssertGreaterThanOrEqual(dnd.height, PhonePanelMetrics.tileMinHeight - 1)
 
         let phone = frame(controls[items.firstIndex(of: .phoneScreen)!], in: view)
         let apps = frame(controls[items.firstIndex(of: .findApps)!], in: view)
         XCTAssertEqual(phone.minY, apps.minY, accuracy: 1, "WINDOWS is one row")
-        XCTAssertGreaterThan(phone.minY, screen.minY)
+        XCTAssertGreaterThan(phone.minY, ring.minY)
         XCTAssertLessThan(phone.maxX, apps.minX)
         XCTAssertEqual(items.last, .findApps, "the card ends at the window row")
     }
@@ -537,7 +531,7 @@ final class PhonePanelTests: XCTestCase {
     /// the header); the header drops the stale battery and adds last seen.
     /// Only the controls that need no phone stay on.
     func testOfflineDimsThePhoneControlsAndShowsLastSeen() throws {
-        var state = panelState(online: false, phoneWindow: false)
+        var state = panelState(online: false)
         state.battery = 87
         state.lastSeen = Date(timeIntervalSinceNow: -300)
         let view = host(state)

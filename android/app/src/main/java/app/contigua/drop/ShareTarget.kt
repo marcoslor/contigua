@@ -3,9 +3,10 @@ package app.contigua.drop
 import android.content.Intent
 
 /**
- * The aimed half of a drop's share (SHARE-17): [send] goes straight to the
- * window's package when that package resolves it, with no chooser. False
- * sends the caller to the chooser. Its log lines carry the outcome, the count
+ * The aimed half of a drop's share (SHARE-17): [send] goes to the window's
+ * package. One way in is started at once; several are the person's choice, in
+ * a chooser of that package alone. False, for a package with none, sends the
+ * caller to the chooser of every app. Its log lines carry the outcome, the count
  * and the type, never the target package (R-PRIV-1).
  */
 internal object ShareTarget {
@@ -15,15 +16,16 @@ internal object ShareTarget {
         target: String,
         count: Int,
         type: String,
-        resolves: (Intent) -> Boolean,
+        choices: (Intent) -> Int,
         start: (Intent) -> Unit,
+        choose: (Intent) -> Unit,
         log: (String) -> Unit,
     ): Boolean {
         val aimed = Intent(send).setPackage(target)
-        val resolved = resolves(aimed)
-        log("share: target resolves=$resolved")
-        if (!resolved) return false
-        val started = runCatching { start(aimed) }
+        val ways = choices(aimed)
+        log("share: target choices=$ways")
+        if (ways == 0) return false
+        val started = runCatching { if (ways == 1) start(aimed) else choose(aimed) }
             .onFailure { log("share: target did not start: ${it.javaClass.simpleName}") }
             .isSuccess
         if (started) log("share offered for $count file(s) to the target ($type)")

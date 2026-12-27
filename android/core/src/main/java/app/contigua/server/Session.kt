@@ -68,7 +68,7 @@ class Session(
     /** The system's task-stack callbacks (WIN-44…WIN-49); null has no report path. */
     private val taskEvents: TaskStackEvents? = null,
     /** File drops into /sdcard/Download/Contigua (docs/design/dragdrop.md); null refuses. */
-    private val dropLanding: DropReceiver.Landing? = null,
+    private val dropLanding: DropLanding? = null,
     /** Shared-storage root for read-only phone files (docs/design/files.md); null refuses fs.*. */
     private val filesRoot: File? = null,
     /** Metadata source for fs.*; the tests hand in a deterministic one. */
@@ -364,7 +364,7 @@ class Session(
             // the trigger is noted before the SEND starts: the target's task
             // can be listed before land() returns.
             if (index >= count) noteShareTrigger(target)
-            landing.land(file, mime, target, index, count)
+            landing.land(file, mime, target, index, count, dropDisplay(dropWindows(), target))
         }, ::sendJson, log)
     }
     /** Read-only phone files; absent on a platform without shared storage. */
@@ -5136,6 +5136,13 @@ class Session(
         }
         if (matching.isEmpty()) return
         synchronized(shareLock) { matching.forEach { shareAt[it.stream] = at } }
+    }
+
+    private fun dropWindows(): List<DropWindow> = synchronized(streams) {
+        streams.values.mapNotNull { state ->
+            val app = state.content as? WindowContent.App ?: return@mapNotNull null
+            DropWindow(state.stream, app.pkg, state.displayId, state.lastEventTime)
+        }
     }
 
     private fun forgetShareTrigger(stream: Int) {

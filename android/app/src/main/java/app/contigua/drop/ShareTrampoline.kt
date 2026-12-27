@@ -3,6 +3,7 @@ package app.contigua.drop
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -22,8 +23,9 @@ import app.contigua.server.FILE_PROVIDER_AUTHORITY
  * shell process staged, copies each through the shell's `openStaged` fd into the
  * app-owned share cache (the app cannot open a shell-written path itself), and
  * shares them once: `ACTION_SEND` for one, `ACTION_SEND_MULTIPLE` for
- * two to five, straight to the window's package when it resolves the intent and
- * today's chooser otherwise (SHARE-17). No UI of its own: it finishes as soon
+ * two to five, to the window's package when it takes them (a chooser of its
+ * own share screens when it has several) and to the chooser of every app
+ * otherwise (SHARE-17). No UI of its own: it finishes as soon
  * as the share is up, and every refusal is one line in logcat.
  */
 class ShareTrampoline : Activity() {
@@ -79,7 +81,7 @@ class ShareTrampoline : Activity() {
 
     /**
      * The SEND intent, granted to whichever app is picked, or aimed at the
-     * window's package when it resolves one (no chooser then).
+     * window's package.
      */
     private fun offer(uris: List<Uri>, requests: List<ShareRequest.Target>, target: String?) {
         val multiple = uris.size > 1
@@ -101,8 +103,9 @@ class ShareTrampoline : Activity() {
 
         if (target != null && ShareTarget.offer(
                 send, target, uris.size, type,
-                resolves = { it.resolveActivity(packageManager) != null },
+                choices = ::choices,
                 start = { startActivity(it) },
+                choose = { startActivity(Intent.createChooser(it, label)) },
                 log = ::log,
             )
         ) return
@@ -117,6 +120,11 @@ class ShareTrampoline : Activity() {
             else "share failed for ${uris.size} file(s)",
         )
     }
+
+    /** The share screens another app may start; the chooser shows the same ones. */
+    private fun choices(aimed: Intent): Int = packageManager
+        .queryIntentActivities(aimed, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+        .count { it.activityInfo.exported }
 
     private companion object {
         const val TAG = "ContiguaDrop"

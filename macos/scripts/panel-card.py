@@ -22,7 +22,7 @@ if root["width"] != 300:
     problems.append("width %s" % root["width"])
 if not root["mapped"]:
     problems.append("items %d, controls %d" % (len(items), len(root["controls"])))
-for kind in ("gear", "volume", "dnd", "ring", "screen", "phoneScreen", "findApps"):
+for kind in ("gear", "volume", "dnd", "ring", "phoneScreen", "findApps"):
     if kind not in kinds:
         problems.append("missing %s" % kind)
 if "installApk" in kinds:

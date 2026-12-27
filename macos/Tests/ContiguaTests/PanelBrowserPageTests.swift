@@ -35,7 +35,6 @@ final class PanelBrowserPageTests: XCTestCase {
         state.volumeMax = 15
         state.dnd = .off
         state.ringer = .normal
-        state.phoneWindow = true
         state.handoff = browser
         state.frontPage = page
         return state

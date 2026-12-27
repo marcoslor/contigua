@@ -245,7 +245,7 @@ class DropReceiverTest {
     @Test
     fun onlyTheLastFileOfABatchTriggersTheShare() {
         val shared = mutableListOf<List<File>>()
-        val batch = ShareBatch { files, _ -> shared += files.map { it.first } }
+        val batch = ShareBatch { files, _, _ -> shared += files.map { it.first } }
         val batchLanding = DropReceiver.Landing { file, mime, target, index, count ->
             batch.landed(file, mime, target, index, count)
         }

@@ -34,8 +34,7 @@ final class PhonePanelViewTests: XCTestCase {
 
     private func panelState(online: Bool = true, sessions: [MediaSessionRow] = [],
                             dnd: PhoneDndMode? = .off, volume: Int? = 8,
-                            ringer: PhoneRingerMode? = .normal,
-                            phoneWindow: Bool = true) -> PhoneControlsState {
+                            ringer: PhoneRingerMode? = .normal) -> PhoneControlsState {
         var state = PhoneControlsState()
         state.phoneName = "Pixel 9"
         state.connection = online ? .online : .offline
@@ -45,7 +44,6 @@ final class PhonePanelViewTests: XCTestCase {
         state.sessions = sessions
         state.dnd = dnd
         state.ringer = ringer
-        state.phoneWindow = phoneWindow
         return state
     }
 
@@ -215,9 +213,9 @@ final class PhonePanelViewTests: XCTestCase {
         guard laidOut.count == items.count else { return }
         let ys = laidOut.map { frame($0, in: view).minY }
         XCTAssertEqual(ys, ys.sorted(), "the controls are top to bottom in the model's order")
-        XCTAssertEqual(Array(items.prefix(5)), [.volume, .dnd, .ringer, .ring, .screen])
+        XCTAssertEqual(Array(items.prefix(4)), [.volume, .dnd, .ringer, .ring])
         XCTAssertLessThan(ys[items.firstIndex(of: .volume)!], ys[items.firstIndex(of: .dnd)!])
-        XCTAssertLessThan(ys[items.firstIndex(of: .screen)!], ys[items.firstIndex(of: .sessions)!])
+        XCTAssertLessThan(ys[items.firstIndex(of: .ring)!], ys[items.firstIndex(of: .sessions)!])
         XCTAssertLessThan(ys[items.firstIndex(of: .sessions)!], ys[items.firstIndex(of: .live)!])
         XCTAssertLessThan(ys[items.firstIndex(of: .live)!], ys[items.firstIndex(of: .phoneScreen)!])
         XCTAssertEqual(items.last, .findApps, "no footer, no Install APK and no gear in the Deck's copy")

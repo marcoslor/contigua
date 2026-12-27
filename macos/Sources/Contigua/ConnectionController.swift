@@ -711,7 +711,10 @@ final class ConnectionController {
             MainActor.assumeIsolated { self?.refuseDrop(failure) }
         }
         dropFlow.onHide = { [weak self] in
-            MainActor.assumeIsolated { self?.windows.setDropPill(nil) }
+            MainActor.assumeIsolated {
+                self?.deckDrop = nil
+                self?.windows.setDropPill(nil)
+            }
         }
         dropSender.onSettled = { [weak self] in
             MainActor.assumeIsolated { self?.dropFlow.settled() }
@@ -3059,6 +3062,16 @@ final class ConnectionController {
         deckDragHovering = hovering
     }
 
+    /// The transfer as the main window says it (FILES-14): the line, how far it
+    /// is while that is known, and whether it can still be stopped.
+    struct DeckDrop: Equatable {
+        var line: String
+        var fraction: Double?
+        var running: Bool
+    }
+
+    private(set) var deckDrop: DeckDrop?
+
     /// SHARE-18's entry point: D1 picks the source, the resolver materialises it
     /// into the gesture's temp folder, and the existing drop path sends it.
     private func dropSources(_ drag: DropDrag, target: String?, deck: Bool) {
@@ -3100,6 +3113,7 @@ final class ConnectionController {
         } else {
             // The drag resolves before a byte moves; the pill says so and can
             // still be stopped (FILES-14).
+            deckDrop = DeckDrop(line: "Sending…", fraction: nil, running: true)
             windows.setDropPill(.sending("Sending…") { [weak self] in
                 MainActor.assumeIsolated { self?.cancelDrop() }
             })
@@ -3144,13 +3158,16 @@ final class ConnectionController {
     private func syncDropPill() {
         switch dropSender.phase {
         case .idle:
+            deckDrop = nil
             windows.setDropPill(nil)
         case .sending(let name, let fraction):
             let line = DropPillText.line(name: name, fraction: fraction, notice: dropSender.busyNotice)
+            deckDrop = DeckDrop(line: line, fraction: fraction, running: true)
             windows.setDropPill(.sending(line) { [weak self] in
                 MainActor.assumeIsolated { self?.cancelDrop() }
             })
         case .finished(let text, _):
+            deckDrop = DeckDrop(line: text, fraction: nil, running: false)
             windows.setDropPill(.outcome(text))
         }
     }
@@ -4918,6 +4935,16 @@ final class ConnectionController {
             guard let deck = DeckWindow.window else { return "no deck window" }
             showAllAppsForCheck()
             return DeckCellClick.click(label: label, in: deck)
+        case "deckdrop":
+            // The drop's three looks, staged: a real drag needs a pointer.
+            guard isPreview, let stage = arguments.first else { return "deckdrop hint|sending|done|off, in a preview" }
+            setDeckDragHover(stage == "hint")
+            deckDrop = switch stage {
+            case "sending": DeckDrop(line: "Sending holiday.mov… 43 %", fraction: 0.43, running: true)
+            case "done": DeckDrop(line: "Saved to Downloads", fraction: nil, running: false)
+            default: nil
+            }
+            return nil
         case "deckpoint":
             // A click at a point of the window, from its top left.
             guard arguments.count == 2, let x = Double(arguments[0]), let y = Double(arguments[1]) else {

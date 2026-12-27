@@ -162,11 +162,12 @@ enum MenuBarMenuAnchor {
 }
 
 /// The icon's own menu (CONV-MAC-10): the commands the panel's footer used to
-/// carry. Settings… ⌘, and Quit Contigua ⌘Q are the app menu's keys too, so
+/// carry, and the way to hide the icon. Settings… ⌘, and Quit Contigua ⌘Q are the app menu's keys too, so
 /// they are recognisable here; About sits between them, as Apple's extras do.
 enum MenuBarMenu {
     static let settingsTitle = "Settings…"
     static let aboutTitle = "About Contigua"
+    static let hideTitle = "Hide from Menu Bar"
     static let quitTitle = "Quit Contigua"
 
     static func make(target: AnyObject) -> NSMenu {
@@ -177,6 +178,9 @@ enum MenuBarMenu {
         menu.addItem(item(aboutTitle, action: #selector(MenuBarController.showAboutFromMenu(_:)),
                           key: "", target: target))
         menu.addItem(.separator())
+        let hide = item(hideTitle, action: #selector(MenuBarController.hideFromMenu(_:)), key: "", target: target)
+        hide.toolTip = "Settings ▸ General shows it again"
+        menu.addItem(hide)
         menu.addItem(item(quitTitle, action: #selector(MenuBarController.quitFromMenu(_:)),
                           key: "q", target: target))
         return menu
@@ -582,6 +586,13 @@ final class MenuBarController: NSObject {
     @objc fileprivate func showAboutFromMenu(_ sender: Any?) {
         handle(.openWindow)
         NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    /// The toggle in Settings ▸ General, from the icon itself: Contigua goes on
+    /// running, and its Dock icon and window stay (PANEL-1).
+    @objc fileprivate func hideFromMenu(_ sender: Any?) {
+        defaults.set(false, forKey: Self.showMenuBarKey)
+        applyVisibility()
     }
 
     @objc fileprivate func quitFromMenu(_ sender: Any?) {

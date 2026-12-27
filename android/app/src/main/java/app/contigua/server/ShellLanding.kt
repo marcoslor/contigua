@@ -20,13 +20,13 @@ class ShellLanding(
     /** The names staged for the pending SEND; `openStaged` reads this set. */
     private val staging: ShareStaging,
     private val log: (String) -> Unit = {},
-) : DropReceiver.Landing {
+) : DropLanding {
 
-    private val batch = ShareBatch { files, target -> offerSend(files, target) }
+    private val batch = ShareBatch { files, target, displayId -> offerSend(files, target, displayId) }
 
-    override fun land(file: File, mime: String, target: String?, index: Int, count: Int) {
+    override fun land(file: File, mime: String, target: String?, index: Int, count: Int, displayId: Int?) {
         scan(file)
-        batch.landed(file, mime, target, index, count)
+        batch.landed(file, mime, target, index, count, displayId)
     }
 
     /** Makes the file visible without waiting for the card to be remounted. */
@@ -43,9 +43,10 @@ class ShellLanding(
      * provider — this process is shell (UID 2000), and `am start` from it drops
      * the grant. Instead each file is staged in the app's external `files/shared/`
      * folder and the exported [app.contigua.drop.ShareTrampoline] is started
-     * with their bare names, a mime array and the window's package.
+     * with their bare names, a mime array and the window's package, on the
+     * window's display: a locked phone shows nothing on its own.
      */
-    private fun offerSend(files: List<Pair<File, String>>, target: String?) {
+    private fun offerSend(files: List<Pair<File, String>>, target: String?, displayId: Int?) {
         val app = app ?: run {
             log("drop: no context, no SEND for ${files.size} file(s)")
             return
@@ -70,6 +71,9 @@ class ShellLanding(
             "--esa", "names", names.joinToString(","),
             "--esa", "mimes", mimes.joinToString(","),
         )
+        if (displayId != null) {
+            args += listOf("--display", displayId.toString())
+        }
         if (target != null) {
             args += listOf("--es", "target", target)
         }
