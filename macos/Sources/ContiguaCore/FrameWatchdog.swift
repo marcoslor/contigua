@@ -8,7 +8,7 @@
 // heartbeat even on an unchanging screen. A vendor encoder that drops the
 // repeat sends `window.still` once a second instead (PHONE-21); a still is a
 // heartbeat too. 1.5 s of silence (three missed beats) is a stalled picture:
-// the window says "Not responding" and blocks input until a frame arrives. One
+// the window says "Reaching…" and blocks input until a frame arrives. One
 // missed second is left alone: Wi-Fi drops that much now and then, and a
 // flashing pill on a healthy stream is worse than a late one.
 //

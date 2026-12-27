@@ -56,7 +56,7 @@ public final class GlassPillView: NSGlassEffectView {
     private let linkButton = NSButton(title: "", target: nil, action: nil)
     private var buttonAction: (() -> Void)?
     /// The words the pill shows. The e2e reads them to tell one pill from
-    /// another ("Not responding" from "Reconnecting…") in the same view tree.
+    /// another ("Out of reach" from "Reaching…") in the same view tree.
     private(set) var text: String
     /// Where `fade(to:)` is taking the alpha; nil until the first fade, so the
     /// state never counts a pill whose fade-in was never started as shown.

@@ -1,6 +1,7 @@
-// One look for every full-window cover (ISS-55, ISS-66): the held picture
-// blurred hard and darkened, white wrapping words and an optional glass capsule
-// button, fading in and out over 200 ms. The picture memory keeps the last
+// One look for every full-window cover (docs/design/one-look.md): the state's
+// flat colour, or the held picture blurred hard and darkened for a short drop
+// and a sleeping screen, with wrapping words, the mark or the app's icon and an
+// optional button, fading in and out over 200 ms. The picture memory keeps the last
 // picture's top and bottom average colours for a cover that arrives with no
 // frame held (docs/specs/phone-mirror.md MIRROR-6, docs/specs/app-windows.md
 // WIN-11 and WIN-39). The fade is one small state machine; the view runs its
@@ -13,6 +14,7 @@ import CoreVideo
 
 /// What the shared cover is drawn over.
 enum CoverBackdrop: Equatable {
+    case look(CoLook)
     case heldFrame(NSImage)
     case gradient(top: NSColor, bottom: NSColor)
     case black
@@ -24,17 +26,24 @@ enum CoverBackdrop: Equatable {
 enum FrostedCoverStyle {
     static let blurRadius: CGFloat = 30
     static let dimAlpha: CGFloat = 0.55
-    static let titleSize: CGFloat = 15
+    /// The headline's size, stepped down until it fits two lines.
+    static let titleSize: CGFloat = 26
+    static let smallestTitleSize: CGFloat = 15
     static let lineSize: CGFloat = 13
     static let sideInset: CGFloat = 24
     static let fadeSeconds: TimeInterval = 0.2
     static let iconSide: CGFloat = 96
+    /// The changing shape behind the app's icon while it opens, and the icon in it.
+    static let shapeSide: CGFloat = 144
+    static let iconSideInShape: CGFloat = 72
+    static let markHeight: CGFloat = 74
     static let buttonHeight: CGFloat = 30
     static let buttonSidePadding: CGFloat = 40
     static let buttonMinWidth: CGFloat = 96
     static let lineGap: CGFloat = 6
     static let titleGap: CGFloat = 12
     static let iconGap: CGFloat = 14
+    static let largeTitleGap: CGFloat = 22
     static let buttonGap: CGFloat = 16
 
     static func contrast(_ a: NSColor, _ b: NSColor) -> Double {
@@ -251,8 +260,27 @@ struct FrostedCoverContent {
     var icon: NSImage?
     var showsIcon = false
     var iconIsDimmed = false
-    var showsSweep = false
+    /// One shape that keeps changing behind the icon: the window is opening.
+    var showsWaitingShape = false
+    /// The state's flat ground; nil draws the held picture.
+    var look: CoLook?
+    /// The mark, where the phone's O says how the two are.
+    var mark: CoMarkState?
+    /// What VoiceOver reads for the title, when the short title says less.
+    var spokenTitle: String?
     var topInset: CGFloat = 0
+
+    var ink: NSColor { look?.ink ?? .white }
+
+    /// The headline is heavier the closer the two devices are.
+    var titleWeight: NSFont.Weight {
+        switch look {
+        case .offline: .light
+        case .paused: .regular
+        case .looking, nil: .semibold
+        case .connected, .needsYou: .bold
+        }
+    }
 }
 
 /// The shared full-window cover: the held picture blurred hard and darkened,
@@ -282,12 +310,16 @@ public class FrostedCoverView: NSView {
     private let iconView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let lineLabel = NSTextField(labelWithString: "")
-    private let sweep = NSView()
-    private let sweepLayer = CAGradientLayer()
+    private let grain = CoGrainLayer()
+    private let pictureView = NSView()
+    private let shapeLayer = CAShapeLayer()
+    private let markMacLayer = CAShapeLayer()
+    private let markPhoneLayer = CAShapeLayer()
     private let buttonBacking = NSView()
     private let buttonGlass = NSGlassEffectView()
     private var button: NSButton?
     private var buttonTitle: String?
+    private var buttonLook: CoLook?
     private var buttonSize = NSSize.zero
     private var fadeTimer: Timer?
     private var picture = CoverPicture()
@@ -319,6 +351,15 @@ public class FrostedCoverView: NSView {
         dimLayer.backgroundColor = NSColor.black.withAlphaComponent(FrostedCoverStyle.dimAlpha).cgColor
         dimLayer.name = "frosted-cover.dim"
         layer?.addSublayer(dimLayer)
+        grain.isHidden = true
+        layer?.addSublayer(grain)
+
+        pictureView.wantsLayer = true
+        for drawn in [shapeLayer, markMacLayer, markPhoneLayer] {
+            drawn.isHidden = true
+            pictureView.layer?.addSublayer(drawn)
+        }
+        addSubview(pictureView)
 
         iconView.imageScaling = .scaleProportionallyUpOrDown
         iconView.wantsLayer = true
@@ -329,9 +370,7 @@ public class FrostedCoverView: NSView {
         addSubview(iconView)
 
         for label in [titleLabel, lineLabel] {
-            label.font = .systemFont(ofSize: label === titleLabel
-                                     ? FrostedCoverStyle.titleSize : FrostedCoverStyle.lineSize,
-                                     weight: label === titleLabel ? .semibold : .regular)
+            label.font = .systemFont(ofSize: FrostedCoverStyle.lineSize, weight: .medium)
             label.textColor = .white
             label.alignment = .center
             label.lineBreakMode = .byWordWrapping
@@ -340,17 +379,6 @@ public class FrostedCoverView: NSView {
             label.isHidden = true
             addSubview(label)
         }
-
-        sweep.wantsLayer = true
-        sweepLayer.colors = [NSColor.controlAccentColor.withAlphaComponent(0).cgColor,
-                             NSColor.controlAccentColor.cgColor,
-                             NSColor.controlAccentColor.withAlphaComponent(0).cgColor]
-        sweepLayer.startPoint = CGPoint(x: 0, y: 0.5)
-        sweepLayer.endPoint = CGPoint(x: 1, y: 0.5)
-        sweepLayer.locations = [0, 0.5, 1]
-        sweep.layer?.addSublayer(sweepLayer)
-        sweep.isHidden = true
-        addSubview(sweep)
 
         buttonBacking.wantsLayer = true
         buttonBacking.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.3).cgColor
@@ -395,7 +423,7 @@ public class FrostedCoverView: NSView {
         self.content = content
         topInset = content.topInset
         apply(content)
-        rebuildBackdrop()
+        rebuildBackdrop(look: content.look)
         if isHidden {
             isHidden = false
         }
@@ -424,6 +452,8 @@ public class FrostedCoverView: NSView {
             case .hideView:
                 alphaValue = 1
                 isHidden = true
+                // Nothing keeps moving behind a cover that is away.
+                stopMotion()
             case .render(let alpha):
                 alphaValue = CGFloat(alpha)
             }
@@ -450,36 +480,99 @@ public class FrostedCoverView: NSView {
     private func apply(_ content: FrostedCoverContent) {
         titleLabel.stringValue = content.title
         titleLabel.isHidden = content.title.isEmpty
+        titleLabel.setAccessibilityLabel(content.spokenTitle ?? content.title)
+        titleLabel.textColor = content.ink
         lineLabel.stringValue = content.line ?? ""
         lineLabel.isHidden = (content.line ?? "").isEmpty
+        lineLabel.textColor = content.ink
         if content.showsIcon {
             let picture = content.icon
                 ?? NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil)
             iconView.image = picture
-            iconView.contentTintColor = content.iconIsDimmed ? .systemGray : NSColor(white: 0.92, alpha: 1)
+            iconView.contentTintColor = content.showsWaitingShape ? content.look?.ground : content.ink
             iconView.alphaValue = content.iconIsDimmed && picture?.isTemplate == false ? 0.55 : 1
             iconView.isHidden = picture == nil
         } else {
             iconView.image = nil
             iconView.isHidden = true
         }
-        applyButton(content.button)
-        sweep.isHidden = !content.showsSweep
-        startSweep(active: content.showsSweep)
+        applyButton(content.button, look: content.look)
+        applyMotion(content)
         needsLayout = true
     }
 
-    private func applyButton(_ title: String?) {
-        guard title != buttonTitle else { return }
+    /// The changing shape, the wandering O and the grain. Reduce Motion holds
+    /// all three still (CONV-MAC-22).
+    private func applyMotion(_ content: FrostedCoverContent) {
+        let still = reduceMotion()
+        shapeLayer.isHidden = !content.showsWaitingShape
+        shapeLayer.fillColor = content.ink.cgColor
+        markMacLayer.isHidden = content.mark == nil
+        markPhoneLayer.isHidden = content.mark == nil || content.mark == .gone
+        for drawn in [markMacLayer, markPhoneLayer] { drawn.fillColor = content.ink.cgColor }
+        pictureView.isHidden = !content.showsWaitingShape && content.mark == nil
+        grain.isHidden = content.look == nil
+        grain.moves = content.look == .looking && !still
+        morph(content.showsWaitingShape && !still)
+        wander(content.mark == .apart && !still)
+    }
+
+    private func stopMotion() {
+        grain.moves = false
+        morph(false)
+        wander(false)
+    }
+
+    private func morph(_ active: Bool) {
+        guard active != (shapeLayer.animation(forKey: "morph") != nil) else { return }
+        shapeLayer.removeAnimation(forKey: "morph")
+        guard active else { return }
+        let side = FrostedCoverStyle.shapeSide
+        let shapes = CoShape.allCases + [.circle]
+        let change = CAKeyframeAnimation(keyPath: "path")
+        change.values = shapes.enumerated().map { index, shape in
+            shape.path(centre: CGPoint(x: side / 2, y: side / 2), radius: side / 2, turn: CGFloat(index) * .pi / 6)
+        }
+        change.duration = 7
+        change.repeatCount = .infinity
+        change.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: shapes.count - 1)
+        shapeLayer.add(change, forKey: "morph")
+    }
+
+    private func wander(_ active: Bool) {
+        guard active != (markPhoneLayer.animation(forKey: "wander") != nil) else { return }
+        markPhoneLayer.removeAnimation(forKey: "wander")
+        guard active else { return }
+        let scale = FrostedCoverStyle.markHeight / (CoMark.bottom - CoMark.top)
+        let drift = CABasicAnimation(keyPath: "transform.translation")
+        drift.fromValue = NSValue(size: .zero)
+        // Halfway back towards the C, in this view's upward y.
+        drift.toValue = NSValue(size: NSSize(width: -CoMark.apartOffset.width / 2 * scale,
+                                             height: CoMark.apartOffset.height / 2 * scale))
+        drift.duration = 0.9
+        drift.autoreverses = true
+        drift.repeatCount = .infinity
+        drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        markPhoneLayer.add(drift, forKey: "wander")
+    }
+
+    private func applyButton(_ title: String?, look: CoLook?) {
+        guard title != buttonTitle || look != buttonLook else { return }
         buttonTitle = title
+        buttonLook = look
         button?.removeFromSuperview()
         button = nil
         buttonSize = .zero
         buttonBacking.isHidden = title == nil
-        buttonGlass.isHidden = title == nil
+        // Glass only over a picture; a flat ground gets an outline in its ink.
+        buttonGlass.isHidden = title == nil || look != nil
+        buttonBacking.layer?.backgroundColor = look == nil
+            ? NSColor.black.withAlphaComponent(0.3).cgColor : NSColor.clear.cgColor
+        buttonBacking.layer?.borderWidth = look == nil ? 0 : 2
+        buttonBacking.layer?.borderColor = look?.ink.cgColor
         guard let title else { return }
         let attributed = NSAttributedString(string: title, attributes: [
-            .foregroundColor: NSColor.white,
+            .foregroundColor: look?.ink ?? .white,
             .font: NSFont.systemFont(ofSize: FrostedCoverStyle.lineSize, weight: .semibold),
         ])
         let text = attributed.size()
@@ -498,9 +591,11 @@ public class FrostedCoverView: NSView {
         self.button = button
     }
 
-    private func rebuildBackdrop() {
+    private func rebuildBackdrop(look: CoLook?) {
         let kind: CoverBackdrop
-        if let blurred = picture.blurred {
+        if let look {
+            kind = .look(look)
+        } else if let blurred = picture.blurred {
             kind = .heldFrame(blurred)
         } else {
             kind = picture.fallback
@@ -510,7 +605,13 @@ public class FrostedCoverView: NSView {
         CATransaction.setDisableActions(true)
         backdropLayer.name = nil
         gradientLayer.name = nil
+        dimLayer.isHidden = look != nil
         switch kind {
+        case .look(let look):
+            backdropLayer.contents = nil
+            backdropLayer.backgroundColor = look.ground.cgColor
+            backdropLayer.name = "frosted-cover.backdrop.look"
+            gradientLayer.isHidden = true
         case .heldFrame(let image):
             backdropLayer.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
             backdropLayer.backgroundColor = nil
@@ -531,23 +632,6 @@ public class FrostedCoverView: NSView {
         CATransaction.commit()
     }
 
-    private func startSweep(active: Bool) {
-        sweepLayer.frame = sweep.bounds
-        sweepLayer.removeAnimation(forKey: "sweep")
-        guard active else { return }
-        guard !reduceMotion() else {
-            sweepLayer.locations = [0.3, 0.45, 0.6]
-            return
-        }
-        sweepLayer.locations = [0, 0.5, 1]
-        let animation = CABasicAnimation(keyPath: "locations")
-        animation.fromValue = [-0.4, -0.2, 0]
-        animation.toValue = [1, 1.2, 1.4]
-        animation.duration = 1.25
-        animation.repeatCount = .infinity
-        sweepLayer.add(animation, forKey: "sweep")
-    }
-
     public override func layout() {
         super.layout()
         CATransaction.begin()
@@ -555,24 +639,29 @@ public class FrostedCoverView: NSView {
         backdropLayer.frame = bounds
         gradientLayer.frame = bounds
         dimLayer.frame = bounds
-        sweep.frame = NSRect(x: 0, y: bounds.height - 2, width: bounds.width, height: 2)
-        sweepLayer.frame = sweep.bounds
+        grain.frame = bounds
         CATransaction.commit()
 
         let sideInset = FrostedCoverStyle.sideInset
         let textWidth = max(bounds.width - sideInset * 2, 80)
-        let iconSide = iconView.isHidden ? 0 : FrostedCoverStyle.iconSide
+        let waiting = content?.showsWaitingShape == true
+        let iconSide: CGFloat = waiting ? FrostedCoverStyle.iconSideInShape : FrostedCoverStyle.iconSide
+        let mark = content?.mark
+        let pictureHeight: CGFloat = waiting ? FrostedCoverStyle.shapeSide
+            : mark != nil ? FrostedCoverStyle.markHeight
+            : iconView.isHidden ? 0 : FrostedCoverStyle.iconSide
+        fitTitle(width: textWidth)
         let titleHeight = titleLabel.isHidden ? 0 : height(of: titleLabel, width: textWidth)
         let lineHeight = lineLabel.isHidden ? 0 : height(of: lineLabel, width: textWidth)
         let buttonHeight = button == nil ? 0 : buttonSize.height
-        enum Part { case icon, title, line, button }
+        enum Part { case picture, title, line, button }
         var items: [(part: Part, height: CGFloat, gap: CGFloat)] = []
         func add(_ part: Part, _ height: CGFloat, _ gap: CGFloat) {
             guard height > 0 else { return }
             items.append((part: part, height: height, gap: items.isEmpty ? 0 : gap))
         }
-        add(.icon, iconSide, FrostedCoverStyle.iconGap)
-        add(.title, titleHeight, FrostedCoverStyle.titleGap)
+        add(.picture, pictureHeight, FrostedCoverStyle.iconGap)
+        add(.title, titleHeight, pictureHeight > 0 ? FrostedCoverStyle.largeTitleGap : FrostedCoverStyle.titleGap)
         add(.line, lineHeight, FrostedCoverStyle.lineGap)
         add(.button, buttonHeight, FrostedCoverStyle.buttonGap)
         let total = items.reduce(CGFloat.zero) { $0 + $1.height + $1.gap }
@@ -580,9 +669,10 @@ public class FrostedCoverView: NSView {
         for item in items {
             y -= item.gap + item.height
             switch item.part {
-            case .icon:
-                iconView.frame = NSRect(x: (bounds.width - iconSide) / 2, y: y,
+            case .picture:
+                iconView.frame = NSRect(x: (bounds.width - iconSide) / 2, y: y + (item.height - iconSide) / 2,
                                         width: iconSide, height: iconSide)
+                layoutPicture(NSRect(x: 0, y: y, width: bounds.width, height: item.height), mark: mark)
             case .title:
                 titleLabel.frame = NSRect(x: sideInset, y: y, width: textWidth, height: titleHeight)
             case .line:
@@ -597,6 +687,45 @@ public class FrostedCoverView: NSView {
                 button?.frame = frame
             }
         }
+    }
+
+    /// The shape or the mark, centred in the picture's row.
+    private func layoutPicture(_ row: NSRect, mark: CoMarkState?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        pictureView.frame = row
+        let side = FrostedCoverStyle.shapeSide
+        shapeLayer.frame = NSRect(x: (row.width - side) / 2, y: 0, width: side, height: side)
+        shapeLayer.path = CoShape.cookie.path(centre: CGPoint(x: side / 2, y: side / 2), radius: side / 2)
+        if let mark {
+            // Centred as if the O were there, so the C stays put when it goes.
+            let box = CoMark.box(mark == .gone ? .apart : mark)
+            let scale = row.height / box.height
+            var place = CGAffineTransform(translationX: (row.width - box.width * scale) / 2, y: row.height)
+                .scaledBy(x: scale, y: -scale).translatedBy(x: -box.minX, y: -box.minY)
+            markMacLayer.path = CoMark.outline(.gone).copy(using: &place)
+            markPhoneLayer.path = CoMark.phoneOutline(mark)?.copy(using: &place)
+        }
+        CATransaction.commit()
+    }
+
+    /// The headline at its own size, or the largest one that fits two lines.
+    private func fitTitle(width: CGFloat) {
+        guard let content, !titleLabel.isHidden else { return }
+        var size = FrostedCoverStyle.titleSize
+        var font = NSFont.systemFont(ofSize: size, weight: content.titleWeight, width: .expanded)
+        while size > FrostedCoverStyle.smallestTitleSize {
+            titleLabel.font = font
+            if height(of: titleLabel, width: width) <= ceil(font.boundingRectForFont.height * 2),
+               longestWord(in: content.title, font: font) <= width { return }
+            size -= 1
+            font = NSFont.systemFont(ofSize: size, weight: content.titleWeight, width: .expanded)
+        }
+        titleLabel.font = font
+    }
+
+    private func longestWord(in text: String, font: NSFont) -> CGFloat {
+        text.split(separator: " ").map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
     }
 
     private func height(of label: NSTextField, width: CGFloat) -> CGFloat {
@@ -616,7 +745,13 @@ public class FrostedCoverView: NSView {
     var buttonLabel: String? { button?.title }
     var iconPicture: NSImage? { iconView.image }
     var hasIcon: Bool { !iconView.isHidden }
-    var sweepFrame: NSRect { sweep.frame }
+    var showsWaitingShape: Bool { !shapeLayer.isHidden }
+    var markState: CoMarkState? { content?.mark }
+    var spokenTitle: String { titleLabel.accessibilityLabel() ?? "" }
+    /// Whether anything on the cover is animating.
+    var isMoving: Bool {
+        grain.moves || shapeLayer.animation(forKey: "morph") != nil || markPhoneLayer.animation(forKey: "wander") != nil
+    }
 
     /// A cover button's centre in window coordinates, nil while it is not up.
     public func buttonCentre(_ title: String) -> NSPoint? {

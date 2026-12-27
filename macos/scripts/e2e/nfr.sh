@@ -351,7 +351,7 @@ PY
     # Frozen picture: the phone stops sending frames with the session still up.
     # The window must say so within stale_picture_ms, and say it visibly: the
     # disconnection overlay in the view tree with the app's icon
-    # (stall_overlay=1 stall_icon=1), not just the `stall=` flag (WIN-39). Both
+    # (stall_overlay=1 stall_mark=apart), not just the `stall=` flag (WIN-39). Both
     # window styles, and the overlay goes when frames resume. One window per
     # launch so the chrome state file is that window's.
     local kind stall_ms stale_ms
@@ -372,10 +372,10 @@ PY
         else
             bad "NFR no stale picture ($kind): the window kept the last frame as live for ${stale_ms} ms (state: $(chrome_state))"
         fi
-        if wait_until 3 chrome_has "stall_overlay=1 stall_icon=1" && chrome_has "style=$kind"; then
-            ok "NFR stall is visible ($kind): the \"Not responding\" overlay with its icon is in the window (state: $(chrome_state))"
+        if wait_until 3 chrome_has "stall_overlay=1 stall_mark=apart" && chrome_has "style=$kind"; then
+            ok "NFR stall is visible ($kind): the \"Reaching…\" overlay with the mark is in the window (state: $(chrome_state))"
         else
-            bad "NFR stall is visible ($kind): the chrome has no \"Not responding\" overlay with its icon (state: $(chrome_state))"
+            bad "NFR stall is visible ($kind): the chrome has no \"Reaching…\" overlay with the mark (state: $(chrome_state))"
         fi
         say "NFR stall ($kind): frames stopped, state $(chrome_state)"
         wait_until 20 events_have '"ev":"resume"' || bad "NFR the fake never resumed frames ($kind)"
@@ -391,7 +391,7 @@ PY
     # A power press with app streams up (docs/PROTOCOL.md "Phone screen",
     # `power.locked`): the phone re-lights its VD group at the edge, so the
     # window holds the last frame for a grace under stale_picture_ms — no
-    # "Not responding" pill and no frozen input block — and a real stall after
+    # "Reaching…" cover and no frozen input block — and a real stall after
     # the grace still says so. The fake stalls and reports the press together.
     : > "$WORK/events.jsonl"
     defaults write "$DEFAULTS_SUITE" "chrome.style.com.android.settings" -string mat
@@ -404,7 +404,7 @@ PY
     locked_ms="$(first_event_ms ev power_locked)"
     sleep 1
     if chrome_has "stall=0 stall_overlay=0"; then
-        ok "NFR power press: the window held the last frame, no \"Not responding\" overlay (state: $(chrome_state))"
+        ok "NFR power press: the window held the last frame, no \"Reaching…\" overlay (state: $(chrome_state))"
     else
         bad "NFR power press: the window called the phone's own press a stall (state: $(chrome_state))"
     fi
@@ -418,7 +418,7 @@ PY
     while [ "$(now_ms)" -lt $(( locked_ms + 1700 )) ]; do sleep 0.1; done
     say "NFR power press: $(( $(now_ms) - locked_ms )) ms after the press, waiting for a real stall"
     if wait_ms 2500 chrome_has "stall=1 stall_overlay=1"; then
-        ok "NFR power press: a real stall after the grace still says \"Not responding\" (state: $(chrome_state))"
+        ok "NFR power press: a real stall after the grace still says \"Reaching…\" (state: $(chrome_state))"
     else
         bad "NFR power press: no stall after the grace with the frames still stopped (state: $(chrome_state))"
     fi

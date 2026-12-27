@@ -3263,7 +3263,7 @@ final class ConnectionController {
         }
         // A window that was opening during the one-shot transition follows
         // the current Link value too: the zombie-service case left it on
-        // "Not responding" while the link was already retrying. A pairing
+        // a stall while the link was already retrying. A pairing
         // failure is neither down nor online: the one-shot linkLost above is
         // the truth, and restoring here would put a live window over no session.
         if link.isDown, !windows.linkIsDown { windows.linkLost() }

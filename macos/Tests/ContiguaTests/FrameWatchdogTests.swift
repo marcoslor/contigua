@@ -110,7 +110,7 @@ final class FrameWatchdogTests: XCTestCase {
 
     /// `power.locked`: the VD group re-lights, so the silence right after the
     /// press is the person's action, not a dead stream. The window holds the
-    /// last frame instead of saying "Not responding".
+    /// last frame instead of saying "Reaching…".
     func testAPowerPressGivesThePictureAGrace() {
         var watchdog = FrameWatchdog()
         watchdog.frame(at: 10)

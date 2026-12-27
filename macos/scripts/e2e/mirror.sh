@@ -523,7 +523,7 @@ PY
     # A secure surface (fakephone --secure-after): Android blanks the phone's
     # PIN pad, keyguard bouncer or a FLAG_SECURE app, so the phone reports
     # state.secure and sends black frames. The window shows the same blurred
-    # cover with "Android doesn't let Contigua show this screen." and no
+    # cover with "Only on your phone" and no
     # button, within 2 s of the phone's report, and clears when it reports the
     # surface gone.
     stop_app

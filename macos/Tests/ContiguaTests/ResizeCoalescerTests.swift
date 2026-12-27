@@ -191,7 +191,7 @@ final class ResizeCoalescerTests: XCTestCase {
 
     func testTheTimeoutIsTheStallLimitNotADebounce() {
         // NFR `density_burst_stall_ms` (docs/NFR.md): the same 1.5 s the
-        // window's own "Not responding" rule uses.
+        // window's own stall rule uses.
         XCTAssertEqual(StreamWindowController.resizeSettleTimeout, 1.5)
         XCTAssertEqual(StreamWindowController.resizeSettleTimeout, FrameWatchdog.staleAfter)
     }

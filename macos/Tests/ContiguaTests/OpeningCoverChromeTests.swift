@@ -179,7 +179,7 @@ final class OpeningCoverChromeTests: XCTestCase {
     func testTheStallOverlayKeepsItsGeometry() throws {
         let (window, chrome) = makeChrome(coverUp: false)
         defer { window.close() }
-        chrome.stallOverlay.show(StallOverlayDisplay(kind: .stalled, phone: "Pixel 9"), icon: nil)
+        chrome.stallOverlay.show(StallOverlayDisplay(kind: .stalled, phone: "Pixel 9"))
         chrome.layoutChrome()
         XCTAssertEqual(chrome.stallOverlay.frame, chrome.bounds, "the overlay is one sheet")
         XCTAssertEqual(chrome.stallOverlay.topInset, FramedChrome.topInset,
