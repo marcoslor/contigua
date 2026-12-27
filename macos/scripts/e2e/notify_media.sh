@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # e2e/notify_media.sh — notifications and media: audio, notify, notify-actions,
-# notify-media and media.
+# notify-media, low-battery and media.
 # Sourced by check-e2e.sh after e2e/lib.sh; it only defines functions and
 # constants, so sourcing it starts nothing. Helpers several modules use
 # live in lib.sh.
@@ -1069,4 +1069,59 @@ PY
 
     defaults delete "$DEFAULTS_SUITE" "notify.$device" >/dev/null 2>&1
     defaults delete "$DEFAULTS_SUITE" "showAppsInDock" >/dev/null 2>&1
+}
+
+# --- the low-battery warning (NOTIFY-26) -------------------------------------
+# check_low_battery — the fakephone's battery falls 16 -> 15 -> 14 and then
+# charges: one warning, taken back by the charger. A second discharge warns
+# again, and a relaunch while the phone is still low does not repeat it. The
+# share log stands in for Notification Center, so nothing is posted.
+check_low_battery() {
+    clean
+    local log="$WORK/battery.log" ctl="$WORK/battery-ctl"
+    warnings() { grep -c '^battery warn ' "$log" 2>/dev/null; }
+    clears() { grep -c '^battery clear ' "$log" 2>/dev/null; }
+    warned_times() { [ "$(warnings)" = "$1" ]; }
+    cleared_times() { [ "$(clears)" = "$1" ]; }
+    # The fake polls the file every 50 ms and runs its last line, so each level
+    # is seen in the event log before the next one is written.
+    battery() {
+        printf 'battery %s\n' "$*" > "$ctl.tmp" && mv "$ctl.tmp" "$ctl"
+        wait_until 10 events_have "battery $*" || bad "BATTERY the fake phone never read 'battery $*'"
+        sleep 0.5
+    }
+
+    printf 'battery 16\n' > "$ctl"
+    FAKE_ARGS="--ctl-file $ctl" start_fake || return 1
+    launch --connect "127.0.0.1:$PORT" --quit-after 60 --share-log "$log"
+    wait_until 20 events_have '"t":"apps.list"' || bad "BATTERY the Mac never connected"
+    battery 15
+    wait_until 10 warned_times 1 && grep -q '^battery warn phone=[^ ]* level=15$' "$log" \
+        && ok "[NOTIFY-26] BATTERY 16 to 15 warned once, at 15" \
+        || bad "[NOTIFY-26] BATTERY 15: $(tr '\n' '|' < "$log" 2>/dev/null)"
+    battery 14
+    # The charger's line is the proof that the Mac had read 14 before it.
+    battery 14 charging
+    wait_until 10 cleared_times 1 \
+        && ok "[NOTIFY-26] BATTERY charging took the warning back" \
+        || bad "[NOTIFY-26] BATTERY charging: $(tr '\n' '|' < "$log" 2>/dev/null)"
+    warned_times 1 && ok "[NOTIFY-26] BATTERY 14 did not warn again" \
+        || bad "[NOTIFY-26] BATTERY 14 warned again: $(warnings)"
+
+    battery 13
+    wait_until 10 warned_times 2 && ok "[NOTIFY-26] BATTERY the next discharge warns again" \
+        || bad "[NOTIFY-26] BATTERY 13 after the charger: $(warnings) warnings"
+    stop_app
+    launch --connect "127.0.0.1:$PORT" --quit-after 60 --share-log "$log"
+    # The first launch paired; only the relaunch signs in with the stored key.
+    wait_until 20 events_have '"state":"auth_ok"' || bad "BATTERY the relaunched Mac never connected"
+    battery 12
+    battery 12 charging
+    wait_until 10 cleared_times 2 \
+        && ok "[NOTIFY-26] BATTERY the relaunched Mac takes the earlier warning back" \
+        || bad "[NOTIFY-26] BATTERY relaunch: $(tr '\n' '|' < "$log" 2>/dev/null)"
+    warned_times 2 && ok "[NOTIFY-26] BATTERY a relaunch did not repeat the warning" \
+        || bad "[NOTIFY-26] BATTERY a relaunch warned again: $(warnings)"
+    stop_app
+    stop_fakephone
 }

@@ -6,6 +6,8 @@ Prefix: `NOTIFY`. Owner docs: [design/notify.md](../design/notify.md) (all parts
 
 The phone's notifications, on the Mac, without unlocking it. One per-phone switch forwards them (off until the person turns it on), each becomes one banner in Notification Center with the phone's own buttons, a reply field, Copy code, Open link and a clear, and a click does what the person chose: open the app on the Mac, open it on the phone, or nothing. A per-app mute drops a noisy app before it is shown, and an Android 16 Live Update is a row in the menu-bar panel that updates in place. Everything sensitive stays on the two devices: the Mac logs ids, packages, lengths and states — never text — and the only file it writes is a banner's temporary picture, deleted with the banner.
 
+The Mac also posts one notification of its own, when the connected phone's battery is low (NOTIFY-26); it needs no forwarding, since the Mac already has the level.
+
 This surface owns the gate, the banners and their content, the click target, actions, codes, images, live rows and the mute list. The per-phone switches' *storage* and their place in Settings are settings.md's (`SET-DEV-09`–`11`); Now Playing and media control are the media surface's; the panel's layout is panel.md's (`PANEL-15` is its LIVE row).
 
 ## User stories
@@ -22,6 +24,7 @@ This surface owns the gate, the banners and their content, the click target, act
 | NOTIFY-S8 | P2 | As a person with one noisy app, I want to mute that app per phone, so that the rest still arrives. |
 | NOTIFY-S9 | P1 | As a person without notification access on the phone, I want both ends to say so and to offer the one fix, so that "no notifications" is never a mystery. |
 | NOTIFY-S10 | P1 | As a person, I want nothing forwarded while the switch is off, and no text in any log, so that the promise holds even when something breaks. |
+| NOTIFY-S12 | P2 | As a person whose phone is in a bag or another room, I want one warning on the Mac before its battery dies, with a way to find it, so that I can charge it in time. |
 | NOTIFY-S11 | P2 | As a person, I want a notification that carries one web link to open it on the Mac in one click, so that I do not retype or pick the phone up for it. |
 
 ## Requirements
@@ -54,6 +57,8 @@ This surface owns the gate, the banners and their content, the click target, act
 | NOTIFY-24 | WHEN a forwarded notification's title and text together hold exactly one distinct word starting `http://` or `https://` (punctuation around it trimmed, as Send to Mac reads a shared text, SHARE-4) and that word passes `ShareInPolicy.webURL` (LinkPolicy, SHARE-7, plus a host) THE banner SHALL carry an **Open link** button after the phone's actions and after Copy code, only WHILE the phone's advertised actions plus Copy code (when a code was found, NOTIFY-10) number fewer than three — Copy code keeps its own rule and is never crowded out; two different links, a link LinkPolicy refuses, or any other scheme (`file:`, `javascript:`, `contigua:`, `intent:`, a custom scheme) SHALL give no button; WHEN Open link is pressed THE Mac SHALL open that URL in its default browser and do nothing else: no `notify.action` or other message to the phone, no pasteboard write, no window; the record SHALL carry the id only (`notify openlink id=…`) and the post line `link=0/1`, never the URL (NOTIFY-14). | K2 `NotifyLinkTests.testOneWebLinkIsFound`, `testTheSameLinkTwiceIsOneLink`, `testTwoLinksGiveNone`, `testOtherSchemesAreNeverLinks`, `testARefusedOrMissingLinkGivesNone`, `testARefusedLinkStillCountsTowardsTwo`, `testThePlanIsExhaustive`, `testTheThreeActionCap`, `testTheCategoryCarriesOpenLinkLast`, `testThePressOpensOnTheMacOnly`, `testNoRoomOrNoSingleLinkOffersNothing` `[NOTIFY-24]`; review of `NotificationRouter`'s `.openLink` case |
 
 | NOTIFY-25 | THE Mac SHALL key each forwarded banner by the phone that sent it and the notification id: WHEN two phones forward the same id THE Mac SHALL keep one banner, one system request identifier, one remembered click and one presented/quiet count for each phone, and a `notify.post`, `notify.remove`, `notify.snapshot` or `notify.image` SHALL touch only the banner of the phone that sent it (a full snapshot SHALL NOT take away another phone's banner, and a picture SHALL join its own phone's post); a banner's Copy code and Open link SHALL read its own phone's banner, and its click SHALL still name the phone the banner came from. | K2 `NotifyMacTests.testTwoPhonesPostingTheSameNotificationIdKeepTheirOwnBanners_NOTIFY25` (two phones, one id: two request identifiers, each click reaching its own phone, one phone's removal leaving the other's banner, one phone's snapshot taking only its own); review of `NotifyCenter.bannerKeys`/`deliver` |
+
+| NOTIFY-26 | WHEN the connected phone (the one in use) reports a battery of 1–15 % while not charging THE Mac SHALL post one notification of its own, titled "‹phone name› is at ‹level› %", with one button, **Ring**, and SHALL NOT post it again until that phone reports charging or a level over 25 %, across a reconnect and a relaunch; a phone first seen already low SHALL warn once. THE Mac SHALL judge only a live `state`, never a stored level, and SHALL read a level of 0 as no reading yet, because a phone sends 0 until its first battery reading. WHEN that phone reports charging or a level over 25 %, WHEN its switch is turned off (SET-DEV-28) or WHEN the phone is forgotten THE Mac SHALL take the notification away; a disconnect SHALL leave it. WHEN the person clicks it THE Mac SHALL open the Mac window; WHEN the person presses **Ring** THE Mac SHALL ring that phone through the one ring function (PHONE-14) and never another phone in its place, and IF that phone is not the connected one THEN it SHALL open the Mac window, where the line "Connect a phone to ring it." shows. It is independent of the forwarding switch (NOTIFY-1), sends the phone nothing but the ring, and its record carries the phone's id and the level only. | K2 `LowBatteryMachineTests` (every transition), `LowBatteryWarningTests` `[NOTIFY-26]` (the store, the words, the controller against a fake phone, the click and Ring); e2e `low-battery` `[NOTIFY-26]`; review of `NotifyCenter.postLowBattery` (the system's notification itself) |
 
 Priority note: NOTIFY-1, 2, 3, 4, 6, 7, 8, 9, 12 and 14 are P1 — the gate, an honest banner, a click that goes where it says, no text in a log, and the banner that starts a live item (`live.md` owns the live item itself). Codes, Open link, pictures and the mute list are P2.
 
@@ -189,6 +194,18 @@ without a group never enters it:
 | EMPTY or SUMMARY | a child leaves | ignored (that id is not in the set) |
 | CHILDREN or EMPTY | the summary leaves | ignored (it was never forwarded) |
 
+The low-battery machine (NOTIFY-26, `LowBatteryMachine`) is one state per phone, kept in the profile's defaults:
+
+| State (low battery) | Event | Result |
+|---|---|---|
+| ARMED | a report of 1–15 %, not charging, the switch on | WARNED; the notification is posted |
+| ARMED | any other report | ARMED |
+| WARNED | a report that says charging, or over 25 % | ARMED; the notification is taken away |
+| WARNED | any other report | WARNED |
+| WARNED | the switch is turned off | WARNED; the notification is taken away, and on again does not repeat it |
+| WARNED | the phone is forgotten | ARMED; the notification is taken away |
+| ARMED | the switch is turned off, or the phone is forgotten | ARMED |
+
 Ignored events, stated so nobody builds them: a post while sharing is off, a muted package's post, a group summary while its children are forwarded, an action on an unknown id, a reply text on a non-reply action, a dismiss for an ongoing notification, a picture for an id the Mac never posted, a live end for an id it does not hold. A second `notify.enable on` is not ignored: while forwarding it asks the phone for its active set again (NOTIFY-1).
 
 ## Phone count and connection
@@ -227,7 +244,7 @@ Ignored events, stated so nobody builds them: a post while sharing is off, a mut
 | CONV-MAC-21 | applies: every switch, the click target's picker and the mute rows carry labels (SET-DEV-19); a LIVE row reads its app, progress and clock as one element |
 | CONV-MAC-22 | applies: the LIVE row's bar and clock are the only motion and are information, not decoration; Reduce Motion does not stop a countdown |
 | CONV-MAC-23 | applies: NOTIFY-17 (a missing grant is a sentence on both ends), NOTIFY-12 (the progress is a bar *and* text) |
-| CONV-MAC-24 | applies: the Mac asks for notification permission the first time it posts (NOTIFY-4) and the phone's listener is asked for when the Mac's switch turns on (NOTIFY-2); the person's Focus silences banners (NOTIFY-18). applies: a denied macOS permission puts the one line and its two controls under the phone's Notifications (NOTIFY-17) |
+| CONV-MAC-24 | applies: the Mac asks for notification permission the first time it posts (NOTIFY-4, NOTIFY-26) and the phone's listener is asked for when the Mac's switch turns on (NOTIFY-2); the person's Focus silences banners (NOTIFY-18). applies: a denied macOS permission puts the one line and its two controls under the phone's Notifications (NOTIFY-17) |
 | CONV-MAC-25 | applies: the settings rows use the native hover/pressed states and a disabled picker is dimmed neutral (SET-DEV-10) |
 | CONV-MAC-26 | applies: the page's one inset and rhythm are settings.md's; a helper sentence ("Allow notification access on the phone.") sits under its switch |
 | CONV-AND-01 | n/a: forwarding carries no phone navigation |

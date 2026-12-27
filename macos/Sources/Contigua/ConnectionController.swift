@@ -732,6 +732,9 @@ final class ConnectionController {
         notifyCenter.onDismiss = { [weak self] click in
             MainActor.assumeIsolated { self?.notifyDismissed(click) }
         }
+        notifyCenter.onLowBattery = { [weak self] answer, phoneId in
+            MainActor.assumeIsolated { self?.lowBatteryAnswered(answer, phoneId: phoneId) }
+        }
         notifyCenter.onLiveClosingChange = { [weak self] items in
             MainActor.assumeIsolated { self?.liveClosing = items }
         }
@@ -1245,6 +1248,7 @@ final class ConnectionController {
         spotlight.remove(deviceId: phone.id)
         spotlightRefreshPending.remove(phone.id)
         SaveAllShortcutsSetting.write(false, for: phone.id, to: profile.defaults)
+        lowBatteryForgotten(phone.ref)
         dockApps.forget(deviceId: phone.id)
         shortcutGeneration[phone.id, default: 0] += 1
         shortcutWork = shortcutWork.filter { $0.value.deviceId != phone.id }
@@ -2551,9 +2555,10 @@ final class ConnectionController {
     }
 
     /// `phone.ring` (docs/PROTOCOL.md "Ring"): the phone rings itself, so this
-    /// only works on a live session.
-    func ringPhone(seconds: Int = 30) {
-        guard link.isOnline, let session else {
+    /// only works on a live session. `deviceId` names the phone when the caller
+    /// means one: another phone is never rung in its place.
+    func ringPhone(seconds: Int = 30, on deviceId: String? = nil) {
+        guard link.isOnline, let session, deviceId == nil || link.phone?.id == deviceId else {
             showTransient("Connect a phone to ring it.")
             return
         }
@@ -3837,6 +3842,7 @@ final class ConnectionController {
             if let secure { windows.setPhoneSecure(secure) }
             windows.setPhonePanel(panel)
             if let id = link.phone?.id { batteryMemory.record(deviceId: id, level: battery, charging: charging) }
+            if let phone = link.phone { lowBatteryReported(phone, level: battery, charging: charging) }
             // The phone's own report moves the DND machine first: it is what
             // says whether the Mac's last value still stands (a person's change
             // on the phone stands until the Mac intent changes again).

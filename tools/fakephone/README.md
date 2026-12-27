@@ -93,7 +93,8 @@ speaks protocol N (default 4; `3` refuses a v4 Mac with `error version`);
 `--join ID` fixes/serves only that 32-hex session id; `--no-pong PATH`,
 `--slow-pong PATH MS` and `--drop-path PATH after S` break one path by its
 8-hex id or its join order (or `all`); `--ctl-file F` does the same at run
-time (`pong ID on|off|delay [MS]`, `slow ID MS`, `drop ID`).
+time (`pong ID on|off|delay [MS]`, `slow ID MS`, `drop ID`), and
+`battery LEVEL [charging]` there sends a new `state`.
 
 Options: `--port` (0 = ephemeral), `--name` (mDNS instance), `--no-mdns`,
 `--auto-allow` (with `--allow-delay SECONDS` to act like a person comparing codes), `--state` (default `~/.contigua-fakephone.json`),

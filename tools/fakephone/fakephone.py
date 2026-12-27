@@ -3539,7 +3539,8 @@ class Session(object):
 
     def send_state(self):
         """The `state` message, with `dnd` only when the phone supports it."""
-        state = {"t": "state", "locked": self.phone.locked, "battery": BATTERY, "charging": False,
+        state = {"t": "state", "locked": self.phone.locked, "battery": self.phone.battery,
+                 "charging": self.phone.charging,
                  "screen": self.phone.screen_state, "panel": self.phone.panel_state,
                  "lockSource": self.phone.lock_source}
         # The most app windows this phone allows at once (WIN-32). The Phone
@@ -6388,6 +6389,9 @@ class FakePhone(object):
         self.screen = (SCREEN_W, SCREEN_H)
         # Display 0's power state (`state.screen`); --screen-off starts dark.
         self.screen_state = "off" if getattr(args, "screen_off", False) else "on"
+        # `state.battery`/`state.charging`; the ctl file's `battery` line moves them.
+        self.battery = BATTERY
+        self.charging = False
         # `state.locked`: the fake is locked unless --unlocked (PANEL-30 reads
         # the browser's page only while the phone is unlocked).
         self.locked = not getattr(args, "unlocked", False)
@@ -6755,6 +6759,18 @@ class FakePhone(object):
         if command == "setup" and len(parts) >= 2:
             self.setup_needs = None if parts[1] == "done" else parts[1]
             return
+        if command == "battery" and len(parts) >= 2:
+            # `battery LEVEL [charging]`: the next `state`, sent now when a Mac
+            # is connected (NOTIFY-26).
+            try:
+                self.battery = int(parts[1])
+            except ValueError:
+                return
+            self.charging = parts[2:] == ["charging"]
+            session = self._session
+            if session is not None and session.sender is not None:
+                session.send_state()
+            return
         if command == "deny" and len(parts) >= 2:
             try:
                 self.deny_remaining = max(0, int(parts[1]))
@@ -7080,6 +7096,7 @@ def build_parser():
     p.add_argument("--ctl-file", metavar="PATH", default=None,
                    help="change a live path at run time: `pong ID on|off|delay [MS]`, "
                         "`slow ID MS`, `drop ID` (ID = path id, join index, or 'all'), "
+                        "`battery LEVEL [charging]` (NOTIFY-26), "
                         "or `forget` (PAIR-30: tell the live Mac it was forgotten, then close)")
     p.add_argument("--name", default="FakePhone", help="device name advertised over mDNS")
     p.add_argument("--no-mdns", action="store_true", help="do not advertise over mDNS")
