@@ -2,33 +2,44 @@ package app.contigua.ui
 
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedDispatcher
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.contigua.ui.theme.ContiguaTheme
+import app.contigua.ui.theme.letsGo
+import app.contigua.ui.theme.pulled
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowDialog
 
 /** [PHONE-33] what rises over the home pushes it back, and the back gesture moves both. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+// Real graphics: without them a rounded outline refuses every touch.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DepthTest {
 
     @get:Rule
@@ -37,36 +48,46 @@ class DepthTest {
     private val behind = mutableFloatStateOf(0f)
 
     private val connectionsOn = mutableStateOf(true)
+    private val status = mutableStateOf(DeckStatus(StatusState.CONNECTED, AttentionKind.NONE))
+    private val actions = mutableListOf<AttentionKind>()
+    private val felt = mutableListOf<HapticFeedbackType>()
+    private val hand = object : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            felt += hapticFeedbackType
+        }
+    }
     private var pauses = 0
 
     private fun home() {
         compose.setContent {
             ContiguaTheme(darkTheme = false, dynamicColor = false) {
-                HomeScreen(
-                    state = DeckUiState(
-                        onboardingDone = true,
-                        allowConnections = connectionsOn.value,
-                        status = DeckStatus(StatusState.CONNECTED, AttentionKind.NONE),
-                        connectedMac = "Studio Mac",
-                        paired = listOf(PairedMacUi("c1", "Studio Mac", 5, connected = true)),
-                    ),
-                    onToggleEnabled = {},
-                    onOpenBatterySettings = {},
-                    onToggleAllowPairings = {},
-                    onStatusAction = {},
-                    onForget = { "" },
-                    onUndoForget = {},
-                    onForgetAll = {},
-                    onPause = { pauses++ },
-                    behind = { behind.floatValue },
-                )
+                CompositionLocalProvider(LocalHapticFeedback provides hand) {
+                    HomeScreen(
+                        state = DeckUiState(
+                            onboardingDone = true,
+                            allowConnections = connectionsOn.value,
+                            status = status.value,
+                            connectedMac = "Studio Mac",
+                            paired = listOf(PairedMacUi("c1", "Studio Mac", 5, connected = true)),
+                        ),
+                        onToggleEnabled = {},
+                        onOpenBatterySettings = {},
+                        onToggleAllowPairings = {},
+                        onStatusAction = { actions += it },
+                        onForget = { "" },
+                        onUndoForget = {},
+                        onForgetAll = {},
+                        onPause = { pauses++ },
+                        behind = { behind.floatValue },
+                    )
+                }
             }
         }
         compose.waitForIdle()
     }
 
-    /** The home's headline as drawn: narrower the further back it stands. */
-    private fun width(): Float = compose.onNodeWithTag("status").fetchSemanticsNode().boundsInRoot.width
+    /** The home as drawn: narrower the further back it stands. */
+    private fun width(): Float = compose.onNodeWithTag("home").fetchSemanticsNode().boundsInRoot.width
 
     private fun tap(text: String) {
         compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
@@ -81,7 +102,7 @@ class DepthTest {
         compose.waitForIdle()
     }
 
-    private fun sheetBack() = (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher
+    private fun sheetBack() = compose.activity.onBackPressedDispatcher
 
     @Test
     fun `PHONE-33 the home steps back under a sheet and returns with it`() {
@@ -121,7 +142,7 @@ class DepthTest {
         val near = width()
         compose.onNodeWithTag("homeMacs").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
-        compose.onNodeWithTag("status").assertDoesNotExist()
+        compose.onNodeWithTag("home").assertDoesNotExist()
         val back = compose.activity.onBackPressedDispatcher
         back.pull(0.5f)
         assertTrue("the home shows behind, still stepped back", width() < near - 1)
@@ -152,10 +173,154 @@ class DepthTest {
         assertEquals(1, pauses)
     }
 
+    @Test
+    fun `PHONE-33 past its top a drawer gives less and less, and never more than its room`() {
+        assertEquals(0.7f, pulled(0.5f, 0.2f, 0.1f), 0.001f)
+        assertEquals(0f, pulled(0.1f, -0.5f, 0.1f), 0.001f)
+        val first = pulled(1f, 0.02f, 0.1f)
+        val second = pulled(first, 0.02f, 0.1f)
+        assertTrue(first > 1f && second > first && second - first < first - 1f)
+        assertEquals(1.1f, pulled(1f, 5f, 0.1f), 0.001f)
+    }
+
+    @Test
+    fun `PHONE-33 a drawer leaves when it is low or flicked down, and stays when flicked up or stretched`() {
+        assertTrue(letsGo(0.5f, 0f))
+        assertFalse(letsGo(0.7f, 0f))
+        assertTrue(letsGo(0.95f, -900f))
+        assertFalse(letsGo(0.3f, 900f))
+        assertFalse(letsGo(1.05f, -900f))
+    }
+
+    private fun openMacs() {
+        compose.onNodeWithTag("homeMacs").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    /** Down by [share] of the screen, slowly enough not to be a flick, and still held. */
+    private fun SemanticsNodeInteraction.pullDown(share: Float) = performTouchInput {
+        down(center.copy(y = 300f))
+        repeat(40) {
+            advanceEventTime(30)
+            moveBy(Offset(0f, share * 2673 / 40))
+        }
+        advanceEventTime(200)
+        move()
+    }
+
+    @Test
+    fun `PHONE-33 Your Macs goes down with a finger, clicks where letting go closes it, and closes`() {
+        home()
+        val near = width()
+        openMacs()
+        val title = compose.onNodeWithText("Your Macs")
+        compose.onRoot().pullDown(0.2f)
+        compose.waitForIdle()
+        assertTrue("the home shows behind", width() < near - 1)
+        assertEquals(emptyList<HapticFeedbackType>(), felt)
+        compose.onRoot().performTouchInput { up() }
+        compose.waitForIdle()
+        title.fetchSemanticsNode()
+        compose.onNodeWithTag("home").assertDoesNotExist()
+
+        compose.onRoot().pullDown(0.6f)
+        assertEquals(listOf(HapticFeedbackType.GestureThresholdActivate), felt)
+        compose.onRoot().performTouchInput { up() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Forget all").assertDoesNotExist()
+        assertEquals(near, width(), 1f)
+    }
+
+    @Test
+    fun `PHONE-33 a sheet pulled up stretches, draws its buttons apart and springs back`() {
+        home()
+        tap("Pause")
+        fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        val first = top("An hour")
+        val last = top("Until I turn it on")
+        compose.onNodeWithText("Pause").performTouchInput {
+            down(center)
+            repeat(20) {
+                advanceEventTime(30)
+                moveBy(Offset(0f, -20f))
+            }
+        }
+        compose.waitForIdle()
+        assertTrue("the first answer goes up", top("An hour") < first - 10)
+        assertEquals("the last one stays", last, top("Until I turn it on"), 2f)
+        compose.onNodeWithText("Pause").performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(first, top("An hour"), 1f)
+    }
+
+    @Test
+    fun `PHONE-29 a finger on an answer gives it`() {
+        home()
+        tap("Pause")
+        compose.onNodeWithText("An hour").performTouchInput { click() }
+        compose.waitForIdle()
+        assertEquals(1, pauses)
+        assertEquals(HapticFeedbackType.ContextClick, felt.last())
+    }
+
+    @Test
+    fun `PHONE-33 a tap beside a sheet closes it`() {
+        home()
+        tap("Pause")
+        compose.onRoot().performTouchInput { click(Offset(600f, 300f)) }
+        compose.waitForIdle()
+        compose.onNodeWithText("An hour").assertDoesNotExist()
+        assertEquals(0, pauses)
+    }
+
+    private fun pullTheO(by: Offset) {
+        compose.onNodeWithTag("mark").performTouchInput {
+            down(center)
+            repeat(10) {
+                advanceEventTime(16)
+                moveBy(by / 10f)
+            }
+            up()
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `PHONE-34 pulling the O off the C asks for how long to pause, a short pull does not`() {
+        home()
+        pullTheO(Offset(60f, -30f))
+        compose.onNodeWithText("An hour").assertDoesNotExist()
+        assertEquals(listOf(HapticFeedbackType.SegmentTick), felt)
+        pullTheO(Offset(300f, -150f))
+        compose.onNodeWithText("An hour").fetchSemanticsNode()
+        assertEquals(HapticFeedbackType.GestureThresholdActivate, felt.last())
+        assertEquals("nothing is paused until it is answered", 0, pauses)
+    }
+
+    @Test
+    fun `PHONE-34 on a break, putting the O back turns connections on, letting it go elsewhere does not`() {
+        connectionsOn.value = false
+        status.value = DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.CONNECTIONS_OFF, pausedUntilMs = 1_700_000_000_000L)
+        home()
+        pullTheO(Offset(100f, -60f))
+        assertEquals(emptyList<AttentionKind>(), actions)
+        pullTheO(Offset(-156f, 70f))
+        assertEquals(listOf(AttentionKind.CONNECTIONS_OFF), actions)
+        assertEquals(HapticFeedbackType.Confirm, felt.last())
+    }
+
+    /** What a person sees with a finger on a button: the edge gathers. */
+    @Test
+    fun `PHONE-34 a button under a finger, in a picture`() {
+        home()
+        compose.onNodeWithText("Pause").performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onRoot().captureRoboImage("src/test/screenshots/home_button_pressed.png", roborazziOptions = ScreenshotTest.VERIFY_OPTIONS)
+    }
+
     /** What a person sees halfway through the gesture. */
     @OptIn(ExperimentalRoborazziApi::class)
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `PHONE-33 halfway back from a sheet, in a picture`() {
         home()
         tap("Pause")
@@ -164,7 +329,6 @@ class DepthTest {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `PHONE-33 halfway back from the Macs page, in a picture`() {
         home()
         compose.onNodeWithTag("homeMacs").performSemanticsAction(SemanticsActions.OnClick)

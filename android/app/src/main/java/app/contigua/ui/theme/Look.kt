@@ -2,8 +2,10 @@ package app.contigua.ui.theme
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -11,6 +13,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.GenericShape
@@ -19,32 +24,48 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -52,8 +73,11 @@ import app.contigua.R
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The look both apps share (docs/design/one-look.md): one flat colour and one
@@ -95,18 +119,57 @@ enum class CoShape(private val lobes: Int, private val depth: Float) {
     PUFF(6, 0.11f),
     ;
 
-    /** The outline at [life] 0 (a circle) to 1 (the full shape). */
-    fun at(life: Float): Shape = GenericShape { size, _ ->
+    /** The outline at [life] 0 (a circle) to 1 (the full shape), its lobes moved on by [turn] radians. */
+    fun at(life: Float, turn: Float = 0f): Shape = GenericShape { size, _ ->
         val radius = size.minDimension / 2
         val swell = depth * life
         for (index in 0 until SHAPE_POINTS) {
             val angle = index * 2 * PI.toFloat() / SHAPE_POINTS
-            val r = radius * (1 - swell + swell * cos(lobes * angle))
+            val r = radius * (1 - swell + swell * cos(lobes * (angle - turn)))
             val x = size.width / 2 + r * cos(angle)
             val y = size.height / 2 + r * sin(angle)
             if (index == 0) moveTo(x, y) else lineTo(x, y)
         }
         close()
+    }
+}
+
+/** A pill whose edge gathers into scallops, the O's own, as [press] goes from 0 to 1. */
+class ScallopedPill(private val press: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val radius = size.minDimension / 2
+        if (abs(press) < 0.01f) return Outline.Rounded(RoundRect(size.toRect(), CornerRadius(radius)))
+        val straight = size.width - 2 * radius
+        val round = PI.toFloat() * radius
+        val around = 2 * (straight + round)
+        val waves = (around / with(density) { 28.dp.toPx() }).roundToInt().coerceAtLeast(8)
+        val swell = with(density) { 2.dp.toPx() } * press.coerceIn(-0.5f, 1.5f)
+        // They run on a little as they grow, so a press looks like a turn.
+        val run = press * PI.toFloat() / 2
+        val points = waves * 10
+        val path = Path()
+        for (index in 0 until points) {
+            val along = around * index / points
+            // The pill's edge at [along], clockwise from the top left, and the way out from it.
+            val (at, out) = when {
+                along < straight -> Offset(radius + along, 0f) to Offset(0f, -1f)
+                along < straight + round -> {
+                    val angle = (along - straight) / radius - PI.toFloat() / 2
+                    val way = Offset(cos(angle), sin(angle))
+                    Offset(size.width - radius, radius) + way * radius to way
+                }
+                along < 2 * straight + round -> Offset(size.width - radius - (along - straight - round), size.height) to Offset(0f, 1f)
+                else -> {
+                    val angle = (along - 2 * straight - round) / radius + PI.toFloat() / 2
+                    val way = Offset(cos(angle), sin(angle))
+                    Offset(radius, radius) + way * radius to way
+                }
+            }
+            val point = at + out * (swell * (cos(2 * PI.toFloat() * waves * index / points - run) - 1))
+            if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+        }
+        path.close()
+        return Outline.Generic(path)
     }
 }
 
@@ -139,14 +202,34 @@ private val phoneLine: Path by lazy {
     }
 }
 
+/** How far from its place, in the mark's units, the O comes free of the C, and how near it goes back in. */
+private const val SNAP = 16f
+
+/** Joined, the C holds on: the O gives this much of the finger's way. */
+private const val HOLD = 0.4f
+
 /**
  * The mark, the C at the left edge so it stays put while the O moves. The O
  * drifts towards the C while [looking]. The words beside it say the same, so
  * it carries no description of its own. [parts] pulls a joined O away by hand,
  * 0 to 1, while the person is being asked whether to part.
+ *
+ * The O is a thing to touch (PHONE-34): it gives under a finger, follows it,
+ * and springs back. Pulled far enough off the C it comes free, [onPulledOff];
+ * brought back to it, it goes in, [onPutBack]. Buttons beside it do the same,
+ * so a screen reader misses nothing.
  */
 @Composable
-fun CoMark(state: CoMarkState, ink: Color, height: Dp, looking: Boolean, modifier: Modifier = Modifier, parts: () -> Float = { 0f }) {
+fun CoMark(
+    state: CoMarkState,
+    ink: Color,
+    height: Dp,
+    looking: Boolean,
+    modifier: Modifier = Modifier,
+    parts: () -> Float = { 0f },
+    onPulledOff: (() -> Unit)? = null,
+    onPutBack: (() -> Unit)? = null,
+) {
     val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val apart by animateFloatAsState(if (state == CoMarkState.JOINED) 0f else 1f, spec, label = "markApart")
     val there by animateFloatAsState(
@@ -164,19 +247,78 @@ fun CoMark(state: CoMarkState, ink: Color, height: Dp, looking: Boolean, modifie
     } else {
         0f
     }
-    Canvas(modifier.height(height).aspectRatio(MARK_WIDTH / MARK_HEIGHT)) {
+
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val springs = MaterialTheme.motionScheme.fastSpatialSpec<Offset>()
+    val hand = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    val squeeze by animateFloatAsState(
+        if (finger != null) 1f else 0f,
+        MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "markSqueeze",
+    )
+    val current by rememberUpdatedState(state)
+    val pulledOff by rememberUpdatedState(onPulledOff)
+    val putBack by rememberUpdatedState(onPutBack)
+    val touch = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            if (current == CoMarkState.GONE) return@awaitEachGesture
+            val unit = size.height / MARK_HEIGHT
+            var way = Offset.Zero
+            var done = false
+            finger = Offset.Zero
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            try {
+                drag(down.id) { change ->
+                    way += change.positionChange() / unit
+                    change.consume()
+                    if (done) return@drag
+                    val joined = current == CoMarkState.JOINED
+                    finger = if (joined) way * HOLD else way
+                    if (joined && pulledOff != null && way.getDistance() * HOLD > SNAP) {
+                        done = true
+                        haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                        pulledOff?.invoke()
+                    }
+                }
+                val home = Offset(APART_X, APART_Y)
+                if (!done && current == CoMarkState.APART && putBack != null && (home + way).getDistance() < SNAP) {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    putBack?.invoke()
+                }
+            } finally {
+                val from = finger ?: Offset.Zero
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    hand.snapTo(from)
+                    finger = null
+                    hand.animateTo(Offset.Zero, springs)
+                }
+            }
+        }
+    }
+    Canvas(modifier.height(height).aspectRatio(MARK_WIDTH / MARK_HEIGHT).then(touch).testTag("mark")) {
         val stroke = Stroke(MARK_STROKE, cap = StrokeCap.Round, join = StrokeJoin.Round)
         scale(size.height / MARK_HEIGHT, pivot = Offset.Zero) {
             translate(-MARK_LEFT, -MARK_TOP) {
                 drawPath(macLine, ink, style = stroke)
                 val away = maxOf(apart * (1 - drift), parts())
-                translate(APART_X * away, APART_Y * away) {
-                    drawPath(phoneLine, ink, alpha = there, style = stroke)
+                val by = finger ?: hand.value
+                translate(APART_X * away + by.x, APART_Y * away + by.y) {
+                    // It turns a lobe as it is squeezed, and back as it is let go.
+                    rotate(45f * squeeze, O_CENTRE) {
+                        scale(1 - 0.12f * squeeze, O_CENTRE) {
+                            drawPath(phoneLine, ink, alpha = there, style = stroke)
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+private val O_CENTRE = Offset(69f, 57f)
 
 private const val GRAIN_SIDE = 200
 private const val GRAIN_STRENGTH = 28

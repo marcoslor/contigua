@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,7 +14,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,7 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,8 +45,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -58,16 +56,16 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,26 +73,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -107,13 +106,15 @@ import app.contigua.app.formatResumeTime
 import app.contigua.ui.theme.CoLook
 import app.contigua.ui.theme.CoMark
 import app.contigua.ui.theme.CoShape
+import app.contigua.ui.theme.Drawer
 import app.contigua.ui.theme.Rise
-import app.contigua.ui.theme.RiseBackHandler
+import app.contigua.ui.theme.ScallopedPill
 import app.contigua.ui.theme.WideFamily
 import app.contigua.ui.theme.coGround
 import app.contigua.ui.theme.dims
 import app.contigua.ui.theme.recedes
 import app.contigua.ui.theme.rememberRise
+import app.contigua.ui.theme.trails
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -170,16 +171,16 @@ fun HomeScreen(
         }
     }
 
-    // The page rises and the home steps back by the same amount. The spring
-    // has no bounce: past its end the page would leave a gap at the bottom.
-    val slide = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
-    LaunchedEffect(showsMacs) {
-        if (showsMacs) page.back.snapTo(0f)
-        animate(page.open, if (showsMacs) 1f else 0f, animationSpec = slide) { value, _ -> page.open = value.coerceIn(0f, 1f) }
-        if (!showsMacs) page.back.snapTo(0f)
+    // What the sheet shows while it leaves: the question and the colour it had.
+    var shown by remember { mutableStateOf(sheet) }
+    var shownLook by remember { mutableStateOf(look) }
+    if (sheet != null && shown != sheet) shown = sheet
+    if (sheet != null && shownLook != look) shownLook = look
+    // A pause is offered only while connections are on (PHONE-29).
+    LaunchedEffect(sheet, state.allowConnections) {
+        if (sheet == HomeSheet.PAUSE && !state.allowConnections) sheet = null
     }
-    val pageCovers by remember { derivedStateOf { page.open == 1f && page.back.value == 0f } }
-    val pageIsUp by remember { derivedStateOf { page.open > 0f } }
+    val pageCovers by remember { derivedStateOf { page.depth > 0.999f } }
     val still = sheet != null || showsMacs
 
     Scaffold(
@@ -203,6 +204,7 @@ fun HomeScreen(
                         .fillMaxSize()
                         .dims { maxOf(question.depth, page.depth) }
                         .recedes { maxOf(behind(), question.depth, page.depth) }
+                        .hiddenBehind(still, "home")
                         .safeDrawingPadding(),
                 ) {
                     HomePage(
@@ -210,7 +212,7 @@ fun HomeScreen(
                         look = look,
                         scroll = homeScroll,
                         // To pause is to part: the O leaves as the question rises.
-                        parts = { if (sheet == HomeSheet.PAUSE) question.depth else 0f },
+                        parts = { if (shown == HomeSheet.PAUSE) question.depth else 0f },
                         resumeTime = resumeTime,
                         onOpenMacs = { showsMacs = true },
                         onPause = { sheet = HomeSheet.PAUSE },
@@ -223,83 +225,106 @@ fun HomeScreen(
                     )
                 }
             }
-            if (pageIsUp || showsMacs) {
-                RiseBackHandler(page, enabled = showsMacs) { showsMacs = false }
-                // A drawer as tall as the screen: it leaves downwards like the
-                // sheets, so one gesture means one movement from either edge.
+            Drawer(
+                page,
+                visible = showsMacs,
+                title = stringResource(R.string.home_paired_title),
+                onLeave = { showsMacs = false },
+                full = true,
+                surface = { it.coGround(look, moves = false).dims { question.depth } },
+            ) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            translationY = (1 - page.depth) * size.height
-                            val corner = 32.dp * ((1 - page.depth) * 8).coerceAtMost(1f)
-                            shape = RoundedCornerShape(topStart = corner, topEnd = corner)
-                            clip = true
-                        }
-                        .coGround(look, moves = false)
-                        .dims { question.depth },
+                        .hiddenBehind(sheet != null)
+                        .recedes { maxOf(behind(), question.depth) }
+                        .safeDrawingPadding(),
                 ) {
-                    Box(Modifier.fillMaxSize().recedes { maxOf(behind(), question.depth) }.safeDrawingPadding()) {
-                        MacsPage(
-                            state = state,
-                            look = look,
-                            relativeTime = relativeTime,
-                            onBack = { showsMacs = false },
-                            onForget = onForget,
-                            onUndoForget = onUndoForget,
-                            onForgetAll = { sheet = HomeSheet.FORGET_ALL },
-                            snackbarHostState = snackbarHostState,
-                            scope = scope,
-                        )
+                    MacsPage(
+                        state = state,
+                        look = look,
+                        rise = page,
+                        relativeTime = relativeTime,
+                        onBack = { showsMacs = false },
+                        onForget = onForget,
+                        onUndoForget = onUndoForget,
+                        onForgetAll = { sheet = HomeSheet.FORGET_ALL },
+                        snackbarHostState = snackbarHostState,
+                        scope = scope,
+                    )
+                }
+            }
+
+            // An answer acts at once, and only once, while the sheet is on its way down.
+            fun answer(act: () -> Unit) {
+                if (sheet == null) return
+                sheet = null
+                act()
+            }
+            val forgets = shown == HomeSheet.FORGET_ALL
+            val title = stringResource(if (forgets) R.string.home_forget_all_title else R.string.home_pause)
+            val sheetLook = if (forgets) CoLook.NEEDS_YOU else shownLook
+            Drawer(
+                question,
+                visible = sheet != null,
+                title = title,
+                onLeave = { sheet = null },
+                surface = { it.background(sheetLook.ink) },
+            ) {
+                CompositionLocalProvider(LocalContentColor provides sheetLook.ground) {
+                    Question(title, question, line = if (forgets) stringResource(R.string.home_forget_all_body) else null) {
+                        if (forgets) {
+                            // The other end of the trust: one action for every Mac at once, with a
+                            // fresh identity so the old pins can never match again (PHONE-18).
+                            CoButton(
+                                stringResource(R.string.home_forget_all_confirm),
+                                sheetLook,
+                                Modifier.trails(question, 0.6f),
+                                onInk = true,
+                            ) {
+                                answer {
+                                    showsMacs = false
+                                    onForgetAll()
+                                }
+                            }
+                            CoButton(
+                                stringResource(R.string.home_forget_all_keep),
+                                sheetLook,
+                                Modifier.trails(question, 1f),
+                                onInk = true,
+                                outlined = true,
+                            ) { answer {} }
+                        } else {
+                            CoButton(
+                                stringResource(R.string.home_pause_hour),
+                                sheetLook,
+                                Modifier.trails(question, 0.4f),
+                                onInk = true,
+                            ) { answer { onPause(PauseLength.ONE_HOUR) } }
+                            CoButton(
+                                stringResource(R.string.home_pause_tomorrow),
+                                sheetLook,
+                                Modifier.trails(question, 0.7f),
+                                onInk = true,
+                            ) { answer { onPause(PauseLength.UNTIL_TOMORROW) } }
+                            CoButton(
+                                stringResource(R.string.home_pause_open),
+                                sheetLook,
+                                Modifier.trails(question, 1f),
+                                onInk = true,
+                                outlined = true,
+                            ) { answer { turnOff() } }
+                        }
                     }
                 }
             }
         }
     }
-
-    when (sheet) {
-        // A pause is offered only while connections are on (PHONE-29).
-        HomeSheet.PAUSE -> QuestionSheet(
-            stringResource(R.string.home_pause),
-            look,
-            question,
-            onDismiss = { sheet = null },
-            stands = state.allowConnections,
-        ) { answer ->
-            CoButton(stringResource(R.string.home_pause_hour), look, onInk = true) {
-                answer { onPause(PauseLength.ONE_HOUR) }
-            }
-            CoButton(stringResource(R.string.home_pause_tomorrow), look, onInk = true) {
-                answer { onPause(PauseLength.UNTIL_TOMORROW) }
-            }
-            CoButton(stringResource(R.string.home_pause_open), look, onInk = true, outlined = true) {
-                answer { turnOff() }
-            }
-        }
-
-        // The other end of the trust: one action for every Mac at once, with a
-        // fresh identity so the old pins can never match again (PHONE-18).
-        HomeSheet.FORGET_ALL -> QuestionSheet(
-            stringResource(R.string.home_forget_all_title),
-            CoLook.NEEDS_YOU,
-            question,
-            onDismiss = { sheet = null },
-            line = stringResource(R.string.home_forget_all_body),
-        ) { answer ->
-            CoButton(stringResource(R.string.home_forget_all_confirm), CoLook.NEEDS_YOU, onInk = true) {
-                answer {
-                    showsMacs = false
-                    onForgetAll()
-                }
-            }
-            CoButton(stringResource(R.string.home_forget_all_keep), CoLook.NEEDS_YOU, onInk = true, outlined = true) {
-                answer {}
-            }
-        }
-
-        null -> Unit
-    }
 }
+
+/** For a screen reader, what a drawer covers is not there; its [tag] still says where it is. */
+private fun Modifier.hiddenBehind(covered: Boolean, tag: String = ""): Modifier =
+    if (covered) clearAndSetSemantics { testTag = tag } else semantics { testTag = tag }
 
 @Composable
 private fun HomePage(
@@ -347,6 +372,10 @@ private fun HomePage(
                     height = 104.dp,
                     looking = look == CoLook.LOOKING,
                     parts = parts,
+                    // By hand: pull the O off to pause, put it back to end a pause (PHONE-34).
+                    onPulledOff = onPause.takeIf { state.status.state == StatusState.CONNECTED },
+                    onPutBack = { onStatusAction(AttentionKind.CONNECTIONS_OFF) }
+                        .takeIf { state.status.pausedUntilMs != null },
                 )
                 Spacer(Modifier.height(28.dp))
                 StatusWords(statusTitle(state), statusLine(state, formatResume), look)
@@ -547,6 +576,9 @@ private fun SwitchTile(
     modifier: Modifier = Modifier,
 ) {
     val value = stringResource(if (checked) R.string.switch_on else R.string.switch_off)
+    val touch = remember { MutableInteractionSource() }
+    val press = rememberPress(touch)
+    val haptics = LocalHapticFeedback.current
     Column(
         modifier = modifier
             .clip(MaterialTheme.shapes.extraLarge)
@@ -554,9 +586,12 @@ private fun SwitchTile(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = touch,
                 indication = ripple(color = look.ink),
-                onValueChange = onToggle,
+                onValueChange = {
+                    haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                    onToggle(it)
+                },
             )
             .semantics {
                 contentDescription = name
@@ -566,7 +601,7 @@ private fun SwitchTile(
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Badge(icon, shape, alive = checked, look, size = 72)
+        Badge(icon, shape, alive = checked, look, size = 72, press = { press.value })
         Spacer(Modifier.height(8.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
@@ -574,12 +609,17 @@ private fun SwitchTile(
 
 /** An icon in a shape: full ink when alive, a faint plain circle at rest. */
 @Composable
-private fun Badge(icon: Int, shape: CoShape, alive: Boolean, look: CoLook, size: Int) {
-    val life by animateFloatAsState(if (alive) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "badge")
+private fun Badge(icon: Int, shape: CoShape, alive: Boolean, look: CoLook, size: Int, press: () -> Float = { 0f }) {
+    val life by animateFloatAsState(if (alive) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "badge")
     Box(
         modifier = Modifier
             .size(size.dp)
-            .clip(shape.at(life.coerceIn(0f, 1f)))
+            .graphicsLayer {
+                scaleX = 1 - 0.14f * press()
+                scaleY = scaleX
+            }
+            // It turns as it opens, and is upright once it has.
+            .clip(shape.at(life.coerceIn(0f, 1.5f), turn = (life - 1) * 0.9f))
             .background(if (alive) look.ink else look.ink.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center,
     ) {
@@ -592,7 +632,11 @@ private fun Badge(icon: Int, shape: CoShape, alive: Boolean, look: CoLook, size:
     }
 }
 
-/** A full-width button in the state's two colours; [onInk] swaps them for a sheet. */
+/**
+ * A full-width button in the state's two colours; [onInk] swaps them for a
+ * sheet. Under a finger its edge gathers into the O's scallops and it gives a
+ * little; let go, it springs smooth again.
+ */
 @Composable
 private fun CoButton(
     text: String,
@@ -604,100 +648,61 @@ private fun CoButton(
 ) {
     val front = if (onInk) look.ground else look.ink
     val back = if (onInk) look.ink else look.ground
-    val size = modifier.fillMaxWidth().heightIn(min = 56.dp)
+    val touch = remember { MutableInteractionSource() }
+    val press by rememberPress(touch)
+    val haptics = LocalHapticFeedback.current
+    val size = modifier.fillMaxWidth().heightIn(min = 56.dp).graphicsLayer {
+        scaleX = 1 - 0.03f * press
+        scaleY = 1 - 0.05f * press
+    }
+    val shape = ScallopedPill(press)
+    val click = {
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        onClick()
+    }
     val label = @Composable { Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
     if (outlined) {
         OutlinedButton(
-            onClick = onClick,
-            shapes = ButtonDefaults.shapes(),
+            onClick = click,
+            shape = shape,
             modifier = size,
             border = BorderStroke(2.dp, front),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = front),
+            interactionSource = touch,
         ) { label() }
     } else {
         Button(
-            onClick = onClick,
-            shapes = ButtonDefaults.shapes(),
+            onClick = click,
+            shape = shape,
             modifier = size,
             colors = ButtonDefaults.buttonColors(containerColor = front, contentColor = back),
+            interactionSource = touch,
         ) { label() }
     }
 }
 
-/**
- * A question over the home. [rise] follows the sheet wherever it is, dragged,
- * animated or pulled by the back gesture, and the home behind reads it. An
- * answer acts at once, and only once, while the sheet is on its way down.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 0 at rest, 1 under a finger, and a little past either on the way: a spring that bounces. */
 @Composable
-private fun QuestionSheet(
-    title: String,
-    look: CoLook,
-    rise: Rise,
-    onDismiss: () -> Unit,
-    line: String? = null,
-    /** Whether the question still makes sense; when it stops, the sheet leaves. */
-    stands: Boolean = true,
-    answers: @Composable (answer: (() -> Unit) -> Unit) -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    val windowHeight = LocalWindowInfo.current.containerSize.height
-    var sheetHeight by remember { mutableIntStateOf(0) }
-    val currentDismiss by rememberUpdatedState(onDismiss)
-    var leaving by remember { mutableStateOf(false) }
-    fun leave() {
-        if (leaving) return
-        leaving = true
-        scope.launch { sheetState.hide() }.invokeOnCompletion { currentDismiss() }
-    }
-    LaunchedEffect(sheetState, windowHeight) {
-        rise.back.snapTo(0f)
-        snapshotFlow {
-            // No offset until the sheet is first laid out.
-            val top = runCatching { sheetState.requireOffset() }.getOrDefault(windowHeight.toFloat())
-            if (sheetHeight == 0) 0f else ((windowHeight - top) / sheetHeight).coerceIn(0f, 1f)
-        }.collect { rise.open = it }
-    }
-    DisposableEffect(rise) { onDispose { rise.open = 0f } }
-    LaunchedEffect(stands) { if (!stands) leave() }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = look.ink,
-        contentColor = look.ground,
-        dragHandle = null,
-        // The home dims itself, so the dark lifts with the gesture as well.
-        scrimColor = Color.Transparent,
-        // The gesture is followed below, where the home can follow it too.
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
-        modifier = Modifier
-            .onSizeChanged { sheetHeight = it.height }
-            .graphicsLayer {
-                // The library moves the sheet by [Rise.open]; the gesture lowers it further.
-                translationY = (rise.open - rise.depth) * size.height
-            },
+private fun rememberPress(touch: InteractionSource): State<Float> {
+    val pressed by touch.collectIsPressedAsState()
+    return animateFloatAsState(if (pressed) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
+}
+
+/** A question's words and its [answers], drawing apart as its drawer stretches. */
+@Composable
+private fun Question(title: String, rise: Rise, line: String?, answers: @Composable () -> Unit) {
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        RiseBackHandler(rise) { leave() }
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                title,
-                style = headlineStyle(title, FontWeight.Bold).copy(fontSize = 28.sp, lineHeight = 32.sp),
-                modifier = Modifier.semantics { heading() },
-            )
-            if (line != null) Text(line, style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(4.dp))
-            answers { act ->
-                if (!leaving && stands) {
-                    act()
-                    leave()
-                }
-            }
-        }
+        Text(
+            title,
+            style = headlineStyle(title, FontWeight.Bold).copy(fontSize = 28.sp, lineHeight = 32.sp),
+            modifier = Modifier.semantics { heading() },
+        )
+        if (line != null) Text(line, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.trails(rise, 0.2f))
+        Spacer(Modifier.height(4.dp))
+        answers()
     }
 }
 
@@ -706,6 +711,7 @@ private fun QuestionSheet(
 private fun MacsPage(
     state: DeckUiState,
     look: CoLook,
+    rise: Rise,
     relativeTime: (Long) -> String,
     onBack: () -> Unit,
     onForget: (PairedMacUi) -> String,
@@ -746,9 +752,11 @@ private fun MacsPage(
                 // Relative times go stale while the page stays open: the rows
                 // re-render on the next whole minute, not on a busy timer.
                 val now = rememberMinuteTick()
-                state.paired.forEach { mac ->
+                state.paired.forEachIndexed { index, mac ->
                     key(mac.clientId) {
-                        PairedMacRow(mac, look, now, relativeTime, onForget, onUndoForget, snackbarHostState, scope)
+                        Box(Modifier.trails(rise, (0.15f * (index + 1)).coerceAtMost(0.6f))) {
+                            PairedMacRow(mac, look, now, relativeTime, onForget, onUndoForget, snackbarHostState, scope)
+                        }
                     }
                 }
             }
