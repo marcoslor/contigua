@@ -166,6 +166,44 @@ class UiTreeSessionTest : SessionFixture() {
         assertEquals(listOf("scroll $displayId"), source.calls.toList())
     }
 
+    /**
+     * Issue #438: the phone is free again before it answers, so a request sent
+     * on reading the reply is not refused `busy`. The first reply is held just
+     * as it is being written out, and the second request arrives meanwhile.
+     */
+    @Test
+    fun testThePhoneIsFreeBeforeItAnswers_WIN79() {
+        val writing = CountDownLatch(1)
+        val letGo = CountDownLatch(1)
+        val body = UiTree.failure(UiCodes.FAILED, "not in this test")
+        val held = object : LinkedHashMap<String, Any?>(body) {
+            override val entries: MutableSet<MutableMap.MutableEntry<String, Any?>>
+                get() {
+                    writing.countDown()
+                    letGo.await(10, TimeUnit.SECONDS)
+                    return super.entries
+                }
+        }
+        val presses = java.util.concurrent.atomic.AtomicInteger()
+        val source = object : UiTreeSource, UiPressSource {
+            override fun dump(displayId: Int, size: IntSize) = UiTree.Answer.Tree(emptyList())
+            override fun press(displayId: Int, size: IntSize, k: Int, expect: String?): UiPress.Decision =
+                UiPress.Decision.Refuse(UiCodes.FAILED, if (presses.getAndIncrement() == 0) held else body)
+        }
+        connect(uiTree = source, displaySecure = DisplaySecureProbe { false })
+        send(mapOf("t" to "window.open", "stream" to 7, "w" to 1000, "h" to 700, "dpi" to 160,
+            "pkg" to "com.android.settings"))
+        readUntil("window.opened")
+        send(mapOf("t" to "ui.press", "stream" to 7, "seq" to 1, "k" to 1))
+        assertTrue(writing.await(10, TimeUnit.SECONDS))
+        send(mapOf("t" to "ui.press", "stream" to 7, "seq" to 2, "k" to 1))
+        val second = readUntil("ui.press")
+        letGo.countDown()
+        assertEquals(2, (second["seq"] as Number).toInt())
+        assertEquals("not busy: the press reached the source", UiCodes.FAILED, second["code"])
+        assertEquals(2, presses.get())
+    }
+
     @Test
     fun testAnUnreadableWindowListAnswersFailed_MCP120() {
         val source = Recording()
