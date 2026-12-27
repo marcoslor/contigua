@@ -18,6 +18,12 @@ final class PanelCard: NSView {
     init(host: NSView) {
         self.host = host
         super.init(frame: .zero)
+        // The glass leaves a faint square behind its round corners, and the
+        // window's shadow draws its outline there (PANEL-22).
+        wantsLayer = true
+        layer?.cornerRadius = Self.cornerRadius
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
         let content = NSView()
         host.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(host)

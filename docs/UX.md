@@ -170,7 +170,7 @@ work is disabled, never hidden.
    phones a checkmark pop-up; the card keeps its width), its battery and a lock while it is locked; away from the
    phone, the last-seen line; with no phone paired, "Open the Deck to pair a phone." (pairing stays in the Deck, phone
    settings in Settings). Below: the volume on one line (its symbol is a Mac while a phone window plays the sound
-   here), four controls in one row, **Focus**, **Ringer**, **Ring** / **Stop** and **Screen**, each a circle at rest and
+   here), four controls in one row, **Do Not Disturb**, the ringer's mode (**Sound**, **Vibrate** or **Silent**), **Ring Phone** / **Stop** and **Screen Off**, each a circle at rest and
    its own shape when on, the chosen app when several apps play, one **Live** row per notification (app · state · age, a
    wavy progress line, an ended row muted for a minute) each
    with its own **Dismiss** (it hides that row on the Mac only), **Open <App> on Mac** ⇧⌘C only while the phone
@@ -182,17 +182,17 @@ work is disabled, never hidden.
    **WINDOWS** row (**Mirror** ⌘P · **Apps** ⌘K). **Install APK…** is not on the card: it stays in the Phone
    menu, the Deck's drop and Finder's Open With. A **gear** at the card's top-right opens the icon's own menu.
    When the phone no longer trusts this Mac (or its connections switch is off) one banner row sits under the header
-   with the same sentence the Deck shows and its **Pair again** action; it cannot be closed. **Ringer** opens
-   Ring / Vibrate / Silent with the current mode checked; the volume follows the pointer while it is dragged. A
+   with the same sentence the Deck shows and its **Pair again** action; it cannot be closed. The ringer opens
+   Sound / Vibrate / Silent with the current mode checked; the volume follows the pointer while it is dragged. A
    control that cannot work is dimmed and writes nothing on the card; its help tag and VoiceOver hint say why ("Open
-   Phone Mirror first.", or "Connect your phone to use these." for all of them while the phone is away). The card opens with its focus ring on **Focus**, with or without an AI agent
-   connected, and never on the gear, the phone pop-up or **Disconnect**. The Deck's status pill opens the same card
+   Phone Mirror first.", or "Connect your phone to use these." for all of them while the phone is away). The card opens with the keyboard on **Do Not Disturb**, with or without an AI agent
+   connected; the ring shows once the keyboard is used, and never on the gear, the phone pop-up or **Disconnect**. The Deck's status pill opens the same card
    in a popover, without the gear.
 
    The status item's **secondary click** (a right-click, or ⌃-click) opens the app's command menu under the icon:
    **Settings…** ⌘, · **About Contigua** · **Quit Contigua** ⌘Q, with a separator before Quit. The card closes
-   first if it is open. The card's **gear** opens that same menu, anchored under the gear rather than under the status item, so
-   both are one path; its help tag is
+   first if it is open. The card's **gear** opens that same menu under the gear, over the card, which closes with the command
+   that is picked; its help tag is
    "Settings, About and Quit" and VoiceOver calls it "Settings and more". The panel has no Settings…/Quit rows of
    its own.
 4. **Settings** (⌘,; also the settings gear at the Deck header's right): a System Settings–style window,

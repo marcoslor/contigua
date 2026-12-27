@@ -293,7 +293,7 @@ toolbar item group:
 - The panel is `PhonePanelView` (PhonePanel.swift), 300 pt wide. Its look and contents are docs/DESIGN.md "Menu bar"
   and docs/specs/panel.md. The panel's own commands are the icon's: a secondary click (right-click, or ⌃-click) opens **Settings…**
   ⌘, · **About Contigua** · **Quit Contigua** ⌘Q under the icon, closing the card first, and the gear opens the
-  same menu anchored under the gear. The Deck popover has neither the gear nor a footer.
+  same menu under the gear, over the card. The Deck popover has neither the gear nor a footer.
 - **Ringer** opens a menu (**Ring** / **Vibrate** / **Silent**) with the phone's current mode checked; it never
   cycles on click. The control's symbol follows the current mode. It is disabled, with a reason, when the phone sends
   no `ringer` or while the phone's DND is on (`dnd_on`). **Screen** follows the phone's held panel and is disabled until a Phone Mirror is open.

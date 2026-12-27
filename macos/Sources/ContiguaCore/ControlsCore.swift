@@ -15,7 +15,7 @@ public enum PhoneRingerMode: String, CaseIterable, Equatable {
     /// The panel menu's word for the mode (the wire name is `normal`).
     public var displayName: String {
         switch self {
-        case .normal: return "Ring"
+        case .normal: return "Sound"
         case .vibrate: return "Vibrate"
         case .silent: return "Silent"
         }

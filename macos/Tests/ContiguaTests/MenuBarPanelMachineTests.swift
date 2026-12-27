@@ -6,6 +6,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 
+@MainActor
 final class MenuBarPanelMachineTests: XCTestCase {
     private func machine(_ state: MenuBarPanelState) -> MenuBarPanelMachine {
         var machine = MenuBarPanelMachine()
@@ -73,12 +74,11 @@ final class MenuBarPanelMachineTests: XCTestCase {
         assert(.closing, .openWindow, becomes: .closing, actions: [])
         assert(.closing, .hideFinished, becomes: .closed, actions: [])
 
-        // The card's gear is the secondary click with an anchor (PANEL-3):
-        // the same states and actions, carrying the gear's screen rect.
+        // The card's gear opens the same menu at its own rect, and the card
+        // stays under it (PANEL-3).
         let gear = NSRect(x: 300, y: 500, width: 22, height: 22)
         assert(.closed, .gear(gear), becomes: .closed, actions: [.showMenu(anchor: gear)])
-        assert(.open, .gear(gear), becomes: .closed,
-               actions: [.hideImmediately, .showMenu(anchor: gear)])
+        assert(.open, .gear(gear), becomes: .open, actions: [.showMenu(anchor: gear)])
         assert(.closing, .gear(gear), becomes: .closing, actions: [])
     }
 
@@ -94,6 +94,28 @@ final class MenuBarPanelMachineTests: XCTestCase {
         XCTAssertEqual(machine.state, .closed, "the menu is not the panel's open state")
         XCTAssertEqual(machine.handle(.iconClick), [.show])
         XCTAssertEqual(machine.state, .open)
+    }
+
+    /// [PANEL-3] The gear's menu hangs from the card, never from nothing: the
+    /// card goes only with the command that is picked.
+    func testTheGearsMenuOpensOverTheCard() {
+        let gear = NSRect(x: 300, y: 500, width: 22, height: 22)
+        var machine = machine(.open)
+        XCTAssertEqual(machine.handle(.gear(gear)), [.showMenu(anchor: gear)])
+        XCTAssertEqual(machine.state, .open, "a menu that is dismissed leaves the card up")
+        XCTAssertEqual(machine.handle(.openWindow), [.hide], "Settings… and About close it")
+    }
+
+    /// [PANEL-20] The ring waits for the keyboard: Tab anywhere, or a key that
+    /// would act on the card's focus.
+    func testTheFocusRingWaitsForTheKeyboard() {
+        XCTAssertTrue(PanelKeyboard.shows(keyCode: 48, onCard: true))
+        XCTAssertTrue(PanelKeyboard.shows(keyCode: 48, onCard: false), "the Deck's popover")
+        for key: UInt16 in [49, 36, 76, 123, 124, 125, 126] {
+            XCTAssertTrue(PanelKeyboard.shows(keyCode: key, onCard: true), "\(key)")
+            XCTAssertFalse(PanelKeyboard.shows(keyCode: key, onCard: false), "\(key) is another window's")
+        }
+        XCTAssertFalse(PanelKeyboard.shows(keyCode: 0, onCard: true), "a letter")
     }
 
     /// A click while Closing leaves the panel on its way out: after the hide

@@ -1011,8 +1011,8 @@ if kinds.index("volume") > kinds.index("dnd"):
 if kinds.index("dnd") > kinds.index("ringer") or kinds.index("ringer") > kinds.index("ring"):
     print("modules out of order:", kinds); sys.exit(1)
 focus = next(row["label"] for row in root["items"] if row["kind"] == "dnd")
-if focus != "Focus":
-    print("the Focus module is named", repr(focus)); sys.exit(1)
+if focus != "Do Not Disturb":
+    print("the Do Not Disturb module is named", repr(focus)); sys.exit(1)
 labels = [row["label"] for row in root["items"]]
 for gone in ["Open Contigua", "Phone screen"]:
     if gone in labels:

@@ -84,13 +84,13 @@ final class PhonePanelP3Tests: XCTestCase {
     }
 
     /// The Ringer tile: the subtitle names the phone's mode, the menu lists
-    /// exactly Ring/Vibrate/Silent with the current one checked, and the tile
+    /// exactly Sound/Vibrate/Silent with the current one checked, and the tile
     /// is disabled with a reason on an old phone or while DND is on.
     func testTheRingerModuleNamesItsModeAndExplainsWhyItIsOff() {
         let ring = state(ringer: .normal)
         XCTAssertTrue(PhonePanelItem.ringer.isEnabled(in: ring))
-        XCTAssertEqual(ring.ringerTitle, "Ring")
-        XCTAssertEqual(ring.ringerMenu.map(\.name), ["Ring", "Vibrate", "Silent"])
+        XCTAssertEqual(ring.ringerTitle, "Sound")
+        XCTAssertEqual(ring.ringerMenu.map(\.name), ["Sound", "Vibrate", "Silent"])
         XCTAssertEqual(ring.ringerMenu.filter(\.checked).map(\.mode), [.normal])
 
         let vibrate = state(ringer: .vibrate)
@@ -132,11 +132,11 @@ final class PhonePanelP3Tests: XCTestCase {
     /// its name and its reason, online and away.
     func testADisabledModuleSaysWhyInItsHelpTag() {
         let cases: [(PhonePanelItem, PhoneControlsState, String)] = [
-            (.dnd, state(dnd: nil), "Focus — This phone doesn't report Do Not Disturb."),
+            (.dnd, state(dnd: nil), "Do Not Disturb — This phone doesn't report Do Not Disturb."),
             (.ringer, state(dnd: .priority, ringer: .vibrate),
              "Ringer — Turn off Do Not Disturb to change the ringer."),
             (.screen, state(phoneWindow: false), "Turn Off Screen — Open Phone Mirror first."),
-            (.dnd, state(online: false), "Focus — Connect your phone to use these."),
+            (.dnd, state(online: false), "Do Not Disturb — Connect your phone to use these."),
             (.ringer, state(online: false), "Ringer — Connect your phone to use these."),
             (.ring, state(online: false), "Ring Phone — Connect your phone to use these."),
             (.screen, state(online: false), "Turn Off Screen — Connect your phone to use these."),
@@ -397,7 +397,7 @@ final class PhonePanelP3Tests: XCTestCase {
     /// tall; their names and values are the design's (PANEL-8).
     func testTheModulesAreOneRowOfFourWithTheirNamesAndStates() throws {
         let state = state()
-        XCTAssertEqual(PhonePanelItem.dnd.label, "Focus")
+        XCTAssertEqual(PhonePanelItem.dnd.label, "Do Not Disturb")
         XCTAssertEqual(PhonePanelItem.ringer.label, "Ringer")
         XCTAssertEqual(PhonePanelItem.ring.label, "Ring Phone")
         XCTAssertEqual(PhonePanelItem.screen.label, "Turn Off Screen")
@@ -410,7 +410,7 @@ final class PhonePanelP3Tests: XCTestCase {
         XCTAssertEqual(laidOut.count, items.count, "one laid-out control per item")
         // A short list fails above; indexing it would crash the whole test process.
         guard laidOut.count == items.count else { return }
-        guard let dndIndex = items.firstIndex(of: .dnd) else { return XCTFail("no Focus module") }
+        guard let dndIndex = items.firstIndex(of: .dnd) else { return XCTFail("no Do Not Disturb module") }
         let dnd = frame(laidOut[dndIndex], in: view)
         let ringer = frame(laidOut[dndIndex + 1], in: view)
         let ring = frame(laidOut[dndIndex + 2], in: view)
@@ -450,9 +450,9 @@ final class PhonePanelP3Tests: XCTestCase {
     /// the view hands VoiceOver the same value (PANEL-8/PANEL-21).
     func testTheModulesReadTheirTitleAndValue() throws {
         XCTAssertEqual(PhonePanelItem.dnd.value(in: state()), "Off")
-        XCTAssertEqual(PhonePanelItem.dnd.value(in: state(dnd: .priority)), "Do Not Disturb")
+        XCTAssertEqual(PhonePanelItem.dnd.value(in: state(dnd: .priority)), "On")
         XCTAssertEqual(PhonePanelItem.ringer.value(in: state(ringer: .vibrate)), "Vibrate")
-        XCTAssertEqual(PhonePanelItem.dnd.help(in: state()), "Focus — Off")
+        XCTAssertEqual(PhonePanelItem.dnd.help(in: state()), "Do Not Disturb — Off")
         XCTAssertEqual(PhonePanelItem.ring.help(in: state()), "Ring Phone — Plays a sound")
         var ringing = state()
         ringing.ringing = true
@@ -484,6 +484,8 @@ final class PhonePanelP3Tests: XCTestCase {
         panel.contentView = card
         card.layoutSubtreeIfNeeded()
         XCTAssertEqual(panel.frame.width, 320, accuracy: 0.5, "[PANEL-4]")
+        XCTAssertEqual(card.layer?.masksToBounds, true, "[PANEL-22] nothing shows outside the round corners")
+        XCTAssertEqual(card.layer?.cornerRadius, PanelCard.cornerRadius, "[PANEL-22]")
         XCTAssertEqual(card.hostFrame.minX, PanelCard.inset, accuracy: 0.5, "[PANEL-4]")
         XCTAssertEqual(card.hostFrame.minY, PanelCard.inset, accuracy: 0.5, "[PANEL-4]")
         XCTAssertEqual(card.hostFrame.width, PhonePanelView.width, accuracy: 0.5, "[PANEL-4]")
@@ -565,7 +567,7 @@ final class PhonePanelP3Tests: XCTestCase {
     }
 
     /// The panel opens on its first phone module, not on the gear, the phone
-    /// pop-up or a destructive action: the ring lands on Focus with or without
+    /// pop-up or a destructive action: the keyboard starts on Do Not Disturb with or without
     /// an agent, and the panel steps past the gear, the Sound slider (and the
     /// agent row's Disconnect) to get there (PANEL-7, ISS-75).
     func testThePanelOpensOnTheFirstModuleNotTheGear() {
@@ -574,7 +576,7 @@ final class PhonePanelP3Tests: XCTestCase {
         XCTAssertEqual(items.first, .gear, "the gear heads the card")
         XCTAssertEqual(PhonePanelItem.openingFocus(for: plain), .dnd)
         XCTAssertEqual(PhonePanelItem.openingFocusSteps(for: plain), 2,
-                       "gear -> Sound slider -> Focus")
+                       "gear -> Sound slider -> Do Not Disturb")
 
         let agent = state(agentCount: 1)
         XCTAssertEqual(PhonePanelItem.openingFocus(for: agent), .dnd,
@@ -591,7 +593,7 @@ final class PhonePanelP3Tests: XCTestCase {
                       "the key order starts on the gear")
         panel.focusFirstPhoneControl(steps: PhonePanelItem.openingFocusSteps(for: plain))
         XCTAssertTrue(panel.firstResponder === laidOut[items.firstIndex(of: .dnd)!],
-                      "the opening focus is the Focus module")
+                      "the opening focus is the Do Not Disturb module")
 
         let agentItems = PhonePanelItem.focusOrder(for: agent, showsGear: true)
         let (agentPanel, agentView) = panelHost(agent)
@@ -600,7 +602,7 @@ final class PhonePanelP3Tests: XCTestCase {
         agentPanel.focusFirstPhoneControl(steps: PhonePanelItem.openingFocusSteps(for: agent))
         XCTAssertTrue(agentPanel.firstResponder
                       === agentControls[agentItems.firstIndex(of: .dnd)!],
-                      "the ring lands on Focus, not on Disconnect")
+                      "the keyboard starts on Do Not Disturb, not on Disconnect")
     }
 
     /// The gear's menu anchors at the gear's own button: the pure rect the
