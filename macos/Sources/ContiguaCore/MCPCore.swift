@@ -710,6 +710,9 @@ public enum MCPOutputSchemas {
             "state": stateToken,
             "frame": frameObject,
             "alsoActed": array(["type": "string", "enum": ["person"]]),
+            "treeChanged": describing(
+                boolean,
+                "Present and false when the settled screen reads as it did before the action. A canvas, video or map can change without it."),
             "closed": object(["reason": string, "closedBy": string], required: ["reason", "closedBy"]),
         ].merging(observedProperties) { mine, _ in mine }, required: ["window", "did", "on", "settle", "state", "frame"])
     }()
@@ -747,6 +750,9 @@ public enum MCPOutputSchemas {
             "action": string, "ref": string, "characters": integer, "clear": boolean, "submit": boolean,
             "entry": ["type": "string", "enum": ["inserted", "replaced", "unknown"]],
             "via": ["type": "string", "enum": ["keys", "set_text"]],
+            "field": describing(
+                ["type": "string", "enum": MCPTypedField.allCases.map(\.rawValue)],
+                "Whether the focused field now reads what was typed; differs can be the app's own formatting. Absent when it cannot be read back."),
         ], required: ["action", "characters", "clear", "submit"])
         envelope["properties"] = properties
         return envelope
@@ -866,7 +872,10 @@ public enum MCPArguments {
         let properties = tool.schema["properties"] as? [String: Any] ?? [:]
         let known = Set(properties.keys)
         if let extra = Set(args.keys).subtracting(known).sorted().first {
-            throw MCPArgumentError(message: "unknown argument “\(extra)”")
+            // The names it takes let a model that guessed one correct itself.
+            throw MCPArgumentError(message: known.isEmpty
+                ? "unknown argument “\(extra)”: \(tool.name.rawValue) takes no arguments"
+                : "unknown argument “\(extra)”: \(tool.name.rawValue) takes \(known.sorted().joined(separator: ", "))")
         }
     }
 

@@ -203,6 +203,8 @@ public enum MCPTreeResult: Equatable {
 public enum MCPActOutcome: Equatable {
     case answer(MCPActMachine.Answer)
     case fail(String)
+    /// MCP-131: `fail` with the screen as it is now.
+    case refused(String, tree: String)
 }
 
 /// What one call's actions do: the window, the phone and the session.
@@ -379,6 +381,8 @@ public final class MCPActRunner {
                 complete(.answer(answer))  // after the sends before it
             case .fail(let code):
                 complete(.fail(code))
+            case .refuse(let code, let tree):
+                complete(.refused(code, tree: tree))
             }
         }
     }
@@ -403,7 +407,7 @@ public final class MCPActRunner {
         // none) waits for `drive` to run them first; one alone answers now.
         let sends = actions.filter {
             switch $0 {
-            case .answer, .fail: return false
+            case .answer, .fail, .refuse: return false
             default: return true
             }
         }
@@ -412,6 +416,7 @@ public final class MCPActRunner {
             switch action {
             case .answer(let answer): complete(.answer(answer))
             case .fail(let code): complete(.fail(code))
+            case .refuse(let code, let tree): complete(.refused(code, tree: tree))
             default: break
             }
         }

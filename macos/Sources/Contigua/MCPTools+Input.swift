@@ -188,7 +188,8 @@ extension MCPToolHost {
         case .answer(let answer):
             var envelope = MCPActEnvelope.answer(window: id, did: env.didNow ?? did(),
                                                  frameAtInput: env.frameAtInput, result: answer,
-                                                 observe: observe)
+                                                 observe: observe, field: typing?.readBack(answer.tree))
+            if until == nil, env.screenIsUnchanged(result: answer) { envelope["treeChanged"] = false }
             // MCP-20/21: state and frame as they are now; a window gone during
             // the call answers the frame it last had.
             if let window = controller.windows.controller(for: UInt32(id)) {
@@ -201,6 +202,8 @@ extension MCPToolHost {
             return envelope
         case .fail(let code):
             throw env.error(for: code)
+        case .refused(let code, let tree):
+            throw env.error(for: code).showing(tree)
         }
     }
 
@@ -275,6 +278,8 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         return frameAtSend
     }
     private var frameAtSend: [String: Any]?
+    /// MCP-132: the window's latest read when the call's first input went out.
+    private var treeAtInput: UITree?
     /// MCP-113: the latest snapshot the ref's press was resolved from, carried
     /// into the type that follows as `on.snapshot`.
     private var pressSnapshot: Int?
@@ -337,6 +342,7 @@ final class MCPHostActEnvironment: MCPActEnvironment {
     /// `on.frame` is the frame at the first input: a loop's later steps keep it (MCP-118).
     func sendInput() async {
         guard let window = host.controller.windows.controller(for: UInt32(id)) else { return }
+        noteTree()
         didNow = did()
         let frame = host.frameObject(for: window)
         frameAtSend = frame
@@ -350,6 +356,7 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         guard let ref, let k = Self.key(ref), let scroll else { return .scrollFailed("gone") }
         let stream = UInt32(id)
         guard let window = host.controller.windows.controller(for: stream) else { return .scrollFailed("no_window") }
+        noteTree()
         let frame = host.frameObject(for: window)
         frameAtSend = frame
         if frameAtInput == nil { frameAtInput = frame["seq"] as? Int }
@@ -381,6 +388,7 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         guard let ref, let k = Self.key(ref) else { return .pressFailed("gone") }
         let stream = UInt32(id)
         guard let window = host.controller.windows.controller(for: stream) else { return .pressFailed("no_window") }
+        noteTree()
         let frame = host.frameObject(for: window)
         frameAtSend = frame
         frameAtInput = frame["seq"] as? Int
@@ -431,6 +439,7 @@ final class MCPHostActEnvironment: MCPActEnvironment {
         guard let typing else { return .typeFailed("failed") }
         let stream = UInt32(id)
         guard let window = host.controller.windows.controller(for: stream) else { return .typeFailed("no_window") }
+        noteTree()
         let frame = host.frameObject(for: window)
         frameAtSend = frame
         frameAtInput = frame["seq"] as? Int
@@ -497,6 +506,19 @@ final class MCPHostActEnvironment: MCPActEnvironment {
 
     func readTree(until: ContinuousClock.Instant) async -> MCPTreeResult {
         await host.observedTree(id, until: until)
+    }
+
+    private func noteTree() {
+        if treeAtInput == nil { treeAtInput = host.controller.uiTreeLatest(stream: UInt32(id)) }
+    }
+
+    /// MCP-132: the settled screen reads exactly as the window's last read
+    /// before the input did. Unknown (no read before, no settle, no read
+    /// after) is not unchanged.
+    func screenIsUnchanged(result: MCPActMachine.Answer) -> Bool {
+        guard result.settle.state == "settled", let before = treeAtInput,
+              let after = MCPObserved.object(result.tree) else { return false }
+        return UITreeText.sameScreen(before, after)
     }
 
     func timedOut(at stage: MCPTimeoutStage) {
@@ -618,11 +640,13 @@ struct MCPActDid {
 /// made, unless the call itself knows the state (closed, offline).
 enum MCPActEnvelope {
     static func answer(window: Int, did: MCPActDid, frameAtInput: Int?,
-                       result: MCPActMachine.Answer, observe: MCPObserve = .tree) -> [String: Any] {
+                       result: MCPActMachine.Answer, observe: MCPObserve = .tree,
+                       field: MCPTypedField? = nil) -> [String: Any] {
         var didObject = did.object
         if let entry = result.entry { didObject["entry"] = entry }
         if let via = result.via { didObject["via"] = via }
         if let moved = result.moved { didObject["moved"] = moved }
+        if let field { didObject["field"] = field.rawValue }
         var answer: [String: Any] = [
             "window": window,
             "did": didObject,
@@ -655,9 +679,14 @@ enum MCPActEnvelope {
 /// The observed read as an answer shows it (MCP-82): the `ui_tree` answer as
 /// `tree`, or its text view (MCP-74) as `text` with what the read says of itself.
 enum MCPObserved {
+    /// An observed read's JSON text as the answer object it is.
+    static func object(_ tree: String?) -> [String: Any]? {
+        guard let tree else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(tree.utf8)) as? [String: Any]
+    }
+
     static func add(_ tree: String?, observe: MCPObserve, to answer: inout [String: Any]) {
-        guard let tree, let object = try? JSONSerialization.jsonObject(with: Data(tree.utf8)) as? [String: Any]
-        else { return }
+        guard let object = object(tree) else { return }
         add(object, observe: observe, to: &answer)
     }
 
@@ -677,9 +706,26 @@ struct MCPTyping {
     let text: String
     let clear: Bool
     let submit: Bool
+
+    /// MCP-134: the focused field after the settle against what was typed;
+    /// nil with `submit`, whose Enter may have cleared or left the field.
+    func readBack(_ tree: String?) -> MCPTypedField? {
+        guard !submit, let answer = MCPObserved.object(tree) else { return nil }
+        return MCPTypedField.read(typed: text, clear: clear, in: UITreeText.nodes(answer))
+    }
 }
 
 extension MCPToolError {
+    /// MCP-131: the refusal with the screen as it is now, as the text view
+    /// whatever `observe` asked: an error has one text block.
+    func showing(_ tree: String) -> MCPToolError {
+        guard let answer = MCPObserved.object(tree) else { return self }
+        var fields = extra
+        fields["text"] = UITreeText.text(answer: answer)
+        fields.merge(UITreeText.notes(answer)) { mine, _ in mine }
+        return MCPToolError(code, message + " text is the screen as it is now: no need to read it again.", fields)
+    }
+
     /// The phone's `ui.type` refusal as a closed code with design/mcp.md's
     /// sentence; nil for a code whose generic sentence stands (MCP-6, MCP-109).
     /// [clear] is whether the call already asked to replace the field's text: a

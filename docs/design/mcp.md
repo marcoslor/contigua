@@ -177,6 +177,22 @@ that names the next step. Extra fields depend on the code:
 | `timeout` | the phone did not answer within the call's bound | <phone> did not answer in time. Try again; if it keeps failing, check phone_status. — or, for an open the phone itself timed out: Window <id> did not open in time. Call list_windows. | `stage` (always, below); `window` for an open |
 | `failed` | anything else, and `close_window` on the person's window without `force` | The phone's or the app's own sentence. — or: Window <id> was opened by the person. Pass force: true to close it anyway. | `window` when one is named |
 
+A `stale_ref`, `off_screen` or `covered` from `tap`, `type_text` or a page or
+`toRef` `swipe` also carries the screen as it is now (MCP-131): the Mac reads
+the tree once after the refusal and puts its text view in the error as `text`,
+and the sentence ends "text is the screen as it is now: no need to read it
+again." The next call can use a ref from it. With `observe: "none"`, or when
+that read fails, the error stands alone.
+
+```json
+{"error": {"code": "covered", "window": 4, "ref": "e12", "snapshot": 8, "coveredBy": "e31",
+           "message": "e12 is covered by e31, so nothing was pressed. Close or move what covers it, then call ui_tree. text is the screen as it is now: no need to read it again.",
+           "text": "Got it [e31 Button]\nBuy [e12 Button, covered by e31]"}}
+```
+
+An unknown argument (`-32602`) names the ones the tool takes: `unknown
+argument “pressure”: tap takes holdMs, observe, ref, wait, window, x, y`.
+
 A `timeout` says where the call was when its bound passed, as `stage`
 (MCP-123), so a client can tell a queue from a silent phone:
 
@@ -290,12 +306,13 @@ closed token is listed in the spec row cited.
   - `tap` by point: `{action: "tap", at, holdMs?, hit?: {ref, role, text?, desc?}}` — `hit` is the node under the point in the tree `on.snapshot` names (MCP-87).
   - `swipe`: `{action: "swipe", from: [x, y], to: [x, y], ms, direction?, ref?}`; a page `{action: "swipe", mode: "page", direction, ref, moved}` and `toRef` `{action: "swipe", toRef, moved}` (MCP-118), `moved: false` when the app reported that nothing scrolled.
 - `swipe` with `until` adds `steps` (the swipes made), `until` — `met` (with `match: {ref?, text?, id?}`, the first on-screen row that meets it), `end` (a page answered `moved: false`) or `limit` (`maxSteps`, or the call's bound) — and is absent when the window closed or the link dropped (MCP-118). `did`, `settle` and the observed read are the last step's.
-  - `type_text`: `{action: "type", ref?, characters: 2, clear: false, submit: false, entry: "inserted", via: "keys"}` — never the text; `ref` is the element the call pressed first (MCP-113). `entry`: `inserted` (at the cursor; what was there stays), `replaced` (`clear`), `unknown` (keys sent with no focused field seen); `via`: `keys` or `set_text` (MCP-109).
+  - `type_text`: `{action: "type", ref?, characters: 2, clear: false, submit: false, entry: "inserted", via: "keys"}` — never the text; `ref` is the element the call pressed first (MCP-113). `entry`: `inserted` (at the cursor; what was there stays), `replaced` (`clear`), `unknown` (keys sent with no focused field seen); `via`: `keys` or `set_text` (MCP-109). `field`: `matches` or `differs`, whether the focused field reads what was typed after the settle; `differs` can be the app's own mask, so it is a fact and not an error, and it is absent when the field cannot be read back (MCP-134).
   - `press_key`: `{action: "key", key: "back"}`; `ignored: true` for `home`/`recents` in an app window, where they send nothing (MCP-94).
 - `on.snapshot` is the tree the ref (or `hit`) came from, null when none was read; `on.frame` the frame `seq` when the input was sent.
 - `settle.state`: `settled`, `still_changing`, `not_waited`, `not_ready`, `unavailable`, `window_closed`, `interrupted` (MCP-81). `waitedMs` is absent for `not_waited`. A `still_changing` carries `reason`: `changes` (the screen kept changing) or `loading` (it went quiet but still showed a spinner or an empty web page, MCP-107). A call its deadline ended (MCP-8) says `reason: "deadline"`: `not_waited` when no settle was sent yet, else `still_changing` with `waitedMs` counted from the settle's send. A settle that finds the display gone answers `window_closed`, holding the answer up to 500 ms for the phone's close reason; a window the Mac closed itself answers `closed: {reason: "closed", closedBy: "person" | "you" | "another_agent"}`, the closer relative to the asking connection (MCP-52).
 - `state`: `opening`, `live`, `paused`, `stalled`, `offline`, `closed` (MCP-21).
 - `alsoActed?`: `["person"]` — the person's input reached the window during this call (MCP-84). Another agent's input cannot: calls on one window take turns, and each sends its input inside its own turn.
+- `treeChanged?`: only ever `false`: the screen settled and its rows read as they did before the input, so the action probably did nothing (MCP-132). A canvas, a video or a map can change without it.
 - `closed?`: when the window closed during the call, `{reason, closedBy}` (MCP-83); then `state: "closed"`, `settle.state: "window_closed"`, and no `tree`.
 - `tree?` (observe `tree`: the `ui_tree` answer object, without `state` or `frame` — those describe the outer envelope), `text?` (observe `text`: the text view of that read, a string, with `note`, `truncated: true` or `loading: true` beside it when the read says so), `treeError?` (a code, when that read failed after the action: MCP-82).
 

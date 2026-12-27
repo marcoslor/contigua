@@ -272,7 +272,8 @@ final class MCPCoreTests: XCTestCase {
     func testUnknownArgumentsAreRefused() {
         XCTAssertThrowsError(try MCPArguments.call("tap",
             ["window": 1, "x": 0.5, "y": 0.5, "pressure": 2])) { error in
-            XCTAssertEqual((error as? MCPArgumentError)?.message, "unknown argument “pressure”")
+            XCTAssertEqual((error as? MCPArgumentError)?.message,
+                           "unknown argument “pressure”: tap takes holdMs, observe, ref, wait, window, x, y")
         }
     }
 

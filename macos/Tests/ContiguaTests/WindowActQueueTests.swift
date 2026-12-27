@@ -302,7 +302,7 @@ final class WindowActQueueTests: XCTestCase {
         let outcome = await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .tree),
                                              window: 3, queue: WindowActQueue(), deadline: .seconds(5),
                                              env: a, ref: true)
-        XCTAssertEqual(outcome, .fail("stale_ref"))
+        XCTAssertEqual(outcome, .refused("stale_ref", tree: "{}"))
         XCTAssertEqual(a.log, [])
     }
 
@@ -326,7 +326,7 @@ final class WindowActQueueTests: XCTestCase {
         let outcome = await MCPActRunner.run(
             MCPActMachine(path: .pressThenType, wait: .settle, observe: .tree),
             window: 3, queue: WindowActQueue(), deadline: .seconds(5), env: a, ref: true)
-        XCTAssertEqual(outcome, .fail("covered"))
+        XCTAssertEqual(outcome, .refused("covered", tree: "{}"))
         XCTAssertEqual(a.log, ["A.press"])
     }
 

@@ -74,7 +74,7 @@ extension MCPToolHost {
                                              queue: nil, deadline: Self.actDeadline(), env: env)
         switch outcome {
         case .answer(let answer): return answer.settle
-        case .fail: return MCPActMachine.Settle(state: "unavailable")
+        case .fail, .refused: return MCPActMachine.Settle(state: "unavailable")
         }
     }
 

@@ -36,8 +36,8 @@ public enum UITreeText {
     /// the same rows again, parsed by the one parser, with each row's `in` as
     /// the `find` that answered it named it.
     public static func text(answer: [String: Any]) -> String {
-        let rows = answer["nodes"] as? [[String: Any]] ?? []
         var within: [Int: String] = [:]
+        let rows = answer["nodes"] as? [[String: Any]] ?? []
         let nodes = rows.compactMap { row -> UITree.Node? in
             guard let node = UITree.Node.parse(row) else { return nil }
             if let holder = row["in"] as? String { within[node.index] = holder }
@@ -265,6 +265,28 @@ public enum UITreeText {
     }
 
     // MARK: Answers
+
+    /// An encoded answer's rows (a node's `k` is only in its `ref`).
+    public static func nodes(_ answer: [String: Any]) -> [UITree.Node] {
+        (answer["nodes"] as? [[String: Any]] ?? []).compactMap(UITree.Node.parse)
+    }
+
+    /// MCP-132: whether [answer]'s on-screen rows read exactly as [before]'s.
+    /// A row's `i` and `p` count rows, off-screen ones included, so they are
+    /// left out: a `find` before an action numbers them otherwise.
+    public static func sameScreen(_ before: UITree, _ answer: [String: Any]) -> Bool {
+        func shown(_ read: [String: Any]) -> [NSDictionary] {
+            (read["nodes"] as? [[String: Any]] ?? []).filter { $0["off"] as? Bool != true }.map { row in
+                var row = row
+                row["i"] = nil
+                row["p"] = nil
+                return row as NSDictionary
+            }
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: Data(before.encoded().utf8)),
+              let old = object as? [String: Any] else { return false }
+        return shown(old) == shown(answer)
+    }
 
     /// What an observed read says of itself beside its text view (MCP-82): a
     /// tree the phone cut, or a screen still loading, must not read as whole.
