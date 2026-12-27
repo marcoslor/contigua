@@ -26,6 +26,7 @@ import app.contigua.app.KeepRunningAction
 import app.contigua.app.NsdMachine
 import app.contigua.app.PairingCountdown
 import app.contigua.app.PauseLength
+import app.contigua.app.PairingCheckActivity
 import app.contigua.app.Prefs
 import app.contigua.app.ShareShortcuts
 import app.contigua.app.ShellFailure
@@ -473,10 +474,14 @@ class DeckViewModel(
     fun answerPairing(allow: Boolean) {
         val pending = DeckState.pending ?: return
         val ctx = getApplication<Application>()
-        val action = if (allow) DeckForegroundService.ACTION_ALLOW else DeckForegroundService.ACTION_DENY
+        if (allow) {
+            // The card stays until the phone's own check is through (PAIR-42).
+            ctx.startActivity(PairingCheckActivity.intent(ctx, pending.requestId))
+            return
+        }
         ctx.startService(
             Intent(ctx, DeckForegroundService::class.java)
-                .setAction(action)
+                .setAction(DeckForegroundService.ACTION_DENY)
                 .putExtra(DeckForegroundService.EXTRA_REQUEST_ID, pending.requestId),
         )
         DeckState.pending = null

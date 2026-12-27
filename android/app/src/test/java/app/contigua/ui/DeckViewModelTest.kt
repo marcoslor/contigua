@@ -5,8 +5,10 @@ import android.os.Binder
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.contigua.app.DeckForegroundService
 import app.contigua.app.DeckState
 import app.contigua.app.NsdState
+import app.contigua.app.PairingCheckActivity
 import app.contigua.app.Prefs
 import app.contigua.proto.Json
 import org.junit.After
@@ -179,6 +181,22 @@ class DeckViewModelTest {
         DeckState.pending = DeckState.PendingPairing("req-1", "Studio Mac", "482913", receivedAtMs = 5_000L)
         val vm = DeckViewModel(ctx, Executor { }, { })
         assertEquals(125_000L, vm.state.value.pending?.expiresAtMs)
+    }
+
+    /** [PAIR-42] Allow is not an answer yet: the check opens and the card stays up behind it. */
+    @Test
+    fun `allow asks the phone's own check and keeps the card`() {
+        DeckState.pending = DeckState.PendingPairing("req-1", "Studio Mac", "482913")
+        val vm = DeckViewModel(ctx, Executor { }, { })
+        while (shadowOf(ctx).nextStartedService != null) Unit
+
+        vm.answerPairing(allow = true)
+
+        val opened = shadowOf(ctx).nextStartedActivity
+        assertEquals(PairingCheckActivity::class.java.name, opened.component?.className)
+        assertEquals("req-1", opened.getStringExtra(DeckForegroundService.EXTRA_REQUEST_ID))
+        assertNull(shadowOf(ctx).nextStartedService)
+        assertEquals("req-1", DeckState.pending?.requestId)
     }
 
     private fun identityOf(json: String): String = Json.str(Json.parseObject(json)["identityFp"]).orEmpty()

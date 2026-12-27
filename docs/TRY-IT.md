@@ -439,7 +439,7 @@ the installed app is fine.
    Mac). The phone and the Mac must be on the same Wi-Fi, and **Allow
    connections** and **Allow new pairings** must be on.
 2. Mac: the phone appears under **Nearby**; click **Pair**. Both screens show
-   the same six-digit code: tap **Allow** on the phone. The sheet closes itself
+   the same six-digit code: tap **Allow** on the phone and confirm with its fingerprint or PIN. The sheet closes itself
    when paired and the Mac shows the app list.
 3. Lock the phone. It never needs to be unlocked.
 

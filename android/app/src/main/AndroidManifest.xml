@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- The phone's own fingerprint or PIN check when a new Mac pairs (PAIR-42). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- phone.ring's full-screen intent: the system may launch the ring over a
          secure keyguard (Android 14+ asks the person to allow full-screen
          notifications once; without it the ring still sounds and the
@@ -103,6 +105,19 @@
             android:showWhenLocked="true"
             android:taskAffinity=""
             android:turnScreenOn="true" />
+
+        <!-- What Allow opens when a new Mac pairs (PAIR-42): the system's own
+             fingerprint or PIN prompt, over the lock screen too, which stays
+             locked. Not exported: only our card and notification start it. -->
+        <activity
+            android:name=".app.PairingCheckActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|keyboard|keyboardHidden|navigation|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- "Open on Mac" (docs/design/sharein.md): aliases of ShareActivity so the share
              sheet keeps its label. The theme, noHistory etc. come from the target. -->
