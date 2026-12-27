@@ -143,171 +143,161 @@ private func deckRowTransition(reduceMotion: Bool) -> AnyTransition {
     reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top))
 }
 
+/// The first run: the phone's app first, then the phone itself (DECK-17).
 struct WelcomeView: View {
     @Environment(ConnectionController.self) private var controller
 
-    var body: some View {
-        VStack(spacing: 24) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 96, height: 96)
-            VStack(spacing: 8) {
-                Text("Contigua").font(.largeTitle.bold())
-                Text("Your Android apps, on your Mac.").font(.title3).foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                step("iphone.and.arrow.forward") { Text("Install Contigua on your phone") }
-                step("bolt.badge.checkmark") {
-                    HStack(spacing: 8) {
-                        Text("Start Shizuku")
-                        SwiftUI.Link("How?", destination: URL(string: "https://shizuku.rikka.app/guide/setup/")!)
-                            .font(.callout)
-                    }
-                }
-                step("wifi") { Text("Be on the same Wi-Fi") }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-                controller.markWelcomeSeen()
-            } label: {
-                Text("Find my phone").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
-        }
-        .padding(32)
-        .frame(width: 440)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
+    private let look = CoLook.paused
 
-    private func step<Content: View>(_ symbol: String, @ViewBuilder _ content: () -> Content) -> some View {
-        Label {
-            content().font(.body)
-        } icon: {
-            Image(systemName: symbol).symbolRenderingMode(.hierarchical).foregroundStyle(.tint)
+    var body: some View {
+        LookStage(look: look) {
+            if let page = PhoneDownload.page, let code = PhoneDownload.code {
+                SwiftUI.Link(destination: page) {
+                    Image(nsImage: code)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 148, height: 148)
+                        .padding(14)
+                        .background(.white, in: .rect(cornerRadius: 28))
+                }
+                .accessibilityLabel("Download Contigua for your phone")
+                .help(page.absoluteString)
+            }
+            LookHeadline("Scan with your phone", look)
+            Button("Find my phone") { controller.markWelcomeSeen() }
+                .buttonStyle(LookButtonStyle(look: look))
+                .keyboardShortcut(.defaultAction)
         }
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 }
 
 // MARK: - Nearby
 
+/// Every phone in range, or the mark looking for one (DECK-17).
 struct NearbyView: View {
     @Environment(ConnectionController.self) private var controller
     @State private var showSearching = false
     var isSheet = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Nearby").font(.headline)
-                Spacer()
-                if isSheet {
-                    Button("Done") { controller.sheet = nil }
-                        .buttonStyle(.glass)
-                        .keyboardShortcut(.cancelAction)
+        let phones = controller.nearby
+        let denied = phones.isEmpty && controller.browseDenied
+        let look: CoLook = denied ? .needsYou : .looking
+        LookStage(look: look) {
+            LiveMark(state: .apart, height: phones.isEmpty ? 96 : 56, looks: !denied)
+            if !phones.isEmpty || denied || showSearching {
+                LookHeadline(NearbyWords.title(phones: phones.map(\.pairable), denied: denied), look)
+                if let target = controller.addPhoneTarget {
+                    // PAIR-33: Pair Again for a phone that is not in range opens this
+                    // sheet already pointed at it; its row is marked when it appears.
+                    Text("Pairing again with \(controller.displayName(for: target)).").font(.body.weight(.medium))
                 }
             }
-            .padding(16)
-            // #384: discovery and the code are the one way to pair; no
-            // footer offers another.
-            content
-                .padding(.bottom, 16)
+            if denied {
+                Button("Open Settings") { Banner.openLocalNetworkSettings() }.buttonStyle(LookButtonStyle(look: look))
+                if let advice = Banner.localNetworkSigningAdvice(for: controller.signingCapabilities.signing) {
+                    Text(advice)
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(SigningFeatureCapabilities.localNetworkTooltip)
+                    SigningGuideLink(font: .callout)
+                }
+            } else if phones.isEmpty, controller.searchedLong {
+                Text(NearbyWords.searchedLong).font(.body.weight(.medium))
+            }
+            if !phones.isEmpty {
+                // #384: discovery and the code are the one way to pair; nothing
+                // here offers another.
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(phones) { phone in NearbyRow(phone: phone, look: look) }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxWidth: 440)
+                .fixedSize(horizontal: false, vertical: phones.count < 4)
+            }
         }
+        .overlay(alignment: .topTrailing) {
+            if isSheet {
+                Button("Done") { controller.sheet = nil }
+                    .buttonStyle(LookButtonStyle(look: look, small: true))
+                    .keyboardShortcut(.cancelAction)
+                    .padding(16)
+            }
+        }
+        .toolbar(removing: isSheet ? nil : .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .task {
+            // No flash for a phone that is found at once.
             try? await Task.sleep(for: .seconds(0.4))
             showSearching = true
         }
     }
+}
 
-    @ViewBuilder
-    private var content: some View {
-        let phones = controller.nearby
-        if let target = controller.addPhoneTarget {
-            // PAIR-33: Pair Again for a phone that is not in range opens this
-            // sheet already pointed at it; its row is marked when it appears.
-            Text("Pairing again with \(controller.displayName(for: target)).")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        if phones.isEmpty {
-            VStack(spacing: 8) {
-                if controller.browseDenied {
-                    Image(systemName: "network.slash").font(.title).foregroundStyle(.secondary)
-                    Text("Contigua needs Local Network access.").font(.body).foregroundStyle(.secondary)
-                    Text("Open System Settings → Privacy & Security → Local Network.")
-                        .font(.callout).foregroundStyle(.tertiary)
-                    Button("Open Settings") { Banner.openLocalNetworkSettings() }.buttonStyle(.glass)
-                    if let advice = Banner.localNetworkSigningAdvice(for: controller.signingCapabilities.signing) {
-                        Text(advice)
-                            .font(.callout).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .help(SigningFeatureCapabilities.localNetworkTooltip)
-                        SigningGuideLink(font: .callout)
-                    }
-                } else if showSearching {
-                    ProgressView().controlSize(.small)
-                    Text("Looking for phones on this network…").font(.body).foregroundStyle(.secondary)
-                    Text(controller.searchedLong ? "Still nothing? Check that your phone is on the same Wi-Fi."
-                                                 : "Make sure Contigua is open on your phone.")
-                        .font(.callout).foregroundStyle(.tertiary)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .multilineTextAlignment(.center)
-            .transition(.opacity)
-        } else {
-            ScrollView {
-                GlassEffectContainer(spacing: 8) {
-                    VStack(spacing: 8) {
-                        ForEach(phones) { phone in NearbyRow(phone: phone) }
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
-            .frame(maxHeight: .infinity)
-        }
-    }
+extension NearbyPhone {
+    var pairable: Bool { !remembered || needsPairing }
 }
 
 struct NearbyRow: View {
     @Environment(ConnectionController.self) private var controller
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     let phone: NearbyPhone
+    let look: CoLook
 
-    private var pairable: Bool { !phone.remembered || phone.needsPairing }
     private var targeted: Bool { controller.addPhoneTarget?.id == phone.id }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "iphone.gen3").font(.system(size: 22)).foregroundStyle(.secondary)
+        HStack(spacing: 14) {
+            Image(systemName: "iphone.gen3")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(look.groundColor)
+                .frame(width: 44, height: 44)
+                .background(look.inkColor, in: LookShape(shape: .cookie))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(controller.displayName(for: phone.ref)).font(.body)
-                if !phone.ref.model.isEmpty { Text(phone.ref.model).font(.subheadline).foregroundStyle(.secondary) }
+                Text(controller.displayName(for: phone.ref)).font(.title3.weight(.bold))
+                if phone.needsPairing {
+                    Text(PairAgainCopy.banner).font(.subheadline)
+                } else if !phone.ref.model.isEmpty {
+                    Text(phone.ref.model).font(.subheadline)
+                }
             }
             Spacer()
-            if pairable {
-                if phone.needsPairing { Text(PairAgainCopy.banner).font(.subheadline).foregroundStyle(.orange) }
+            if phone.pairable {
                 Button(PairAgainCopy.sheetButton(needsPairing: phone.needsPairing)) { controller.pair(phone) }
-                    .buttonStyle(.glassProminent)
-                    .controlSize(.small)
+                    .buttonStyle(LookButtonStyle(look: look, small: true))
             } else {
-                Text("Paired").font(.subheadline).foregroundStyle(.secondary)
+                Text("Paired").font(.subheadline.weight(.semibold))
             }
         }
         .padding(12)
-        .frame(minHeight: 52)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14)
-            .strokeBorder(targeted ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.separator),
-                          lineWidth: targeted ? 2 : 1))
-        .contentShape(.rect(cornerRadius: 14))
-        .onTapGesture { if pairable { controller.pair(phone) } }
+        .background(look.inkColor.opacity(0.1), in: .rect(cornerRadius: 24))
+        .overlay {
+            if targeted { RoundedRectangle(cornerRadius: 24).strokeBorder(look.inkColor, lineWidth: 2) }
+        }
+        .contentShape(.rect(cornerRadius: 24))
+        .onTapGesture { if phone.pairable { controller.pair(phone) } }
         .transition(deckRowTransition(reduceMotion: Motion.reduce(system: systemReduceMotion)))
+    }
+}
+
+/// A paired phone that cannot serve yet, with no app of its to show
+/// (PAIR-41): the one step it waits for, in place of an empty page.
+struct SetupStage: View {
+    let needs: SetupNeeds
+    let phoneName: String
+
+    var body: some View {
+        let look: CoLook = needs == .starting ? .looking : .needsYou
+        LookStage(look: look) {
+            LiveMark(state: needs == .starting ? .apart : .joined, height: 96, looks: needs == .starting)
+            LookHeadline(needs.line(phone: phoneName) ?? needs.word, look)
+        }
     }
 }
 
@@ -552,11 +542,17 @@ struct PhoneDeckView: View {
 
     private var sections: [DeckSection] { sections(for: query) }
 
+    /// What the phone waits for, while there is no page of apps to say it over.
+    private var setup: SetupNeeds? {
+        guard controller.apps.isEmpty, case .settingUp(_, let needs) = controller.link else { return nil }
+        return needs
+    }
+
     var body: some View {
         // [DECK-36] Read once: the section and its animation see one value.
         let agentRows = controller.deckAgentRows
         VStack(spacing: 0) {
-            if let banner = controller.banner {
+            if let banner = controller.banner, setup == nil {
                 BannerView(banner: banner)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -586,12 +582,16 @@ struct PhoneDeckView: View {
                 .padding(.top, 10)
                 .transition(deckRowTransition(reduceMotion: reduceMotion))
             }
-            AppGrid(sections: sections, query: query, navigator: navigator)
-                .opacity(controller.presentation.deckInteractive ? 1 : 0.5)
-                .allowsHitTesting(controller.presentation.deckInteractive)
-                .disabled(!controller.presentation.deckInteractive)
-                .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
-                           value: controller.presentation.deckInteractive)
+            if let setup {
+                SetupStage(needs: setup, phoneName: controller.activePhone.map { controller.displayName(for: $0) } ?? "your phone")
+            } else {
+                AppGrid(sections: sections, query: query, navigator: navigator)
+                    .opacity(controller.presentation.deckInteractive ? 1 : 0.5)
+                    .allowsHitTesting(controller.presentation.deckInteractive)
+                    .disabled(!controller.presentation.deckInteractive)
+                    .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
+                               value: controller.presentation.deckInteractive)
+            }
         }
         .animation(Motion.animation(.smooth(duration: 0.3), system: systemReduceMotion),
                    value: controller.banner)

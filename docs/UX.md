@@ -60,13 +60,13 @@ work is disabled, never hidden.
    even while an app window, the Phone Mirror or Settings is open, where an app's own Dock icon raises that
    app's window; the window comes front first and the app is activated after it, so raising one window never
    lifts the app's other windows; ⌘F focuses the search field and selects its text). What it shows is chosen by what this Mac remembers:
-   - **Welcome** (first run only): glass card over a soft gradient. App icon, "Contigua", "Your Android apps, on your
-     Mac.", three compact steps (*Install Contigua on your phone* · *Start Shizuku* with "How?" · *Be on the same
-     Wi-Fi*), primary **Find my phone**.
-   - **Nearby** (nothing paired yet; also the "Add a phone" sheet): phones on the network as glass rows (name, model,
-     **Pair**), no footer. Empty: spinner "Looking for phones on this network…" +
-     "Make sure Contigua is open on your phone." (after a long search, "Still nothing? Check that your phone is on the
-     same Wi-Fi."). Pairing runs in one sheet: the 6-digit code to compare (inline errors, Cancel).
+   - **Welcome** (first run only, pink): a QR code that opens the phone app's download page, "Scan with your phone",
+     **Find my phone**.
+   - **Nearby** (nothing paired yet, light blue; also the "Add a phone" sheet): the mark looking, "Open Contigua on your
+     phone" (after a long search also "Is it on the same Wi-Fi?"), then "Found it" or "Which one?" over the phones in
+     range, each with **Pair**. Pairing runs in one sheet: the 6-digit code to compare (inline errors, Cancel).
+   - **Setup** (paired, but the phone cannot serve yet and there are no apps to show): the one step it waits for, such as
+     "Start Shizuku on *phone name*."
    - **Phone** (a phone is paired, including while it is away): toolbar with one group packed at the left — the traffic
      lights, the connection chip (green dot · lock while locked · battery / Connecting… / Reconnecting… / Offline /
      Pair again) and the phone's name (its nickname when one is set; with 2+ phones that name is a menu of the

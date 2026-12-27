@@ -22,7 +22,7 @@ public enum CoMark {
     /// The height every state is drawn in, so the C never moves when the O does.
     static let top: CGFloat = 22
     static let bottom: CGFloat = 80
-    static let apartOffset = CGSize(width: 29, height: -13)
+    public static let apartOffset = CGSize(width: 29, height: -13)
 
     private static let bowlCentre = CGPoint(x: 37.642, y: 50.566)
     private static let bowlRadius: CGFloat = 20.5
@@ -74,6 +74,9 @@ public enum CoMark {
         guard let phone = phoneOutline(state, strokeWidth: strokeWidth) else { return mac }
         return mac.union(phone, using: .winding)
     }
+
+    /// The O alone, on the C's foot.
+    public static var phone: CGPath { inked(phoneLine, strokeWidth) }
 
     /// The O alone, where the state puts it; nil while it is gone.
     static func phoneOutline(_ state: CoMarkState, strokeWidth: CGFloat = strokeWidth) -> CGPath? {

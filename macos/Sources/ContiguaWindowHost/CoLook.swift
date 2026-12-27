@@ -159,3 +159,35 @@ final class CoGrainLayer: CALayer {
         }
     }
 }
+
+/// A state's flat colour under its grain, as a view: what a whole window or
+/// page stands on.
+@MainActor
+public final class CoGroundView: NSView {
+    private let grain = CoGrainLayer()
+
+    public init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.addSublayer(grain)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }  // unrecoverable: built in code only
+
+    override public func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        grain.frame = bounds
+        CATransaction.commit()
+    }
+
+    /// Decoration under the page's own controls.
+    override public func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    public func show(_ look: CoLook, moves: Bool) {
+        layer?.backgroundColor = look.ground.cgColor
+        grain.moves = moves
+    }
+}

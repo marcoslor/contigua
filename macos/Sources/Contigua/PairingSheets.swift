@@ -14,17 +14,9 @@ private struct PairingDigit: View {
     var body: some View {
         Text(String(digit))
             .font(.system(size: 26, weight: .bold).width(.expanded))
-            .foregroundStyle(Color(nsColor: CoLook.connected.ink))
+            .foregroundStyle(CoLook.connected.inkColor)
             .frame(width: 48, height: 48)
-            .background(Color(nsColor: CoLook.connected.ground), in: DigitShape(shape: .of(digit)))
-    }
-}
-
-private struct DigitShape: Shape {
-    let shape: CoShape
-
-    func path(in rect: CGRect) -> Path {
-        Path(shape.path(centre: CGPoint(x: rect.midX, y: rect.midY), radius: min(rect.width, rect.height) / 2))
+            .background(CoLook.connected.groundColor, in: LookShape(shape: .of(digit)))
     }
 }
 
