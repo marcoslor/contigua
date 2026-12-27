@@ -199,8 +199,8 @@ final class PhonePanelViewTests: XCTestCase {
                        PhonePanelItem.focusOrder(for: plain).count)
     }
 
-    /// The rows in the order the view lays them out: the full-width Sound
-    /// module, the 2×2 modules, the picker, the live rows with their Dismiss
+    /// The rows in the order the view lays them out: the volume,
+    /// the four controls, the picker, the live rows with their Dismiss
     /// buttons and the two window buttons (PANEL-13/PANEL-20). This is the
     /// order the e2e's panelclick/paneldrag map indices to.
     func testTheControlsAreLaidOutInThePanelOrder() {
@@ -251,8 +251,7 @@ final class PhonePanelViewTests: XCTestCase {
     }
 
     /// Away: the phone controls are off and nothing fires. P3 keeps every
-    /// control laid out with its reason on the control itself (a tile's
-    /// subtitle, the volume row); the panel keeps its online height.
+    /// control laid out with its reason in its help tag; the panel keeps its online height.
     func testOfflineDimsThePhoneControlsAndSaysWhy() throws {
         var calls: [String] = []
         var actions = PhoneControlsActions()
@@ -282,7 +281,7 @@ final class PhonePanelViewTests: XCTestCase {
         let away = try XCTUnwrap(render(state))
         let now = try XCTUnwrap(render(panelState()))
         XCTAssertEqual(away.height, now.height,
-                       "the reasons sit on their controls, not in a line under the grid")
+                       "no reason takes a line on the card")
     }
 
     /// No track text or artwork: two states that differ only in the media's
@@ -333,7 +332,7 @@ final class PhonePanelViewTests: XCTestCase {
         XCTAssertLessThan(without.fittingSize.height, withHeight, "the row adds its height")
         XCTAssertEqual(frame(controls(in: without)[withoutItems.firstIndex(of: .volume)!],
                              in: without).minY, volumeY, accuracy: 1,
-                       "the Sound module stays where it was")
+                       "the volume stays where it was")
         XCTAssertEqual(frame(controls(in: without)[withoutItems.firstIndex(of: .dnd)!],
                              in: without).minY, dndY, accuracy: 1,
                        "the modules stay where they were")

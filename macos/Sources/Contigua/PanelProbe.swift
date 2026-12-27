@@ -33,7 +33,7 @@ enum PanelProbe {
     private static var hostView: NSView?
     private static weak var controller: ConnectionController?
     /// The gap between the wrapper's edge and the hosted content: MenuBarPanel's.
-    private static let wrapInset: CGFloat = 10
+    private static let wrapInset = PanelCard.inset
 
     /// `panelattach`: give the probe this run's controller without opening the
     /// debug host window. A visible run opens the real status-item panel; its
@@ -43,7 +43,7 @@ enum PanelProbe {
     }
 
     /// `panelopen`: the menu bar's content in a window of its own, wrapped the
-    /// way MenuBarPanel wraps it (the popover material, the corner, the inset),
+    /// way MenuBarPanel wraps it (the tinted glass, the corner, the inset),
     /// so a shot of it is the panel a person sees.
     static func open(controller: ConnectionController) {
         self.controller = controller
@@ -62,23 +62,12 @@ enum PanelProbe {
                 return
             }
             MenuBarController.current?.openSecondaryMenu(anchor: anchor)
+        }, onLookChange: { look in
+            (hostWindow?.contentView as? PanelCard)?.show(look)
         }).environment(controller))
         hostView = view
-        let effect = NSVisualEffectView()
-        effect.material = .popover
-        effect.blendingMode = .behindWindow
-        effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = 12
-        effect.layer?.masksToBounds = true
-        view.translatesAutoresizingMaskIntoConstraints = false
-        effect.addSubview(view)
-        NSLayoutConstraint.activate([
-            view.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: wrapInset),
-            view.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -wrapInset),
-            view.topAnchor.constraint(equalTo: effect.topAnchor, constant: wrapInset),
-            view.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: -wrapInset),
-        ])
+        let card = PanelCard(host: view)
+        card.show(PhoneControlsState(controller: controller).look)
         // A non-activating panel, as the status item's is; mouse moves reach
         // the controls so the hover states follow the pointer.
         let window = MenuBarPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 400),
@@ -91,7 +80,7 @@ enum PanelProbe {
         window.hasShadow = true
         window.acceptsMouseMovedEvents = true
         window.isReleasedWhenClosed = false
-        window.contentView = effect
+        window.contentView = card
         fit(window)
         if let screen = NSScreen.main {
             window.setFrameTopLeftPoint(NSPoint(x: screen.visibleFrame.minX + 60,
@@ -121,8 +110,8 @@ enum PanelProbe {
     /// (`gearanchor`). The probe host wraps the card exactly as the real panel
     /// does, so the same `MenuBarMenuAnchor.gearRect` serves both.
     static func gearAnchor() -> NSRect? {
-        guard let window = hostWindow, let host = hostView else { return nil }
-        return MenuBarMenuAnchor.gearRect(host: host.frame, panel: window.frame)
+        guard let window = hostWindow, let card = window.contentView as? PanelCard else { return nil }
+        return MenuBarMenuAnchor.gearRect(host: card.hostFrame, panel: window.frame)
     }
 
     /// `panelfocus HOST`: the item ID holding the card's keyboard focus, or
@@ -175,7 +164,7 @@ enum PanelProbe {
         let root: [String: Any] = [
             "width": PhonePanelView.width,
             "phone": state.phoneName,
-            "status": state.connection.text,
+            "status": state.headline,
             "battery": state.shownBattery ?? -1,
             "reason": state.reason ?? "",
             "mapped": focusable.count == controls.count,

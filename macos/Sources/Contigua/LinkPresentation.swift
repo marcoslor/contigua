@@ -28,6 +28,16 @@ struct LinkPresentation: Equatable {
     }
 }
 
+extension CoLook {
+    var mark: CoMarkState {
+        switch self {
+        case .connected: .joined
+        case .offline: .gone
+        case .looking, .needsYou, .paused: .apart
+        }
+    }
+}
+
 extension Link {
     /// The state's colour (docs/design/one-look.md).
     var look: CoLook {
@@ -45,11 +55,5 @@ extension Link {
         }
     }
 
-    var mark: CoMarkState {
-        switch look {
-        case .connected: .joined
-        case .offline: .gone
-        case .looking, .needsYou, .paused: .apart
-        }
-    }
+    var mark: CoMarkState { look.mark }
 }

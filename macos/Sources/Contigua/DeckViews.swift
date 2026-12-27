@@ -507,10 +507,12 @@ struct DeckPhonePopover: View {
     @Environment(ConnectionController.self) private var controller
 
     var body: some View {
+        let state = PhoneControlsState(controller: controller)
         PhonePanelView(
-            state: PhoneControlsState(controller: controller),
+            state: state,
             actions: PhoneControlsActions(controller: controller) { DeckWindow.show() },
         )
+        .presentationBackground(state.look.groundColor)
         .onAppear { controller.beginPanelFrontWatch() }
         .onDisappear { controller.endPanelFrontWatch() }
     }

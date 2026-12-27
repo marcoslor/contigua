@@ -160,11 +160,12 @@ final class NotifyLiveMacTests: XCTestCase {
         XCTAssertEqual(NotifyLiveText.fraction(2), 1)
         XCTAssertEqual(NotifyLiveText.percent(0.6), "60 %")
         XCTAssertEqual(NotifyLiveText.percent(1.4), "100 %")
-        let full = LiveProgressFill(fraction: 0.5).path(in: CGRect(x: 0, y: 0, width: 200, height: 2))
-        XCTAssertEqual(full.boundingRect.width, 100, accuracy: 0.5)
-        XCTAssertTrue(LiveProgressFill(fraction: 0).path(in: CGRect(x: 0, y: 0, width: 200, height: 2)).isEmpty)
-        let over = LiveProgressFill(fraction: 3).path(in: CGRect(x: 0, y: 0, width: 200, height: 2))
-        XCTAssertEqual(over.boundingRect.width, 200, accuracy: 0.5)
+        let box = CGRect(x: 0, y: 0, width: 200, height: 10)
+        let half = WaveLine(from: 0, to: 0.5, phase: 0, height: 3).path(in: box)
+        XCTAssertEqual(half.boundingRect.width, 100, accuracy: 2)
+        XCTAssertTrue(WaveLine(from: 0, to: 0, phase: 0, height: 3).path(in: box).isEmpty)
+        let over = WaveLine(from: 0, to: NotifyLiveText.fraction(3), phase: 0, height: 3).path(in: box)
+        XCTAssertEqual(over.boundingRect.width, 200, accuracy: 2)
     }
 
     // MARK: ended rows (LIVE-13 slice)

@@ -188,16 +188,16 @@ check_deckstart() {
     control deckpanel >/dev/null || bad "DECKSTART deckpanel (offline): $CONTROL_REPLY"
     deck_offline() {
         control paneldump deck "$WORK/deckstart-panel.json" >/dev/null 2>&1 || return 1
-        python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("status") == "Offline" else 1)' \
+        python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("status") == "Out of reach" else 1)' \
             "$WORK/deckstart-panel.json"
     }
     if wait_until 60 deck_offline; then
-        ok "[DECK-31] the deck says Offline when the phone is away"
+        ok "[DECK-31] the deck says Out of reach when the phone is away"
         control deckpanelclose >/dev/null
         sleep 1
         shot_deck "deckstart-offline-dark"
     else
-        bad "[DECK-31] the deck never said Offline ($(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status"))' "$WORK/deckstart-panel.json" 2>/dev/null))"
+        bad "[DECK-31] the deck never said Out of reach ($(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status"))' "$WORK/deckstart-panel.json" 2>/dev/null))"
     fi
     stop_app
     stop_fakephone

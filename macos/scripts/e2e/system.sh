@@ -783,8 +783,8 @@ check_controls() {
     # them (CONV-MAC-10).
     control panelopen || bad "CONTROLS panelopen: $CONTROL_REPLY"
     control paneldump panel "$WORK/controls-panel.json" || bad "CONTROLS paneldump: $CONTROL_REPLY"
-    python3 - "$WORK/controls-panel.json" <<'PY' && ok "[PANEL-5] the panel is P2 with the gear first and Sound above the modules; [PANEL-26] no handoff row before the phone answers task.front" \
-        || bad "[PANEL-5] the panel is not P2"
+    python3 - "$WORK/controls-panel.json" <<'PY' && ok "[PANEL-5] the panel has the gear first and the volume above the four controls; [PANEL-26] no handoff row before the phone answers task.front" \
+        || bad "[PANEL-5] the panel is not the phone card"
 import json, sys
 root = json.load(open(sys.argv[1]))
 if root["width"] != 300:
@@ -880,7 +880,7 @@ PY
         control paneldump deck "$WORK/controls-deck-panel.json" >/dev/null 2>&1 && break
         tries=$((tries - 1)); sleep 0.5
     done
-    python3 - "$WORK/controls-deck-panel.json" <<'PY' && ok "[PANEL-18] the Deck popover has P2's modules and no Settings/Quit footer" \
+    python3 - "$WORK/controls-deck-panel.json" <<'PY' && ok "[PANEL-18] the Deck popover has the card's controls and no Settings/Quit footer" \
         || bad "[PANEL-18] the Deck popover kept the menu bar footer"
 import json, sys
 try:

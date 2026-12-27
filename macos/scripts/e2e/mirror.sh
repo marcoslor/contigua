@@ -640,7 +640,7 @@ if not tile["enabled"]:
     print("online tile:", tile); sys.exit(1)
 PY
     stop_fakephone
-    # "Reconnecting…" then "Offline" after 15 s without a session (panel.md).
+    # "Reaching…" then "Out of reach" after 15 s without a session (panel.md).
     panel_is_offline() {
         mirror_control paneldump panel "$WORK/panel-offline.json" >/dev/null 2>&1 || return 1
         python3 - "$WORK/panel-offline.json" <<'PY'
@@ -649,13 +649,13 @@ try:
     root = json.load(open(sys.argv[1]))
 except (OSError, ValueError):
     sys.exit(1)
-sys.exit(0 if root.get("status") == "Offline" else 1)
+sys.exit(0 if root.get("status") == "Out of reach" else 1)
 PY
     }
     if wait_until 30 panel_is_offline; then
-        ok "[PANEL-12] the panel reads Offline after the phone went away"
+        ok "[PANEL-12] the panel reads Out of reach after the phone went away"
     else
-        bad "[PANEL-12] the panel never read Offline ($(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status"))' "$WORK/panel-offline.json" 2>/dev/null))"
+        bad "[PANEL-12] the panel never read Out of reach ($(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status"))' "$WORK/panel-offline.json" 2>/dev/null))"
     fi
     python3 - "$WORK/panel-offline.json" <<'PY' \
         && ok "[PANEL-19] offline: Turn Off Screen is disabled with \"Connect your phone to use these.\"" \

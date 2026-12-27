@@ -290,31 +290,20 @@ toolbar item group:
   closed it, and SwiftUI's `MenuBarExtra` could not close on a second click. Icon: the button's own template image —
   online `apps.iphone` · reconnecting swaps two frames of it · offline `iphone.slash`; the agent dot is drawn into
   a slot the image reserves in both states.
-- The panel is `PhonePanelView` (PhonePanel.swift), 300 pt wide, 12 pt inset (P2): header (phone symbol, name —
-  a checkmark pop-up with 2+ phones —, status dot + text, lock, battery; the last-seen line while away) · the agent
-  row ("AI agent connected" + **Disconnect**) · one full-width **Sound** module (speaker, "Sound", the phone's %,
-  the slider) · a 2×2 grid of 134 pt modules, ≥62 pt high, 8 pt apart, 12 pt corners: **Focus** (Do Not Disturb /
-  Off), **Ringer**, **Ring Phone** / **Stop Ringing** (Plays a sound / Ringing), **Turn Off Screen** (Screen on /
-  Screen off) · **Now playing** with the chosen app when the phone reports ≥ 2 sessions · **Live** rows, each with
-  its own **Dismiss** (Mac only) · **Open <App> on Mac** ⇧⌘C only while the phone reports an app in front (the app's
-  icon and name when the list knows the package, else "Open Current App on Mac" and a generic icon) · one **WINDOWS**
-  row of two normal-text buttons: **Phone Mirror** ⌘P · **Apps** ⌘K (VoiceOver "Find Apps") · a **gear** at the
-  card's top-right. **Install APK…** is not on the card: it stays in the Phone menu, the Deck's drop and Finder's
-  Open With. The panel's own commands are the icon's: a secondary click (right-click, or ⌃-click) opens **Settings…**
+- The panel is `PhonePanelView` (PhonePanel.swift), 300 pt wide. Its look and contents are docs/DESIGN.md "Menu bar"
+  and docs/specs/panel.md. The panel's own commands are the icon's: a secondary click (right-click, or ⌃-click) opens **Settings…**
   ⌘, · **About Contigua** · **Quit Contigua** ⌘Q under the icon, closing the card first, and the gear opens the
   same menu anchored under the gear. The Deck popover has neither the gear nor a footer.
 - **Ringer** opens a menu (**Ring** / **Vibrate** / **Silent**) with the phone's current mode checked; it never
-  cycles on click. The module's second line names the current mode. It is disabled, with a reason, when the phone sends
-  no `ringer` or while the phone's DND is on (`dnd_on`). **Turn Off Screen** shows **Screen on** / **Screen off**
-  from the phone's held panel and is disabled until a Phone Mirror is open.
+  cycles on click. The control's symbol follows the current mode. It is disabled, with a reason, when the phone sends
+  no `ringer` or while the phone's DND is on (`dnd_on`). **Screen** follows the phone's held panel and is disabled until a Phone Mirror is open.
 - **Volume slider:** Idle shows the phone's value. Dragging shows the pointer's value every frame and ignores the
   phone's echoes; `phone.volume` is sent at most 10 times a second, and the release value is always sent. Settling
   shows the sent value until the phone echoes it, or one second passes and the phone's value wins. A hardware-key
   change while Idle moves the slider.
 - No track title, performer, artwork or forwarded-audio volume: the Mac's own Now Playing shows the track, and the
-  phone's media volume is the only volume control. A control that cannot work is dimmed with one line saying why
-  (offline, no volume sent, no DND reported, no ringer, DND on), never hidden. While the phone is away the Sound
-  module carries the one group reason and the four modules dim with no second line (PANEL-19).
+  phone's media volume is the only volume control. A control that cannot work is dimmed, with its reason in its help
+  tag and VoiceOver hint (offline, no volume sent, no DND reported, no ringer, DND on), never hidden (PANEL-19).
 - **One component, two hosts:** the Deck's status pill opens the same view in a `.popover`; both build it from
   `PhoneControlsState(controller:)` and `PhoneControlsActions(controller:openDeck:)`.
 - **App menu bar** (SwiftUI `commands`, `AppCommands` in MenuBar.swift): every item the app draws is built there, so

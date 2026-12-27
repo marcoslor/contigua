@@ -177,11 +177,15 @@ struct MenuBarContent: View {
     /// follows it from its top edge (PANEL-4).
     var onSizeChange: ((CGFloat) -> Void)?
 
+    /// The state's colour changed: the panel tints its glass.
+    var onLookChange: ((CoLook) -> Void)?
+
     var body: some View {
         PhonePanelView(state: PhoneControlsState(controller: controller),
                        actions: actions,
                        onGear: onSecondaryMenu,
-                       onSizeChange: onSizeChange)
+                       onSizeChange: onSizeChange,
+                       onLookChange: onLookChange)
     }
 
     private var actions: PhoneControlsActions {
