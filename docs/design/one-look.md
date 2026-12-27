@@ -129,6 +129,7 @@ calls (#495) and new photos (#496). Each piece is one pull request and names the
 Rules that hold through all of them:
 
 - Waiting for you lists what is on the phone now. It is not a history, which notifications.md excludes.
+- In the Mac window the pins come first in the row of apps. There is no A–Z rail: All Apps has its search field.
 - Calls and new photos are off until the person turns them on.
 - Controls the mockups leave out stay reachable: Keep running in the background, Allow new pairings,
   Export diagnostics, per-app window overrides and forgetting one Mac.
@@ -155,7 +156,5 @@ check. No wire message changes. The machine is `app/PairingCheck.kt`.
 - `[NEEDS CLARIFICATION]` **Switches on the phone.** The home shows the three the phone owns today (keep
   running, new Macs, web page), not the six in the mockup. Notification sharing is owned by the Mac today
   (PHONE-5). Showing it on the phone too needs one owner and a rule for when the two disagree.
-- `[NEEDS CLARIFICATION]` **Pins and the A–Z rail** in the new Mac window (DECK-28, #295): the mockups
-  show neither.
 - `[NEEDS CLARIFICATION]` **Call audio on the Mac.** It needs a spike on a real phone. Until then, Answer
   means the person talks on the phone.

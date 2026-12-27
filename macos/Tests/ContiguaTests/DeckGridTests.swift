@@ -45,7 +45,7 @@ final class DeckGridTests: XCTestCase {
                                + CGFloat(block.columns - 1) * metrics.columnGap, accuracy: 0.001)
                 XCTAssertLessThanOrEqual(block.span, metrics.maxContentWidth + 0.001,
                                          "zoom \(zoom) at \(width) stays inside the cap")
-                XCTAssertEqual(block.originX, (width - block.span - DeckWide.railSpace) / 2,
+                XCTAssertEqual(block.originX, (width - block.span) / 2,
                                accuracy: 0.001, "the capped block is centred at \(width)")
             }
         }
@@ -68,7 +68,7 @@ final class DeckGridTests: XCTestCase {
         let wideBlock = DeckWide.block(width: 1960, metrics: DeckGridSize(zoom: 1))
         XCTAssertEqual(wideBlock.columns, 8)
         XCTAssertEqual(wideBlock.span, 880)
-        XCTAssertEqual(wideBlock.originX, (1960 - 880 - DeckWide.railSpace) / 2, accuracy: 0.001,
+        XCTAssertEqual(wideBlock.originX, (1960 - 880) / 2, accuracy: 0.001,
                        "the wide window's margins hold the capped block")
     }
 
@@ -112,32 +112,20 @@ final class DeckGridTests: XCTestCase {
         }
     }
 
-    /// DECK-4: the block reserves the rail's 44 pt at every zoom and width, so
-    /// the rail's column starts one gap right of the grid's right edge and no
-    /// cell sits under it.
-    func testTheGridReservesTheRailsFortyFourPoints() {
-        XCTAssertEqual(DeckWide.railSpace, 44)
-        XCTAssertEqual(DeckWide.railWidth, 26)
-        XCTAssertEqual(DeckWide.railGap, 18)
+    /// [DECK-4] The block is centred, with a margin on both sides, and every
+    /// cell stays inside it.
+    func testTheGridIsCentredWithEqualMargins() {
         for zoom in DeckZoom.options {
             for width in [CGFloat(640), 800, 1000, 1440, 1960, 2400] {
                 let metrics = DeckGridSize(zoom: zoom)
                 let block = DeckWide.block(width: width, metrics: metrics)
                 let what = "zoom \(zoom) at \(width)"
-                XCTAssertGreaterThanOrEqual(block.originX, 0, what)
-                XCTAssertEqual(block.originX + block.span + DeckWide.railSpace, width - block.originX,
-                               accuracy: 0.001, "\(what): the block is centred with its rail")
-                XCTAssertEqual(block.railLeading, block.originX + block.span + DeckWide.railGap,
-                               accuracy: 0.001, "\(what): the rail starts one gap right of the grid")
-                XCTAssertEqual(block.railPadding, block.originX, accuracy: 0.001,
-                               "\(what): the rail's trailing edge is one margin in")
-                XCTAssertLessThanOrEqual(block.railLeading + DeckWide.railWidth, width + 0.001, what)
+                XCTAssertGreaterThanOrEqual(block.originX, DeckWide.margin, what)
+                XCTAssertEqual(block.originX, width - block.originX - block.span, accuracy: 0.001, what)
                 for index in 0..<(block.columns * 2) {
                     let frame = DeckWide.cellFrame(index, in: block, metrics: metrics)
                     XCTAssertGreaterThanOrEqual(frame.minX, block.originX - 0.001, what)
                     XCTAssertLessThanOrEqual(frame.maxX, block.originX + block.span + 0.001, what)
-                    XCTAssertLessThanOrEqual(frame.maxX + DeckWide.railSpace, width + 0.001,
-                                             "\(what): cell \(index) keeps the rail's room")
                 }
             }
         }
@@ -161,183 +149,13 @@ final class DeckGridTests: XCTestCase {
                 let block = DeckWide.block(width: width, metrics: drawn)
                 XCTAssertLessThanOrEqual(block.span, drawn.maxContentWidth + 0.001, "zoom \(zoom) at \(width)")
                 XCTAssertGreaterThanOrEqual(block.originX, 0, "zoom \(zoom) at \(width)")
-                XCTAssertEqual(block.originX, (width - block.span - DeckWide.railSpace) / 2, accuracy: 0.001,
+                XCTAssertEqual(block.originX, (width - block.span) / 2, accuracy: 0.001,
                                "zoom \(zoom) at \(width) is centred")
             }
         }
         XCTAssertEqual(DeckZoom.stepped(from: 1, by: DeckZoom.step), 1.25)
         XCTAssertEqual(DeckZoom.stepped(from: 1.5, by: DeckZoom.step), 1.5, "clamped")
         XCTAssertEqual(DeckZoom.stepped(from: 0.75, by: -DeckZoom.step), 0.75, "clamped")
-    }
-
-    // MARK: the A–Z rail
-
-    private func railApps(_ labels: [String]) -> [AppInfo] {
-        labels.enumerated().compactMap { index, label in
-            AppInfo(json: ["pkg": "com.example.app\(index)", "label": label])
-        }
-    }
-
-    func testRailLettersAndTheFirstIndexForEach() {
-        let apps = railApps(["1Password", "99", "Airbnb", "amazon", "Bixby", "Éclair", "£notes"])
-        let entries = DeckRail.entries(for: apps)
-        let letters = (65...90).map { String(UnicodeScalar($0)!) } + ["#"]
-        XCTAssertEqual(entries.map(\.letter), letters)
-        XCTAssertEqual(entries.first { $0.letter == "#" }?.index, 0)
-        XCTAssertEqual(entries.first { $0.letter == "A" }?.index, 2)
-        XCTAssertEqual(entries.first { $0.letter == "B" }?.index, 4)
-        XCTAssertEqual(entries.first { $0.letter == "E" }?.index, 5,
-                       "an accented letter files under its letter")
-        XCTAssertNil(entries.first { $0.letter == "C" }?.index,
-                     "a letter with no apps stays in the rail, dimmed")
-    }
-
-    func testRailSortsDigitsAndSymbolsUnderHash() {
-        XCTAssertEqual(DeckRail.letter(for: "Airbnb"), "A")
-        XCTAssertEqual(DeckRail.letter(for: "amazon"), "A")
-        XCTAssertEqual(DeckRail.letter(for: "Éclair"), "E")
-        XCTAssertEqual(DeckRail.letter(for: "99"), "#")
-        XCTAssertEqual(DeckRail.letter(for: "£notes"), "#")
-        XCTAssertEqual(DeckRail.letter(for: "  spaced"), "S", "leading spaces are trimmed")
-        XCTAssertEqual(DeckRail.letter(for: ""), "#")
-    }
-
-    func testRailClickSkipsForwardToTheNextLetterWithApps() {
-        let entries = DeckRail.entries(for: railApps(["Alpha", "Bixby", "Delta"]))
-        XCTAssertEqual(DeckRail.target(for: "A", in: entries), 0)
-        XCTAssertEqual(DeckRail.target(for: "C", in: entries), 2,
-                       "C has no apps, so the click lands on Delta")
-        XCTAssertNil(DeckRail.target(for: "Z", in: entries),
-                     "nothing after the last app to skip to")
-        let symbols = DeckRail.entries(for: railApps(["Alpha", "1Password"]))
-        XCTAssertEqual(DeckRail.target(for: "#", in: symbols), 1)
-    }
-
-    func testRailCurrentLetterFollowsTheScrollOffset() {
-        let labels = ["1Password"]
-            + (1...4).map { "Alpha \($0)" }
-            + (5...9).map { "Bravo \($0)" }
-            + (10...14).map { "Charlie \($0)" }
-        let apps = railApps(labels)
-        func current(_ offset: CGFloat, width: CGFloat = 640) -> String? {
-            DeckRail.currentLetter(offset: offset, apps: apps, zoom: 1, width: width)
-        }
-        // Round 2: the current letter is the LAST section start in the top
-        // row; this width fits five apps. Row 1 is #, A, A, A, A, so A starts
-        // inside it; row 2 is all Bravo; row 3 is all Charlie.
-        XCTAssertEqual(current(0), "A")
-        XCTAssertEqual(current(24), "A", "the top of the block is still the first row")
-        XCTAssertEqual(current(148), "B", "row 2 is all Bravo")
-        XCTAssertEqual(current(140), "B", "the gap above a row belongs to the row below it")
-        XCTAssertEqual(current(272), "C", "row 3 is all Charlie")
-        XCTAssertEqual(current(10_000), "C", "past the end it stays on the last app")
-        XCTAssertEqual(current(200, width: 1200), "C",
-                       "a wider window's row 2 flows from Bravo into Charlie")
-        XCTAssertNil(DeckRail.currentLetter(offset: 0, apps: [], zoom: 1, width: 640))
-    }
-
-    /// The rail's current letter is the LAST section start in the top visible
-    /// row; with no section start there it is the row's first tile.
-    func testRailCurrentLetterIsTheLastSectionStartInTheTopRow() {
-        let apps = railApps((1...5).map { "Slack \($0)" } + ["Telegram"]
-                            + (1...5).map { "Tuner \($0)" })
-        let width: CGFloat = 700
-        XCTAssertEqual(DeckWide.block(width: width, metrics: DeckGridSize(zoom: 1)).columns, 6)
-        XCTAssertEqual(DeckRail.currentLetter(offset: 0, apps: apps, zoom: 1, width: width),
-                       "T", "T's section starts in the top row, after five Slack tiles")
-        let oneSection = railApps((1...6).map { "Slack \($0)" })
-        XCTAssertEqual(DeckRail.currentLetter(offset: 0, apps: oneSection, zoom: 1, width: width),
-                       "S", "no section starts in the row, so the first tile's letter")
-    }
-
-    /// A short window condenses the rail rather than losing it: every other
-    /// letter at 280 pt, every third at 180 pt, and nothing below 8 slots.
-    /// Each slot still maps a y to a real letter, so a click lands correctly.
-    func testRailCondensesItsSlotsWhenTheWindowIsShort() {
-        let full = DeckRail.slots(forHeight: 540) ?? []
-        XCTAssertEqual(full.count, 27)
-        XCTAssertEqual(full.first, DeckRail.Slot(first: 0, count: 1))
-        XCTAssertEqual(full.last, DeckRail.Slot(first: 26, count: 1))
-
-        let two = DeckRail.slots(forHeight: DeckRail.compactTwoHeight) ?? []
-        XCTAssertEqual(two.count, 14)
-        XCTAssertEqual(two.first, DeckRail.Slot(first: 0, count: 2), "A covers A and B")
-        XCTAssertEqual(two.last, DeckRail.Slot(first: 26, count: 1), "# stands alone")
-        XCTAssertEqual(DeckRail.letter(atY: 0, slots: two), "A")
-        XCTAssertEqual(DeckRail.letter(atY: 19.9, slots: two), "B",
-                       "the slot's two letters split its 20 pt row")
-        XCTAssertEqual(DeckRail.letter(atY: 20, slots: two), "C")
-        XCTAssertEqual(DeckRail.letter(atY: 13 * 20 + 5, slots: two), "#")
-
-        let three = DeckRail.slots(forHeight: DeckRail.compactThreeHeight) ?? []
-        XCTAssertEqual(three.count, 9)
-        XCTAssertEqual(three.first, DeckRail.Slot(first: 0, count: 3))
-        XCTAssertEqual(three.last, DeckRail.Slot(first: 24, count: 3), "Y, Z and #")
-        XCTAssertEqual(DeckRail.letter(atY: 0, slots: three), "A")
-        XCTAssertEqual(DeckRail.letter(atY: 10, slots: three), "B")
-        XCTAssertEqual(DeckRail.letter(atY: 19.9, slots: three), "C")
-
-        XCTAssertNil(DeckRail.slots(forHeight: 179), "fewer than 8 slots: hide the rail")
-        XCTAssertEqual(DeckRail.slots(forHeight: 180)?.count, 9, "180 still holds 9 slots")
-        XCTAssertNil(DeckRail.letter(atY: 0, slots: []))
-    }
-
-    func testRailHidesWhileSearchingAndBelowThirtyApps() {
-        XCTAssertFalse(DeckRail.shows(count: 29, query: ""))
-        XCTAssertTrue(DeckRail.shows(count: 30, query: ""))
-        XCTAssertFalse(DeckRail.shows(count: 30, query: "ca"),
-                       "a search query hides the rail")
-        XCTAssertFalse(DeckRail.shows(count: 0, query: ""))
-    }
-
-    func testRailLetterAtAPointOnTheColumn() {
-        let entries = DeckRail.entries(for: railApps(["Alpha", "Bixby"]))
-        XCTAssertEqual(DeckRail.letter(atY: 0, height: 270, entries: entries), "A")
-        XCTAssertEqual(DeckRail.letter(atY: 269, height: 270, entries: entries), "#")
-        XCTAssertEqual(DeckRail.letter(atY: 10.5, height: 270, entries: entries),
-                       entries[1].letter,
-                       "the column's letters are evenly spaced")
-        XCTAssertEqual(DeckRail.letter(atY: 45, height: 270, entries: entries),
-                       entries[4].letter)
-        XCTAssertNil(DeckRail.letter(atY: 0, height: 0, entries: entries))
-    }
-
-    /// R1: every letter owns a 20 pt hit target (AGENTS: at least 20 pt), and
-    /// the rail hides rather than shrink them when the window is too short.
-    func testRailLettersAreTwentyPointTargetsAndHideWhenTooShort() {
-        XCTAssertGreaterThanOrEqual(DeckRail.pitch, 20)
-        XCTAssertEqual(DeckRail.minimumHeight, 27 * DeckRail.pitch)
-        XCTAssertEqual(DeckRail.minimumHeight, 540,
-                       "27 letters at 20 pt; the rail's ViewThatFits hides it below this")
-    }
-
-    /// R1: the letter under the pointer is about 2× and its neighbours taper
-    /// to 1×; Reduce Motion drops the magnification for a plain highlight.
-    func testRailFisheyeMagnifiesTheLetterUnderThePointer() {
-        let peak = RailFisheye.scale(distance: 0, reduceMotion: false)
-        XCTAssertGreaterThanOrEqual(peak, 2)
-        XCTAssertEqual(RailFisheye.scale(distance: 1, reduceMotion: false),
-                       RailFisheye.scale(distance: -1, reduceMotion: false),
-                       "the taper is symmetrical")
-        XCTAssertGreaterThan(peak, RailFisheye.scale(distance: 1, reduceMotion: false))
-        XCTAssertGreaterThan(RailFisheye.scale(distance: 1, reduceMotion: false),
-                             RailFisheye.scale(distance: 2, reduceMotion: false))
-        XCTAssertEqual(RailFisheye.scale(distance: RailFisheye.reach, reduceMotion: false), 1)
-        XCTAssertEqual(RailFisheye.scale(distance: 0, reduceMotion: true), 1,
-                       "Reduce Motion keeps the letters at their rest size")
-    }
-
-    /// A rail pick lands on its letter's first app, or forward over an empty
-    /// letter; the accent is that letter, not the row it shares.
-    func testRailPickIsTheLandedLetter() {
-        let letters = railApps(["Alpha", "Bixby", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"])
-        XCTAssertEqual(DeckRail.pick("A", in: letters), DeckRail.Pick(letter: "A", index: 0))
-        XCTAssertEqual(DeckRail.pick("C", in: letters), DeckRail.Pick(letter: "D", index: 2),
-                       "an empty letter skips forward to the next one with apps")
-        XCTAssertEqual(DeckRail.pick("H", in: letters), DeckRail.Pick(letter: "H", index: 6),
-                       "H's first app is mid-row in the second row")
-        XCTAssertNil(DeckRail.pick("Z", in: letters))
-        XCTAssertNil(DeckRail.pick("A", in: []))
     }
 
     func testFallbackInitialSkipsPunctuationAndFallsBackToThePackage() {
@@ -414,7 +232,7 @@ final class DeckGridTests: XCTestCase {
     // MARK: the drawn layout comes from the width it is given (the zoom bug)
 
     /// The layout places the columns the width asks for in the same pass: the
-    /// block is centred with the rail's room, the first tile starts at the
+    /// block is centred, the first tile starts at the
     /// block's edge, and no frame is outside the width it was given.
     func testTheDrawnLayoutFollowsTheWidthItIsGiven() {
         for width in stride(from: CGFloat(640), through: 1600, by: 37) {
@@ -426,7 +244,7 @@ final class DeckGridTests: XCTestCase {
                 XCTAssertEqual(frame.height, metrics.cellHeight, accuracy: 0.001)
                 XCTAssertGreaterThanOrEqual(frame.minX, block.originX - 0.001,
                                             "width \(width)")
-                XCTAssertLessThanOrEqual(frame.maxX, width - DeckWide.railSpace + 0.001,
+                XCTAssertLessThanOrEqual(frame.maxX, width - DeckWide.margin + 0.001,
                                          "width \(width)")
             }
             XCTAssertEqual(DeckGridLayout.frame(of: 0, in: width).minX,
@@ -471,8 +289,8 @@ final class DeckGridTests: XCTestCase {
         return (0..<count).map { DeckWide.cellFrame($0, in: block, metrics: metrics) }
     }
 
-    /// A frame laid out for the width it is drawn at fits: the block is centred
-    /// with the rail's room, no cell outside, the right number of columns.
+    /// A frame laid out for the width it is drawn at fits: the block is centred,
+    /// no cell outside, the right number of columns.
     func testAFrameDrawnAtItsWidthFits() {
         let width: CGFloat = 760
         let fit = DeckFrameFit.measure(width: width,
@@ -482,8 +300,7 @@ final class DeckGridTests: XCTestCase {
         let block = DeckWide.block(width: width, metrics: DeckGridSize(zoom: 1))
         XCTAssertEqual(fit.columns, block.columns)
         XCTAssertEqual(fit.leftInset, block.originX, accuracy: 0.5)
-        XCTAssertEqual(fit.rightInset, block.originX + DeckWide.railSpace, accuracy: 0.5,
-                       "the block's right margin is the rail's room wider")
+        XCTAssertEqual(fit.rightInset, block.originX, accuracy: 0.5)
         XCTAssertEqual(fit.clipped, 0)
     }
 
@@ -496,7 +313,7 @@ final class DeckGridTests: XCTestCase {
         XCTAssertFalse(fit.ok)
         XCTAssertGreaterThan(fit.clipped, 0, "the cells past the edge are cut in half")
         XCTAssertNotEqual(fit.columns, fit.expectedColumns)
-        XCTAssertGreaterThan(abs(fit.leftInset + DeckWide.railSpace - fit.rightInset), 1)
+        XCTAssertGreaterThan(abs(fit.leftInset - fit.rightInset), 1)
     }
 
     /// The other direction: too few columns for the wider window leaves the
@@ -507,7 +324,7 @@ final class DeckGridTests: XCTestCase {
                                        cells: cells(atWidth: 760, count: 41), zoom: 1)
         XCTAssertFalse(fit.ok)
         XCTAssertEqual(fit.clipped, 0)
-        XCTAssertGreaterThan(fit.rightInset - (fit.leftInset + DeckWide.railSpace), 1)
+        XCTAssertGreaterThan(fit.rightInset - fit.leftInset, 1)
     }
 
     // MARK: the tile (docs/DESIGN.md "The app grid")

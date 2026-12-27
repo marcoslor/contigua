@@ -290,8 +290,7 @@ final class DeckZoomProbe {
 }
 
 /// One drawn frame's horizontal fit, as the eye judges it: every cell inside
-/// the width it was drawn in, the block centred with the rail's room on its
-/// trailing side, and the column count that width asks for. `width` is the
+/// the width it was drawn in, the block centred, and the column count that width asks for. `width` is the
 /// width the grid was given that frame; `visible` is where the ScrollView
 /// clips it.
 struct DeckFrameFit: Equatable {
@@ -331,11 +330,10 @@ struct DeckFrameFit: Equatable {
     }
 
     /// The check's per-frame assertion: no clipped cell, the columns the width
-    /// asks for, and the block centred with the rail's room on its trailing
-    /// side (DECK-4).
+    /// asks for, and the block centred (DECK-4).
     var ok: Bool {
         cells > 0 && clipped == 0
-            && abs(leftInset + DeckWide.railSpace - rightInset) <= Self.tolerance
+            && abs(leftInset - rightInset) <= Self.tolerance
             && columns == expectedColumns
     }
 
