@@ -174,22 +174,24 @@ class DepthTest {
     }
 
     @Test
-    fun `PHONE-33 past its top a drawer gives less and less, and never more than its room`() {
-        assertEquals(0.7f, pulled(0.5f, 0.2f, 0.1f), 0.001f)
-        assertEquals(0f, pulled(0.1f, -0.5f, 0.1f), 0.001f)
-        val first = pulled(1f, 0.02f, 0.1f)
-        val second = pulled(first, 0.02f, 0.1f)
-        assertTrue(first > 1f && second > first && second - first < first - 1f)
-        assertEquals(1.1f, pulled(1f, 5f, 0.1f), 0.001f)
+    fun `PHONE-33 past its top a drawer nears its room, by the distance pulled and not the speed`() {
+        assertEquals(0.7f, pulled(0.5f, 0.2f, 0.1f, 0.5f), 0.001f)
+        assertEquals(0f, pulled(0.1f, -0.5f, 0.1f, 0.5f), 0.001f)
+        assertEquals("half of its room", 1.05f, pulled(1f, 0.5f, 0.1f, 0.5f), 0.001f)
+        val slow = (1..50).fold(1f) { open, _ -> pulled(open, 0.02f, 0.1f, 0.5f) }
+        assertEquals("one jerk goes as far as many small moves", pulled(1f, 1f, 0.1f, 0.5f), slow, 0.001f)
+        assertTrue(pulled(1f, 100f, 0.1f, 0.5f) < 1.1f)
+        assertEquals("the way back is the same", 1f, pulled(slow, -1f, 0.1f, 0.5f), 0.001f)
     }
 
     @Test
     fun `PHONE-33 a drawer leaves when it is low or flicked down, and stays when flicked up or stretched`() {
         assertTrue(letsGo(0.5f, 0f))
         assertFalse(letsGo(0.7f, 0f))
-        assertTrue(letsGo(0.95f, -900f))
-        assertFalse(letsGo(0.3f, 900f))
-        assertFalse(letsGo(1.05f, -900f))
+        assertFalse("a quick swipe is not a throw", letsGo(0.95f, -900f))
+        assertTrue(letsGo(0.95f, -1300f))
+        assertFalse(letsGo(0.3f, 1300f))
+        assertFalse(letsGo(1.05f, -1300f))
     }
 
     private fun openMacs() {
@@ -232,25 +234,33 @@ class DepthTest {
     }
 
     @Test
-    fun `PHONE-33 a sheet pulled up stretches, draws its buttons apart and springs back`() {
+    fun `PHONE-33 a sheet pulled up fast gives a little, all of a piece, and comes back without a bounce`() {
         home()
         tap("Pause")
         fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
-        val first = top("An hour")
-        val last = top("Until I turn it on")
+        val words = listOf("Pause", "An hour", "Until tomorrow", "Until I turn it on")
+        val rest = words.map(::top)
         compose.onNodeWithText("Pause").performTouchInput {
             down(center)
-            repeat(20) {
-                advanceEventTime(30)
-                moveBy(Offset(0f, -20f))
+            repeat(6) {
+                advanceEventTime(8)
+                moveBy(Offset(0f, -150f))
             }
         }
         compose.waitForIdle()
-        assertTrue("the first answer goes up", top("An hour") < first - 10)
-        assertEquals("the last one stays", last, top("Until I turn it on"), 2f)
+        val given = words.mapIndexed { index, word -> rest[index] - top(word) }
+        assertTrue("$given", given.first() > 5f && given.first() < 16 * 3f)
+        given.forEach { assertEquals("no gap changes", given.first(), it, 1.5f) }
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithText("Pause").performTouchInput { up() }
+        repeat(60) {
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("never higher than it was held", rest.first() - top("Pause") <= given.first() + 1f)
+            assertTrue("never below its place", top("Pause") <= rest.first() + 1f)
+        }
+        compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        assertEquals(first, top("An hour"), 1f)
+        assertEquals(rest, words.map(::top))
     }
 
     @Test

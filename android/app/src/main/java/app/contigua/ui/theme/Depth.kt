@@ -55,26 +55,31 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
-/** How far past its top a drawer can be pulled. */
-private val STRETCH = 72.dp
+/** The most a drawer goes past its top, and the pull that takes it half of the way there. */
+private val STRETCH = 16.dp
+private val STRETCH_HALF = 200.dp
+
+/** The most a throw adds to the spring that closes a drawer, in its heights a second. */
+private const val THROW = 3f
 
 /** Below this much of itself, a drawer let go of leaves. */
 private const val LETS_GO = 0.6f
-private const val FLICK_DP = 800f
+private const val FLICK_DP = 1200f
 
 private const val DEPTH_SCALE = 0.08f
 private const val DIM = 0.32f
 
 /**
  * Where a drag of [delta] (a share of the drawer's height, up is positive)
- * takes a drawer at [open]. Past 1 it gives less and less, up to [room].
+ * takes a drawer at [open]. Past 1 it nears 1 + [room] and is half of the way
+ * there after [half] of pulling. Only the distance pulled counts, not the
+ * speed, and the way back is the same.
  */
-fun pulled(open: Float, delta: Float, room: Float): Float {
-    if (delta <= 0) return (open + delta).coerceAtLeast(0f)
-    val free = (1 - open).coerceIn(0f, delta)
-    val over = (open + free - 1).coerceAtLeast(0f)
-    val give = (1 - over / room).coerceIn(0f, 1f)
-    return (open + free + (delta - free) * 0.5f * give * give).coerceAtMost(1 + room)
+fun pulled(open: Float, delta: Float, room: Float, half: Float): Float {
+    val over = (open - 1).coerceIn(0f, room * 0.99f)
+    val finger = if (open > 1) 1 + half * over / (room - over) else open
+    val to = (finger + delta).coerceAtLeast(0f)
+    return if (to <= 1) to else 1 + room * (to - 1) / (to - 1 + half)
 }
 
 /** Whether a drawer let go of at [open], moving at [velocity] dp a second (up is positive), leaves. */
@@ -102,11 +107,8 @@ class Rise(open: Float = 0f) {
 
     private val open: Float get() = if (held.isNaN()) lift.value else held
 
-    /** How much of the drawer shows: 0 gone, 1 all of it, a little more while stretched. */
+    /** How much of the drawer shows: 0 gone, 1 all of it, a hair more while pulled past its top. */
     val depth: Float get() = open * (1 - back.value)
-
-    /** How far it is stretched past its top, in pixels. */
-    val stretch: Float get() = (depth - 1).coerceAtLeast(0f) * height
 
     internal suspend fun settle(target: Float, spec: AnimationSpec<Float>, velocity: Float = thrown) {
         thrown = 0f
@@ -123,7 +125,7 @@ class Rise(open: Float = 0f) {
     internal fun drag(px: Float, density: Density, haptics: HapticFeedback) {
         if (height == 0f) return
         val before = open
-        val after = pulled(before, -px / height, with(density) { STRETCH.toPx() } / height)
+        val after = pulled(before, -px / height, with(density) { STRETCH.toPx() } / height, with(density) { STRETCH_HALF.toPx() } / height)
         held = after
         // The click is the promise: past here, letting go closes it.
         if ((before < LETS_GO) != (after < LETS_GO)) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
@@ -134,17 +136,19 @@ class Rise(open: Float = 0f) {
     /** [px] a second, down is positive. */
     internal fun letGo(px: Float, density: Density, scope: CoroutineScope, spec: AnimationSpec<Float>, onLeave: () -> Unit) {
         if (!isDragged) return
-        thrown = if (height == 0f) 0f else -px / height
+        // Only a throw down counts, and only so much: a fast swipe up never springs past the top.
+        thrown = if (height == 0f) 0f else (-px / height).coerceIn(-THROW, 0f)
         if (letsGo(open, -px / density.density)) {
             onLeave()
         } else {
+            thrown = 0f
             scope.launch(start = CoroutineStart.UNDISPATCHED) { settle(1f, spec) }
         }
     }
 
     internal suspend fun followBack(progress: Float, velocity: Float) {
         back.snapTo(progress)
-        thrown = -velocity
+        thrown = -velocity.coerceIn(0f, THROW)
     }
 
     internal suspend fun backCalledOff(spec: AnimationSpec<Float>) {
@@ -159,7 +163,7 @@ fun rememberRise(open: Boolean = false): Rise = remember { Rise(if (open) 1f els
 /**
  * A drawer from the bottom, as tall as its content or, when [full], as the
  * screen. It goes down with a finger or the back gesture, stretches a little
- * past its top, and leaves at the speed it was thrown. It is composed only
+ * past its top, all of a piece, and leaves without a bounce. It is composed only
  * while some of it shows.
  */
 @Composable
@@ -173,9 +177,9 @@ fun Drawer(
     surface: @Composable (Modifier) -> Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val rises = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val falls = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
-    LaunchedEffect(rise, visible) { rise.settle(if (visible) 1f else 0f, if (visible) rises else falls) }
+    // The one scheme spring this slow that does not bounce: a drawer is heavy.
+    val spring = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    LaunchedEffect(rise, visible) { rise.settle(if (visible) 1f else 0f, spring) }
     val shows by remember(rise) { derivedStateOf { rise.depth > 0f } }
     if (!visible && !shows) return
 
@@ -183,9 +187,9 @@ fun Drawer(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    RiseBackHandler(rise, visible, rises) { leave() }
+    RiseBackHandler(rise, visible, spring) { leave() }
 
-    val pull = remember(rise, density, haptics, rises, visible) {
+    val pull = remember(rise, density, haptics, spring, visible) {
         object : NestedScrollConnection {
             // Off its place the drawer takes the drag first; at its place the content does.
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -203,7 +207,7 @@ fun Drawer(
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (!visible || !rise.isDragged) return Velocity.Zero
                 val moved = rise.depth != 1f
-                rise.letGo(available.y, density, scope, rises) { leave() }
+                rise.letGo(available.y, density, scope, spring) { leave() }
                 return if (moved) available else Velocity.Zero
             }
         }
@@ -248,19 +252,13 @@ fun Drawer(
                     rememberDraggableState { rise.drag(it, density, haptics) },
                     Orientation.Vertical,
                     enabled = visible,
-                    onDragStopped = { velocity -> rise.letGo(velocity, density, scope, rises) { leave() } },
+                    onDragStopped = { velocity -> rise.letGo(velocity, density, scope, spring) { leave() } },
                 )
                 .padding(bottom = STRETCH),
             content = content,
         )
     }
 }
-
-/**
- * Trails behind a stretching drawer: 0 goes up with its top, 1 stays where it
- * was, so the things in it draw apart like the folds of an accordion.
- */
-fun Modifier.trails(rise: Rise, share: Float): Modifier = graphicsLayer { translationY = rise.stretch * share }
 
 /**
  * Follows the system's back gesture into [rise]: [onBack] when it is let go,
@@ -278,7 +276,7 @@ private fun RiseBackHandler(rise: Rise, enabled: Boolean, spec: AnimationSpec<Fl
                 val speed = if (now > at) (event.progress - last) * 1000 / (now - at) else 0f
                 last = event.progress
                 at = now
-                rise.followBack(event.progress, speed.coerceIn(0f, 8f))
+                rise.followBack(event.progress, speed)
             }
             onBack()
         } catch (e: CancellationException) {
@@ -297,13 +295,12 @@ fun Modifier.dims(depth: () -> Float): Modifier = drawWithContent {
 
 /**
  * Steps back like the wallpaper behind an opening app: smaller and out of
- * focus, and a touch smaller still while the drawer is stretched. The ground
- * is drawn outside this, so no edge ever shows.
+ * focus. The ground is drawn outside this, so no edge ever shows.
  */
 fun Modifier.recedes(depth: () -> Float): Modifier = graphicsLayer {
-    val far = depth().coerceIn(0f, 1.5f)
+    val far = depth().coerceIn(0f, 1f)
     scaleX = 1 - DEPTH_SCALE * far
     scaleY = 1 - DEPTH_SCALE * far
-    val radius = 20.dp.toPx() * far.coerceAtMost(1f)
+    val radius = 20.dp.toPx() * far
     renderEffect = if (radius < 0.5f) null else BlurEffect(radius, radius, TileMode.Decal)
 }

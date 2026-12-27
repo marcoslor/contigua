@@ -107,14 +107,12 @@ import app.contigua.ui.theme.CoLook
 import app.contigua.ui.theme.CoMark
 import app.contigua.ui.theme.CoShape
 import app.contigua.ui.theme.Drawer
-import app.contigua.ui.theme.Rise
 import app.contigua.ui.theme.ScallopedPill
 import app.contigua.ui.theme.WideFamily
 import app.contigua.ui.theme.coGround
 import app.contigua.ui.theme.dims
 import app.contigua.ui.theme.recedes
 import app.contigua.ui.theme.rememberRise
-import app.contigua.ui.theme.trails
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -243,7 +241,6 @@ fun HomeScreen(
                     MacsPage(
                         state = state,
                         look = look,
-                        rise = page,
                         relativeTime = relativeTime,
                         onBack = { showsMacs = false },
                         onForget = onForget,
@@ -272,14 +269,13 @@ fun HomeScreen(
                 surface = { it.background(sheetLook.ink) },
             ) {
                 CompositionLocalProvider(LocalContentColor provides sheetLook.ground) {
-                    Question(title, question, line = if (forgets) stringResource(R.string.home_forget_all_body) else null) {
+                    Question(title, line = if (forgets) stringResource(R.string.home_forget_all_body) else null) {
                         if (forgets) {
                             // The other end of the trust: one action for every Mac at once, with a
                             // fresh identity so the old pins can never match again (PHONE-18).
                             CoButton(
                                 stringResource(R.string.home_forget_all_confirm),
                                 sheetLook,
-                                Modifier.trails(question, 0.6f),
                                 onInk = true,
                             ) {
                                 answer {
@@ -290,7 +286,6 @@ fun HomeScreen(
                             CoButton(
                                 stringResource(R.string.home_forget_all_keep),
                                 sheetLook,
-                                Modifier.trails(question, 1f),
                                 onInk = true,
                                 outlined = true,
                             ) { answer {} }
@@ -298,19 +293,16 @@ fun HomeScreen(
                             CoButton(
                                 stringResource(R.string.home_pause_hour),
                                 sheetLook,
-                                Modifier.trails(question, 0.4f),
                                 onInk = true,
                             ) { answer { onPause(PauseLength.ONE_HOUR) } }
                             CoButton(
                                 stringResource(R.string.home_pause_tomorrow),
                                 sheetLook,
-                                Modifier.trails(question, 0.7f),
                                 onInk = true,
                             ) { answer { onPause(PauseLength.UNTIL_TOMORROW) } }
                             CoButton(
                                 stringResource(R.string.home_pause_open),
                                 sheetLook,
-                                Modifier.trails(question, 1f),
                                 onInk = true,
                                 outlined = true,
                             ) { answer { turnOff() } }
@@ -688,9 +680,9 @@ private fun rememberPress(touch: InteractionSource): State<Float> {
     return animateFloatAsState(if (pressed) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
 }
 
-/** A question's words and its [answers], drawing apart as its drawer stretches. */
+/** A question's words and its [answers]. */
 @Composable
-private fun Question(title: String, rise: Rise, line: String?, answers: @Composable () -> Unit) {
+private fun Question(title: String, line: String?, answers: @Composable () -> Unit) {
     Column(
         Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -700,7 +692,7 @@ private fun Question(title: String, rise: Rise, line: String?, answers: @Composa
             style = headlineStyle(title, FontWeight.Bold).copy(fontSize = 28.sp, lineHeight = 32.sp),
             modifier = Modifier.semantics { heading() },
         )
-        if (line != null) Text(line, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.trails(rise, 0.2f))
+        if (line != null) Text(line, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(4.dp))
         answers()
     }
@@ -711,7 +703,6 @@ private fun Question(title: String, rise: Rise, line: String?, answers: @Composa
 private fun MacsPage(
     state: DeckUiState,
     look: CoLook,
-    rise: Rise,
     relativeTime: (Long) -> String,
     onBack: () -> Unit,
     onForget: (PairedMacUi) -> String,
@@ -752,11 +743,9 @@ private fun MacsPage(
                 // Relative times go stale while the page stays open: the rows
                 // re-render on the next whole minute, not on a busy timer.
                 val now = rememberMinuteTick()
-                state.paired.forEachIndexed { index, mac ->
+                state.paired.forEach { mac ->
                     key(mac.clientId) {
-                        Box(Modifier.trails(rise, (0.15f * (index + 1)).coerceAtMost(0.6f))) {
-                            PairedMacRow(mac, look, now, relativeTime, onForget, onUndoForget, snackbarHostState, scope)
-                        }
+                        PairedMacRow(mac, look, now, relativeTime, onForget, onUndoForget, snackbarHostState, scope)
                     }
                 }
             }
