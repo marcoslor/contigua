@@ -77,6 +77,8 @@ Glass only where something floats over content that moves or changes.
 
 ## Type and words
 
+- Android bundles Roboto Flex (SIL Open Font License) for the wide headlines; the Mac uses the system font's
+  expanded width.
 - Headlines are wide, and heavier the closer the two devices are: heaviest when connected, thin when
   offline.
 - No helper sentence by default. One short line only where skipping it could cost data, money or
@@ -89,6 +91,12 @@ Glass only where something floats over content that moves or changes.
 
 macOS draws notification banners, and Android draws notifications and Quick Settings tiles. They keep
 the system's look and carry our icon and shapes only.
+
+## Setup order
+
+Pair first, then Shizuku. The phone pairs before its shell service runs, and from then on both screens show
+the same live checklist from what the phone reports, never a guess. The setup mockup still shows Shizuku
+before the code; this order wins.
 
 ## Trust
 
@@ -143,14 +151,9 @@ check. No wire message changes.
 
 ## Open questions
 
-- `[NEEDS CLARIFICATION]` **Setup order.** The mockup starts Shizuku before pairing, as today. Pairing
-  first would let the Mac show the phone's real progress. It is recommended, and needs the phone to pair
-  before its shell service runs.
 - `[NEEDS CLARIFICATION]` **Switches on the phone.** Notification sharing is owned by the Mac today
   (PHONE-5). Showing it on the phone too needs one owner and a rule for when the two disagree.
 - `[NEEDS CLARIFICATION]` **Pins and the A–Z rail** in the new Mac window (DECK-28, #295): the mockups
   show neither.
-- `[NEEDS CLARIFICATION]` **The wide font on Android.** Roboto Flex would be bundled, which adds a font
-  file to the app. Until it is approved, the headline uses the system font.
 - `[NEEDS CLARIFICATION]` **Call audio on the Mac.** It needs a spike on a real phone. Until then, Answer
   means the person talks on the phone.
