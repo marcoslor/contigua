@@ -92,7 +92,7 @@ enum DeckPage {
     }
 
     /// All Apps sorted by name, the way macOS sorts names ("App 2" before
-    /// "App 10"): the phone's own order is not the rail's. Equal names keep a
+    /// "App 10"): never the phone's own order. Equal names keep a
     /// stable order by their id.
     static func sorted(_ apps: [AppInfo]) -> [AppInfo] {
         apps.sorted { first, second in
@@ -189,10 +189,6 @@ struct DeckPageLayout: Equatable {
     let height: CGFloat
     /// The y where the All Apps cells begin (row 0's top).
     let allAppsTop: CGFloat
-    /// The y the All Apps grid's own coordinate space would start at: the
-    /// scroll's measured offset is reduced by this for the rail's row mapping,
-    /// which counts from the grid's 24 pt inset (DECK-7).
-    var gridOrigin: CGFloat { allAppsTop - metrics.verticalInset }
 
     init(width: CGFloat, metrics: DeckGridSize, sections: [DeckSection]) {
         self.width = width

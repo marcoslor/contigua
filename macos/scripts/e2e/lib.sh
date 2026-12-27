@@ -387,8 +387,7 @@ build_vdisplay() {
 # vdisplay_size_for <check> — the display a check draws on. Only the deck
 # check's wide steps draw a window bigger than the default screen (the person's
 # 1960x1100 Deck; DECK-4/DECK-24) and AppKit shrinks a window to the screen, so
-# only that check gets a display that big. Everything else — deckrail's gate A
-# included — keeps the run's 1280x800, the size the checks' screen arithmetic is
+# only that check gets a display that big. Everything else keeps the run's 1280x800, the size the checks' screen arithmetic is
 # written against.
 vdisplay_size_for() {
     case "$1" in

@@ -33,7 +33,7 @@ The accepted next look for both apps, not built yet, is [design/one-look.md](des
 
 ### Deck (one window; Welcome, Nearby and Phone are its states)
 Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-redesign.md) §3. Values:
-- `Window("Contigua", id: "deck")`, default 760×600, min 640×420 (below that the toolbar's pill and Phone button fall into the overflow menu; below 592 the A–Z rail hides rather than shrink its 20 pt targets), `.windowResizability(.contentMinSize)`; the standard titled
+- `Window("Contigua", id: "deck")`, default 760×600, min 640×420 (below that the toolbar's pill and Phone button fall into the overflow menu), `.windowResizability(.contentMinSize)`; the standard titled
   window with the macOS 26 glass toolbar. No custom window backgrounds except the look pages.
 - **Look pages** (`LookStage`, DECK-17, PAIR-41): the state's colour and grain edge to edge under a clear toolbar with no title, 32 pt inside, 24 pt between; a 32 pt expanded headline at the state's weight; the button is the ink as a 44 pt pill (30 pt in a row). Reduce Motion holds the grain and the mark still.
 - **Welcome** (pink): the QR code, 148 pt on a white 28 pt-radius tile, "Scan with your phone", **Find my phone**.
@@ -58,8 +58,8 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
   one trailing `.glass .controlSize(.small)` button (`.glassProminent` for **Pair again**), below the toolbar; one banner at a time.
 - **Grid (D):** `DeckGridLayout` places cells from the width of the pass that draws them. At 100 %: 96×108 cells,
   64×64 icons `.clipShape(.rect(cornerRadius: 13, style: .continuous))` inside a 16 pt hover corner, 8 pt icon-label
-  gap, fixed 16 pt column gap and row spacing, 24 pt vertical inset; the block is centred, capped at 880 pt and
-  reserves the rail's 44 pt on its trailing side (5 columns at 640, 6 at 760, 8 at 1000+). A cell and its icon keep
+  gap, fixed 16 pt column gap and row spacing, 24 pt vertical inset; the block is centred, capped at 880 pt with
+  equal margins of at least 22 pt (5 columns at 640, 6 at 760, 8 at 1000+). A cell and its icon keep
   one size at every window width: a resize only changes the column count, and past the 880 pt cap the block keeps its
   eight columns and grows its margins instead of scaling a tile. The default icon size is 125 %, so a fresh Deck
   draws 120×135 cells, 80 pt icons and 20 pt gaps, and the same widths carry 4, 5 and 6 columns. A title-bar double-click or the green button takes
@@ -99,23 +99,6 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
   `.glassEffect(.regular, in: .rect(cornerRadius: 14))`. No accent, badge or animation of its own; it appears and goes
   with the Deck's row transition. VoiceOver reads a row as one element ("Chrome, On screen", hint "Opened by an AI
   agent") whose actions are the row's three buttons. Never dimmed with the page.
-- **A–Z rail (D):** a 26 pt column beside the grid's last column, 18 pt to its right (the grid block and the rail are
-  centred together, so the margin past the rail grows with a wider window); A–Z + `#` at 9 pt in an 11 pt rest box on a
-  rest pitch of at most 20 pt, giving way down to 18 pt (and then to every other or every third letter) before the rail
-  hides — each letter is a 20 pt target at rest, and a short window never shrinks it; current letter accent, empty
-  letters dimmed. Shows when the search field is empty and there are ≥ 30 apps; a click/drag scrolls to that letter's
-  first app, and an empty letter skips forward. The current letter follows the first app in the top visible row.
-  While the mouse button is down on the rail (a press, or a drag across letters) the letter a jump would land on
-  lights its All Apps tiles: each at 1.08× (a transform, so nothing reflows) with a semibold label, and every other
-  All Apps tile at 30 % opacity. Hover alone lights nothing on the grid. The Open on this Mac and Pinned sections —
-  tiles and headers — never dim or lift; section headers never dim. It fades in over 0.12 s ease-out and cross-fades
-  between letters. A release after a click (under the 300 ms click threshold) keeps the emphasis for the 1000 ms
-  linger, then returns to rest over 0.2 s; a press held 300 ms or longer, or a drag to another letter, ends it at
-  once over 0.2 s; a wheel or trackpad scroll, a search, a zoom change or going offline ends it at once. Reduce Motion
-  draws no scale and no animation and applies the fade at once; the linger still applies. The rail takes the pointer
-  only in the letters' column widened by 4 pt each side (the gaps and 4 pt above and below the letters belong to the
-  nearest letter); the strip to its right is the grid's, so the wheel scrolls there.
-
 - **App icons:** every tile is the shared `PhoneAppIcon` render (docs/design/dock.md §Icons) at 224 px — the macOS
   squircle (22.5 % corners), the adaptive `fg`/`bg` layers at full opacity cropped to the visible 72 dp of the 108 dp
   canvas, or the flat icon drawn by its own shape (covering the tile, or at 78 % on a plate tinted from its edge),

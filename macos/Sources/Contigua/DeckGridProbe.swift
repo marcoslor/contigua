@@ -84,50 +84,8 @@ enum DeckGridProbe {
             "contentWidth": Double(block.span),
             "contentLeft": Double(block.originX),
             "cap": Double(metrics.maxContentWidth),
-            "railLeft": Double(block.railLeading),
-            "railSpace": Double(DeckWide.railSpace),
         ])
     }
-
-    /// The rail click's target: the letter and the index it scrolled to. The
-    /// e2e check compares the index with the first app of that letter in the
-    /// cell dump.
-    @MainActor
-    static func reportRailPick(letter: String, index: Int) {
-        append(["rail": ["letter": letter, "index": index]])
-    }
-
-    /// The row at the viewport's top after a scroll, so the check can prove the
-    /// rail's target is on screen, not merely that the click ran.
-    @MainActor
-    static func reportRailTop(letter: String, index: Int) {
-        append(["railTop": ["letter": letter, "index": index]])
-    }
-
-    /// The rail's accent letter, the letter of the row it sits on, and the
-    /// machine's state: the e2e proves a pick keeps the clicked letter — the
-    /// row's letter differs — that the jump settled, and that a scroll by
-    /// other means hands the accent back to the row's letter.
-    @MainActor
-    static func reportRailAccent(letter: String?, topRow: String?, top: Int, columns: Int,
-                                 state: String, offset: CGFloat, maxOffset: CGFloat) {
-        append(["railAccent": ["letter": letter ?? "", "row": topRow ?? "",
-                               "top": top, "columns": columns, "state": state,
-                               "offset": Double(offset), "max": Double(maxOffset)]])
-    }
-
-    #if PD_TEST_HOOKS
-    /// How many times the grid's body has been evaluated. The rail's pointer is
-    /// tracked in a store only the rail reads; the e2e proves that pointer moves
-    /// in the approach zone leave this number alone (`control deckbodycount`).
-    @MainActor private(set) static var bodyCount = 0
-
-    @MainActor
-    static func noteBody() { bodyCount += 1 }
-
-    @MainActor
-    static func resetBodyCount() { bodyCount = 0 }
-    #endif
 
     /// The start page's drawn headers and cells, section by section, from the
     /// layout pass that placed them (e2e `deckstart`): the alignment proof is

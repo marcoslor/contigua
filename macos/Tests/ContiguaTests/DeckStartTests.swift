@@ -52,7 +52,6 @@ final class DeckStartTests: XCTestCase {
                        "the first row keeps today's 24 pt inset")
         XCTAssertEqual(page.height, DeckGridLayout.height(for: 12, width: 760), accuracy: 0.001,
                        "the page is exactly the old grid's height")
-        XCTAssertEqual(page.gridOrigin, 0, "the rail measures from today's origin")
         XCTAssertNil(page.headerFrame(bare[0]))
 
         let withPins = DeckPage.sections(apps: list, query: "",

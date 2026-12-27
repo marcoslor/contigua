@@ -7,8 +7,7 @@ import SwiftUI
 extension Motion {
     /// A SwiftUI animation, or nil under Reduce Motion: the change draws its
     /// end state instead of moving through it. The Deck's transitions, scrolls
-    /// and symbol effects use this one rule, and so does every `withAnimation`
-    /// (the rail's emphasis duration already reaches 0 on its own).
+    /// and symbol effects use this one rule, and so does every `withAnimation`.
     static func animation(_ animation: Animation, system: Bool) -> Animation? {
         reduce(system: system) ? nil : animation
     }
