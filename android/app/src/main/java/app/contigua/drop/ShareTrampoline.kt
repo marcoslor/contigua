@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.core.content.FileProvider
 import app.contigua.app.ShizukuClient
+import app.contigua.server.DropPolicy
 import app.contigua.server.FILE_PROVIDER_AUTHORITY
 
 /**
@@ -62,7 +63,8 @@ class ShareTrampoline : Activity() {
                 .getOrNull()
         }
         if (uris.size != targets.size) return finish()
-        offer(uris, targets, ShareRequest.parseTarget(intent.getStringExtra(EXTRA_TARGET)))
+        val target = ShareRequest.parseTarget(intent.getStringExtra(EXTRA_TARGET))
+        offer(uris, targets, target, DropPolicy.shareWay(intent.getStringExtra(EXTRA_WAY), target))
         finish()
     }
 
@@ -83,7 +85,7 @@ class ShareTrampoline : Activity() {
      * The SEND intent, granted to whichever app is picked, or aimed at the
      * window's package.
      */
-    private fun offer(uris: List<Uri>, requests: List<ShareRequest.Target>, target: String?) {
+    private fun offer(uris: List<Uri>, requests: List<ShareRequest.Target>, target: String?, way: String?) {
         val multiple = uris.size > 1
         val type = requests.map { it.mime }.distinct().singleOrNull() ?: "*/*"
         val label = if (multiple) "Send ${uris.size} files" else requests.single().name
@@ -102,7 +104,7 @@ class ShareTrampoline : Activity() {
         send.clipData = clip
 
         if (target != null && ShareTarget.offer(
-                send, target, uris.size, type,
+                send, target, way, uris.size, type,
                 choices = ::choices,
                 start = { startActivity(it) },
                 choose = { startActivity(Intent.createChooser(it, label)) },
@@ -133,5 +135,6 @@ class ShareTrampoline : Activity() {
         const val EXTRA_NAMES = "names"
         const val EXTRA_MIMES = "mimes"
         const val EXTRA_TARGET = "target"
+        const val EXTRA_WAY = "way"
     }
 }

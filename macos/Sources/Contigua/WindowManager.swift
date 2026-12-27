@@ -96,6 +96,8 @@ final class WindowManager {
     /// §Lifecycle): app windows at open, link windows once the phone reports
     /// the package that displays the link. pkg, stream.
     var onAppWindowOpened: ((String, UInt32) -> Void)?
+    /// The phone answered `window.opened`.
+    var onPhoneOpened: (() -> Void)?
 
     /// Open Page on Mac's browser (WIN-84): the page a browser window showed,
     /// already validated (`PageFrontURL`). The controller routes it through the
@@ -1532,6 +1534,13 @@ final class WindowManager {
 
     /// The display the phone made for `stream` (`window.opened`'s `w`×`h`),
     /// nil until the phone answers (MCP-41, MCP-100).
+    /// The phone has a window of `pkg` open, here or in its shim: a share has
+    /// somewhere to land (SHARE-27).
+    func isOpenOnThePhone(_ pkg: String) -> Bool {
+        (appWindows(pkg: pkg).map(\.stream) + remoteStreams(pkg: pkg, deviceId: activeDeviceId))
+            .contains { phoneOpened[$0] != nil }
+    }
+
     func openedSize(_ stream: UInt32) -> (width: Int, height: Int)? { phoneOpened[stream] }
 
     func unwatchOpen(stream: UInt32, id: Int) {
@@ -2149,6 +2158,7 @@ final class WindowManager {
         case .windowOpened(let stream, _, let width, let height, let started):
             phoneOpened[stream] = (width, height)
             feedOpenWatches(stream) { _ in .windowOpened }  // MCP-41
+            onPhoneOpened?()
             if started == .fresh {
                 (controller(for: stream) as? HandoffWindowController)?.showFreshNotice()
             }

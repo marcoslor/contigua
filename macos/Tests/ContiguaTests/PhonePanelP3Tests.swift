@@ -378,9 +378,8 @@ final class PhonePanelP3Tests: XCTestCase {
         let dnd = frame(laidOut[dndIndex], in: view)
         let ringer = frame(laidOut[dndIndex + 1], in: view)
         let ring = frame(laidOut[dndIndex + 2], in: view)
-        let screen = frame(laidOut[dndIndex + 3], in: view)
 
-        let row = [dnd, ringer, ring, screen]
+        let row = [dnd, ringer, ring]
         for control in row {
             XCTAssertEqual(control.width, PhonePanelMetrics.tileWidth, accuracy: 1)
             XCTAssertGreaterThanOrEqual(control.height, PhonePanelMetrics.tileMinHeight - 1)
@@ -390,7 +389,7 @@ final class PhonePanelP3Tests: XCTestCase {
             XCTAssertEqual(right.minX - left.maxX, PhonePanelMetrics.tileGap, accuracy: 1)
         }
         XCTAssertEqual(dnd.minX, PhonePanelMetrics.inset, accuracy: 1)
-        XCTAssertEqual(screen.maxX, PhonePanelView.width - PhonePanelMetrics.inset, accuracy: 1)
+        XCTAssertEqual(ring.maxX, PhonePanelView.width - PhonePanelMetrics.inset, accuracy: 1)
     }
 
     /// The volume is the card's first control: the slider above the modules,

@@ -92,6 +92,8 @@ struct AppLine: View {
     let pinned: Bool
 
     var body: some View {
+        // A file over the line lights it as Return would.
+        let lit = selected || controller.deckDropPkg == app.pkg
         Button { controller.openApp(app) } label: {
             HStack(spacing: 12) {
                 AppIconView(app: app, rendered: controller.deckIcons[app.pkg],
@@ -107,7 +109,8 @@ struct AppLine: View {
             .frame(height: 50)
             .contentShape(.rect)
         }
-        .buttonStyle(AppLineStyle(look: look, selected: selected))
+        .buttonStyle(AppLineStyle(look: look, selected: lit))
+        .modifier(AppDropTarget(app: app))
         .contextMenu { DockMenuItems(app: app) }
         .help(DeckShortcutCue.help(label: app.displayLabel, digit: digit))
         // [CONV-MAC-21] The state is a trait and words, never the ink alone.
@@ -125,7 +128,7 @@ struct AppLine: View {
     }
 }
 
-private struct AppLineStyle: ButtonStyle {
+struct AppLineStyle: ButtonStyle {
     let look: CoLook
     let selected: Bool
 

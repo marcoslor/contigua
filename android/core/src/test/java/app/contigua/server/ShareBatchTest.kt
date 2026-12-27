@@ -21,16 +21,16 @@ class ShareBatchTest {
 
     private fun batch(): Pair<ShareBatch, Calls> {
         val calls = Calls()
-        return ShareBatch { files, target, _ -> calls.shared += files.map { it.first } to target } to calls
+        return ShareBatch { files, target, _, _ -> calls.shared += files.map { it.first } to target } to calls
     }
 
     @Test
     fun theShareWaitsForTheLastFile() {
         val (batch, calls) = batch()
-        batch.landed(first, "application/pdf", "com.example.app", 1, 3)
-        batch.landed(second, "application/pdf", "com.example.app", 2, 3)
+        batch.landed(first, "application/pdf", "com.example.app", null, 1, 3)
+        batch.landed(second, "application/pdf", "com.example.app", null, 2, 3)
         assertTrue(calls.shared.isEmpty())
-        batch.landed(third, "application/pdf", "com.example.app", 3, 3)
+        batch.landed(third, "application/pdf", "com.example.app", null, 3, 3)
         assertEquals(1, calls.shared.size)
         assertEquals(listOf(first, second, third), calls.shared.single().first)
         assertEquals("com.example.app", calls.shared.single().second)
@@ -39,7 +39,7 @@ class ShareBatchTest {
     @Test
     fun oneFileIsSharedAtOnce() {
         val (batch, calls) = batch()
-        batch.landed(first, "image/png", null, 1, 1)
+        batch.landed(first, "image/png", null, null, 1, 1)
         assertEquals(listOf(first) to null, calls.shared.single())
     }
 
@@ -47,7 +47,7 @@ class ShareBatchTest {
     fun sixFilesAreSavedButNeverShared() {
         val (batch, calls) = batch()
         for (index in 1..6) {
-            batch.landed(first, "application/pdf", "com.example.app", index, 6)
+            batch.landed(first, "application/pdf", "com.example.app", null, index, 6)
         }
         assertTrue("a batch over the share cache's cap is never offered", calls.shared.isEmpty())
     }
@@ -55,9 +55,9 @@ class ShareBatchTest {
     @Test
     fun aNewTargetStartsANewBatch() {
         val (batch, calls) = batch()
-        batch.landed(first, "application/pdf", "com.example.app", 1, 2)
-        batch.landed(second, "application/pdf", "com.example.other", 2, 2)
-        batch.landed(third, "application/pdf", "com.example.other", 1, 1)
+        batch.landed(first, "application/pdf", "com.example.app", null, 1, 2)
+        batch.landed(second, "application/pdf", "com.example.other", null, 2, 2)
+        batch.landed(third, "application/pdf", "com.example.other", null, 1, 1)
         assertEquals(listOf(third) to "com.example.other", calls.shared.single())
     }
 }

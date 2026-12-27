@@ -36,6 +36,7 @@ The accepted next look for both apps, not built yet, is [design/one-look.md](des
 | Element | Under the pointer | Pressed | Comes and goes |
 |---|---|---|---|
 | Page | | | the list comes forward from 102 %, the page behind it from 98 %, both fading |
+| A file over the window | the page steps back behind a 3 pt edge in the ink, the apps stay clear, one glass pill says where it goes | the app under it lifts; the pill says "Drop to share with <App>" | the pill goes on as the transfer; an app with several share screens opens its picker from its icon, in the window's colour with an edge in the ink (SHARE-27) |
 | Mark and headline | while looking, the O drifts | | the mark grows from 52 to 148 pt and moves to the middle when nothing is left to list, and back; the words cross-fade |
 | Notification row | a 10 % wash of the ink, radius 18 | a 20 % wash, and its shape sinks towards the circle | grows from 86 %, its shape swelling out of a circle; fades at 96 % |
 | Pill | 22 % lighter; an outlined one fills 16 % | squares up to 28 % of its height | |

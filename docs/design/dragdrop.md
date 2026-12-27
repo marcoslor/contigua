@@ -123,7 +123,9 @@ the shell-written path, boot 5), copies them into `cacheDir/shared`, and its `of
 calls `setPackage(pkg)`, and counts the exported activities that take it: one is started, several
 go into the system's chooser, limited to that package, and with none it clears the package and
 shows the chooser of every app. The `am start` names the display of the package's window used last
-(`dropDisplay`), because without one the share opens on the phone's own, locked, screen. No paste key is sent for files.
+(`dropDisplay`), because without one the share opens on the phone's own, locked, screen; a drop
+with no app window behind it is only saved. It carries MULTIPLE_TASK: a share left open keeps its
+task, and a later start of the same activity would only be delivered to that one. No paste key is sent for files.
 
 **V3, sources.** `DropDragReader` (`DropSources.swift`) reads a pasteboard in D1's order — a file
 URL > a file promise > image data > an `http(s)` link — and only the winner is materialised, so a

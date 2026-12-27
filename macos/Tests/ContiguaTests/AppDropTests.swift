@@ -1,0 +1,82 @@
+// A drop on an app's icon: every step of the machine (SHARE-27).
+
+import XCTest
+@testable import Contigua
+
+final class AppDropMachineTests: XCTestCase {
+    private let app = "com.example.app"
+    private let story = ShareWay(id: "com.example.app/.Story", label: "Story")
+    private let chat = ShareWay(id: "com.example.app/.Chat", label: "Chat")
+
+    private func machine(_ events: AppDropMachine.Event...) -> AppDropMachine {
+        var machine = AppDropMachine()
+        for event in events { _ = machine.handle(event) }
+        return machine
+    }
+
+    /// [SHARE-27] One way is no question: the app opens, and the file follows its window.
+    func testOneWayOpensTheAppAndSharesOnceItsWindowIsOpen() {
+        var machine = AppDropMachine()
+        XCTAssertEqual(machine.handle(.dropped(pkg: app)), [.ask(pkg: app), .wait(seconds: 3)])
+        XCTAssertEqual(machine.handle(.answered([chat])), [.wait(seconds: 20), .open(pkg: app)])
+        XCTAssertEqual(machine.handle(.windowReady(pkg: "com.example.other")), [], "another app's window is not it")
+        XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, way: chat.id)])
+        XCTAssertEqual(machine.state, .idle)
+    }
+
+    /// [SHARE-27] Several ways are the person's choice, and nothing opens before it.
+    func testSeveralWaysAreChosenOnTheMac() {
+        var machine = machine(.dropped(pkg: app))
+        XCTAssertEqual(machine.handle(.answered([story, chat])), [.stopWaiting])
+        XCTAssertEqual(machine.state, .choosing(pkg: app, ways: [story, chat]))
+        XCTAssertEqual(machine.handle(.picked("com.example.app/.Other")), [], "only what was offered")
+        XCTAssertEqual(machine.handle(.picked(story.id)), [.wait(seconds: 20), .open(pkg: app)])
+        XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, way: story.id)])
+    }
+
+    /// [SHARE-27] What cannot work says so, and keeps no file.
+    func testAnAppThatTakesNothingAndOneThatDoesNotOpen() {
+        var none = machine(.dropped(pkg: app))
+        XCTAssertEqual(none.handle(.answered([])), [.stopWaiting, .takesNoFile(pkg: app), .discard])
+        XCTAssertEqual(none.state, .idle)
+        var shut = machine(.dropped(pkg: app), .answered([chat]))
+        XCTAssertEqual(shut.handle(.timedOut), [.didNotOpen(pkg: app), .discard])
+        XCTAssertEqual(shut.state, .idle)
+    }
+
+    /// [SHARE-27] A phone that does not answer still gets the file, and asks in the window.
+    func testASilentPhoneStillShares() {
+        var machine = machine(.dropped(pkg: app))
+        XCTAssertEqual(machine.handle(.timedOut), [.wait(seconds: 20), .open(pkg: app)])
+        XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, way: nil)])
+    }
+
+    /// [SHARE-27] Closing the picker, Cancel and a lost phone end it at every step.
+    func testEveryStepCanEnd() {
+        for end in [AppDropMachine.Event.dismissed, .lost] {
+            for var machine in [machine(.dropped(pkg: app)), machine(.dropped(pkg: app), .answered([story, chat])),
+                                machine(.dropped(pkg: app), .answered([chat]))] {
+                XCTAssertEqual(machine.handle(.dropped(pkg: app)), [.busy], "one drop at a time")
+                XCTAssertEqual(machine.handle(end), [.stopWaiting, .discard])
+                XCTAssertEqual(machine.state, .idle)
+            }
+        }
+    }
+
+    /// Late and stray events change nothing.
+    func testStrayEventsChangeNothing() {
+        let stray: [(AppDropMachine, [AppDropMachine.Event])] = [
+            (machine(), [.answered([chat]), .picked(chat.id), .dismissed, .windowReady(pkg: app), .timedOut, .lost]),
+            (machine(.dropped(pkg: app)), [.picked(chat.id), .windowReady(pkg: app)]),
+            (machine(.dropped(pkg: app), .answered([story, chat])), [.answered([chat]), .windowReady(pkg: app), .timedOut]),
+            (machine(.dropped(pkg: app), .answered([chat])), [.answered([story]), .picked(chat.id)]),
+        ]
+        for (machine, events) in stray {
+            for event in events {
+                var after = machine
+                XCTAssertEqual(after.handle(event), [], "\(event)")
+                XCTAssertEqual(after, machine, "\(event)")
+            }
+        }
+    }
+}

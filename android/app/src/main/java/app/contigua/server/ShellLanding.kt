@@ -7,8 +7,8 @@ import java.io.File
 
 /**
  * What a finished drop does on the phone (docs/design/dragdrop.md): a media scan
- * so the file shows up in Files/Photos, and — where sensible — the SEND chooser
- * with the app's FileProvider URI. Everything is best effort: the file is on the
+ * so the file shows up in Files/Photos, and, for a drop on an app, that app's
+ * share screen with the app's FileProvider URI. Everything is best effort: the file is on the
  * card either way.
  *
  * A gesture's files land one at a time; [ShareBatch] collects them and calls
@@ -22,11 +22,11 @@ class ShellLanding(
     private val log: (String) -> Unit = {},
 ) : DropLanding {
 
-    private val batch = ShareBatch { files, target, displayId -> offerSend(files, target, displayId) }
+    private val batch = ShareBatch { files, target, way, displayId -> offerSend(files, target, way, displayId) }
 
-    override fun land(file: File, mime: String, target: String?, index: Int, count: Int, displayId: Int?) {
+    override fun land(file: File, mime: String, target: String?, way: String?, index: Int, count: Int, displayId: Int?) {
         scan(file)
-        batch.landed(file, mime, target, index, count, displayId)
+        batch.landed(file, mime, target, way, index, count, displayId)
     }
 
     /** Makes the file visible without waiting for the card to be remounted. */
@@ -46,7 +46,11 @@ class ShellLanding(
      * with their bare names, a mime array and the window's package, on the
      * window's display: a locked phone shows nothing on its own.
      */
-    private fun offerSend(files: List<Pair<File, String>>, target: String?, displayId: Int?) {
+    private fun offerSend(files: List<Pair<File, String>>, target: String?, way: String?, displayId: Int?) {
+        if (target == null || displayId == null) {
+            log("drop: ${files.size} file(s) saved, no app window to share to")
+            return
+        }
         val app = app ?: run {
             log("drop: no context, no SEND for ${files.size} file(s)")
             return
@@ -66,17 +70,7 @@ class ShellLanding(
             names += name
             mimes += mime
         }
-        val args = mutableListOf(
-            "am", "start", "-n", TRAMPOLINE,
-            "--esa", "names", names.joinToString(","),
-            "--esa", "mimes", mimes.joinToString(","),
-        )
-        if (displayId != null) {
-            args += listOf("--display", displayId.toString())
-        }
-        if (target != null) {
-            args += listOf("--es", "target", target)
-        }
+        val args = shareCommand(TRAMPOLINE, names, mimes, target, way, displayId) ?: return
         val started = runCatching {
             val proc = ProcessBuilder(args).redirectErrorStream(true).start()
             proc.outputStream.close()

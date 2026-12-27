@@ -52,6 +52,8 @@
     {"name": "task_front_reply", "dir": "phone_to_mac", "msg": {"t": "task.front", "seq": 4, "pkg": "org.example.reader"}},
     {"name": "task_front_reply_custom_tab", "dir": "phone_to_mac", "msg": {"t": "task.front", "seq": 6, "pkg": "org.example.reader", "browser": true}},
     {"name": "task_front_reply_none", "dir": "phone_to_mac", "msg": {"t": "task.front", "seq": 5, "pkg": null}},
+    {"name": "share_ways", "dir": "mac_to_phone", "msg": {"t": "share.ways", "seq": 7, "pkg": "org.example.reader", "mime": "image/jpeg", "many": false}},
+    {"name": "share_ways_reply", "dir": "phone_to_mac", "msg": {"t": "share.ways", "seq": 7, "ways": [{"id": "org.example.reader/org.example.reader.Story", "label": "Story"}]}},
     {"name": "page_front", "dir": "mac_to_phone", "msg": {"t": "page.front", "seq": 6, "stream": 3}},
     {"name": "page_front_reply_ok", "dir": "phone_to_mac", "msg": {"t": "page.front", "seq": 6, "ok": true, "url": "https://example.com/article", "exact": true}},
     {"name": "page_front_reply_no_page", "dir": "phone_to_mac", "msg": {"t": "page.front", "seq": 7, "ok": false, "code": "no_page"}},

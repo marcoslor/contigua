@@ -912,6 +912,9 @@ final class ConnectionController {
         windows.onAppWindowOpened = { [weak self] pkg, stream in
             MainActor.assumeIsolated { self?.establishDockFollow(pkg: pkg, stream: stream) }
         }
+        windows.onPhoneOpened = { [weak self] in
+            MainActor.assumeIsolated { self?.appDropWindowOpened() }
+        }
         windows.onStreamAllocated = { [weak self] stream in
             MainActor.assumeIsolated { self?.uiTreeBroker.forget(stream: stream) }
         }
@@ -3072,6 +3075,34 @@ final class ConnectionController {
 
     private(set) var deckDrop: DeckDrop?
 
+    // A drop on an app's icon (AppDrop.swift, SHARE-27).
+    var appDrop = AppDropMachine()
+    /// The app under the drag now.
+    var deckDropPkg: String?
+    @ObservationIgnored var appDropFiles: [URL] = []
+    @ObservationIgnored var pendingDropApp: AppInfo?
+    @ObservationIgnored var appDropWait: Task<Void, Never>?
+    @ObservationIgnored var shareWaysSeq = 0
+
+    func askShareWays(seq: Int, pkg: String) {
+        session?.shareWays(seq: seq, pkg: pkg, mime: DropPreparation.commonMime(appDropFiles), many: appDropFiles.count > 1)
+    }
+
+    func shareAppDrop(_ files: [URL], target: String, way: String?) {
+        beginResolvedDrop(files, folder: nil, target: target, way: way)
+    }
+
+    /// A made file nobody will send goes.
+    func discardResolvedDrop() {
+        if dropFlow.isReady { dropFlow.settled() }
+    }
+
+    /// What the pill says before the transfer starts; the transfer's own line follows.
+    func stageAppDrop(_ line: String?) {
+        guard !dropSender.isBusy else { return }
+        deckDrop = line.map { DeckDrop(line: $0, fraction: nil, running: true) }
+    }
+
     /// SHARE-18's entry point: D1 picks the source, the resolver materialises it
     /// into the gesture's temp folder, and the existing drop path sends it.
     private func dropSources(_ drag: DropDrag, target: String?, deck: Bool) {
@@ -3095,7 +3126,7 @@ final class ConnectionController {
         resolveDrop(drag, target: target, deck: deck)
     }
 
-    private func resolveDrop(_ drag: DropDrag, target: String?, deck: Bool) {
+    func resolveDrop(_ drag: DropDrag, target: String?, deck: Bool) {
         guard link.isOnline, session != nil else {
             showTransient("Connect a phone to send files to it.")
             return
@@ -3123,20 +3154,25 @@ final class ConnectionController {
 
     /// The flow's own hand-off uses the target recorded for this drag.
     private func beginResolvedDrop(_ files: [URL], folder: URL?) {
+        if let app = pendingDropApp {
+            pendingDropApp = nil
+            return beginAppDrop(files, app: app)
+        }
         beginResolvedDrop(files, folder: folder, target: pendingDropTarget)
     }
 
-    private func beginResolvedDrop(_ files: [URL], folder: URL?, target: String?) {
+    private func beginResolvedDrop(_ files: [URL], folder: URL?, target: String?, way: String? = nil) {
         guard !files.isEmpty else { return }
         guard link.isOnline, let session else {
             DropScratch.remove(folder)
             showTransient("Connect a phone to send files to it.")
             return
         }
-        dropSender.send(files, session: session, target: target)
+        dropSender.send(files, session: session, target: target, way: way)
     }
 
     private func refuseDrop(_ failure: DropResolveFailure) {
+        pendingDropApp = nil
         if pendingDropDeck {
             if failure == .notImage, let url = pendingDropRemote {
                 openLink(OpenLinkRequest(url: url.absoluteString))
@@ -3175,6 +3211,8 @@ final class ConnectionController {
     /// The pill's own Cancel, and the drop flow's: one way to stop a transfer
     /// whatever half of the gesture is running (FILES-14).
     func cancelDrop() {
+        if appDrop.state != .idle { return appDropped(.dismissed) }
+        pendingDropApp = nil
         if dropFlow.phase == .resolving {
             dropFlow.cancelled()
         } else {
@@ -3340,6 +3378,8 @@ final class ConnectionController {
         if result.currentLinkLost {
             windows.linkLost()
             dropFlow.sessionEnded()
+            pendingDropApp = nil
+            appDropped(.lost)
             dropSender.connectionLost()
             windows.pasteSessionEnded()
             clipImageBuffer.discard()
@@ -3722,6 +3762,8 @@ final class ConnectionController {
                 stopClipboardSync()
                 apkInstaller.connectionLost()
                 dropFlow.sessionEnded()
+                pendingDropApp = nil
+                appDropped(.lost)
                 dropSender.connectionLost()
                 windows.pasteSessionEnded()
                 clipPullEvent(.sessionEnded)
@@ -3743,6 +3785,8 @@ final class ConnectionController {
                 stopClipboardSync()
                 apkInstaller.connectionLost()
                 dropFlow.sessionEnded()
+                pendingDropApp = nil
+                appDropped(.lost)
                 dropSender.connectionLost()
                 windows.pasteSessionEnded()
                 clipPullEvent(.sessionEnded)
@@ -3935,6 +3979,8 @@ final class ConnectionController {
             runPendingApplicationAdds()
             pumpShortcutWork()
             recheckOpenWindows()
+        case .shareWays(let seq, let ways):
+            shareWaysReplied(seq: seq, ways: ways)
         case .frontApp(let seq, let pkg, let browser):
             frontReplied(seq: seq, pkg: pkg, browser: browser)
         case .pageFront(let reply):
@@ -4607,7 +4653,7 @@ final class ConnectionController {
         sheet = .code
     }
 
-    private func showTransient(_ text: String, seconds: TimeInterval = 5) {
+    func showTransient(_ text: String, seconds: TimeInterval = 5) {
         transientBanner = Banner(text: text, action: nil)
         transientTimer?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -4937,12 +4983,17 @@ final class ConnectionController {
             return DeckCellClick.click(label: label, in: deck)
         case "deckdrop":
             // The drop's three looks, staged: a real drag needs a pointer.
-            guard isPreview, let stage = arguments.first else { return "deckdrop hint|sending|done|off, in a preview" }
+            guard isPreview, let stage = arguments.first else { return "deckdrop hint|app|ways|sending|done|off, in a preview" }
             setDeckDragHover(stage == "hint")
             deckDrop = switch stage {
             case "sending": DeckDrop(line: "Sending holiday.mov… 43 %", fraction: 0.43, running: true)
             case "done": DeckDrop(line: "Saved to Downloads", fraction: nil, running: false)
             default: nil
+            }
+            deckDropPkg = stage == "app" ? deckFoot.first?.pkg : nil
+            if stage == "ways", let app = deckFoot.first {
+                _ = appDrop.handle(.dropped(pkg: app.pkg))
+                _ = appDrop.handle(.answered(["Stories", "Reels", "Feed", "Message"].map { ShareWay(id: $0, label: $0) }))
             }
             return nil
         case "deckpoint":

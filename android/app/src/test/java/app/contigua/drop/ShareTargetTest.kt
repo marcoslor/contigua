@@ -26,7 +26,7 @@ class ShareTargetTest {
 
     @Test
     fun aResolvingTargetIsStartedAndLoggedWithoutItsPackage() {
-        val ok = ShareTarget.offer(send, target, 1, "image/png", choices = { 1 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })
+        val ok = ShareTarget.offer(send, target, null, 1, "image/png", choices = { 1 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })
 
         assertTrue(ok)
         assertEquals(target, started.single().`package`)
@@ -37,7 +37,7 @@ class ShareTargetTest {
 
     @Test
     fun aTargetThatDoesNotResolveFallsBackAndIsLoggedWithoutItsPackage() {
-        val ok = ShareTarget.offer(send, target, 2, "*/*", choices = { 0 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })
+        val ok = ShareTarget.offer(send, target, null, 2, "*/*", choices = { 0 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })
 
         assertFalse(ok)
         assertTrue(started.isEmpty())
@@ -48,7 +48,7 @@ class ShareTargetTest {
     @Test
     fun aTargetThatRefusesToStartIsLoggedWithTheErrorClassOnly() {
         val ok = ShareTarget.offer(
-            send, target, 1, "image/png",
+            send, target, null, 1, "image/png",
             choices = { 1 },
             start = { throw SecurityException("Permission Denial: starting $target") },
             choose = { chosen.add(it) },
@@ -63,11 +63,23 @@ class ShareTargetTest {
     /** [SHARE-17] Several share screens are a choice among that app's own. */
     @Test
     fun aTargetWithSeveralShareScreensAsksWhichOne() {
-        val ok = ShareTarget.offer(send, target, 1, "image/png", choices = { 3 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })
+        val ok = ShareTarget.offer(send, target, null, 1, "image/png", choices = { 3 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })
 
         assertTrue(ok)
         assertTrue(started.isEmpty())
         assertEquals(target, chosen.single().`package`)
+        assertNoTarget()
+    }
+
+    /** [SHARE-27] A screen picked on the Mac opens with no second question. */
+    @Test
+    fun aScreenPickedOnTheMacIsStartedAtOnce() {
+        val way = "$target/$target.Story"
+        val ok = ShareTarget.offer(send, target, way, 1, "image/png", choices = { 3 }, start = { started.add(it) }, choose = { chosen.add(it) }, log = { logs.add(it) })
+
+        assertTrue(ok)
+        assertTrue(chosen.isEmpty())
+        assertEquals("$target.Story", started.single().component?.className)
         assertNoTarget()
     }
 

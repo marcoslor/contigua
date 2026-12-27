@@ -96,6 +96,9 @@
     "task.front":       {"direction": "both",
                          "mac_to_phone": {"required": ["seq"], "optional": []},
                          "phone_to_mac": {"required": ["seq", "pkg"], "optional": ["browser"]}},
+    "share.ways":       {"direction": "both",
+                         "mac_to_phone": {"required": ["seq", "pkg", "mime"], "optional": ["many"]},
+                         "phone_to_mac": {"required": ["seq", "ways"], "optional": []}},
     "page.front":       {"direction": "both",
                          "mac_to_phone": {"required": ["seq"], "optional": ["stream"]},
                          "phone_to_mac": {"required": ["seq", "ok"], "optional": ["url", "exact", "title", "code"]},
@@ -138,7 +141,7 @@
     "share.end":        {"direction": "phone_to_mac", "required": ["id", "size", "sha256"], "optional": []},
     "share.abort":      {"direction": "phone_to_mac", "required": ["id"], "optional": []},
 
-    "drop.start":       {"direction": "mac_to_phone", "required": ["id", "name", "mime", "size", "sha256"], "optional": ["resume", "target", "index", "count"]},
+    "drop.start":       {"direction": "mac_to_phone", "required": ["id", "name", "mime", "size", "sha256"], "optional": ["resume", "target", "way", "index", "count"]},
     "drop.cancel":      {"direction": "mac_to_phone", "required": ["id"], "optional": []},
     "drop.progress":    {"direction": "phone_to_mac", "required": ["id", "bytes"], "optional": []},
     "drop.result":      {"direction": "phone_to_mac", "required": ["id", "ok"], "optional": ["path", "code", "message"], "codes": {"field": "code", "set": "dropResult"}},

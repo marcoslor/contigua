@@ -65,8 +65,10 @@ struct DeckRoot: View {
                             onHoverChanged: { hovering in controller.setDeckDragHover(hovering) })
         }
         .overlay {
-            DeckDropTarget(isTargeted: controller.deckDragHovering && controller.link.isOnline,
+            DeckDropTarget(isTargeted: (controller.deckDragHovering || controller.deckDropPkg != nil) && controller.link.isOnline,
                            phoneName: controller.activePhone.map { controller.displayName(for: $0) } ?? "",
+                           app: controller.apps.first { $0.pkg == controller.deckDropPkg }?.displayLabel,
+                           appsInFront: controller.deckPlace == .apps,
                            look: controller.link.look, drop: controller.deckDrop,
                            cancel: { controller.cancelDrop() })
         }
@@ -103,25 +105,36 @@ struct DeckRoot: View {
 struct DeckDropTarget: View {
     let isTargeted: Bool
     let phoneName: String
+    /// The app under the drag, by name (SHARE-27).
+    var app: String?
+    /// The list is up: every line of it takes the drop.
+    var appsInFront = false
     let look: CoLook
     let drop: ConnectionController.DeckDrop?
     let cancel: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
+    private static let footHeight: CGFloat = 80
+
     /// A running transfer keeps the pill; the hint names the phone, and with no
     /// name there is nothing to promise.
-    static func line(isTargeted: Bool, phoneName: String, drop: ConnectionController.DeckDrop?) -> String? {
+    static func line(isTargeted: Bool, phoneName: String, app: String? = nil, drop: ConnectionController.DeckDrop?) -> String? {
         if let drop { return drop.line }
+        if isTargeted, let app { return "Drop to share with \(app)" }
         return isTargeted && !phoneName.isEmpty ? "Drop to send to \(phoneName)" : nil
     }
 
     var body: some View {
-        let line = Self.line(isTargeted: isTargeted, phoneName: phoneName, drop: drop)
+        let line = Self.line(isTargeted: isTargeted, phoneName: phoneName, app: app, drop: drop)
         ZStack(alignment: .bottom) {
             if isTargeted {
-                // The window's own ground, grain and all, laid over the page.
-                LookGround(look: look, moves: false).opacity(0.72).ignoresSafeArea().transition(.opacity)
+                // The window's own ground, grain and all, laid over the page but
+                // not over the apps: they take the drop too.
+                if !appsInFront {
+                    LookGround(look: look, moves: false).opacity(0.72).ignoresSafeArea()
+                        .padding(.bottom, Self.footHeight).transition(.opacity)
+                }
                 ConcentricRectangle(corners: .concentric(minimum: 14), isUniform: true)
                     .stroke(look.inkColor, lineWidth: 3)
                     .padding(6)

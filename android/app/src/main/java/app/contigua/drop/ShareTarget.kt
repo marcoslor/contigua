@@ -1,5 +1,6 @@
 package app.contigua.drop
 
+import android.content.ComponentName
 import android.content.Intent
 
 /**
@@ -14,6 +15,7 @@ internal object ShareTarget {
     fun offer(
         send: Intent,
         target: String,
+        way: String?,
         count: Int,
         type: String,
         choices: (Intent) -> Int,
@@ -22,7 +24,10 @@ internal object ShareTarget {
         log: (String) -> Unit,
     ): Boolean {
         val aimed = Intent(send).setPackage(target)
-        val ways = choices(aimed)
+        // The person already chose on the Mac (SHARE-27).
+        val picked = way?.let(ComponentName::unflattenFromString)
+        if (picked != null) aimed.component = picked
+        val ways = if (picked != null) 1 else choices(aimed)
         log("share: target choices=$ways")
         if (ways == 0) return false
         val started = runCatching { if (ways == 1) start(aimed) else choose(aimed) }

@@ -41,7 +41,7 @@ class DropReceiverTest {
 
     private val landed = Collections.synchronizedList(mutableListOf<Landed>())
 
-    private val landing = DropReceiver.Landing { file, mime, target, index, count ->
+    private val landing = DropReceiver.Landing { file, mime, target, way, index, count ->
         landed += Landed(file, mime, target, index, count)
     }
 
@@ -245,9 +245,9 @@ class DropReceiverTest {
     @Test
     fun onlyTheLastFileOfABatchTriggersTheShare() {
         val shared = mutableListOf<List<File>>()
-        val batch = ShareBatch { files, _, _ -> shared += files.map { it.first } }
-        val batchLanding = DropReceiver.Landing { file, mime, target, index, count ->
-            batch.landed(file, mime, target, index, count)
+        val batch = ShareBatch { files, _, _, _ -> shared += files.map { it.first } }
+        val batchLanding = DropReceiver.Landing { file, mime, target, way, index, count ->
+            batch.landed(file, mime, target, way, index, count)
         }
         for (position in 1..3) {
             val bytes = generated(4)
@@ -293,7 +293,7 @@ class DropReceiverTest {
         // exception classes may reach the log.
         frames.clear()
         val failing = DropReceiver(
-            DropReceiver.Landing { file, _, _, _, _ ->
+            DropReceiver.Landing { file, _, _, _, _, _ ->
                 throw IOException("cannot hand over ${file.absolutePath}")
             },
             { frames += it },
