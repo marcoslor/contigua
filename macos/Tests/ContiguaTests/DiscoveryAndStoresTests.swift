@@ -1,6 +1,7 @@
 // Discovery coalescing, the remembered-phone store, the apps cache and the
 // small pure helpers the views use.
 
+import CoreImage
 import Network
 import XCTest
 @testable import Contigua
@@ -214,5 +215,36 @@ final class GridNavigationTests: XCTestCase {
                        ["com.example.maps"])
         XCTAssertEqual(GridNavigation.filter(apps, query: "extraordinary").count, 0,
                        "a query matching no label and no package says nothing matches")
+    }
+}
+
+/// [DECK-17] The headline over Nearby's rows.
+final class NearbyWordsTests: XCTestCase {
+    func testTheHeadlineCountsThePhonesToPair_DECK17() {
+        XCTAssertEqual(NearbyWords.title(phones: [], denied: false), "Open Contigua on your phone")
+        XCTAssertEqual(NearbyWords.title(phones: [true], denied: false), "Found it")
+        XCTAssertEqual(NearbyWords.title(phones: [true, true], denied: false), "Which one?")
+        // A phone that is already paired is nothing to pair.
+        XCTAssertEqual(NearbyWords.title(phones: [false], denied: false), "Open Contigua on your phone")
+        XCTAssertEqual(NearbyWords.title(phones: [false, true], denied: false), "Found it")
+        XCTAssertEqual(NearbyWords.title(phones: [], denied: true), "Allow Local Network")
+    }
+}
+
+/// [DECK-17] Welcome's QR code.
+final class PhoneDownloadTests: XCTestCase {
+    /// Scanned back, it is the download page and nothing about this Mac.
+    @MainActor
+    func testTheCodeReadsAsTheDownloadPage_DECK17() throws {
+        let page = try XCTUnwrap(PhoneDownload.page)
+        XCTAssertEqual(page.absoluteString, "https://github.com/marcoslor/contigua/releases/latest")
+        let code = try XCTUnwrap(PhoneDownload.code?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let read = CIImage(cgImage: code)
+            .samplingNearest()
+            .transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+                                                options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]))
+        let messages = detector.features(in: read).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+        XCTAssertEqual(messages, [page.absoluteString])
     }
 }

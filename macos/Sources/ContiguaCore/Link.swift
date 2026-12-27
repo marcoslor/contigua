@@ -318,6 +318,21 @@ public enum PairAgainCopy {
     }
 }
 
+/// [DECK-17] What Nearby says over its rows.
+public enum NearbyWords {
+    public static let searchedLong = "Is it on the same Wi-Fi?"
+
+    /// `phones`: one entry per phone in range, true when it can be paired.
+    public static func title(phones: [Bool], denied: Bool) -> String {
+        if denied { return "Allow Local Network" }
+        switch phones.count(where: \.self) {
+        case 0: return "Open Contigua on your phone"
+        case 1: return "Found it"
+        default: return "Which one?"
+        }
+    }
+}
+
 /// One line under the toolbar, with at most one button. Derived from `Link`;
 /// never raw reason codes.
 public struct Banner: Equatable {

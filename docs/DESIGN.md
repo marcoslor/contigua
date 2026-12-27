@@ -34,17 +34,11 @@ The accepted next look for both apps, not built yet, is [design/one-look.md](des
 ### Deck (one window; Welcome, Nearby and Phone are its states)
 Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-redesign.md) §3. Values:
 - `Window("Contigua", id: "deck")`, default 760×600, min 640×420 (below that the toolbar's pill and Phone button fall into the overflow menu; below 592 the A–Z rail hides rather than shrink its 20 pt targets), `.windowResizability(.contentMinSize)`; the standard titled
-  window with the macOS 26 glass toolbar. No custom window backgrounds except Welcome.
-- **Welcome:** plain system window background (no gradient), toolbar hidden; centered card 440 wide, padding 32,
-  `.glassEffect(.regular, in: .rect(cornerRadius: 28))`, VStack spacing 24: app icon 96 · title · tagline · three step rows
-  (`iphone.and.arrow.forward`, `bolt.badge.checkmark` + "How?" `Link`, `wifi`; symbols `.hierarchical`, `.tint`) · **Find my phone**
-  `.glassProminent .controlSize(.large)`, full width.
-- **Nearby rows** in `GlassEffectContainer(spacing: 8)`: HStack(spacing 12) `iphone.gen3` 22 pt `.secondary` · name `.body` + model
-  `.subheadline .secondary` · Spacer · **Pair** `.glassProminent .controlSize(.small)` (remembered phones: "Paired" `.secondary`;
-  rejected: "Pair again" `.orange` + button). Row padding 12, ≥ 52 pt, `.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))`.
-  No footer: discovery and the code are the one way to pair (#384). Empty state: `ProgressView().controlSize(.small)` +
-  "Looking for phones on this network…" `.body .secondary` + "Make sure Contigua is open on your phone." `.callout .tertiary`, shown after 0.4 s
-  (after a long search: "Still nothing? Check that your phone is on the same Wi-Fi.").
+  window with the macOS 26 glass toolbar. No custom window backgrounds except the look pages.
+- **Look pages** (`LookStage`, DECK-17, PAIR-41): the state's colour and grain edge to edge under a clear toolbar with no title, 32 pt inside, 24 pt between; a 32 pt expanded headline at the state's weight; the button is the ink as a 44 pt pill (30 pt in a row). Reduce Motion holds the grain and the mark still.
+- **Welcome** (pink): the QR code, 148 pt on a white 28 pt-radius tile, "Scan with your phone", **Find my phone**.
+- **Nearby** (light blue): the mark, 96 pt and 56 pt once a phone is there, its O drifting to the C and back every 1.8 s; the headline after 0.4 s with no phone; rows at most 440 pt wide on 10 % of the ink, radius 24: a 44 pt cookie with `iphone.gen3`, name `.title3.bold`, model or **Pair again** `.subheadline`, then **Pair**, **Pair Again…** or "Paired". Yellow with Local Network denied.
+- **Setup** (yellow, light blue while starting): the mark and PAIR-41's line.
 - **Phone mode toolbar:** `navigationTitle` = the phone's user-visible name (Settings > About phone; the model only when the phone has none — it arrives as `welcome.device.name`);
   `ToolbarItem(.status)` pill, `.caption`, 10 pt horizontal padding, ≥ 28 pt high: 7 pt `circle.fill` (green connected, secondary connecting/offline, orange reconnecting with
   `.symbolEffect(.pulse)` or pair again). **Connected shows the dot alone** (the title names the phone); every other state adds its text. When connected: `lock.fill` `.secondary` only
@@ -338,8 +332,8 @@ monochrome layer for themed icons. `ic_mark` is the 24 dp version for notificati
 
 ## 4. QA checklist (verify from screenshots, light **and** dark)
 
-**Mac — Welcome:** plain window background, no toolbar · one glass card, centered · icon + "Contigua" + "Your Android apps, on your Mac." · 3 steps with symbols, "How?" link · single prominent **Find my phone**.
-**Mac — Nearby:** "Nearby" glass rows with name, model, **Pair** (prominent), no device ids · no footer · empty state shows spinner + two lines, no other content.
+**Mac — Welcome:** pink to every edge, no title · QR code, one headline, **Find my phone**.
+**Mac — Nearby:** light blue to every edge · mark and one headline · a row per phone with **Pair**, no device ids · no footer.
 **Mac — Code sheet:** title names the phone · the code large and monospaced, 3+3 grouping · one state line under it, no raw error codes · **Cancel** always reachable (except while pairing finishes) · no input fields, no OK/submit button.
 **Mac — Deck (phone):** toolbar: one group packed at the left (traffic lights, the status pill — green dot alone when
 connected, plus lock while locked and the battery glyph + % — then the phone's own name (not the model)), one at the

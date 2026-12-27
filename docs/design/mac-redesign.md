@@ -62,6 +62,8 @@ and with Reduce Transparency / Increase Contrast (system fallbacks only).
 
 ### 3.1 Welcome (Deck, first run only)
 
+> Welcome and Nearby (§3.1, §3.2) have the one look since #493: DESIGN.md "Look pages" and DECK-17 are current.
+
 - Window background: `containerBackground(for: .window)` with the brand gradient (DESIGN.md tokens),
   toolbar hidden. Content frame 560×520 (window `contentSize` for this mode; the Deck animates to its
   resizable size when it leaves Welcome).
