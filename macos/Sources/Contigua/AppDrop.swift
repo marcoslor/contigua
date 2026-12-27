@@ -319,6 +319,7 @@ struct PersonDrop: ViewModifier {
         // Marked until the app's window has the file, as an app's icon is.
         let taking = controller.deckDropRow == row.id || controller.deckDropTakerRow == row.id
         content
+            .compositingGroup()
             .opacity(goal == nil && controller.deckFileDragging ? DeckMotion.steppedBack : 1)
             .background {
                 ZStack {
@@ -355,7 +356,8 @@ private struct StepsBack: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     func body(content: Content) -> some View {
-        content.opacity(back ? DeckMotion.steppedBack : 1)
+        // As one picture: parts that overlap must not show through each other.
+        content.compositingGroup().opacity(back ? DeckMotion.steppedBack : 1)
             .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: back)
     }
 }
