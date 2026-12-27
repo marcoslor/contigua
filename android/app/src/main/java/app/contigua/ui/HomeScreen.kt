@@ -77,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -178,7 +179,7 @@ fun HomeScreen(
     LaunchedEffect(sheet, state.allowConnections) {
         if (sheet == HomeSheet.PAUSE && !state.allowConnections) sheet = null
     }
-    val pageCovers by remember { derivedStateOf { page.depth > 0.999f } }
+    val pageCovers by remember { derivedStateOf { page.depth >= 1f } }
     val still = sheet != null || showsMacs
 
     Scaffold(
@@ -194,34 +195,34 @@ fun HomeScreen(
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            // Under a page that covers it the home is not there at all: nothing
-            // to draw, and nothing for a screen reader to find.
-            if (!pageCovers) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .dims { maxOf(question.depth, page.depth) }
-                        .recedes { maxOf(behind(), question.depth, page.depth) }
-                        .hiddenBehind(still, "home")
-                        .safeDrawingPadding(),
-                ) {
-                    HomePage(
-                        state = state,
-                        look = look,
-                        scroll = homeScroll,
-                        // To pause is to part: the O leaves as the question rises.
-                        parts = { if (shown == HomeSheet.PAUSE) question.depth else 0f },
-                        resumeTime = resumeTime,
-                        onOpenMacs = { showsMacs = true },
-                        onPause = { sheet = HomeSheet.PAUSE },
-                        onStatusAction = onStatusAction,
-                        onToggleEnabled = onToggleEnabled,
-                        onOpenBatterySettings = onOpenBatterySettings,
-                        onToggleAllowPairings = onToggleAllowPairings,
-                        onToggleAllowPageRead = onToggleAllowPageRead,
-                        onExportDiagnostics = onExportDiagnostics,
-                    )
-                }
+            // Under a page that covers it the home is not drawn, and a screen
+            // reader does not find it. It stays built, so the page neither
+            // stumbles as it lands nor as it leaves.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .drawWithContent { if (!pageCovers) drawContent() }
+                    .dims { maxOf(question.depth, page.depth) }
+                    .recedes { maxOf(behind(), question.depth, page.depth) }
+                    .hiddenBehind(still, "home")
+                    .safeDrawingPadding(),
+            ) {
+                HomePage(
+                    state = state,
+                    look = look,
+                    scroll = homeScroll,
+                    // To pause is to part: the O leaves as the question rises.
+                    parts = { if (shown == HomeSheet.PAUSE) question.depth else 0f },
+                    resumeTime = resumeTime,
+                    onOpenMacs = { showsMacs = true },
+                    onPause = { sheet = HomeSheet.PAUSE },
+                    onStatusAction = onStatusAction,
+                    onToggleEnabled = onToggleEnabled,
+                    onOpenBatterySettings = onOpenBatterySettings,
+                    onToggleAllowPairings = onToggleAllowPairings,
+                    onToggleAllowPageRead = onToggleAllowPageRead,
+                    onExportDiagnostics = onExportDiagnostics,
+                )
             }
             Drawer(
                 page,

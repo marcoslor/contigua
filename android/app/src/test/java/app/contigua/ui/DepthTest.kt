@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -23,6 +24,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.contigua.ui.theme.ContiguaTheme
 import app.contigua.ui.theme.letsGo
 import app.contigua.ui.theme.pulled
+import app.contigua.ui.theme.stoppable
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -142,7 +144,7 @@ class DepthTest {
         val near = width()
         compose.onNodeWithTag("homeMacs").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
-        compose.onNodeWithTag("home").assertDoesNotExist()
+        compose.onNodeWithTag("homeMacs").assertDoesNotExist()
         val back = compose.activity.onBackPressedDispatcher
         back.pull(0.5f)
         assertTrue("the home shows behind, still stepped back", width() < near - 1)
@@ -175,13 +177,14 @@ class DepthTest {
 
     @Test
     fun `PHONE-33 past its top a drawer nears its room, by the distance pulled and not the speed`() {
-        assertEquals(0.7f, pulled(0.5f, 0.2f, 0.1f, 0.5f), 0.001f)
-        assertEquals(0f, pulled(0.1f, -0.5f, 0.1f, 0.5f), 0.001f)
-        assertEquals("half of its room", 1.05f, pulled(1f, 0.5f, 0.1f, 0.5f), 0.001f)
-        val slow = (1..50).fold(1f) { open, _ -> pulled(open, 0.02f, 0.1f, 0.5f) }
-        assertEquals("one jerk goes as far as many small moves", pulled(1f, 1f, 0.1f, 0.5f), slow, 0.001f)
-        assertTrue(pulled(1f, 100f, 0.1f, 0.5f) < 1.1f)
-        assertEquals("the way back is the same", 1f, pulled(slow, -1f, 0.1f, 0.5f), 0.001f)
+        assertEquals(0.7f, pulled(0.5f, 0.2f, 0.1f), 0.001f)
+        assertEquals(0f, pulled(0.1f, -0.5f, 0.1f), 0.001f)
+        assertEquals("the finger's own speed at first", 1.001f, pulled(1f, 0.001f, 0.1f), 0.0001f)
+        assertEquals("half of its room", 1.05f, pulled(1f, 0.1f, 0.1f), 0.001f)
+        val slow = (1..50).fold(1f) { open, _ -> pulled(open, 0.01f, 0.1f) }
+        assertEquals("one jerk goes as far as many small moves", pulled(1f, 0.5f, 0.1f), slow, 0.001f)
+        assertTrue(pulled(1f, 100f, 0.1f) < 1.1f)
+        assertEquals("the way back is the same", 1f, pulled(slow, -0.5f, 0.1f), 0.001f)
     }
 
     @Test
@@ -192,6 +195,14 @@ class DepthTest {
         assertTrue(letsGo(0.95f, -1300f))
         assertFalse(letsGo(0.3f, 1300f))
         assertFalse(letsGo(1.05f, -1300f))
+    }
+
+    @Test
+    fun `PHONE-33 a drawer goes on only as fast as it can stop in time`() {
+        assertEquals(2f, stoppable(2f, 0.5f, 100f), 0f)
+        assertEquals(5f, stoppable(9f, 0.5f, 100f), 0f)
+        assertEquals(0f, stoppable(-3f, 0.5f, 100f), 0f)
+        assertEquals("past its top there is nowhere to go", 0f, stoppable(9f, -0.01f, 100f), 0f)
     }
 
     private fun openMacs() {
@@ -223,7 +234,7 @@ class DepthTest {
         compose.onRoot().performTouchInput { up() }
         compose.waitForIdle()
         title.fetchSemanticsNode()
-        compose.onNodeWithTag("home").assertDoesNotExist()
+        compose.onNodeWithTag("homeMacs").assertDoesNotExist()
 
         compose.onRoot().pullDown(0.6f)
         assertEquals(listOf(HapticFeedbackType.GestureThresholdActivate), felt)
@@ -249,7 +260,7 @@ class DepthTest {
         }
         compose.waitForIdle()
         val given = words.mapIndexed { index, word -> rest[index] - top(word) }
-        assertTrue("$given", given.first() > 5f && given.first() < 16 * 3f)
+        assertTrue("$given", given.first() > 5f && given.first() < 12 * 3f)
         given.forEach { assertEquals("no gap changes", given.first(), it, 1.5f) }
         compose.mainClock.autoAdvance = false
         compose.onNodeWithText("Pause").performTouchInput { up() }
@@ -261,6 +272,76 @@ class DepthTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         assertEquals(rest, words.map(::top))
+    }
+
+    /** Where [text] is on each frame until it has been still for a while. */
+    private fun frames(text: String, act: () -> Unit): List<Float> {
+        compose.mainClock.autoAdvance = false
+        act()
+        val tops = mutableListOf<Float>()
+        while (tops.size < 200 && (tops.size < 30 || tops.takeLast(12).distinct().size > 1)) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().firstOrNull()?.let { tops += it.positionInRoot.y }
+        }
+        compose.mainClock.autoAdvance = true
+        return tops
+    }
+
+    private fun List<Float>.steps() = zipWithNext { a, b -> a - b }
+
+    @Test
+    fun `PHONE-33 a drawer glides into its place, with no jump at the end`() {
+        home()
+        val page = frames("Your Macs") {
+            compose.onNodeWithTag("homeMacs").performSemanticsAction(SemanticsActions.OnClick)
+        }.steps().filter { it != 0f }
+        assertTrue("the last step is ${page.last()} px", page.last() < 3f)
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        val sheet = frames("Until tomorrow") {
+            compose.onNodeWithText("Pause").performSemanticsAction(SemanticsActions.OnClick)
+        }.steps().filter { it != 0f }
+        assertTrue("the last step is ${sheet.last()} px", sheet.last() < 3f)
+    }
+
+    @Test
+    fun `PHONE-33 a drawer pulled through its top slows down, with no knock`() {
+        home()
+        openMacs()
+        val title = compose.onNodeWithText("Your Macs")
+        compose.onRoot().pullDown(0.1f)
+        compose.waitForIdle()
+        val tops = (1..60).map {
+            compose.onRoot().performTouchInput {
+                advanceEventTime(16)
+                moveBy(Offset(0f, -6f))
+            }
+            compose.waitForIdle()
+            title.fetchSemanticsNode().positionInRoot.y
+        }
+        tops.steps().zipWithNext().forEach { (one, next) -> assertTrue("$one then $next px", one - next < 2f) }
+        assertTrue("it does slow down", tops.steps().last() < 1f)
+    }
+
+    @Test
+    fun `PHONE-33 a drawer let go of on its way up goes on at the finger's speed and stops at its place`() {
+        home()
+        openMacs()
+        val rest = compose.onNodeWithText("Your Macs").fetchSemanticsNode().positionInRoot.y
+        compose.onRoot().pullDown(0.3f)
+        compose.waitForIdle()
+        compose.onRoot().performTouchInput {
+            repeat(8) {
+                advanceEventTime(16)
+                moveBy(Offset(0f, -30f))
+            }
+        }
+        compose.waitForIdle()
+        val tops = frames("Your Macs") { compose.onRoot().performTouchInput { up() } }
+        val steps = tops.steps().filter { it != 0f }
+        assertTrue("from 30 px a frame to ${steps.take(3)}", steps.first() > 20f)
+        assertTrue("never past its place", tops.min() >= rest - 1f)
+        assertTrue("the last step is ${steps.last()} px", steps.last() < 3f)
     }
 
     @Test
