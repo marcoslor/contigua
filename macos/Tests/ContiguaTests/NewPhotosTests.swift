@@ -508,4 +508,21 @@ final class NewPhotosSwitchTests: XCTestCase {
         server.stop()
         XCTAssertTrue(spin { controller.newPhotos.state.phase == .offline }, "[PHOTOS-9]")
     }
+
+    /// The phone can be away while its session waits for a path to join.
+    func testAPathOutageIsAwayAndItsEndLooksAgain() throws {
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/Contigua/ConnectionController.swift"), encoding: .utf8)
+        let body = try XCTUnwrap(source.range(of: "private func setPathsDown"))
+        XCTAssertTrue(source[body.lowerBound...].prefix(1200).contains("newPhotosStand(online: link.isOnline)"),
+                      "[PHOTOS-9] both ends of an outage reach the photos")
+
+        var state = NewPhotosMachine.State(phase: .showing([]), seen: true, phone: "a")
+        state = NewPhotosMachine.handle(state, .stands(phone: "a", .offline)).state
+        XCTAssertEqual(state.phase, .offline, "[PHOTOS-9]")
+        let back = NewPhotosMachine.handle(state, .stands(phone: "a", .online))
+        XCTAssertEqual(back.state.phase, .loading, "[PHOTOS-9]")
+        XCTAssertEqual(back.actions, [.look], "[PHOTOS-9]")
+    }
 }

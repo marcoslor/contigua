@@ -1089,6 +1089,9 @@ final class ConnectionController {
             record.pathOutage = .none
         }
         guard record.deviceId == book.currentId else { return }
+        // The photos' watch and thumbnails would queue into a dead session, and
+        // the page looks again once a path joins (PHOTOS-9).
+        newPhotosStand(online: link.isOnline)
         if down {
             windows.linkLost()
             // No banner, live row or attachment outlives the phone (the same
