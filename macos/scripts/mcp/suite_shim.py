@@ -59,7 +59,7 @@ def run(args, stdin=None, timeout=30):
 def check_help(shim):
     code, out, _ = run([shim, "--help"])
     ok = code == 0
-    for needle in ("--profile", "mcp.sock", "Turn on Settings › Automation in Contigua"):
+    for needle in ("--profile", "mcp.sock", "Turn on Settings › AI agents in Contigua"):
         if needle not in out:
             ok = False
     report(ok, "[MCP-12] --help prints the usage and exits 0")

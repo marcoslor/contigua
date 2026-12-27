@@ -1762,7 +1762,7 @@ on the Mac. `page.front` is a **pull**, never a watch; the one push is `page.see
 
 The MCP `ui_tree` tool reads a window's screen as accessibility nodes instead of pixels
 (docs/design/mcp.md, WIN-79). It is a pull, one read per call. The phone answers any
-paired session: the Settings › Automation switch is the Mac's own gate on the tool, not
+paired session: the Settings › AI agents switch is the Mac's own gate on the tool, not
 something the phone checks.
 
 The phone sends no `ref` and no `snapshot`: the Mac keeps a read counter per

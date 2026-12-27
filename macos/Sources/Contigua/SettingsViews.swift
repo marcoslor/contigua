@@ -1,5 +1,5 @@
 // Settings (⌘,): the sidebar window (docs/specs/settings.md) and the Mac-wide
-// pages it hosts: General, Input and Automation. The phones live in the
+// pages it hosts: General, Input and AI agents. The phones live in the
 // sidebar, so there is no Devices tab any more.
 
 import Accessibility
@@ -24,7 +24,7 @@ struct SettingsView: View {
 }
 
 /// Sizes and places the Settings window: SwiftUI opens it at its own 450 pt
-/// default wherever it likes (a long tab was cropped at "Default window density"
+/// default wherever it likes (a long tab was cropped
 /// while the top of the screen was free), and it remembered nothing, so it
 /// turned up in a corner. The window takes the screen's room (SettingsLayout),
 /// opens at the origin this profile saved, centred on the screen when there is
@@ -176,9 +176,9 @@ enum SettingsLayout {
     }
 }
 
-/// Settings › Automation: the automation server's gate (docs/design/mcp.md).
-/// Off by default; while it is on, Settings shows the one setup line an AI
-/// agent app needs and how many agents are connected (SET-WIN-12).
+/// Settings › AI agents: the automation server's gate (docs/design/mcp.md).
+/// Off by default; while it is on, Settings copies the one setup line an
+/// AI agent app needs and says how many agents are connected (SET-WIN-12).
 struct AutomationSettings: View {
     @Environment(ConnectionController.self) private var controller
     @State private var copied = false
@@ -190,34 +190,29 @@ struct AutomationSettings: View {
                     get: { controller.mcp.enabled },
                     set: { controller.mcp.setEnabled($0) },
                 ))
-                Text("A local automation server lets an AI agent on this Mac see Phone Mirrors, tap, type, swipe, open apps and send links or files. It listens only on a private local socket, never on the network. Everything is off while this is off.")
+                // The one line this page keeps: what turning it on gives away.
+                Text("Agents on this Mac can see and use your phone's apps, and send it links and files.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             if controller.mcp.enabled {
-                Section("Connected agents") {
-                    LabeledContent("Agents connected") {
-                        Text("\(controller.mcp.clientCount)")
-                    }
-                    Button("Disconnect agent") { controller.mcp.disconnectAgents() }
-                        .disabled(controller.mcp.clientCount == 0)
-                }
-                Section("Connect an AI agent") {
-                    Text("Paste this into your AI agent app's settings:")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    Text(controller.mcp.configSnippet)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                    Button(AutomationCopy.label(copied: copied)) {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(controller.mcp.configSnippet, forType: .string)
-                        copied = true
-                        AccessibilityNotification.Announcement(AutomationCopy.announcement).post()
-                    }
-                    .accessibilityLabel(copied ? AutomationCopy.copiedLabel : "Copy automation setup")
-                }
                 Section {
-                    Text("Every tool call is logged by name and duration only, never its arguments, text, links, file names or pixels.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    LabeledContent("Agents connected") {
+                        HStack(spacing: 8) {
+                            Text("\(controller.mcp.clientCount)")
+                            Button("Disconnect") { controller.mcp.disconnectAgents() }
+                                .disabled(controller.mcp.clientCount == 0)
+                                .accessibilityLabel("Disconnect agent")
+                        }
+                    }
+                    LabeledContent("Connect an AI agent") {
+                        Button(AutomationCopy.label(copied: copied)) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(controller.mcp.configSnippet, forType: .string)
+                            copied = true
+                            AccessibilityNotification.Announcement(AutomationCopy.announcement).post()
+                        }
+                        .help("Paste it into your AI agent app's settings.")
+                    }
                 }
             }
             if controller.mcp.enabled, let error = controller.mcp.lastError {
@@ -247,39 +242,44 @@ struct GeneralSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Open at login", isOn: $launchAtLogin)
+                    .onChange(of: launchAtLogin) { _, on in
+                        do {
+                            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                        } catch {
+                            launchAtLogin = SMAppService.mainApp.status == .enabled
+                        }
+                    }
+                Toggle("Show in menu bar", isOn: $showMenuBar)
+                Toggle("Show phone apps in the Dock", isOn: $showAppsInDock)
+                    .onChange(of: showAppsInDock) { _, _ in controller.showAppsInDockChanged() }
+            }
+            Section {
+                Toggle("Share clipboard with your phone", isOn: $shareClipboard)
+                    .onChange(of: shareClipboard) { _, on in controller.clipboardSettingChanged(on) }
+                // Personal data: the row says what travels, on or off (SHARE-13).
+                Text("Text and images you copy on either one are sent to the other.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
             if controller.filesDomain.supported {
                 FilesFinderSettings()
             }
-            Toggle("Launch at login", isOn: $launchAtLogin)
-                .onChange(of: launchAtLogin) { _, on in
-                    do {
-                        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                    } catch {
-                        launchAtLogin = SMAppService.mainApp.status == .enabled
-                    }
+            Section("Windows") {
+                Picker("Density", selection: $density) {
+                    ForEach(WindowDensity.options, id: \.value) { Text($0.label).tag($0.value) }
                 }
-            Toggle("Show in menu bar", isOn: $showMenuBar)
-            Toggle("Share clipboard with your phone", isOn: $shareClipboard)
-                .onChange(of: shareClipboard) { _, on in controller.clipboardSettingChanged(on) }
-            // The row says what it shares, in either position (AGENTS.md:
-            // personal data is opt-in, so the off state has to be as clear as on).
-            Text(
-                shareClipboard
-                    ? "Text and images you copy here are sent to your phone while it is connected, and what you copy there lands here."
-                    : "Off: nothing you copy leaves this Mac. Turn it on to paste between the two."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            Toggle("Show phone apps in the Dock", isOn: $showAppsInDock)
-                .onChange(of: showAppsInDock) { _, _ in controller.showAppsInDockChanged() }
-            Picker("Default window density", selection: $density) {
-                ForEach(WindowDensity.options, id: \.value) { Text($0.label).tag($0.value) }
+                .pickerStyle(.menu)
+                .onChange(of: density) { _, value in controller.setDefaultDensity(value) }
+                Picker("Show controls after", selection: $revealDelay) {
+                    ForEach(RevealDelay.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .onChange(of: revealDelay) { _, delay in controller.setRevealDelay(delay) }
             }
-            .pickerStyle(.menu)
-            .onChange(of: density) { _, value in controller.setDefaultDensity(value) }
             if !controller.densityOverrides.isEmpty {
-                Section("App overrides") {
+                Section("Density by app") {
                     ForEach(controller.densityOverrides) { row in
                         LabeledContent(controller.displayName(forPackage: row.pkg)) {
                             HStack(spacing: 8) {
@@ -291,11 +291,6 @@ struct GeneralSettings: View {
                     Button("Reset all") { controller.clearAllDensityOverrides() }
                 }
             }
-            Picker("Reveal controls after", selection: $revealDelay) {
-                ForEach(RevealDelay.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.menu)
-            .onChange(of: revealDelay) { _, delay in controller.setRevealDelay(delay) }
             SigningRestrictionsSection(
                 capabilities: controller.signingCapabilities,
                 filesAvailability: controller.filesDomain.availability,
@@ -396,15 +391,13 @@ struct InputSettings: View {
 
     var body: some View {
         Form {
-            Picker("Secondary click (two-finger click)", selection: $secondary) {
+            Picker("Secondary click", selection: $secondary) {
                 ForEach(SecondaryClick.allCases) { Text($0.label).tag($0.rawValue) }
             }
             .pickerStyle(.menu)
-            Text(secondaryChoice.explanation)
-                .font(.subheadline).foregroundStyle(.secondary)
+            .help(secondaryChoice.explanation)
             Toggle("Hover over Android apps", isOn: $hover)
-            Text("Moving the pointer over a stream window moves a mouse over the app, so hover highlights, tooltips and hover menus react. Off sends no hover at all; clicks and scrolling are unaffected.")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .help("Apps react to the pointer before you click.")
         }
         .formStyle(.grouped)
     }

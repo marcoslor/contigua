@@ -43,7 +43,7 @@ final class LayoutTests: XCTestCase {
     private func pages() -> [(name: String, view: AnyView)] {
         [("General", AnyView(GeneralSettings())),
          ("Input", AnyView(InputSettings())),
-         ("Automation", AnyView(AutomationSettings()))]
+         ("AI agents", AnyView(AutomationSettings()))]
     }
 
     func testEverySettingsPageFitsAndScrollsAtTheSmallestScreen() throws {

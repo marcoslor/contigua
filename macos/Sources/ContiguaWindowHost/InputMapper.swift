@@ -343,7 +343,7 @@ public final class InputMapper {
         send?(.hover(HoverEvent(action: action, nx: nx, ny: ny)))
     }
 
-    /// Settings ▸ Input "Secondary click (two-finger click)" (SecondaryClick).
+    /// Settings ▸ Input "Secondary click" (SecondaryClick).
     var secondaryClick: () -> SecondaryClick = { .longPress }
     /// Android's long-press timeout (500 ms) plus a margin: the touch must
     /// stay down that long for the phone to open its context menu.

@@ -323,7 +323,7 @@ enum ImmersiveChrome {
     }
 }
 
-/// Settings → General "Reveal controls after" and View ▸ Hide Controls: the
+/// Settings → General "Show controls after" and View ▸ Hide Controls: the
 /// dwell that brings the Immersive pill in, or "Always Visible", which keeps
 /// it up. Short is the 350 ms default; the value lives in the profile's
 /// defaults and applies to open windows at once. Full screen is the system's
@@ -588,7 +588,7 @@ public struct WindowStyleStore {
 struct DwellPill: Equatable {
     let zone: CGRect
     let pill: CGRect
-    /// Settings → General "Reveal controls after"; `setDwell` changes it live.
+    /// Settings → General "Show controls after"; `setDwell` changes it live.
     private(set) var dwell: TimeInterval
     let hideDelay: TimeInterval
     let tolerance: CGFloat

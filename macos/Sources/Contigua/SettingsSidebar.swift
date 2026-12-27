@@ -1,13 +1,14 @@
 // The Settings window (docs/specs/settings.md): a System Settings–style sidebar
 // whose first group is this Mac's phones. Each phone opens its own page
 // (`PhoneSettingsPage`, unchanged in what it stores), and the Mac-wide sections
-// (General, Input, Automation) sit below it. The window's navigation state is
+// (General, Input, AI agents) sit below it. The window's navigation state is
 // `SettingsSelection` (SettingsSelection.swift); the window title is the open
 // page's name, and a phone's name appears in its page header and the title,
 // never in a section heading.
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import SwiftUI
 
 /// One selectable sidebar row.
@@ -15,6 +16,8 @@ struct SettingsSidebarItem: Equatable, Identifiable {
     let selection: SettingsSelection
     let title: String
     let systemImage: String
+    /// What a Mac-wide page's icon stands on; a phone and Add Phone… have none.
+    var shape: CoShape?
     /// A phone's last-seen time when it is not connected; never colour alone.
     let subtitle: String?
     let presence: DevicePresence?
@@ -81,25 +84,25 @@ enum SettingsSidebarModel {
         switch selection {
         case .general: return "General"
         case .input: return "Input"
-        case .automation: return "Automation"
+        case .automation: return "AI agents"
         case .phone(let id): return rows.first { $0.id == id }?.name ?? "Phones"
         }
     }
 
     private static func macItems() -> [SettingsSidebarItem] {
         [
-            SettingsSidebarItem(selection: .general, title: "General", systemImage: "gearshape",
+            SettingsSidebarItem(selection: .general, title: "General", systemImage: "gearshape.fill", shape: .cookie,
                                 subtitle: nil, presence: nil, inUse: false,
                                 help: "How Contigua behaves on this Mac.",
                                 accessibilityLabel: "General"),
-            SettingsSidebarItem(selection: .input, title: "Input", systemImage: "computermouse",
+            SettingsSidebarItem(selection: .input, title: "Input", systemImage: "computermouse.fill", shape: .clover,
                                 subtitle: nil, presence: nil, inUse: false,
                                 help: "How the Mac's pointer and keyboard reach the phone.",
                                 accessibilityLabel: "Input"),
-            SettingsSidebarItem(selection: .automation, title: "Automation", systemImage: "terminal",
+            SettingsSidebarItem(selection: .automation, title: "AI agents", systemImage: "sparkles", shape: .flower,
                                 subtitle: nil, presence: nil, inUse: false,
-                                help: "The local server AI agents use.",
-                                accessibilityLabel: "Automation"),
+                                help: "Let AI agents on this Mac use your phone.",
+                                accessibilityLabel: "AI agents"),
         ]
     }
 }
@@ -255,7 +258,11 @@ struct SettingsSidebarView: View {
                         .accessibilityHidden(true)
                 }
             } else {
-                Label(item.title, systemImage: item.systemImage)
+                Label {
+                    Text(item.title)
+                } icon: {
+                    SettingsPageIcon(item: item, selected: selected)
+                }
             }
         }
         .padding(.vertical, 2)
@@ -392,6 +399,23 @@ struct SettingsSidebarView: View {
     }
 }
 
+/// A Mac-wide page's icon on its shape (docs/design/one-look.md). The colours
+/// swap on the selected row, whose own blue would swallow the shape's.
+private struct SettingsPageIcon: View {
+    let item: SettingsSidebarItem
+    let selected: Bool
+
+    var body: some View {
+        let look = CoLook.connected
+        Image(systemName: item.systemImage)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(selected ? look.groundColor : look.inkColor)
+            .frame(width: 22, height: 22)
+            .background(selected ? look.inkColor : look.groundColor,
+                        in: PanelShape(shape: item.shape ?? .circle, swell: 1))
+    }
+}
+
 // MARK: - The e2e's report pieces
 
 /// The phone rows the sidebar and the report read: the live link for the phone
@@ -432,7 +456,7 @@ enum SettingsReport {
         switch selection {
         case .general: return "General"
         case .input: return "Input"
-        case .automation: return "Automation"
+        case .automation: return "AI agents"
         case .phone(let id): return rows.first { $0.id == id }?.name ?? "-"
         }
     }

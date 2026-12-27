@@ -1,4 +1,4 @@
-// Settings ▸ Input "Secondary click (two-finger click)": what a right click
+// Settings ▸ Input "Secondary click": what a right click
 // (or a trackpad two-finger click) on the stream does. Long press is the
 // default: the pointer goes down at the click, stays down for Android's
 // long-press timeout, and comes up — the app's context menu opens, as a

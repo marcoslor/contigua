@@ -398,11 +398,11 @@ final class WindowManager {
     /// General lists them).
     var onDensityOverridesChanged: (() -> Void)?
 
-    /// Settings → General "Default window density": what apps without an
+    /// Settings → General "Density": what apps without an
     /// override use.
     var defaultDensity: Double { WindowDensity.value(in: frames) }
 
-    /// Every app's override for Settings → General "App overrides".
+    /// Every app's override for Settings → General "Density by app".
     var densityOverrides: [DensityOverride] {
         densityStore.all().map { DensityOverride(pkg: $0.key, value: $0.value) }
             .sorted { $0.pkg < $1.pkg }
@@ -480,7 +480,7 @@ final class WindowManager {
         }
     }
 
-    /// Settings → General "Reveal controls after": the Immersive pill's
+    /// Settings → General "Show controls after": the Immersive pill's
     /// dwell, read from the profile's defaults.
     var revealDelay: RevealDelay { RevealDelay.stored(in: frames) }
 
@@ -496,7 +496,7 @@ final class WindowManager {
         set { frames.set(newValue, forKey: Self.hoverKey) }
     }
 
-    /// Settings ▸ Input "Secondary click (two-finger click)": read live, so the
+    /// Settings ▸ Input "Secondary click": read live, so the
     /// Settings change reaches every open window at once.
     var secondaryClick: SecondaryClick {
         get { SecondaryClick.stored(in: frames) }

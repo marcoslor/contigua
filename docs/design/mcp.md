@@ -40,7 +40,7 @@ reads only them (MCP-11, MCP-12):
 |---|---|---|---|
 | `--help` / `-h` | usage | — | 0 |
 | unknown argument, bad `--profile` | — | the reason, then usage | 1 |
-| socket missing or refused (setting off, stale file) | — | `Turn on Settings › Automation in Contigua` | 1 |
+| socket missing or refused (setting off, stale file) | — | `Turn on Settings › AI agents in Contigua` | 1 |
 | stdin closed; the app answered every relayed request (or none was sent) | the replies | — | 0 |
 | stdin closed; requests were relayed and the connection ended with no byte back | — | `contigua-mcp: the app closed the connection with no reply` | 1 |
 | the app closed the connection (setting off, Disconnect agent, quit) | what had arrived | — | 0 |
@@ -57,13 +57,13 @@ The MCP client configuration is:
 {"command": "/Applications/Contigua.app/Contents/Helpers/contigua-mcp"}
 ```
 
-Settings › Automation shows this line under "Connect an AI agent" with a Copy
-button (with `"args": ["--profile", "NAME"]` added for a non-default profile),
-and while on, the number of agents connected with Disconnect agent (SET-WIN-12).
+Settings › AI agents copies this line with "Connect an AI agent" ▸ Copy setup
+(with `"args": ["--profile", "NAME"]` added for a non-default profile), and while
+on, shows the number of agents connected with Disconnect (SET-WIN-12).
 
 ## Gate and visibility
 
-Settings › Automation › "Allow AI agents to control your phone" is off by
+Settings › AI agents › "Allow AI agents to control your phone" is off by
 default. While it is off the socket does not exist and the shim's hint above is
 the only thing an agent sees.
 
@@ -970,7 +970,7 @@ An app's own accessibility text can merge a value with its label
 Text in the answer is on-screen content, so it lives in the tool result only:
 the app logs the tool name, duration, code and window id, and the phone logs
 counts and the display, never a label (PROTOCOL.md "UI tree" §5). The tool sits
-behind the same Settings › Automation switch as every other one, and the agent
+behind the same Settings › AI agents switch as every other one, and the agent
 indicator and Disconnect stay visible while it runs.
 #[111](https://github.com/marcoslor/contigua/issues/111) still owns the per-app
 allowlist and confirmations before launch; screenshots already expose the same

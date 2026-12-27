@@ -548,7 +548,7 @@ check_chrome() {
             *) bad "C14 Settings: no scroll view under the page" ;;
         esac
         # The window takes the room the screen allows: at the 450 pt SwiftUI
-        # default the General tab was cropped at "Default window density" while
+        # default the General tab was cropped at "Density" while
         # the top of the screen was free.
         local content cap
         content="$(sed -n 's/^content=//p' <<< "$report")"

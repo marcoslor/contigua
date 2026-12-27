@@ -309,13 +309,23 @@ final class SettingsSidebarTests: XCTestCase {
         XCTAssertTrue(groups[0].showsAddPhone)
     }
 
+    /// [SET-WIN-01] A Mac-wide page wears its own shape; a phone's row and Add
+    /// Phone… keep their glyphs.
+    func testEveryMacWidePageWearsItsOwnShape() {
+        let groups = SettingsSidebarModel.groups(phones: phoneRows())
+        XCTAssertEqual(groups[1].items.map(\.title), ["General", "Input", "AI agents"])
+        XCTAssertEqual(groups[1].items.map(\.shape), [.cookie, .clover, .flower])
+        XCTAssertTrue(groups[0].items.allSatisfy { $0.shape == nil })
+        XCTAssertNil(SettingsSidebarModel.addPhoneItem().shape)
+    }
+
     // MARK: the title and the plain headings (SET-WIN-06)
 
     func testTheWindowTitleIsTheOpenPagesName() {
         let rows = phoneRows()
         XCTAssertEqual(SettingsSidebarModel.title(for: .general, rows: rows), "General")
         XCTAssertEqual(SettingsSidebarModel.title(for: .input, rows: rows), "Input")
-        XCTAssertEqual(SettingsSidebarModel.title(for: .automation, rows: rows), "Automation")
+        XCTAssertEqual(SettingsSidebarModel.title(for: .automation, rows: rows), "AI agents")
         XCTAssertEqual(SettingsSidebarModel.title(for: .phone("b"), rows: rows), "Pixel 9")
         XCTAssertEqual(SettingsSidebarModel.title(for: .phone("gone"), rows: rows), "Phones")
     }
