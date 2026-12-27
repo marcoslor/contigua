@@ -20,6 +20,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -438,6 +439,18 @@ class DepthTest {
         tap()
         run(60)
         assertEquals("still held", 1f, press.value, 0.02f)
+    }
+
+    /** The menus wear the state's colours too. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun `PHONE-15 a Mac's menu, in a picture`() {
+        home()
+        openMacs()
+        compose.onNodeWithContentDescription("More options for Studio Mac").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Forget").fetchSemanticsNode()
+        captureScreenRoboImage("src/test/screenshots/home_macs_menu.png", roborazziOptions = ScreenshotTest.VERIFY_OPTIONS)
     }
 
     /** What a person sees with a finger on a switch that is on, one that is off, and the O. */

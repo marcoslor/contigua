@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -47,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -363,6 +366,7 @@ private fun HomePage(
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     MacsChip(state.connectedMac, look, onOpenMacs, Modifier.weight(1f))
                     Overflow(
+                        look,
                         offersPause = state.allowConnections && !pausesFromButton,
                         onPause = onPause,
                         onExportDiagnostics = onExportDiagnostics,
@@ -477,33 +481,55 @@ private fun MacsChip(connected: String?, look: CoLook, onOpen: () -> Unit, modif
 }
 
 @Composable
-private fun Overflow(offersPause: Boolean, onPause: () -> Unit, onExportDiagnostics: () -> Unit) {
+private fun Overflow(look: CoLook, offersPause: Boolean, onPause: () -> Unit, onExportDiagnostics: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("home_overflow")) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.home_more_actions))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        CoMenu(open, look, onLeave = { open = false }) {
             // While something needs fixing the page's button is the fix, so
             // pausing waits here (PHONE-29).
             if (offersPause) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.home_pause)) },
-                    onClick = {
-                        open = false
-                        onPause()
-                    },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.diagnostics_export)) },
-                onClick = {
+                CoMenuItem(stringResource(R.string.home_pause), R.drawable.ic_pause, look) {
                     open = false
-                    onExportDiagnostics()
-                },
-            )
+                    onPause()
+                }
+            }
+            CoMenuItem(stringResource(R.string.diagnostics_export), R.drawable.ic_send_page, look) {
+                open = false
+                onExportDiagnostics()
+            }
         }
     }
+}
+
+/** A menu in the state's ink, like a drawer: flat, with a drawer's round corners. */
+@Composable
+private fun CoMenu(open: Boolean, look: CoLook, onLeave: () -> Unit, items: @Composable () -> Unit) {
+    DropdownMenu(
+        expanded = open,
+        onDismissRequest = onLeave,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = look.ink,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) { items() }
+}
+
+@Composable
+private fun CoMenuItem(text: String, icon: Int, look: CoLook, onClick: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    DropdownMenuItem(
+        text = { Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
+        leadingIcon = { Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp)) },
+        colors = MenuDefaults.itemColors(textColor = look.ground, leadingIconColor = look.ground),
+        contentPadding = PaddingValues(start = 20.dp, end = 28.dp),
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            onClick()
+        },
+    )
 }
 
 /** PHONE-5: the phone's own switches. On wears its shape, off is a plain circle. */
@@ -976,14 +1002,11 @@ private fun PairedMacRow(
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(painterResource(R.drawable.ic_more_vert), contentDescription = moreOptionsLabel, tint = LocalContentColor.current)
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text(forgetLabel) },
-                        onClick = {
-                            menuOpen = false
-                            runForget()
-                        },
-                    )
+                CoMenu(menuOpen, look, onLeave = { menuOpen = false }) {
+                    CoMenuItem(forgetLabel, R.drawable.ic_delete, look) {
+                        menuOpen = false
+                        runForget()
+                    }
                 }
             }
         }
