@@ -71,6 +71,8 @@ class Session(
     private val dropLanding: DropLanding? = null,
     /** The screens of an app that take a file (SHARE-27); null answers with none. */
     private val shareWays: ShareWays? = null,
+    /** The phone's chats that take a share (SHARE-28); null has none. */
+    private val shareChats: ShareChats? = null,
     /** Shared-storage root for read-only phone files (docs/design/files.md); null refuses fs.*. */
     private val filesRoot: File? = null,
     /** Metadata source for fs.*; the tests hand in a deterministic one. */
@@ -360,14 +362,21 @@ class Session(
     private val shareArrivalScheduler = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "contigua-share-arrival").apply { isDaemon = true }
     }
+    /** The share list and its pictures: the platform's read can take a second, and the reader thread carries touches. */
+    private val shareListExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "contigua-share-list").apply { isDaemon = true }
+    }
     private val drop = dropLanding?.let { landing ->
-        DropReceiver({ file, mime, target, way, index, count ->
+        DropReceiver({ file, mime, target, way, shortcut, index, count ->
             // The share screen follows the batch's last file (SHARE-17), and
             // the trigger is noted before the SEND starts: the target's task
             // can be listed before land() returns.
             if (index >= count) noteShareTrigger(target)
-            landing.land(file, mime, target, way, index, count, dropDisplay(dropWindows(), target))
-        }, ::sendJson, log)
+            landing.land(file, mime, target, way, shortcut, index, count, dropDisplay(dropWindows(), target))
+        }, ::sendJson, log, shortcutOf = { desk ->
+            // Read afresh: a chat that left the list must be refused.
+            shareChats?.of(desk.target, "*/*")?.firstOrNull { it.id == desk.chat && it.way == desk.way }?.shortcut
+        })
     }
     /** Read-only phone files; absent on a platform without shared storage. */
     private val files = filesRoot?.let { root ->
@@ -1185,6 +1194,7 @@ class Session(
         appsPushScheduler.shutdownNow()
         hoverExecutor.shutdownNow()
         shareArrivalScheduler.shutdownNow()
+        shareListExecutor.shutdownNow()
         // A removal already running finishes; no close can arrive now.
         closeTasks.shutdown()
         runCatching { audioCapture?.stop() }
@@ -1564,6 +1574,7 @@ class Session(
                 "task.continue" -> onTaskContinue(obj, frame)
                 "task.front" -> onTaskFront(obj)
                 "share.ways" -> onShareWays(obj)
+                "chat.icon" -> onChatIcon(obj)
                 "page.front" -> onPageFront(obj)
                 "page.enable" -> onPageEnable(obj)
                 "task.release" -> onTaskRelease(obj, frame)
@@ -1996,23 +2007,63 @@ class Session(
     }
 
     /**
+     * SHARE-27/28: which screens of one app, or of every app, take a file, and
+     * their chats when the Mac asks for them. Counts are logged, never an app or a chat.
+     */
+    private fun onShareWays(obj: Map<String, Any?>) {
+        val pkg = DropPolicy.packageName(obj["pkg"] as? String)
+        val mime = obj["mime"] as? String
+        if ((pkg == null && obj["pkg"] != null) || mime == null) {
+            return sendError("bad_request", "share.ways needs a mime, and a package name or none")
+        }
+        val many = obj["many"] == true
+        val wantsChats = obj["chats"] == true
+        val seq = Json.int(obj["seq"])
+        offReader { sendShareWays(seq, pkg, mime, many, wantsChats) }
+    }
+
+    private fun sendShareWays(seq: Int?, pkg: String?, mime: String, many: Boolean, wantsChats: Boolean) {
+        val started = System.nanoTime()
+        val ways = runCatching { shareWays?.of(pkg, mime, many) }.getOrNull().orEmpty()
+        val reply = linkedMapOf<String, Any?>("t" to "share.ways", "seq" to seq,
+            "ways" to ways.map { linkedMapOf("id" to it.id, "label" to it.label, "pkg" to it.pkg) })
+        // Personal: not even read unless the Mac's own switch is on.
+        val chats = if (!wantsChats) null else {
+            val screens = ways.mapTo(HashSet()) { it.id }
+            runCatching { shareChats?.of(pkg, mime) }.getOrNull().orEmpty()
+                .filter { it.way in screens }.distinctBy { it.id }
+        }
+        if (chats != null) {
+            reply["chats"] = chats.map { linkedMapOf("id" to it.id, "label" to it.label, "pkg" to it.pkg, "way" to it.way) }
+        }
+        log("share: ways=${ways.size} chats=${chats?.size ?: "off"} ms=${(System.nanoTime() - started) / 1_000_000}")
+        sendJson(reply)
+    }
+
+    /** Runs a share-list answer in order, off the reader thread; a session that ended drops it. */
+    private fun offReader(answer: () -> Unit) {
+        runCatching { shareListExecutor.execute(answer) }
+    }
+
+    /** SHARE-28: one chat's picture, apart from the list so that is never held up; empty when it has none. */
+    private fun onChatIcon(obj: Map<String, Any?>) {
+        val pkg = DropPolicy.packageName(obj["pkg"] as? String)
+        val id = ChatId.parse(obj["id"])
+        if (pkg == null || id == null) return sendError("bad_request", "chat.icon needs a pkg and an id")
+        val px = Json.int(obj["px"])
+        offReader {
+            val png = runCatching { shareChats?.picture(pkg, id, px) }.getOrNull()
+            sendJson(linkedMapOf("t" to "chat.icon", "pkg" to pkg, "id" to id, "png" to (png ?: "")))
+        }
+    }
+
+    /**
      * `task.front` (docs/PROTOCOL.md "Foreground app"): one read of the app in
      * front on the phone's own screen, for the Mac panel's "Open <App> on Mac"
      * row. The same one-shot task-list read and picker as `task.continue`; it
      * opens nothing, presses no key and keeps no watch. The package is the only
      * payload; the log names presence only, never the app.
      */
-    /** SHARE-27: which of an app's own screens take a file, for the Mac's picker. A count is logged, never the app. */
-    private fun onShareWays(obj: Map<String, Any?>) {
-        val pkg = DropPolicy.packageName(obj["pkg"] as? String)
-        val mime = obj["mime"] as? String
-        if (pkg == null || mime == null) return sendError("bad_request", "share.ways needs a pkg and a mime")
-        val ways = runCatching { shareWays?.of(pkg, mime, obj["many"] == true) }.getOrNull().orEmpty()
-        log("share: ways=${ways.size}")
-        sendJson(linkedMapOf("t" to "share.ways", "seq" to Json.int(obj["seq"]),
-                             "ways" to ways.map { linkedMapOf("id" to it.id, "label" to it.label) }))
-    }
-
     private fun onTaskFront(obj: Map<String, Any?>) {
         val seq = Json.int(obj["seq"])
         val tasks = taskMove?.let { mover -> runCatching { mover.tasks() }.getOrNull() }

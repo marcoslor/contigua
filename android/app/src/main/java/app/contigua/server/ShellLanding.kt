@@ -22,11 +22,11 @@ class ShellLanding(
     private val log: (String) -> Unit = {},
 ) : DropLanding {
 
-    private val batch = ShareBatch { files, target, way, displayId -> offerSend(files, target, way, displayId) }
+    private val batch = ShareBatch(share = ::offerSend)
 
-    override fun land(file: File, mime: String, target: String?, way: String?, index: Int, count: Int, displayId: Int?) {
+    override fun land(file: File, mime: String, target: String?, way: String?, shortcut: String?, index: Int, count: Int, displayId: Int?) {
         scan(file)
-        batch.landed(file, mime, target, way, index, count, displayId)
+        batch.landed(file, mime, target, way, index, count, displayId, shortcut)
     }
 
     /** Makes the file visible without waiting for the card to be remounted. */
@@ -46,7 +46,7 @@ class ShellLanding(
      * with their bare names, a mime array and the window's package, on the
      * window's display: a locked phone shows nothing on its own.
      */
-    private fun offerSend(files: List<Pair<File, String>>, target: String?, way: String?, displayId: Int?) {
+    private fun offerSend(files: List<Pair<File, String>>, target: String?, way: String?, displayId: Int?, shortcut: String?) {
         if (target == null || displayId == null) {
             log("drop: ${files.size} file(s) saved, no app window to share to")
             return
@@ -70,7 +70,7 @@ class ShellLanding(
             names += name
             mimes += mime
         }
-        val args = shareCommand(TRAMPOLINE, names, mimes, target, way, displayId) ?: return
+        val args = shareCommand(TRAMPOLINE, names, mimes, target, way, displayId, shortcut) ?: return
         val started = runCatching {
             val proc = ProcessBuilder(args).redirectErrorStream(true).start()
             proc.outputStream.close()

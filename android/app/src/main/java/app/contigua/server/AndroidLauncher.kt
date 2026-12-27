@@ -91,11 +91,11 @@ internal class AndroidLauncher(
     }
 
     /** The screens another app may start for a SEND of [mime], named as the phone's own chooser names them. */
-    override fun of(pkg: String, mime: String, many: Boolean): List<ShareWay> {
+    override fun of(pkg: String?, mime: String, many: Boolean): List<ShareWay> {
         val send = Intent(if (many) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND).setType(mime).setPackage(pkg)
         return pm.queryIntentActivities(send, PackageManager.MATCH_DEFAULT_ONLY)
             .mapNotNull { it to (it.activityInfo ?: return@mapNotNull null) }
-            .filter { (_, activity) -> activity.exported }
+            .filter { (_, activity) -> activity.exported && (pkg != null || activity.packageName != Session.OWN_PACKAGE) }
             .map { (info, activity) -> ShareWay("${activity.packageName}/${activity.name}", info.loadLabel(pm).toString()) }
     }
 

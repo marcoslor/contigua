@@ -109,6 +109,7 @@ class ShareTrampoline : Activity() {
                 start = { startActivity(it) },
                 choose = { startActivity(Intent.createChooser(it, label)) },
                 log = ::log,
+                shortcut = intent.getStringExtra(EXTRA_SHORTCUT),
             )
         ) return
         send.setPackage(null)
@@ -136,5 +137,6 @@ class ShareTrampoline : Activity() {
         const val EXTRA_MIMES = "mimes"
         const val EXTRA_TARGET = "target"
         const val EXTRA_WAY = "way"
+        const val EXTRA_SHORTCUT = "shortcut"
     }
 }

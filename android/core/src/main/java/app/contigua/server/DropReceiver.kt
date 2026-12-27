@@ -28,13 +28,15 @@ class DropReceiver(
     private val log: (String) -> Unit = {},
     private val wallClock: () -> Long = { System.currentTimeMillis() },
     private val stallTimeoutMs: Long = 60_000,
+    /** The app's own id of the drop's chat (SHARE-28); null when the phone no longer has it. */
+    private val shortcutOf: (DropPolicy.Desk) -> String? = { null },
 ) {
     /**
      * What happens once the file is renamed in place (the real one scans, then
      * collects the batch and offers one SEND after its last file).
      */
     fun interface Landing {
-        fun land(file: File, mime: String, target: String?, way: String?, index: Int, count: Int)
+        fun land(file: File, mime: String, target: String?, way: String?, shortcut: String?, index: Int, count: Int)
     }
 
     private class Job(
@@ -116,6 +118,12 @@ class DropReceiver(
     private fun run(job: Job) {
         val temp = DropPolicy.tempFile(job.desk)
         try {
+            // Here, not in [begin]: the phone's list is slow, and that is the input loop.
+            val shortcut = job.desk.chat?.let {
+                // Refused, not sent to the app's own list: the person named one chat.
+                runCatching { shortcutOf(job.desk) }.getOrNull()
+                    ?: return finish(job, temp, keep = true, "chat_gone", "that chat is no longer on the phone")
+            }
             File(DropPolicy.DIRECTORY).mkdirs()
             val resume = job.resume > 0 && temp.isFile && temp.length() >= job.resume
             val digest = MessageDigest.getInstance("SHA-256")
@@ -188,7 +196,7 @@ class DropReceiver(
             // its classes may reach the log.
             runCatching {
                 landing.land(File(target), job.desk.mime, job.desk.target, job.desk.way,
-                             job.desk.index, job.desk.count)
+                             shortcut, job.desk.index, job.desk.count)
             }.onFailure { log("drop ${job.id}: landing failed: ${failureClasses(it)}") }
             log("drop ${job.id}: saved (${job.desk.size} bytes, ${job.desk.mime})")
             send(mapOf("t" to "drop.result", "id" to job.id, "ok" to true, "path" to target))
