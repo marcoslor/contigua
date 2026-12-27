@@ -30,7 +30,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 import app.contigua.e2ee.KeyPin
-import app.contigua.e2ee.PairingCodeV2
 import javax.net.ssl.SSLSocket
 import java.security.cert.X509Certificate
 /**
@@ -496,13 +495,27 @@ class Session(
         data object ProtocolError : Inbound
     }
 
-    /** The v2 pairing room; read by the reader thread. The work queue is the
-     * one hand-off from another thread, and [pairLock] guards both. */
-    private var pendingPairId: String? = null
-    private var pairSettled = false
-    private var pendingNp: ByteArray? = null
-    private var pendingMacFp = ByteArray(32)
-    private var pendingPhoneFp = ByteArray(32)
+    /** The code pairing (PairingRoom.kt). The work queue is the one hand-off
+     * from another thread, and [pairLock] guards both. */
+    private val pairing = PairingRoom(
+        lock = pairLock,
+        peerFingerprint = { tlsFacts.peerFingerprint() },
+        selfFingerprint = { tlsView?.selfFingerprint?.invoke() ?: selfFingerprintBytes() },
+        exporter = { tlsFacts.exporter() },
+        store = store,
+        callback = callback,
+        cooldown = pairCooldown,
+        decisionTimeoutMs = pairDecisionTimeoutMs,
+        autoApprove = autoApprovePairing,
+        log = log,
+        send = ::sendJson,
+        refuse = ::finishWithError,
+        post = { readerWork.addLast(ReaderWork.Pair(it)) },
+        paired = { client ->
+            currentMacName = client.name
+            welcome()
+        },
+    )
     private var currentMacName: String? = null
 
     /**
@@ -512,9 +525,7 @@ class Session(
      * in its 250 ms poll (boot 5), so the answer is a queue, not a callback.
      */
     private sealed interface ReaderWork {
-        data object PairAllowed : ReaderWork
-        data object PairDenied : ReaderWork
-        data object PairExpired : ReaderWork
+        data class Pair(val answer: PairingRoom.Answer) : ReaderWork
         data class Refuse(val code: String, val message: String) : ReaderWork
     }
 
@@ -1153,8 +1164,7 @@ class Session(
             runCatching { notifyState?.invoke(false, null) }
         }
         val abandoned = synchronized(pairLock) {
-            val open = if (pairSettled) null else pendingPairId
-            pairSettled = true
+            val open = pairing.abandon()
             readerWork.clear()
             pairLock.notifyAll()
             open
@@ -1347,7 +1357,7 @@ class Session(
                 // pairing phase it is already in decides.
                 "hello" -> logOnce("second hello ignored")
                 "pair.request" -> onPairRequest()
-                "pair.nonce" -> onPairNonce(obj)
+                "pair.nonce" -> pairing.nonce(obj)
                 else -> rejectProtocol("expected handshake, got '$t'")
             }
             Phase.READY -> dispatch(obj, frame, t)
@@ -1438,99 +1448,11 @@ class Session(
         welcome()
     }
 
-    /**
-     * `pair.request`: the phone STARTS the code pairing (§4 step 1): it commits
-     * to a fresh Np before the Mac releases its nonce, so a MITM can grind the
-     * code only with a prompt per attempt.
-     */
-    private fun onPairRequest() {
-        // M-1: the last prompt was denied or timed out. Refuse this attempt
-        // with the protocol's existing denial code instead of prompting again.
-        if (pairCooldown.active()) {
-            // A distinct code: the Mac's sheet tells the person to wait for the
-            // window to pass, not that this Mac was refused again (PAIR-5).
-            log("pair.request refused: cooling down after a denied prompt")
-            finishWithError("pair_cooldown", "pairing is cooling down after a denied prompt")
-            return
-        }
-        val id = Crypto.toHex(Crypto.randomBytes(8))
-        synchronized(pairLock) {
-            if (pendingPairId != null) {
-                log("pair.request ignored: one is already open")
-                return
-            }
-            pendingPairId = id
-            pairSettled = false
-        }
-        val np = Crypto.randomBytes(16)
-        pendingNp = np
-        pendingPhoneFp = tlsView?.selfFingerprint?.invoke() ?: selfFingerprintBytes()
-        pendingMacFp = tlsFacts.peerFingerprint()
+    private fun onPairRequest() = pairing.request(clientId, clientName) {
         // A person decides on the phone while this thread only watches for the
         // Mac going away: poll so a decision on another thread is seen at once.
         runCatching { socket.soTimeout = PAIR_POLL_MS }
-        val commit = PairingCodeV2.commit(np, pendingPhoneFp, pendingMacFp)
-        sendJson(mapOf("t" to "pair.commit", "c" to PairingCodeV2.hex(commit)))
         phase = Phase.PAIR
-        Thread({ expirePairing(id) }, "contigua-pair-timeout").also {
-            it.isDaemon = true
-            it.start()
-        }
-    }
-
-    private fun onPairNonce(obj: Map<String, Any?>) {
-        val id = pendingPairId ?: return onPairingMissingState()
-        val nmHex = Json.str(obj["n"]) ?: return onPairingMissingState()
-        val np = pendingNp ?: return onPairingMissingState()
-        val nmBytes = try {
-            hexToBytes(nmHex)
-        } catch (e: Exception) {
-            return onPairingMissingState()
-        }
-        if (nmBytes.size != 16) return onPairingMissingState()
-        // §4 steps 3-4: reveal what we committed to; both sides derive the code.
-        val exporter = tlsFacts.exporter()
-        if (exporter == null) {
-            // PMX-8: a missing exporter must fail closed. A zero-filled
-            // substitute would make the pairing code predictable.
-            log("pair code refused: no exporter under TLS")
-            return finishWithError("pair_exporter", "no TLS exporter on this phone")
-        }
-        sendJson(mapOf("t" to "pair.reveal", "n" to PairingCodeV2.hex(np)))
-        val code = PairingCodeV2.code(exporter, pendingMacFp, pendingPhoneFp, nmBytes, np)
-        val codeStr = PairingCodeV2.codeHex(code)
-        // The code itself never reaches a log (rule: hashes/lengths only).
-        log("pair code shown on the phone: ${codeStr.length} digits")
-        if (autoApprovePairing) {
-            synchronized(pairLock) { pairSettled = true }
-            completePairing()
-            return
-        }
-        runCatching { callback.onPairingRequest(id, clientName, codeStr) }
-    }
-
-    private fun onPairingMissingState() {
-        finishWithError("pair_commit", "no pending pairing")
-    }
-
-    private fun expirePairing(id: String) {
-        val deadline = System.currentTimeMillis() + pairDecisionTimeoutMs
-        synchronized(pairLock) {
-            while (!pairSettled && pendingPairId == id) {
-                val left = deadline - System.currentTimeMillis()
-                if (left <= 0) {
-                    // M-1: nobody answered. Keep the phone quiet for a moment so
-                    // a peer cannot retry the prompt in a tight loop. The reader
-                    // writes the timeout error; this thread never touches the
-                    // socket (PATH-2).
-                    pairSettled = true
-                    readerWork.addLast(ReaderWork.PairExpired)
-                    pairLock.notifyAll()
-                    return
-                }
-                pairLock.wait(left)
-            }
-        }
     }
 
     /**
@@ -1540,13 +1462,7 @@ class Session(
      * that may touch the TLS socket (PATH-2, boot 5).
      */
     override fun respondPairing(requestId: String, allow: Boolean) {
-        synchronized(pairLock) {
-            if (requestId != pendingPairId || pairSettled || isClosed) return
-            pairSettled = true
-            readerWork.addLast(if (allow) ReaderWork.PairAllowed else ReaderWork.PairDenied)
-            pairLock.notifyAll()
-        }
-        log("pairing: ${if (allow) "allow" else "deny"} recorded")
+        if (!isClosed) pairing.answer(requestId, allow)
     }
 
     /**
@@ -1562,38 +1478,10 @@ class Session(
             // the read timeout before the first write, as main did.
             runCatching { socket.soTimeout = 0 }
             when (work) {
-                ReaderWork.PairAllowed -> {
-                    log("pairing: allow")
-                    completePairing()
-                }
-                ReaderWork.PairDenied -> {
-                    log("pairing: deny")
-                    pairCooldown.start()
-                    finishWithError("pair_denied", "pairing denied")
-                }
-                ReaderWork.PairExpired -> {
-                    log("pairing: no decision")
-                    pairCooldown.start()
-                    pendingPairId?.let { runCatching { callback.onPairingEnded(it) } }
-                    finishWithError("pair_timeout", "no decision on the phone")
-                }
+                is ReaderWork.Pair -> pairing.settle(work.answer)
                 is ReaderWork.Refuse -> finishWithError(work.code, work.message)
             }
         }
-    }
-
-    /** §4: `pair.ok` carries what each side pins; the phone keeps the Mac's. */
-    private fun completePairing() {
-        val client = PairedClient(clientId, clientName, KeyPin.toHex(pendingMacFp))
-        store.add(client)
-        currentMacName = clientName
-        sendJson(mapOf(
-            "t" to "pair.ok",
-            "phoneFP" to KeyPin.toHex(pendingPhoneFp),
-            "macFP" to KeyPin.toHex(pendingMacFp),
-        ))
-        runCatching { callback.onPaired(clientId, clientName, client.macFpHex) }
-        welcome()
     }
 
     private fun selfFingerprintBytes(): ByteArray {
@@ -1612,16 +1500,6 @@ class Session(
     private val tlsFacts: TlsView get() = tlsView ?: TlsView()
     // NB: `tlsFacts` forces the injected view; without one the production
     // default reads the SSLSocket.
-
-    private fun hexToBytes(hex: String): ByteArray {
-        val clean = hex.trim().lowercase()
-        if (clean.length % 2 != 0) return ByteArray(0)
-        val out = ByteArray(clean.length / 2)
-        for (i in out.indices) {
-            out[i] = clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
-        }
-        return out
-    }
 
     /** Sends [code], lets it flush, then ends the session. */
     private fun finishWithError(code: String, message: String) {
