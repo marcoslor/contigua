@@ -22,7 +22,7 @@ data class SetupDevice(val id: String, val name: String, val model: String)
  * input, files, clipboard, notification or media seam, so there is nothing
  * here for any other message to reach: one ends the session with `protocol`.
  *
- * Threads: until `setup` is out the reader is the only writer, as in [Session]
+ * Threads: until [Phase.SETUP] the reader is the only writer, as in [Session]
  * (PATH-2); other threads leave it [work]. After that the reader sits in a
  * read with no timeout and [writer] is the only writer, so a phone that waits
  * days for Shizuku never wakes for this.
@@ -49,7 +49,7 @@ internal class SetupSession(
 
     private enum class Phase { HELLO, PAIR, SETUP }
 
-    /** What another thread asks of the reader before `setup` is out. */
+    /** What another thread asks of the reader before [Phase.SETUP]. */
     private sealed interface Work {
         data class Pair(val answer: PairingRoom.Answer) : Work
         data class Refuse(val refusal: HelloVerdict.Refuse) : Work
@@ -65,7 +65,7 @@ internal class SetupSession(
     @Volatile private var pairingOpen = false
     private val teardown = AtomicReference(SessionTeardown.State.LIVE)
     private val finished = CountDownLatch(1)
-    private var lastNeeds: SetupNeeds? = null
+    @Volatile private var lastNeeds: SetupNeeds? = null
 
     private val writer = Executors.newSingleThreadExecutor { r ->
         Thread(r, "contigua-setup-writer").apply { isDaemon = true }
@@ -177,11 +177,23 @@ internal class SetupSession(
         }
     }
 
-    /** `setup` where a session's `welcome` goes. From here [writer] writes. */
+    /**
+     * `setup` where a session's `welcome` goes. From here [writer] writes, this
+     * first one too: the phase is set before it, so a forget that lands while
+     * it goes out still reaches the Mac (PAIR-30).
+     */
     private fun enterSetup() {
-        sendSetup()
         runCatching { socket.soTimeout = 0 }
         phase = Phase.SETUP
+        val sent = CountDownLatch(1)
+        onWriter {
+            try {
+                sendSetup()
+            } finally {
+                sent.countDown()
+            }
+        }
+        sent.await()
         log("setup: ${lastNeeds?.token} mac=${macIdHash(clientId)}")
         // The state may have moved, or a gate closed, while the first one went out.
         needsChanged()
