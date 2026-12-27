@@ -19,6 +19,7 @@ final class MenuBarIconTests: XCTestCase {
         case .offline: .offline(phone, .unreachable)
         case .needsPairing: .needsPairing(phone)
         case .pairing: .pairing(phone, .contacting)
+        case .settingUp: .settingUp(phone, .shizukuStopped)
         }
     }
 
@@ -62,7 +63,7 @@ final class MenuBarIconTests: XCTestCase {
     func testTheMarkFollowsTheLink() {
         let expected: [MenuBarPulseTestLink: CoMarkState] = [
             .idle: .apart, .connecting: .apart, .online: .joined, .reconnecting: .apart,
-            .offline: .gone, .needsPairing: .apart, .pairing: .apart,
+            .offline: .gone, .needsPairing: .apart, .pairing: .apart, .settingUp: .apart,
         ]
         for state in MenuBarPulseTestLink.allCases {
             XCTAssertEqual(MenuBarGlyph.mark(for: link(state)), expected[state], "\(state)")
@@ -190,5 +191,5 @@ final class MenuBarIconTests: XCTestCase {
 /// The seven link states, so a test walks all of them. (`Link` itself carries
 /// associated values, so the enum is the test's own closed list.)
 enum MenuBarPulseTestLink: String, CaseIterable {
-    case idle, connecting, online, reconnecting, offline, needsPairing, pairing
+    case idle, connecting, online, reconnecting, offline, needsPairing, pairing, settingUp
 }

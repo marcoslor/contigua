@@ -382,6 +382,30 @@ Nothing but `hello`, `pair.request` and `pair.nonce` is accepted from the Mac
 before `welcome`; anything else is `{"t":"error","code":"protocol"}` and a
 close.
 
+### Setup
+
+While the phone's shell service is not serving, the phone's app listens in its
+place (PAIR-39). Steps 1 to 3 and "Pairing" are the same on it; where step 4
+sends `welcome` it sends
+
+`{"t":"setup","device":{"id":..,"name":..,"model":..},"needs":"<token>"}`
+
+and sends it again when `needs` changes. `needs` is one of:
+
+| `needs` | Meaning |
+|---|---|
+| `shizuku_missing` | Shizuku is not installed |
+| `shizuku_stopped` | installed, not running |
+| `shizuku_permission` | running, and Contigua is not allowed yet |
+| `starting` | allowed; the shell service is on its way |
+| `shell_failed` | allowed, but the shell service did not start; the phone's screen says why |
+
+It is not a session: there is no session id, no path and no frame numbering, and
+the Mac sends nothing after it (any message gets `protocol` and a close). The
+phone may still send `forgotten` or `connections_off`. When the shell service is
+ready the phone closes the connection and advertises the new port; the Mac dials
+that and gets `welcome`.
+
 ## Paths
 
 A **session** is what the person sees; a **path** is one TLS connection carrying
@@ -683,7 +707,7 @@ code     = uint64_be(SHA-256("pd-code-v2" || exporter || macFP || phoneFP
 6. The person compares the screens and taps **Allow** or **Deny** on the phone.
    - Allow: the phone pins the Mac's fingerprint, replies
      `{"t":"pair.ok","phoneFP":"<64 hex>","macFP":"<64 hex>"}` (what each side
-     pins) and immediately follows with `welcome`.
+     pins) and immediately follows with `welcome` (or `setup`, see "Setup").
    - Deny: `{"t":"error","code":"pair_denied"}`, then the phone closes.
    - No decision within **120 s**: `{"t":"error","code":"pair_timeout"}`, then
      the phone closes. Within the pairing phase the phone applies no read

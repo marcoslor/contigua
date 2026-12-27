@@ -251,7 +251,7 @@ final class PhoneBook {
         switch event {
         case .launch(let phone):
             if let phone { record.phone = phone }
-        case .activate(let phone), .welcome(let phone):
+        case .activate(let phone), .welcome(let phone), .setup(let phone, _):
             record.phone = phone
         case .beginPairing(let phone), .codeShown(let phone, _):
             record.phone = phone

@@ -201,6 +201,37 @@ sessions_opened() {
     echo "${n:-0}"
 }
 
+# check_setup — PAIR-41: a phone whose shell service is not running pairs all
+# the same; the Mac names what is missing, asks for nothing, and goes online by
+# itself once the service is there.
+check_setup() {
+    clean
+    local banner="$WORK/banner.txt" ctl="$WORK/fake-ctl"
+    : > "$ctl"; rm -f "$banner"
+    FAKE_ARGS="--setup shizuku_stopped --ctl-file $ctl" start_fake || return 1
+    launch --connect "127.0.0.1:$PORT" --debug-banner "$banner" --quit-after 45
+    wait_until 20 events_have '"state":"setup_shizuku_stopped"' \
+        && ok "[PAIR-40] the phone paired and answered setup" \
+        || { bad "[PAIR-40] the Mac never paired with a phone in setup"; stop_app; stop_fakephone; return 1; }
+    wait_until 5 grep -q "Start Shizuku on" "$banner" \
+        && ok "[PAIR-41] the Mac says to start Shizuku" \
+        || bad "[PAIR-41] the banner is '$(cat "$banner" 2>/dev/null)'"
+    printf 'setup shizuku_permission\n' > "$ctl"
+    wait_until 5 grep -q "Allow Contigua in Shizuku on" "$banner" \
+        && ok "[PAIR-41] the next need replaces it" \
+        || bad "[PAIR-41] the banner stayed '$(cat "$banner" 2>/dev/null)'"
+    events_have '"t":"apps.list"' \
+        && bad "[PAIR-41] the Mac asked a phone in setup for its apps" \
+        || ok "[PAIR-41] the Mac asked for nothing"
+    printf 'setup done\n' > "$ctl"
+    wait_until 10 events_have '"t":"apps.list"' \
+        && ok "[PAIR-41] online by itself once the service is there" \
+        || bad "[PAIR-41] the Mac did not come online after setup"
+    [ "$(count_events '"t":"pair.request"')" = "1" ] \
+        && ok "[PAIR-41] paired once" || bad "[PAIR-41] $(count_events '"t":"pair.request"') pairings"
+    stop_app; stop_fakephone
+}
+
 # check_forgot — PAIR-23: a Mac that still holds this phone's pin but was
 # forgotten on the phone (Forget) is told at once and stops retrying, instead of
 # waiting out its 15 s handshake timeout and looping on the backoff.

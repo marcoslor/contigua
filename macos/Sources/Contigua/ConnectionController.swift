@@ -1073,6 +1073,7 @@ final class ConnectionController {
             case .offline(_, let cause): state = "offline:\(cause)"
             case .needsPairing: state = "needsPairing"
             case .pairing(_, let pairing): state = "pairing:\(pairing.token)"
+            case .settingUp(_, let needs): state = "settingUp:\(needs.rawValue)"
             }
             lines.append("id=\(record.deviceId) state=\(state) current=\(record.deviceId == book.currentId ? 1 : 0)")
         }
@@ -3582,6 +3583,9 @@ final class ConnectionController {
         case .ready(let info, _, let address):
             ready(info, address: address, from: record)
             return
+        case .setup(let info, let needs):
+            settingUp(info, needs: needs, from: record)
+            return
         case .pathsReconnecting(let on):
             setPathsDown(on, from: record)
             return
@@ -4237,7 +4241,9 @@ final class ConnectionController {
         windows.appsByPkg[pkg]?.label ?? apps.first { $0.pkg == pkg }?.label
     }
 
-    private func ready(_ info: PhoneInfo, address: CachedAddress?, from record: PhoneSession) {
+    /// The phone authenticated and named itself: its record takes its real id,
+    /// and this Mac remembers it.
+    private func identified(_ info: PhoneInfo, in record: PhoneSession) -> PhoneRef {
         if record.deviceId != info.id {
             let provisional = record.deviceId
             let wasCurrent = provisional == book.currentId
@@ -4255,13 +4261,41 @@ final class ConnectionController {
             if pairingDeviceId == provisional { pairingDeviceId = info.id }
         }
         let ref = PhoneRef(id: info.id, name: info.name, model: info.model)
-        let isCurrent = record.deviceId == book.currentId
-        let wasPairing = isPairing(on: record.deviceId)
         record.phone = ref
         record.lastAttemptFailed = false
-        remembered.remember(ref, makeActive: isCurrent)
+        remembered.remember(ref, makeActive: record.deviceId == book.currentId)
         rememberedPhones = remembered.all
         markWelcomeSeen()
+        return ref
+    }
+
+    /// PAIR-41: paired, but the phone cannot serve apps yet. No address is kept
+    /// (this port goes away with the wait) and nothing is asked of the phone.
+    private func settingUp(_ info: PhoneInfo, needs: SetupNeeds, from record: PhoneSession) {
+        let ref = identified(info, in: record)
+        let wasPairing = isPairing(on: record.deviceId)
+        cache.store(name: info.name, deviceId: info.id)
+        send(.setup(ref, needs), from: record)
+        guard record.deviceId == book.currentId else { return }
+        mirrorIdentityPin(deviceId: info.id)
+        if wasPairing { finishPairingSheet() }
+    }
+
+    /// The sheet says it worked, then goes.
+    private func finishPairingSheet() {
+        pairingSucceeded = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.6))
+            guard let self else { return }
+            pairingSucceeded = false
+            if sheet == .code { sheet = nil }
+        }
+    }
+
+    private func ready(_ info: PhoneInfo, address: CachedAddress?, from record: PhoneSession) {
+        let ref = identified(info, in: record)
+        let isCurrent = record.deviceId == book.currentId
+        let wasPairing = isPairing(on: record.deviceId)
         if let address {
             cache.store(address, deviceId: info.id)
             cache.store(name: info.name, deviceId: info.id)
@@ -4324,16 +4358,7 @@ final class ConnectionController {
             session?.enableNotifications(true)
         }
         if hadWindows { windows.reopenAll() }
-        if wasPairing {
-            pairingSucceeded = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.pairingSucceeded = false
-                    if self.sheet == .code { self.sheet = nil }
-                }
-            }
-        }
+        if wasPairing { finishPairingSheet() }
         if !didAutoOpen {
             didAutoOpen = true
             applyAutoOpen(options)
@@ -5628,6 +5653,7 @@ final class ConnectionController {
         case "offline": deck(.offline(ref, .unreachable))
         case "busy": deck(.offline(ref, .busy))
         case "needspairing": deck(.needsPairing(ref))
+        case "setup": deck(.settingUp(ref, .shizukuStopped))
         case "add-phone":
             deck(.online(ref))
             discovered = PreviewData.nearby

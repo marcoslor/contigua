@@ -808,4 +808,97 @@ final class LinkMachineTests: XCTestCase {
         }
         XCTAssertFalse(PairingDial.offersAddPhone(.lastAddress, state: nil))
     }
+
+    // MARK: Setup (PAIR-41)
+
+    private func settingUp(_ needs: SetupNeeds = .shizukuStopped) -> LinkMachine {
+        var machine = LinkMachine()
+        machine.handle(.launch(phone), at: t0)
+        XCTAssertEqual(machine.handle(.setup(phone, needs), at: at(1)), [])
+        XCTAssertEqual(machine.link, .settingUp(phone, needs))
+        return machine
+    }
+
+    /// Every state a session can come from ends in the one setup state, and
+    /// what was doubted about the phone is settled by its own answer.
+    func testSetupIsReachedFromEveryLinkAndSettlesDoubt_PAIR41() {
+        let links: [Link] = [.connecting(phone), .online(phone), .reconnecting(phone),
+                             .offline(phone, .unreachable), .needsPairing(phone), .pairing(phone, .verifying)]
+        for link in links {
+            var machine = LinkMachine(link: link)
+            XCTAssertEqual(machine.handle(.setup(phone, .starting), at: at(1)), [], "\(link)")
+            XCTAssertEqual(machine.link, .settingUp(phone, .starting), "\(link)")
+            XCTAssertEqual(machine.lastSeen, at(1), "\(link)")
+        }
+        var lost = LinkMachine()
+        lost.handle(.restoreTrustLost(phone, .inferred), at: t0)
+        lost.handle(.setup(phone, .shizukuStopped), at: at(1))
+        XCTAssertNil(lost.trustLossKind)
+    }
+
+    func testSetupFollowsThePhoneToOnline_PAIR41() {
+        var machine = settingUp()
+        machine.handle(.setup(phone, .shizukuPermission), at: at(2))
+        XCTAssertEqual(machine.link, .settingUp(phone, .shizukuPermission))
+        machine.handle(.setup(phone, .starting), at: at(3))
+        XCTAssertNil(machine.link.banner)
+        machine.handle(.welcome(phone), at: at(4))
+        XCTAssertEqual(machine.link, .online(phone))
+    }
+
+    /// The hand-over closes the connection: that is a new dial, never a refusal,
+    /// however often it happens, and never an error on screen.
+    func testAnEndedSetupDialsAgainAndIsNoTrustLoss_PAIR41() {
+        var machine = settingUp()
+        for round in 0..<3 {
+            let now = at(Double(round) * 10 + 2)
+            XCTAssertEqual(machine.handle(.attemptFailed(reason: "setup-ended"), at: now), [.attempt(after: 1)])
+            XCTAssertEqual(machine.link, .connecting(phone))
+            XCTAssertNil(machine.link.banner)
+            machine.handle(.setup(phone, .shizukuStopped), at: now.addingTimeInterval(1))
+        }
+        // A phone that is gone for good is out of reach like any other.
+        machine.handle(.reachability(advertised: true, hasAddress: false, changed: false), at: at(40))
+        machine.handle(.attemptFailed(reason: "setup-ended"), at: at(40))
+        machine.handle(.tick, at: at(55))
+        XCTAssertEqual(machine.link, .offline(phone, .unreachable))
+    }
+
+    /// What the phone may still say on a setup connection means what it always means.
+    func testRefusalsDuringSetupKeepTheirMeaning_PAIR41() {
+        var forgotten = settingUp()
+        XCTAssertEqual(forgotten.handle(.attemptFailed(reason: "forgotten"), at: at(2)), [.stopAttempts])
+        XCTAssertEqual(forgotten.link, .needsPairing(phone))
+        var off = settingUp()
+        off.handle(.attemptFailed(reason: "connections_off"), at: at(2))
+        XCTAssertEqual(off.link, .offline(phone, .connectionsOff))
+    }
+
+    /// The new advertisement (a hint) and Try now dial at once; ticks do nothing
+    /// but keep the sighting.
+    func testSetupRedialsOnAHintAndOtherwiseWaits_PAIR41() {
+        var machine = settingUp()
+        XCTAssertEqual(machine.handle(.reachabilityHint, at: at(2)), [.attempt(after: 0)])
+        XCTAssertEqual(machine.handle(.tryNow, at: at(2)), [.attempt(after: 0)])
+        XCTAssertEqual(machine.handle(.tick, at: at(600)), [])
+        XCTAssertEqual(machine.link, .settingUp(phone, .shizukuStopped))
+        XCTAssertEqual(machine.lastSeen, at(600))
+        XCTAssertEqual(machine.handle(.activate(other), at: at(601)), [.attempt(after: 0)])
+        XCTAssertEqual(machine.link, .connecting(other))
+        var gone = settingUp()
+        XCTAssertEqual(gone.handle(.forget(deviceId: phone.id), at: at(2)), [.stopAttempts])
+        XCTAssertEqual(gone.link, .idle)
+    }
+
+    /// App windows show their down state, like every link without a session.
+    func testNoWindowIsUpDuringSetup_PAIR41() {
+        XCTAssertEqual(Link.settingUp(phone, .starting).windowDesiredDown, true)
+    }
+
+    func testEveryNeedIsOneShortLineAndAnUnknownOnePointsAtThePhone_PAIR41() {
+        XCTAssertEqual(SetupNeeds(token: "shizuku_permission").line(phone: "Pixel 9"), "Allow Contigua in Shizuku on Pixel 9.")
+        XCTAssertEqual(SetupNeeds(token: "something_new"), .shellFailed)
+        XCTAssertEqual(SetupNeeds(token: nil), .shellFailed)
+        XCTAssertEqual(SetupNeeds.allCases.filter { $0.line(phone: "Pixel 9") == nil }, [.starting])
+    }
 }

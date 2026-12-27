@@ -68,6 +68,40 @@ final class PairingFlowTests: XCTestCase {
         XCTAssertTrue(controller.pairingSucceeded)
     }
 
+    /// [PAIR-41] A phone whose shell service is not there pairs all the same: the
+    /// sheet closes as paired, the pin is kept, and nothing is asked of the phone.
+    /// The closed connection is a new dial, which finds the service.
+    func testPAIR41_PairingEndsInSetupThenGoesOnline() throws {
+        let asked = SessionLockedBox<[String]>(value: [])
+        controller.connectManually(host: "127.0.0.1", port: server.port)
+        XCTAssertTrue(spin { comparing }, "never reached the code: \(controller.link)")
+        let connection = try XCTUnwrap(server.accepted.first)
+        brain.setupNeeds = "shizuku_stopped"
+        server.onFrame = { _, frame in
+            if let t = JSONFrame.decode(payload: frame.payload)?.t { asked.set(asked.get() + [t]) }
+        }
+        brain.allow(connection)
+        let ref = PhoneRef(id: "phone-1", name: "Pixel", model: "Pixel")
+        XCTAssertTrue(spin { controller.link == .settingUp(ref, .shizukuStopped) }, "\(controller.link)")
+        XCTAssertTrue(controller.pairingSucceeded)
+        XCTAssertTrue(controller.hasPinnedKey(deviceId: "phone-1"))
+        XCTAssertEqual(controller.rememberedPhones.map(\.id), ["phone-1"])
+        XCTAssertTrue(spin { controller.sheet == nil })
+
+        // Longer than an attempt may take: no timer ends the wait.
+        spin(for: 1)
+        XCTAssertEqual(controller.link, .settingUp(ref, .shizukuStopped))
+        XCTAssertEqual(asked.get(), [], "a setup connection answers nothing")
+
+        brain.sendSetup(connection, needs: "starting")
+        XCTAssertTrue(spin { controller.link == .settingUp(ref, .starting) }, "\(controller.link)")
+
+        // Each hand-over closes without a word: never "closed early" (PAIR-23).
+        connection.close()
+        XCTAssertTrue(spin { controller.link == .connecting(ref) }, "\(controller.link)")
+        XCTAssertNil(controller.banner)
+    }
+
     func testCancelHangsUpOnThePhone() throws {
         let closed = expectation(description: "the phone sees EOF")
         closed.assertForOverFulfill = false

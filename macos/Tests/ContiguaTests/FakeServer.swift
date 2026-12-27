@@ -253,6 +253,8 @@ final class FakeV2PhoneBrain {
     /// true/false = sent immediately after the reveal.
     var allow: Bool?
     var autoAllow = false
+    /// When set, an allowed pairing ends in `setup` with this token, not `welcome`.
+    var setupNeeds: String?
     /// When true the phone answers `hello` with `welcome` right away: the
     /// reconnect path where the phone already knows the clientId.
     var welcomeOnHello = false
@@ -357,6 +359,11 @@ final class FakeV2PhoneBrain {
         return PairingCodeV2.hex(PairingCodeV2.commit(np: np, phoneFp: phoneFp, macFp: macFp))
     }
 
+    /// The phone's app answers in place of its shell service (PAIR-40).
+    func sendSetup(_ connection: FakeServer.Connection, needs: String) {
+        connection.sendJSON(["t": "setup", "device": ["id": deviceId, "name": name, "model": "Pixel"], "needs": needs])
+    }
+
     /// Allow (the person tapped): pair.ok with both pins, then welcome.
     func allow(_ connection: FakeServer.Connection) {
         connection.sendJSON([
@@ -364,6 +371,7 @@ final class FakeV2PhoneBrain {
             "phoneFP": phoneFingerprintHex,
             "macFP": connection.macFingerprintHex,
         ])
+        if let setupNeeds { return sendSetup(connection, needs: setupNeeds) }
         connection.sendJSON(["t": "welcome", "session": connection.sessionId, "device": [
             "id": deviceId, "name": name, "model": "Pixel", "sdk": 36,
             "screen": ["w": 1080, "h": 2340, "dpi": 450], "locked": true]])

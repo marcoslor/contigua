@@ -1,5 +1,6 @@
 package app.contigua.server
 
+import app.contigua.e2ee.IdentityPin
 import app.contigua.e2ee.KeyPin
 import app.contigua.e2ee.PairingCodeV2
 import app.contigua.proto.Crypto
@@ -189,6 +190,16 @@ internal class PairingRoom(
         paired(client)
     }
 }
+
+/** The phone's own point fingerprint from its certificate; zeros without a usable one. */
+internal fun selfFingerprint(certPem: String): ByteArray =
+    IdentityPin.of(certPem)?.let(::hexToBytes) ?: ByteArray(32)
+
+/** The Mac's id hash, never the id itself (logs carry no identifiers). */
+internal fun macIdHash(id: String): String = runCatching {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    Crypto.toHex(digest.digest(id.toByteArray(Charsets.UTF_8))).take(16)
+}.getOrDefault("-")
 
 internal fun hexToBytes(hex: String): ByteArray {
     val clean = hex.trim().lowercase()

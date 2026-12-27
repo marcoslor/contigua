@@ -22,6 +22,7 @@ import SwiftUI
 struct PhoneControlsState: Equatable {
     enum Connection: Equatable {
         case online, connecting, reconnecting, offline, needsPairing, idle
+        case settingUp(SetupNeeds)
 
         var text: String {
             switch self {
@@ -31,6 +32,7 @@ struct PhoneControlsState: Equatable {
             case .offline: return "Offline"
             case .needsPairing: return PairAgainCopy.banner
             case .idle: return "No phone paired"
+            case .settingUp(let needs): return needs.word
             }
         }
 
@@ -365,7 +367,7 @@ enum PhonePanelNotice {
                        naming: (PhoneRef) -> String = \.name,
                        lastSeen: Date? = nil) -> Banner? {
         switch link {
-        case .needsPairing, .offline(_, .connectionsOff), .offline(_, .notFound):
+        case .needsPairing, .offline(_, .connectionsOff), .offline(_, .notFound), .settingUp:
             return link.banner(naming: naming, lastSeen: lastSeen)
         default:
             return nil
@@ -387,6 +389,7 @@ extension PhoneControlsState.Connection {
         case .offline: return .offline
         case .needsPairing: return .needsPairing
         case .idle: return .idle
+        case .settingUp(_, let needs): return .settingUp(needs)
         }
     }
 }
@@ -1592,6 +1595,7 @@ struct PhonePanelView: View {
         switch state.connection {
         case .online: return .green
         case .reconnecting, .needsPairing: return .orange
+        case .settingUp(let needs): return needs == .starting ? .secondary : .orange
         case .connecting, .offline, .idle: return .secondary
         }
     }

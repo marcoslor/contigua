@@ -77,6 +77,9 @@ object ShizukuClient {
         }
     }
     private val pending = CopyOnWriteArrayList<(IDeckService?) -> Unit>()
+
+    /** An automatic restart that [restartWaitsFor] held back; main thread only. */
+    private var owedRestart: ShellAction.RestartSelf? = null
     private val listeners = CopyOnWriteArrayList<(IDeckService?) -> Unit>()
 
     private val bindTimeout = Runnable { send(ShellEvent.BindTimedOut) }
@@ -160,8 +163,9 @@ object ShizukuClient {
         runCatching { Shizuku.removeBinderDeadListener(binderDead) }
         main.removeCallbacks(bindTimeout)
         main.removeCallbacks(retryTick)
+        owedRestart = null
         machine = ShellBinding()
-        publishFailure()
+        publish(moved = false)
         lost()
         shimService = null
         context = null
@@ -232,7 +236,7 @@ object ShizukuClient {
         Log.i(TAG, "shell binding: ${from.describe()} --${event.describe()}--> ${machine.state.describe()}") // log-ok: closed tokens
         DiagnosticsLog.record("shell", from.describe().diagnosticsToken(), event.describe().diagnosticsToken(),
             machine.state.describe().diagnosticsToken())
-        publishFailure()
+        publish(moved = from != machine.state)
         for (action in actions) perform(action)
     }
 
@@ -293,22 +297,40 @@ object ShizukuClient {
         if (action.bounded && Prefs.isShellRestartedForBinder(ctx)) {
             return declineRestart(action.reason, "already_restarted")
         }
+        restartWaitsFor(action.bounded, DeckState.pairingOnApp, DeckState.onScreen)?.let { why ->
+            owedRestart = action
+            return declineRestart(action.reason, why)
+        }
         Prefs.setShellRestartedForBinder(ctx, true)
         Log.i(TAG, "shell restart: ${action.reason.describe()} --restart--> process") // log-ok: closed tokens
         Process.killProcess(Process.myPid())
+    }
+
+    /** What an automatic restart waited for is over: do it now, unless the service came meanwhile. */
+    fun restartIfOwed() {
+        main.post {
+            val owed = owedRestart ?: return@post
+            owedRestart = null
+            when (machine.state) {
+                is ShellState.NoBinder, is ShellState.Failed -> restartSelf(owed)
+                else -> Unit
+            }
+        }
     }
 
     private fun declineRestart(reason: ShellFailure, why: String) {
         Log.i(TAG, "shell restart: ${reason.describe()} --restart declined($why)--> waiting") // log-ok: closed tokens
     }
 
-    /** Tell the card when the binding is failed, with the closed reason token. */
-    private fun publishFailure() {
+    /**
+     * Tell the card when the binding is failed, with the closed reason token,
+     * and everyone who shows what setup needs that the binding [moved] (PAIR-40).
+     */
+    private fun publish(moved: Boolean) {
         val reason = (machine.state as? ShellState.Failed)?.reason
-        if (DeckState.shellFailure != reason) {
-            DeckState.shellFailure = reason
-            DeckState.notifyChanged()
-        }
+        val changed = DeckState.shellFailure != reason
+        DeckState.shellFailure = reason
+        if (changed || moved) DeckState.notifyChanged()
     }
 
     private fun permissionEvent(): ShellEvent = when (permission()) {
@@ -466,6 +488,7 @@ object ShizukuClient {
 
     private fun onReady() {
         val bound = service ?: return
+        owedRestart = null
         // Ready ends the episode: the next loss or failed ladder may restart once.
         context?.let { Prefs.setShellRestartedForBinder(it, false) }
         for (callback in pending.toList()) callback(bound)

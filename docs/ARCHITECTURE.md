@@ -62,7 +62,10 @@ The app binds the user service over Shizuku and talks to it over AIDL:
 
 The app pushes identity and per-feature gates in (`setPairedClients`, the
 notify opt-in), the shell calls back for pairing decisions and media actions.
-The TCP session itself lives in the shell process end to end. Once ready, a
+The TCP session itself lives in the shell process end to end. While the shell
+service is not serving, the app process listens instead with `SetupServer`: the
+same `Server` with a `SetupSession` that can only pair and say what setup still
+needs. `ListenerMachine` decides which of the two listens (PAIR-39). Once ready, a
 handler that throws ends only that message (an `error`/`internal` reply); it
 never closes the session.
 

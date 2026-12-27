@@ -206,7 +206,11 @@ object Prefs {
      */
     fun pushState(ctx: Context, send: (String) -> Unit) {
         val owed = sp(ctx).getBoolean(KEY_FORGET_ASSOCIATION, false)
-        send(serviceStateJson(ctx))
+        val json = serviceStateJson(ctx)
+        // The app's own listener vouches for the same Macs (PAIR-39), and it is
+        // the one that listens when [send] has no service to reach.
+        SetupListener.vouch(json)
+        send(json)
         if (owed) sp(ctx).edit().remove(KEY_FORGET_ASSOCIATION).apply()
     }
 
