@@ -292,7 +292,7 @@ check_mcp() {
     else
         local status=0
         "$shim" --profile "$PROFILE" </dev/null > "$WORK/shim-off.out" 2> "$WORK/shim-off.err" || status=$?
-        if [ "$status" -ne 0 ] && grep -q "Turn on Settings › Automation in Contigua" "$WORK/shim-off.err"; then
+        if [ "$status" -ne 0 ] && grep -q "Turn on Settings › AI agents in Contigua" "$WORK/shim-off.err"; then
             ok "MCP with the setting off the shim prints the Settings hint and exits non-zero"
         else
             bad "MCP off: status $status, stderr: $(head -1 "$WORK/shim-off.err")"

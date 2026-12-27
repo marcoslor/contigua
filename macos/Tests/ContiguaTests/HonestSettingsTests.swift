@@ -172,7 +172,7 @@ final class HonestSettingsTests: XCTestCase {
     func testTheSigningRestrictionsSectionIsHonest() throws {
         let view = try source("SettingsViews.swift")
         XCTAssertTrue(view.contains("if controller.filesDomain.supported {\n                FilesFinderSettings()"),
-                      "General shows the Finder section at the top only while supported")
+                      "General shows the Finder section only while supported")
         XCTAssertTrue(view.contains("SigningRestrictionsSection("),
                       "General shows the section")
         XCTAssertTrue(view.contains("filesAvailability: controller.filesDomain.availability"))
@@ -270,13 +270,13 @@ final class HonestSettingsTests: XCTestCase {
     }
 
     /// MCP is off by default; while off, Settings offers the switch and the
-    /// local-only explanation, and no client snippet pretends it is running.
+    /// one line that says what it gives away, and no client snippet pretends it is running.
     func testMCPOffMeansNoSnippetAndAnExplanation() throws {
         let view = try source("SettingsViews.swift")
         XCTAssertTrue(view.contains("if controller.mcp.enabled"),
                       "the client snippet must live behind the on state")
-        XCTAssertTrue(view.contains("Everything is off while this is off."))
-        XCTAssertTrue(view.contains("It listens only on a private local socket, never on the network."))
+        XCTAssertTrue(view.contains("Agents on this Mac can see and use your phone's apps, and send it links and files."),
+                      "the switch says what it gives away")
         let automation = MCPAutomation()
         automation.configure(profile: profile, forced: false)
         XCTAssertFalse(automation.enabled, "the automation server is off by default")
@@ -288,17 +288,32 @@ final class HonestSettingsTests: XCTestCase {
         XCTAssertEqual(automation.clientCount, 0)
     }
 
-    /// Settings ▸ Input "Secondary click (two-finger click)" offers the three
+    /// Settings ▸ Input "Secondary click" offers the three
     /// choices, explains the chosen one, and defaults to Long press.
     func testTheSecondaryClickSettingIsHonest() throws {
         let view = try source("SettingsViews.swift")
-        XCTAssertTrue(view.contains("Secondary click (two-finger click)"))
+        XCTAssertTrue(view.contains("Secondary click"))
         XCTAssertTrue(view.contains("ForEach(SecondaryClick.allCases)"))
         XCTAssertTrue(view.contains("secondaryChoice.explanation"),
-                      "the picker explains the choice that is in force")
+                      "the picker's help tag explains the choice that is in force")
         XCTAssertEqual(SecondaryClick.allCases.map(\.label), ["Long press", "Back", "Nothing"])
         XCTAssertEqual(SecondaryClick.longPress.explanation,
                        "A two-finger click presses and holds at the pointer, so the app's context menu opens as a right-click does. A drag while it is held moves the touch.")
+    }
+
+    /// [SET-WIN-13] The Mac-wide pages carry three lines of help, each about
+    /// data or access; every other row stands on its label.
+    func testTheMacWidePagesKeepOnlyTheLinesThatProtectSomething() throws {
+        let view = try source("SettingsViews.swift")
+        let files = try source("FilesViews.swift")
+        XCTAssertTrue(view.contains("Text(\"Text and images you copy on either one are sent to the other.\")"))
+        XCTAssertTrue(files.contains("Text(\"Deleting in Finder deletes on the phone, with no Trash.\")"))
+        XCTAssertFalse(view.contains("Text(secondaryChoice.explanation)"))
+        XCTAssertFalse(view.contains("Every tool call is logged"))
+        let sections = ["Toggle(\"Open at login\"", "Toggle(\"Share clipboard with your phone\"",
+                        "FilesFinderSettings()", "Section(\"Windows\")", "SigningRestrictionsSection("]
+        let places = try sections.map { try XCTUnwrap(view.range(of: $0), $0).lowerBound }
+        XCTAssertEqual(places, places.sorted(), "General's groups keep their order")
     }
 
     /// [SET-WIN-10] [SPOT-2] When CoreSpotlight refuses this launch's index,
@@ -338,15 +353,15 @@ final class HonestSettingsTests: XCTestCase {
                       "the one sentence is shared by the log and the row")
     }
 
-    /// [SET-WIN-12] [MCP-15] Settings ▸ Automation uses plain words, shows a
+    /// [SET-WIN-12] [MCP-15] Settings ▸ AI agents uses plain words, shows a
     /// start failure as one sentence (never the system error, which can carry
-    /// a path), and the Copy button says "Copied" for two seconds.
+    /// a path), and the Copy setup button says "Copied" for two seconds.
     func testAutomationSettingsSpeakPlainlyAndResetCopied() throws {
         let view = try source("SettingsViews.swift")
         XCTAssertTrue(view.contains("LabeledContent(\"Agents connected\")"))
         XCTAssertFalse(view.contains("LabeledContent(\"Clients\")"),
                        "no infrastructure word for the people reading it")
-        XCTAssertTrue(view.contains("Section(\"Connect an AI agent\")"))
+        XCTAssertTrue(view.contains("LabeledContent(\"Connect an AI agent\")"))
         XCTAssertFalse(view.contains("MCP client configuration"))
         XCTAssertTrue(view.contains("AutomationCopy.label(copied: copied)"))
         XCTAssertTrue(view.contains("AutomationCopy.resetDelay)"),
@@ -373,7 +388,7 @@ final class HonestSettingsTests: XCTestCase {
                       "the log carries a closed reason token")
 
         XCTAssertEqual(AutomationCopy.label(copied: true), "Copied")
-        XCTAssertEqual(AutomationCopy.label(copied: false), "Copy")
+        XCTAssertEqual(AutomationCopy.label(copied: false), "Copy setup")
         XCTAssertEqual(AutomationCopy.resetDelay, .seconds(2))
     }
 

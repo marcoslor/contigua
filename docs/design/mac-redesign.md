@@ -229,7 +229,7 @@ that address." (no codes). On success it continues into the code sheet (§4.3). 
 column in a 720 × 560 window (the smallest supported screen is 1280 × 800; a taller page scrolls). The sidebar's
 first group is **Phones** — one row per remembered phone (`DeviceGlyph`, name, a dot plus the state's words and,
 while it is not connected, when it was last seen; a checkmark on the in-use phone) then **Add Phone…** — and its
-second group is **This Mac**: **General**, **Input**, **Automation**. The detail shows the chosen page with
+second group is **This Mac**: **General**, **Input**, **AI agents**. The detail shows the chosen page with
 `.formStyle(.grouped)`; the window title is that page's name.
 
 - **A phone's page** (`PhoneSettingsPage`): a header with the icon, name, state, In Use or **Use This Phone**
@@ -237,7 +237,7 @@ second group is **This Mac**: **General**, **Input**, **Automation**. The detail
   **Notifications** (**Share notifications and Now Playing**, **When I click a notification**, **Muted apps**),
   **Screen** (**Keep the phone screen off until I turn it on from the Mac**) and **Forget**
   (**Forget This Phone…**, alone at the end). No section heading carries the phone's name.
-- **General** and **Input** carry the toggles the app-wide settings bind; **Automation** carries the MCP server's
+- **General** and **Input** carry the toggles the app-wide settings bind; **AI agents** carries the MCP server's
   gate and client snippet.
 - **Add Phone…** opens the Deck's one add-phone sheet and leaves the page where it was. **Forget** = delete the
   pin (profile-scoped), `RememberedPhone`, cached address, Spotlight items and apps cache, after a confirmation

@@ -1060,7 +1060,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
         pointerMoved(toWindowPoint: window.convertPoint(fromScreen: point))
     }
 
-    /// Settings → General "Reveal controls after" / View ▸ Hide Controls
+    /// Settings → General "Show controls after" / View ▸ Hide Controls
     /// changed: a switch into or out of Always Visible reconfigures the
     /// Immersive chrome; another delay re-times a rest already running (a
     /// shorter one can show the pill at once). Only Immersive dwells.

@@ -36,12 +36,12 @@ enum AutomationFailure: String, CaseIterable {
     }
 }
 
-/// Settings ▸ Automation's Copy button (SET-WIN-12): "Copied" for two seconds,
-/// then back to "Copy", and VoiceOver hears the result once.
+/// Settings ▸ AI agents' Copy setup button (SET-WIN-12): "Copied" for two seconds,
+/// then back to "Copy setup", and VoiceOver hears the result once.
 enum AutomationCopy {
     static let copiedLabel = "Copied"
-    static let idleLabel = "Copy"
-    static let announcement = "Automation setup copied"
+    static let idleLabel = "Copy setup"
+    static let announcement = "Setup copied"
     static let resetDelay: Duration = .seconds(2)
 
     static func label(copied: Bool) -> String { copied ? copiedLabel : idleLabel }

@@ -23,10 +23,10 @@ final class StreamMenuState {
     /// icon size is stored (DECK-6). They stay whether a stream window is key;
     /// the stream-only items still read them only with a key stream window.
     var showTouches = false
-    /// Settings → General "Reveal controls after", for the Immersive submenu's
+    /// Settings → General "Show controls after", for the Immersive submenu's
     /// checkmark (one value for every window).
     var revealDelay: RevealDelay = .short
-    /// Settings → General "Default window density", for the Default item's
+    /// Settings → General "Density", for the Default item's
     /// label and for deciding what "Default" restores.
     var settingsDensity = 1.0
     /// The Deck's stored icon size (DECK-6), for View ▸ Icon Size's checkmark.

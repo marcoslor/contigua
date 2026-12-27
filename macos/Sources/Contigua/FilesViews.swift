@@ -26,7 +26,7 @@ struct FilesFinderPromptLine: View {
 }
 
 /// Settings › General: when this build and signature can serve Finder, the
-/// toggle, what it does, and the switch prompt with the deep link and a
+/// toggle, what a delete does, and the switch prompt with the deep link and a
 /// re-check for after the person flips it (FILES-1, FILES-3, FILES-37). When
 /// this copy can't serve Finder (FILES-4), the unified bottom section explains
 /// why instead of keeping a disabled switch here.
@@ -39,7 +39,8 @@ struct FilesFinderSettings: View {
                 Toggle("Show phone files in Finder", isOn: Binding(
                     get: { controller.filesDomain.enabled },
                     set: { controller.filesDomain.setEnabled($0) }))
-                Text("The phone's storage appears as a location in Finder: browse, open, copy in and out, rename and delete. Deleting there deletes on the phone right away (no Trash). The phone stays awake only while you browse.")
+                // The one line that can save someone's files (FILES-1).
+                Text("Deleting in Finder deletes on the phone, with no Trash.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if controller.filesDomain.state == .on {

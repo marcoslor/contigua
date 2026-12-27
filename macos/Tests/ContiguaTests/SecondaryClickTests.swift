@@ -1,4 +1,4 @@
-// Settings ▸ Input "Secondary click (two-finger click)" (SecondaryClick): the
+// Settings ▸ Input "Secondary click" (SecondaryClick): the
 // default is Long press — the touch goes down at the click and stays down for
 // Android's long-press timeout, so the app's context menu opens; a drag while
 // held moves the touch, before the hold only records the point. Back and

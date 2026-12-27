@@ -39,7 +39,7 @@ final class SettingsLayoutTests: XCTestCase {
         let profile = try makeIsolatedProfile(prefix: "settings-test")
         let controller = ConnectionController(options: LaunchOptions(), profile: profile)
         // The reported state: a few app overrides, so General lists them (the
-        // rows below "Default window density" that were cut off).
+        // rows below "Density" that were cut off).
         for index in 0..<6 {
             controller.windows.setDensity(1.25, forPackage: "com.example.app\(index)")
         }

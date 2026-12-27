@@ -26,7 +26,7 @@ private func usage() -> String {
         "  ~/Library/Application Support/Contigua/mcp.sock          (default profile)",
         "  ~/Library/Application Support/Contigua-<profile>/mcp.sock (any other profile)",
         "",
-        "Turn on Settings › Automation in Contigua",
+        "Turn on Settings › AI agents in Contigua",
     ]
     return lines.joined(separator: "\n")
 }
@@ -121,7 +121,7 @@ let connected = withUnsafePointer(to: &address) {
 guard connected == 0 else {
     // Missing (setting off) and refused (stale file) look the same to a client:
     // there is no server to talk to.
-    fail("Turn on Settings › Automation in Contigua")
+    fail("Turn on Settings › AI agents in Contigua")
 }
 signal(SIGPIPE, SIG_IGN)
 
