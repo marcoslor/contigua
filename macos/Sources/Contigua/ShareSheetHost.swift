@@ -4,6 +4,7 @@
 
 import AppKit
 import ContiguaCore
+import ContiguaWindowHost
 import Foundation
 import Security
 

@@ -26,7 +26,7 @@ struct ShareSheetRequest: Codable, Equatable, Sendable {
     var target: String?
 }
 
-enum ShareSheetFailure: String, Codable, Equatable, Sendable, CaseIterable {
+enum ShareSheetFailure: String, Error, Codable, Equatable, Sendable, CaseIterable {
     case offline, silent, busy, tooBig, empty, unreadable, gone, notOpened
 }
 
