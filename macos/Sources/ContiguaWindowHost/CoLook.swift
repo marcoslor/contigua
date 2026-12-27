@@ -78,17 +78,24 @@ enum CoShape: CaseIterable {
 /// fixed seed, so every window and every capture draws the same one.
 @MainActor
 final class CoGrainLayer: CALayer {
-    static let side = 200
+    /// Wide and a prime: a small tile repeats often enough for the eye to find
+    /// it. The phone's `grainPixels` draws the same one.
+    static let side = 1009
+    /// Farther than any jump below, in points.
+    private static let margin: CGFloat = 48
     static let strength: Double = 28
     private static let animationKey = "grain"
     private let specks = CALayer()
 
-    private static let tile: CGImage? = {
+    /// Premultiplied RGBA, from a fixed seed.
+    static func pixels() -> [UInt8] {
         var state: UInt64 = 0x436F_6E74_6967_7561
         var bytes = [UInt8](repeating: 0, count: side * side * 4)
         for pixel in 0..<(side * side) {
-            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-            let value = Double(state >> 40 & 0xFFFF) / 65535
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var mixed = (state ^ (state >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+            let value = Double((mixed ^ (mixed >> 31)) & 0xFFFF) / 65535
             let alpha = UInt8(abs(value - 0.5) * 2 * strength)
             // Premultiplied: a light speck carries its alpha as its colour.
             let shade = value > 0.5 ? alpha : 0
@@ -97,7 +104,11 @@ final class CoGrainLayer: CALayer {
             bytes[pixel * 4 + 2] = shade
             bytes[pixel * 4 + 3] = alpha
         }
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+        return bytes
+    }
+
+    private static let tile: CGImage? = {
+        guard let provider = CGDataProvider(data: Data(pixels()) as CFData),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32,
                        bytesPerRow: side * 4, space: space,
@@ -111,7 +122,7 @@ final class CoGrainLayer: CALayer {
         name = "co-grain"
         if let tile = Self.tile {
             specks.backgroundColor = NSColor(patternImage: NSImage(
-                cgImage: tile, size: NSSize(width: Self.side / 2, height: Self.side / 2))).cgColor
+                cgImage: tile, size: NSSize(width: CGFloat(Self.side) / 2, height: CGFloat(Self.side) / 2))).cgColor
         }
         addSublayer(specks)
     }
@@ -123,7 +134,7 @@ final class CoGrainLayer: CALayer {
 
     override func layoutSublayers() {
         super.layoutSublayers()
-        specks.frame = bounds.insetBy(dx: -CGFloat(Self.side) / 2, dy: -CGFloat(Self.side) / 2)
+        specks.frame = bounds.insetBy(dx: -Self.margin, dy: -Self.margin)
     }
 
     /// About eight jumps a second; still otherwise.

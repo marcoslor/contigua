@@ -301,6 +301,8 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      and keep every pairing; the first two come back by themselves, the last
      says "Turned off" with **Undo** for 4 s. While the button is a fix, Pause
      waits in the overflow.
+     Pulling the logo's O off the C asks the same; putting it back ends a pause
+     (PHONE-34).
    - The chip at the top, the connected Mac's name or **Your Macs**, opens the
      list: each Mac, **In touch** or when it last was, **Forget** by swipe or
      overflow, and **Forget all**.
