@@ -121,7 +121,9 @@ final class PickUpFlowTests: XCTestCase {
     private var received: [JSONMessage] = []
     private var window: NSWindow?
 
-    override func setUp() async throws {
+    /// Called by each test, not by an async `setUp`: that runs as a job on the
+    /// main queue, so nothing else on the queue could run while it waits here.
+    private func goOnline() throws {
         _ = NSApplication.shared
         let profile = try makeIsolatedProfile(prefix: "unit-pickup")
         let controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
@@ -183,6 +185,7 @@ final class PickUpFlowTests: XCTestCase {
     }
 
     func testThePhoneIsAskedOnlyWhileThePageIsInView() throws {
+        try goOnline()
         wait(0.3)
         XCTAssertEqual(count("task.front"), 0, "[DECK-37] asked with no page in view")
 
@@ -199,6 +202,7 @@ final class PickUpFlowTests: XCTestCase {
     }
 
     func testTheRowGoesWithThePhone() throws {
+        try goOnline()
         controller.beginPickUpWatch()
         try answer("org.example.maps")
         XCTAssertTrue(spin { controller.pickUpOffer != nil })
@@ -211,7 +215,8 @@ final class PickUpFlowTests: XCTestCase {
         controller.endPickUpWatch()
     }
 
-    func testTheCardAndThePageAskOnce() {
+    func testTheCardAndThePageAskOnce() throws {
+        try goOnline()
         controller.beginPickUpWatch()
         controller.beginPanelFrontWatch()
         XCTAssertTrue(spin { count("task.front") == 1 }, "[DECK-37] nobody asked")
@@ -228,6 +233,7 @@ final class PickUpFlowTests: XCTestCase {
     }
 
     func testOnlyTheCardReadsTheBrowsersPage_PANEL30() throws {
+        try goOnline()
         phone(["t": "state", "locked": false, "battery": 80, "charging": false])
         phone(["t": "page.state", "on": true])
         XCTAssertTrue(spin { controller.pageReadingEnabled && controller.status?.locked == false })
@@ -280,7 +286,8 @@ final class PickUpFlowTests: XCTestCase {
         AnyView(Page(present: present, visible: visible).environment(controller))
     }
 
-    func testTheHostsVisibilityStartsAndStopsTheAsking() {
+    func testTheHostsVisibilityStartsAndStopsTheAsking() throws {
+        try goOnline()
         let view = host()
         XCTAssertTrue(spin { controller.frontWatch.pages == 1 }, "[DECK-37] a page in view does not watch")
         view.rootView = page(visible: false)
@@ -292,6 +299,7 @@ final class PickUpFlowTests: XCTestCase {
     }
 
     func testTheRowLeavesNoGapAndItsButtonPicksTheAppUpOnce() throws {
+        try goOnline()
         let view = host()
         XCTAssertEqual(view.fittingSize.height, 10, accuracy: 0.5, "[DECK-37] an absent row left a gap")
         try answer("org.example.maps")
@@ -310,6 +318,7 @@ final class PickUpFlowTests: XCTestCase {
     }
 
     func testAnAppOpenOnThisMacRaisesItsWindow() throws {
+        try goOnline()
         let maps = try XCTUnwrap(controller.windows.openOrRaise(pkg: "org.example.maps"))
         controller.pickUp(PickUpOffer(pkg: "org.example.maps", label: "Maps", icon: nil))
         wait(0.2)
