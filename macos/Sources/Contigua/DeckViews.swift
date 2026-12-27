@@ -786,6 +786,8 @@ struct PhoneTitleMenu: View {
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
+            // The toolbar's capsule hugs a plain button: the room is ours.
+            .padding(.horizontal, 10)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
