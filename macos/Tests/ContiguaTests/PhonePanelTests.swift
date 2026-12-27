@@ -90,7 +90,12 @@ final class PhonePanelTests: XCTestCase {
         let deck = try source("DeckViews.swift")
         XCTAssertTrue(deck.contains("PhonePanelView("),
                       "the Deck popover must host the same phone controls")
-        XCTAssertTrue(deck.contains(".popover("),
+        // [DECK-20] The popover hangs from the chip that opens it.
+        let page = try source("DeckCatchUp.swift")
+        let chip = try XCTUnwrap(page.components(separatedBy: "struct PhoneChip: View {").last?
+            .components(separatedBy: "\n}\n").first)
+        XCTAssertTrue(chip.contains("deck.statusPill"), "the chip keeps its identifier")
+        XCTAssertTrue(chip.contains(".popover(isPresented: $showPanel") && chip.contains("DeckPhonePopover()"),
                       "the status pill opens the controls in a popover")
         XCTAssertTrue(deck.contains("Label(\"Phone\""),
                       "the toolbar keeps its Phone button")
