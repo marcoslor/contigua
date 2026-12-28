@@ -97,10 +97,10 @@ Source-available under the [Functional Source License 1.1](LICENSE): use, change
 share it for anything except a competing product or service. Each release becomes
 Apache 2.0 two years after it is published.
 
-<sub>The pictures show the real apps with made-up people and messages; the phone apps
-run in an Android emulator, and the desktop and the sign-in window are drawn. Photos from Unsplash by
+<sub>The pictures show the real apps with made-up people and messages. The phone apps
+run in an Android emulator; the menu bar, the Dock and the sign-in window are drawn, and
+the desktop picture is Apple's. Photos from Unsplash by
 [Nail Gilfanov](https://unsplash.com/photos/nqWi9UtUN5I),
 [Luckas Spalinger](https://unsplash.com/photos/g0fC4moCpb4),
-[danilo.alvesd](https://unsplash.com/photos/bmaWArQQY-M),
-[Dan Gold](https://unsplash.com/photos/t0RjOJ-rhoc) and
-[Saksham Kapoor](https://unsplash.com/photos/vBKuAMpKZA4).</sub>
+[danilo.alvesd](https://unsplash.com/photos/bmaWArQQY-M) and
+[Dan Gold](https://unsplash.com/photos/t0RjOJ-rhoc).</sub>
