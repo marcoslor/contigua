@@ -55,7 +55,7 @@ Both apps have a new look, and the Mac window now opens on what your phone needs
 
 ### Pairing and security
 
-- One way to pair: the phone appears on the Mac and both show the same six-digit code. The QR code and the typed address are gone.
+- One way to pair: the phone appears on the Mac and both show the same six-digit code. Pairing by QR code or by a typed address is gone.
 - A new Mac needs the phone's fingerprint or PIN.
 
 ### Agents (MCP)
