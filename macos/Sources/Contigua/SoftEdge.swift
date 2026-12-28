@@ -6,10 +6,12 @@ import SwiftUI
 
 enum SoftEdge {
     static let space = "softEdge"
-    /// How far past the edge a row is gone: later for a tall tile, sooner where the edge clips.
-    static let span: CGFloat = 34
-    static let tileSpan: CGFloat = 64
-    static let clippedSpan: CGFloat = 18
+    /// A row's own padding: it stays whole until its words reach the edge.
+    static let slack: CGFloat = 8
+    /// How far past that it is gone: later for a tall tile, sooner where the edge clips.
+    static let span: CGFloat = 28
+    static let tileSpan: CGFloat = 56
+    static let clippedSpan: CGFloat = 20
     static let blur: CGFloat = 7
 
     /// How much of a row is gone, 0 to 1: `seen` is the scroll view's frame in
@@ -17,7 +19,7 @@ enum SoftEdge {
     static func gone(height: CGFloat, seen: CGRect, edges: VerticalEdge.Set = .all, span: CGFloat = span) -> CGFloat {
         let above = edges.contains(.top) ? seen.minY : 0
         let below = edges.contains(.bottom) ? height - seen.maxY : 0
-        return min(max(above, below, 0) / span, 1)
+        return min(max(max(above, below) - slack, 0) / span, 1)
     }
 }
 

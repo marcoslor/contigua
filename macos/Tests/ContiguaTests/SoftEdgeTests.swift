@@ -39,7 +39,7 @@ final class SoftEdgeTests: XCTestCase {
         }
     }
 
-    /// [DECK-8] [DECK-43] [SHARE-29] A row is whole until it touches the edge,
+    /// [DECK-8] [DECK-43] [SHARE-29] A row is whole until its words touch the edge,
     /// goes little by little, and is gone before it is under the control.
     func testARowGoesByHowFarItHasPassed() {
         func gone(_ top: CGFloat, _ bottom: CGFloat = 400, at edges: VerticalEdge.Set = .all) -> CGFloat {
@@ -47,13 +47,14 @@ final class SoftEdgeTests: XCTestCase {
         }
         XCTAssertEqual(gone(-60), 0)
         XCTAssertEqual(gone(0), 0)
-        XCTAssertEqual(gone(SoftEdge.span / 2), 0.5)
-        XCTAssertEqual(gone(SoftEdge.span), 1)
+        XCTAssertEqual(gone(SoftEdge.slack), 0, "a list a few points off its rest is still whole")
+        XCTAssertEqual(gone(SoftEdge.slack + SoftEdge.span / 2), 0.5)
+        XCTAssertEqual(gone(SoftEdge.slack + SoftEdge.span), 1)
         XCTAssertEqual(gone(300), 1)
         XCTAssertEqual(gone(-300, 52), 0)
-        XCTAssertEqual(gone(-300, 52 - SoftEdge.span / 2), 0.5)
+        XCTAssertEqual(gone(-300, 52 - SoftEdge.slack - SoftEdge.span / 2), 0.5)
         XCTAssertEqual(gone(-300, 10), 1)
-        XCTAssertLessThan(SoftEdge.span, 52)
+        XCTAssertLessThan(SoftEdge.slack + SoftEdge.span, 52)
         XCTAssertEqual(gone(-300, 10, at: .top), 0, "nothing floats at the list of apps' foot")
     }
 }
