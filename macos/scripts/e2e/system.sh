@@ -844,8 +844,8 @@ PY
     # The run's profile has a stand-in joiner: this Mac's Wi-Fi is never touched.
     control panelhotspot panel mobile || bad "CONTROLS panelhotspot mobile: $CONTROL_REPLY"
     wait_until 5 events_have '"ev":"hotspot","on":true,"share":"mobile"' \
-        && ok "[PANEL-32] Use Mobile Data turned the phone's hotspot on, sharing mobile data" \
-        || bad "[PANEL-32] Use Mobile Data sent no phone.hotspot"
+        && ok "[PANEL-32] Share Mobile Data turned the phone's hotspot on, sharing mobile data" \
+        || bad "[PANEL-32] Share Mobile Data sent no phone.hotspot"
     control panelhotspot panel off || bad "CONTROLS panelhotspot off: $CONTROL_REPLY"
     wait_until 5 events_have '"ev":"hotspot","on":false' \
         && ok "[PANEL-32] Turn Off turned it off" \

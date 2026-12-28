@@ -125,15 +125,14 @@ signed build would is not known
 ([docs/design/controls.md](design/controls.md)).
 
 **Personal Hotspot** — turn on the phone's own hotspot from the menu-bar panel or
-the Phone menu, and the Mac joins it and reconnects to the phone over it. Choose whether the phone keeps its Wi-Fi
-and shares that, or shares its mobile data; the second takes the phone off Wi-Fi,
+the Phone menu, and the Mac joins it and reconnects to the phone over it; one you turn on
+on the phone shows and works the same. Choose whether it shares the phone's Wi-Fi or its mobile data; the second takes the phone off Wi-Fi,
 so the Mac drops for a moment, and the Wi-Fi comes back when the hotspot stops. It is off
 per phone until you switch it on in Settings, because the phone sends the hotspot's
 password over the encrypted connection, and macOS asks once for Location access, which it
 requires to join a network by name. The phone must be connected when you turn it
 on, it checks that its mobile data works before it leaves its Wi-Fi, and it turns the
-hotspot off by itself if the Mac doesn't come back. Each side has run on a real phone and
-Mac; the two apps together have not.
+hotspot off by itself if the Mac doesn't come back.
 
 **Phone as a Mac camera** is on the `feature/camera` branch, not in `main`; it
 needs a Developer ID (docs/ROADMAP.md item 7).

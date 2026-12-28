@@ -439,7 +439,7 @@ public final class ShimMenuBar: NSObject {
             "Personal Hotspot",
             phone.hotspotMenu.flatMap { row -> [NSMenuItem] in
                 let pick = item(row.title, .forward(WindowHostMenuItem(hotspot: row.pick), url: nil), enabled: row.enabled)
-                pick.subtitle = row.detail
+                pick.toolTip = row.reason
                 pick.state = row.checked ? .on : .off
                 return row.pick == .off ? [.separator(), pick] : [pick]
             })

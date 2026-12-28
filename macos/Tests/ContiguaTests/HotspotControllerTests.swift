@@ -13,8 +13,14 @@ final class HotspotControllerTests: XCTestCase {
         private let lock = NSLock()
         private var seen: [HotspotNetwork] = []
         let result: HotspotFailure?
+        let there: Bool
 
-        init(_ result: HotspotFailure? = nil) { self.result = result }
+        init(_ result: HotspotFailure? = nil, there: Bool = false) {
+            self.result = result
+            self.there = there
+        }
+
+        func isOn(_ network: HotspotNetwork) -> Bool { there }
 
         var networks: [HotspotNetwork] { lock.withLock { seen } }
 
@@ -137,6 +143,22 @@ final class HotspotControllerTests: XCTestCase {
         XCTAssertTrue(spin { PhoneControlsState(controller: controller).hotspotTitle == "On, sharing Wi-Fi" },
                       "[CTRL-26]")
         XCTAssertEqual(joiner.networks.count, 1, "[CTRL-26] the Mac joined again")
+    }
+
+    /// The person turned it on and joined it by hand: a pick joins nothing again.
+    func testAMacAlreadyOnTheHotspotIsLeftWhereItIs() throws {
+        let joiner = FakeJoiner(there: true)
+        let controller = try online(joiner: joiner)
+        state("on", sharing: "wifi")
+        XCTAssertTrue(spin { PhoneControlsState(controller: controller).hotspotTitle == "On, sharing Wi-Fi" }, "[CTRL-21]")
+        XCTAssertEqual(PhoneControlsState(controller: controller).hotspotMenu.map(\.checked), [true, false, false],
+                       "[PANEL-32]")
+        controller.pickHotspot(.mobile)
+        XCTAssertTrue(spin { self.asks == [true] }, "[CTRL-26]")
+        phone(join)
+        XCTAssertTrue(spin { controller.hotspot.state == .idle && controller.hotspot.joined }, "[CTRL-23]")
+        XCTAssertTrue(joiner.networks.isEmpty, "[CTRL-23]")
+        XCTAssertTrue(controller.link.isOnline, "[CTRL-23] and the connection is kept")
     }
 
     func testOffWithoutTheSwitchAndOnAPhoneThatCannot() throws {

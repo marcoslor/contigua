@@ -9,6 +9,8 @@ import CoreWLAN
 import Foundation
 
 protocol HotspotJoining: Sendable {
+    /// Whether the Mac is on that network now.
+    func isOn(_ network: HotspotNetwork) -> Bool
     /// Returns nil once the Mac is on the network. Retries until it is cancelled.
     func join(_ network: HotspotNetwork) async -> HotspotFailure?
 }
@@ -23,6 +25,7 @@ enum HotspotJoiners {
 
 /// Says it joined, and leaves the Mac where it is.
 struct StayingPutJoiner: HotspotJoining {
+    func isOn(_ network: HotspotNetwork) -> Bool { false }
     func join(_ network: HotspotNetwork) async -> HotspotFailure? { nil }
 }
 
@@ -43,12 +46,16 @@ struct WiFiCandidate: @unchecked Sendable {
 }
 
 protocol WiFiRadio: Sendable {
+    /// The name of the network the Mac is on; nil when it is on none.
+    var current: Data? { get }
     /// Every network in range with that name; nil when Wi-Fi is off.
     func visible(_ ssid: Data) -> [WiFiCandidate]?
     func join(_ candidate: WiFiCandidate, passphrase: String?) -> Bool
 }
 
 struct CoreWLANRadio: WiFiRadio {
+    var current: Data? { CWWiFiClient.shared().interface()?.ssidData() }
+
     func visible(_ ssid: Data) -> [WiFiCandidate]? {
         guard let interface = CWWiFiClient.shared().interface(), interface.powerOn() else { return nil }
         return ((try? interface.scanForNetworks(withSSID: ssid)) ?? []).map { found in
@@ -83,6 +90,8 @@ struct WiFiHotspotJoiner: HotspotJoining {
     private static let refusals = 3
 
     private enum Attempt { case joined, notVisible, refused(String), noLocation, wifiOff }
+
+    func isOn(_ network: HotspotNetwork) -> Bool { radio.current == network.ssid }
 
     func join(_ network: HotspotNetwork) async -> HotspotFailure? {
         try? await Task.sleep(for: headStart)

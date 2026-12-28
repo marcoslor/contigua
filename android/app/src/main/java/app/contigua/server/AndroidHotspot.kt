@@ -124,7 +124,15 @@ internal class AndroidHotspot(
 
     // Android shares the connection the phone is on, so staying on Wi-Fi takes a
     // radio that can be a client and an access point at once.
-    override fun sharesWifi(): Boolean = runCatching { wifi?.isStaApConcurrencySupported == true }.getOrDefault(false)
+    override fun sharesWifi(): Boolean =
+        runCatching { wifi?.isStaApConcurrencySupported == true }.getOrDefault(false) && (onWifi() || read() == MARK_WIFI)
+
+    // The default network is the one Android shares. A reading that fails keeps
+    // Wi-Fi on offer, as with mobile data.
+    override fun onWifi(): Boolean = runCatching {
+        val manager = checkNotNull(connectivity)
+        manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }.getOrDefault(true)
 
     /**
      * `TelephonyManager` throws in a bare shell process, which never registers
@@ -239,7 +247,25 @@ internal class AndroidHotspot(
 
     override fun wifiBack() {
         if (read() != MARK_WIFI) return
-        if (setWifi(true)) write(MARK_HELD) else log("hotspot: wifi did not come back")
+        if (!setWifi(true)) return log("hotspot: wifi did not come back")
+        write(MARK_HELD)
+        findWifi(SystemClock.elapsedRealtime(), WIFI_SCANS)
+    }
+
+    /**
+     * With its screen off a phone can take over a minute to look for its network
+     * (69 s on 2026-12-28), and the Mac waits for it there: ask for the scan.
+     */
+    private fun findWifi(since: Long, left: Int) {
+        deadlines.schedule({
+            if (onWifi()) return@schedule log("hotspot: wifi joined ms=${SystemClock.elapsedRealtime() - since}")
+            if (left == 0) return@schedule
+            runCatching {
+                ProcessBuilder("cmd", "wifi", "start-scan").redirectErrorStream(true)
+                    .redirectOutput(File("/dev/null")).start().waitFor(2, TimeUnit.SECONDS)
+            }
+            findWifi(since, left - 1)
+        }, WIFI_SCAN_SECONDS, TimeUnit.SECONDS)
     }
 
     private fun setWifi(on: Boolean): Boolean = runCatching {
@@ -296,6 +322,8 @@ internal class AndroidHotspot(
         const val MARK_WIFI = "wifi"
         const val STOP_TIMEOUT_MS = 10_000L
         const val STOP_POLL_MS = 100L
+        const val WIFI_SCANS = 10
+        const val WIFI_SCAN_SECONDS = 2L
 
         /** `WifiManager.WIFI_AP_STATE_*`, hidden. */
         const val WIFI_AP_STATE_DISABLED = 11

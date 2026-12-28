@@ -82,31 +82,38 @@ final class HotspotMachineTests: XCTestCase {
         XCTAssertFalse(failed.joined, "[CTRL-26] a phone that never came back is a trip to make again")
     }
 
-    func testTheMenuSaysWhatEachChoiceDoes() {
+    func testTheMenuIsTheSameWhoeverTurnedItOn() {
         func rows(_ status: HotspotStatus, busy: Bool = false) -> [HotspotMenuRow] {
             HotspotMenuRow.rows(status, busy: busy)
         }
         let off = rows(HotspotStatus(on: false))
-        XCTAssertEqual(off.map(\.pick), [.wifi, .mobile], "[PANEL-32]")
-        XCTAssertEqual(off[1].detail, "Your Mac disconnects briefly, then rejoins.", "[PANEL-32]")
+        XCTAssertEqual(off.map(\.title), ["Share Wi-Fi", "Share Mobile Data"], "[PANEL-32]")
         XCTAssertFalse(off.contains(where: \.checked), "[PANEL-32]")
+        XCTAssertTrue(off.allSatisfy(\.enabled), "[PANEL-32]")
         let mobile = rows(HotspotStatus(on: true, share: .mobile))
-        XCTAssertEqual(mobile.map(\.pick), [.wifi, .mobile, .off], "[PANEL-32]")
+        XCTAssertEqual(mobile.map(\.title), ["Share Wi-Fi", "Share Mobile Data", "Turn Off"], "[PANEL-32]")
         XCTAssertEqual(mobile.map(\.checked), [false, true, false], "[PANEL-32]")
-        XCTAssertEqual(rows(HotspotStatus(on: true)).map(\.pick), [.join, .off], "[PANEL-32] the person's own")
         XCTAssertEqual(rows(HotspotStatus(on: false), busy: true).map(\.pick), [.wifi, .mobile, .off], "[CTRL-24]")
         XCTAssertEqual(HotspotMenuRow.rows(HotspotStatus(on: true), busy: false, allowed: false).map(\.pick), [.settings],
                        "[PANEL-32] the switch is off")
         let none = rows(HotspotStatus(on: false, shares: []))
         XCTAssertEqual(none.map(\.enabled), [false, false], "[CTRL-26]")
-        XCTAssertEqual(none.map(\.detail), ["This phone can't use Wi-Fi and a hotspot at once.",
+        XCTAssertEqual(none.map(\.reason), ["This phone can't share a Wi-Fi now.",
                                             "This phone can't share mobile data now."], "[CTRL-26]")
         for (issue, line) in [(HotspotMobileIssue.noSIM, "This phone has no SIM ready."),
                               (.off, "Mobile data is off on your phone."), (.noSignal, "Your phone has no signal.")] {
             let row = rows(HotspotStatus(on: false, shares: [.wifi], mobileIssue: issue))[1]
             XCTAssertFalse(row.enabled, "[CTRL-29]")
-            XCTAssertEqual(row.detail, line, "[CTRL-29]")
+            XCTAssertEqual(row.reason, line, "[CTRL-29]")
         }
+    }
+
+    func testAMacAlreadyOnTheHotspotHasNothingToJoin() {
+        var machine = machine(in: .joining)
+        XCTAssertEqual(machine.handle(.alreadyJoined), [.dropNetwork], "[CTRL-23] no redial: the connection is good")
+        XCTAssertEqual(machine.state, .idle, "[CTRL-23]")
+        XCTAssertTrue(machine.joined, "[CTRL-26]")
+        for state in Machine.State.allCases where state != .joining { check(state, .alreadyJoined, state) }
     }
 
     func testThePhonesReport() {

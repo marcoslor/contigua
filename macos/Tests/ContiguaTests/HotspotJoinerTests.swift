@@ -23,6 +23,7 @@ final class HotspotJoinerTests: XCTestCase {
         }
 
         var channels: [Int] { lock.withLock { tried } }
+        var current: Data?
 
         func visible(_ ssid: Data) -> [WiFiCandidate]? {
             lock.withLock {
@@ -45,6 +46,16 @@ final class HotspotJoinerTests: XCTestCase {
 
     private func joiner(_ radio: WiFiRadio, grace: Duration = .seconds(5)) -> WiFiHotspotJoiner {
         WiFiHotspotJoiner(radio: radio, pause: .milliseconds(1), grace: grace, headStart: .zero)
+    }
+
+    func testTheMacIsOnTheHotspotByItsName() throws {
+        let radio = ScriptedRadio(routers: [])
+        XCTAssertFalse(joiner(radio).isOn(try network()), "[CTRL-23]")
+        radio.current = try network().ssid
+        XCTAssertTrue(joiner(radio).isOn(try network()), "[CTRL-23]")
+        radio.current = Data("other".utf8)
+        XCTAssertFalse(joiner(radio).isOn(try network()), "[CTRL-23]")
+        XCTAssertTrue(radio.channels.isEmpty, "[CTRL-23] looking joins nothing")
     }
 
     func testTheFirstScanWaitsForThePhonesNetwork() async throws {

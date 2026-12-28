@@ -2815,8 +2815,6 @@ final class ConnectionController {
         switch pick {
         case .wifi: hotspotEvent(.turnOn(.wifi))
         case .mobile: hotspotEvent(.turnOn(.mobile))
-        // The phone leaves a hotspot of the person's own as it is, whatever this says.
-        case .join: hotspotEvent(.turnOn(.wifi))
         case .off: hotspotEvent(.turnOff)
         case .settings: break
         }
@@ -2875,6 +2873,8 @@ final class ConnectionController {
         case .join:
             guard let network = hotspotNetwork else { return }
             let joiner = hotspotJoiner
+            // The name alone could be another network's: only while the phone says it is on.
+            if status?.hotspot?.on == true, joiner.isOn(network) { return hotspotEvent(.alreadyJoined) }
             hotspotJoin = Task { @MainActor [weak self] in
                 let failure = await joiner.join(network)
                 guard !Task.isCancelled, let self else { return }
@@ -5562,7 +5562,7 @@ final class ConnectionController {
             return PanelProbe.ringer(host: arguments[0], mode: mode) ? nil : "panelringer failed"
         case "panelhotspot":
             guard arguments.count == 2, let pick = HotspotPick(rawValue: arguments[1]) else {
-                return "panelhotspot needs HOST and PICK (wifi, mobile, join, off, settings)"
+                return "panelhotspot needs HOST and PICK (wifi, mobile, off, settings)"
             }
             return PanelProbe.hotspot(host: arguments[0], pick: pick) ? nil : "panelhotspot failed"
         case "deckpin", "deckunpin":

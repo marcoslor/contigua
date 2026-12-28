@@ -19,10 +19,10 @@ class HotspotMachineTest {
 
     @Test
     fun `CTRL-19 off sends the network before it touches a radio, and leaves the person's own hotspot alone`() {
-        check(State.Off, Event.MacOn(WIFI, false), State.Starting(WIFI),
+        check(State.Off, Event.MacOn(WIFI, null), State.Starting(WIFI),
             Action.SEND_NETWORK, Action.WIFI_BACK, Action.START_CLOCK, Action.START)
-        check(State.Off, Event.MacOn(MOBILE, false), State.Checking, Action.CHECK)
-        for (share in HotspotShare.entries) check(State.Off, Event.MacOn(share, true), State.Off, Action.SEND_NETWORK)
+        check(State.Off, Event.MacOn(MOBILE, null), State.Checking(), Action.CHECK)
+        for (share in HotspotShare.entries) check(State.Off, Event.MacOn(share, share), State.Off, Action.SEND_NETWORK)
         check(State.Off, Event.MacOff, State.Stopping(), Action.STOP)
         for (event in listOf(Event.Checked(true), Event.Started(true), Event.Started(false), Event.Stopped, Event.WentOff, Event.Tick(false))) {
             check(State.Off, event, State.Off)
@@ -31,16 +31,16 @@ class HotspotMachineTest {
 
     @Test
     fun `CTRL-30 mobile data is checked before the network goes out or a radio moves`() {
-        check(State.Checking, Event.Checked(true), State.Starting(MOBILE),
+        check(State.Checking(), Event.Checked(true), State.Starting(MOBILE),
             Action.SEND_NETWORK, Action.WIFI_OFF, Action.START_CLOCK, Action.START)
-        check(State.Checking, Event.Checked(false), State.Off, Action.WIFI_BACK, Action.NO_INTERNET)
-        check(State.Checking, Event.MacOn(MOBILE, false), State.Checking, Action.CHECK)
-        check(State.Checking, Event.MacOn(WIFI, false), State.Starting(WIFI),
+        check(State.Checking(), Event.Checked(false), State.Off, Action.WIFI_BACK, Action.NO_INTERNET)
+        check(State.Checking(), Event.MacOn(MOBILE, null), State.Checking(), Action.CHECK)
+        check(State.Checking(), Event.MacOn(WIFI, null), State.Starting(WIFI),
             Action.SEND_NETWORK, Action.WIFI_BACK, Action.START_CLOCK, Action.START)
-        check(State.Checking, Event.MacOn(MOBILE, true), State.Off, Action.WIFI_BACK, Action.SEND_NETWORK)
-        check(State.Checking, Event.MacOff, State.Stopping(), Action.STOP)
+        check(State.Checking(), Event.MacOn(MOBILE, MOBILE), State.Off, Action.WIFI_BACK, Action.SEND_NETWORK)
+        check(State.Checking(), Event.MacOff, State.Stopping(), Action.STOP)
         for (event in listOf(Event.Started(true), Event.Stopped, Event.WentOff, Event.Tick(true))) {
-            check(State.Checking, event, State.Checking)
+            check(State.Checking(), event, State.Checking())
         }
     }
 
@@ -51,7 +51,7 @@ class HotspotMachineTest {
             State.Unproven(WIFI, seen = 1) to State.Unproven(MOBILE, seen = 1),
             State.Proven(WIFI) to State.Proven(MOBILE),
         )) {
-            check(held, Event.MacOn(MOBILE, true), held, Action.CHECK)
+            check(held, Event.MacOn(MOBILE, WIFI), held, Action.CHECK)
             check(held, Event.Checked(true), moved, Action.SEND_NETWORK, Action.WIFI_OFF)
             check(held, Event.Checked(false), held, Action.NO_INTERNET)
             check(moved, Event.Checked(true), moved)
@@ -61,8 +61,8 @@ class HotspotMachineTest {
     @Test
     fun `CTRL-19 starting waits for the phone's answer, but not for ever`() {
         val starting = State.Starting(MOBILE, waited = 2)
-        check(starting, Event.MacOn(MOBILE, false), starting, Action.SEND_NETWORK)
-        check(starting, Event.MacOn(WIFI, false), State.Starting(WIFI, 2), Action.SEND_NETWORK, Action.WIFI_BACK)
+        check(starting, Event.MacOn(MOBILE, null), starting, Action.SEND_NETWORK)
+        check(starting, Event.MacOn(WIFI, null), State.Starting(WIFI, 2), Action.SEND_NETWORK, Action.WIFI_BACK)
         check(starting, Event.MacOff, State.Stopping(), Action.STOP_CLOCK, Action.STOP)
         check(starting, Event.Started(true), State.Unproven(MOBILE))
         check(starting, Event.Started(false), State.Off, Action.STOP_CLOCK, Action.WIFI_BACK, Action.REFUSE)
@@ -79,8 +79,8 @@ class HotspotMachineTest {
             for ((held, moved) in listOf<Pair<State, State>>(
                 State.Unproven(share) to State.Unproven(other), State.Proven(share) to State.Proven(other),
             )) {
-                check(held, Event.MacOn(share, true), held, Action.SEND_NETWORK)
-                if (other == WIFI) check(held, Event.MacOn(WIFI, true), moved, Action.SEND_NETWORK, Action.WIFI_BACK)
+                check(held, Event.MacOn(share, WIFI), held, Action.SEND_NETWORK)
+                if (other == WIFI) check(held, Event.MacOn(WIFI, WIFI), moved, Action.SEND_NETWORK, Action.WIFI_BACK)
                 check(held, Event.MacOff, State.Stopping(), Action.STOP_CLOCK, Action.STOP)
                 check(held, Event.Started(true), held)
                 check(held, Event.Stopped, held)
@@ -92,10 +92,10 @@ class HotspotMachineTest {
     @Test
     fun `CTRL-27 a start waits for the radio to be down, and the wifi comes back when nothing follows`() {
         check(State.Stopping(), Event.Stopped, State.Off, Action.WIFI_BACK)
-        check(State.Stopping(), Event.MacOn(MOBILE, true), State.Stopping(MOBILE))
-        check(State.Stopping(MOBILE), Event.MacOn(WIFI, true), State.Stopping(WIFI), Action.SEND_NETWORK)
+        check(State.Stopping(), Event.MacOn(MOBILE, WIFI), State.Stopping(MOBILE))
+        check(State.Stopping(MOBILE), Event.MacOn(WIFI, WIFI), State.Stopping(WIFI), Action.SEND_NETWORK)
         check(State.Stopping(MOBILE), Event.MacOff, State.Stopping())
-        check(State.Stopping(MOBILE), Event.Stopped, State.Checking, Action.CHECK)
+        check(State.Stopping(MOBILE), Event.Stopped, State.Checking(), Action.CHECK)
         check(State.Stopping(WIFI), Event.Stopped, State.Starting(WIFI),
             Action.WIFI_BACK, Action.START_CLOCK, Action.START)
         for (event in listOf(Event.Started(true), Event.Started(false), Event.WentOff, Event.Tick(true))) {
@@ -134,10 +134,32 @@ class HotspotMachineTest {
     }
 
     @Test
-    fun `CTRL-21 a share is named only while Contigua holds the hotspot on`() {
+    fun `CTRL-26 the person's own hotspot changes what it shares, and only its Wi-Fi is given back`() {
+        val asked = State.Checking(own = true)
+        check(State.Off, Event.MacOn(MOBILE, WIFI), asked, Action.CHECK)
+        check(asked, Event.MacOn(MOBILE, WIFI), asked, Action.CHECK)
+        check(asked, Event.MacOn(WIFI, WIFI), State.Off, Action.WIFI_BACK, Action.SEND_NETWORK)
+        check(asked, Event.Checked(false), State.Off, Action.WIFI_BACK, Action.NO_INTERNET)
+        check(asked, Event.Checked(true), State.Borrowed(), Action.SEND_NETWORK, Action.WIFI_OFF, Action.START_CLOCK)
+
+        val borrowed = State.Borrowed(missed = 2)
+        check(borrowed, Event.MacOn(MOBILE, MOBILE), borrowed, Action.SEND_NETWORK)
+        check(borrowed, Event.MacOn(WIFI, MOBILE), State.Off, Action.STOP_CLOCK, Action.SEND_NETWORK, Action.WIFI_BACK)
+        check(borrowed, Event.MacOff, State.Stopping(), Action.STOP_CLOCK, Action.STOP)
+        check(borrowed, Event.WentOff, State.Off, Action.STOP_CLOCK, Action.WIFI_BACK)
+        for (event in listOf(Event.Checked(true), Event.Started(true), Event.Stopped)) check(borrowed, event, borrowed)
+        check(borrowed, Event.Tick(true), State.Borrowed())
+        // With no Mac for ten minutes the hotspot stays, and the Wi-Fi comes back.
+        assertEquals(Step(State.Off, listOf(Action.STOP_CLOCK, Action.WIFI_BACK)), ticks(State.Borrowed(), false, 40))
+    }
+
+    @Test
+    fun `CTRL-21 a share is named while Contigua holds the hotspot`() {
         assertEquals(MOBILE, HotspotMachine.share(State.Unproven(MOBILE)))
         assertEquals(WIFI, HotspotMachine.share(State.Proven(WIFI)))
-        for (state in listOf(State.Off, State.Checking, State.Starting(WIFI), State.Stopping(WIFI))) assertNull(HotspotMachine.share(state))
+        assertEquals(WIFI, HotspotMachine.share(State.Starting(WIFI)))
+        assertEquals(MOBILE, HotspotMachine.share(State.Borrowed()))
+        for (state in listOf(State.Off, State.Checking(), State.Stopping(WIFI))) assertNull(HotspotMachine.share(state))
     }
 
     @Test

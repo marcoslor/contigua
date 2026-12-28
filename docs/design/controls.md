@@ -185,9 +185,13 @@ Specified in docs/specs/controls.md CTRL-18 to CTRL-30. Run on a real phone (Gal
 
 A Mac on macOS 27.3 with Location access joined it with the shipped `WiFiHotspotJoiner`:
 on the network 3.9 s after it was told to, with internet 1.3 s later, and back on its own
-Wi-Fi by itself about 6 s after the hotspot stopped. macOS remembers the network. That run used
-a small test app and the phone's classes over USB; the two whole apps have not run this
-together yet.
+Wi-Fi by itself about 6 s after the hotspot stopped. macOS remembers the network.
+
+The two whole apps ran it together on 2026-12-28 (the same phone and Mac): from the pick to
+the phone being back, 11 s sharing Wi-Fi and 9 s sharing mobile data; after Turn Off, the Mac
+had its internet back in 14 s. After mobile data the phone's Wi-Fi was on again at once, but with
+its screen off the phone took 69 s to look for its network, so it now asks for a scan every 2 s
+until it is on one.
 
 ## Experiment results (2026-10-20)
 

@@ -27,7 +27,6 @@ public enum WindowHostMenuItem: String, Codable, CaseIterable, Equatable, Sendab
     case toggleDnd
     case hotspotWifi
     case hotspotMobile
-    case hotspotJoin
     case hotspotOff
     case hotspotSettings
     case ringPhone
@@ -46,7 +45,6 @@ public enum WindowHostMenuItem: String, Codable, CaseIterable, Equatable, Sendab
         switch pick {
         case .wifi: self = .hotspotWifi
         case .mobile: self = .hotspotMobile
-        case .join: self = .hotspotJoin
         case .off: self = .hotspotOff
         case .settings: self = .hotspotSettings
         }
@@ -59,8 +57,7 @@ public enum WindowHostMenuItem: String, Codable, CaseIterable, Equatable, Sendab
         switch self {
         case .settings, .findApps, .phoneMirror, .addPhone, .installApk, .exportDiagnostics, .hotspotSettings:
             return true
-        case .continueOnMac, .pasteFromPhone, .toggleDnd, .hotspotWifi, .hotspotMobile, .hotspotJoin,
-            .hotspotOff, .ringPhone, .recentPage,
+        case .continueOnMac, .pasteFromPhone, .toggleDnd, .hotspotWifi, .hotspotMobile, .hotspotOff, .ringPhone, .recentPage,
             .clearRecentPages, .openPage, .cancelDrop, .toggleShowTouches:
             return false
         }

@@ -59,7 +59,9 @@ class HotspotSessionTest {
             if (on != false) set(false)
             if (holdStop) stops.add(done) else done()
         }
-        override fun sharesWifi() = true
+        @Volatile var wifiUp = true
+        override fun sharesWifi() = wifiUp
+        override fun onWifi() = wifiUp && !wifiHeld
         override fun mobileData() = mobile
         override fun checkInternet(done: (Boolean) -> Unit) { internet?.let(done) ?: checks.add(done) }
         override fun wifiOff(): Boolean { wifiHeld = true; return true }
@@ -316,11 +318,44 @@ class HotspotSessionTest {
         connect()
         val state = authenticate()
         assertEquals("on", state["hotspot"])
-        assertNull("[CTRL-21] the person's own is not named as ours", state["hotspotShare"])
-        hotspot(true, "mobile")
+        assertEquals("[CTRL-21] the same report whoever turned it on", "wifi", state["hotspotShare"])
+        hotspot(true, "wifi")
         readUntil("hotspot.join")
         assertEquals(0, radio.starts)
         assertFalse("[CTRL-26] nor is its Wi-Fi touched", radio.wifiHeld)
+    }
+
+    @Test
+    fun `CTRL-26 the person's own hotspot can share mobile data instead, and the Wi-Fi comes back after it`() {
+        radio.on = true
+        connect()
+        authenticate()
+        hotspot(true, "mobile")
+        readUntil("hotspot.join")
+        awaitShare("mobile")
+        assertEquals(0, radio.starts)
+        assertTrue(radio.wifiHeld)
+        hotspot(true, "wifi")
+        awaitShare("wifi")
+        assertFalse(radio.wifiHeld)
+        assertEquals("still the person's, still on", true, radio.on)
+        hotspot(true, "mobile")
+        awaitShare("mobile")
+        control.close()
+        assertFalse("[CTRL-20] the Wi-Fi comes back", radio.wifiHeld)
+        assertEquals("[CTRL-20] the hotspot stays", true, radio.on)
+    }
+
+    @Test
+    fun `CTRL-21 with no Wi-Fi the hotspot shares mobile data and Wi-Fi is not on offer`() {
+        radio.on = true
+        radio.wifiUp = false
+        connect()
+        val state = authenticate()
+        assertEquals("mobile", state["hotspotShare"])
+        assertEquals(listOf("mobile"), state["hotspotShares"])
+        hotspot(true, "wifi")
+        assertEquals("hotspot_failed", readUntil("error")["code"])
     }
 
     @Test

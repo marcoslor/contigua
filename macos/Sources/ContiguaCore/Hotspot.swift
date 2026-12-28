@@ -66,7 +66,7 @@ public enum HotspotMobileIssue: String, Codable, Equatable, Sendable, CaseIterab
 /// The phone's own report (`state.hotspot`, `hotspotShare`, `hotspotShares`, `hotspotMobile`).
 public struct HotspotStatus: Equatable, Sendable {
     public var on: Bool
-    /// What Contigua made it share; nil while it is off, or on by the person's own hand.
+    /// What it shares, whoever turned it on; nil while it is off.
     public var share: HotspotShare?
     /// What this phone can share now.
     public var shares: Set<HotspotShare>
@@ -101,48 +101,41 @@ public struct HotspotStatus: Equatable, Sendable {
 
 /// One choice in the hotspot's menu.
 public enum HotspotPick: String, Codable, Equatable, Sendable, CaseIterable {
-    case wifi, mobile
-    /// Join a hotspot the person turned on by hand; what it shares is theirs.
-    case join
-    case off
+    case wifi, mobile, off
     /// The switch is off: open the page that has it (SET-DEV-32).
     case settings
 }
 
-/// The hotspot's menu, the same in the panel and both menu bars (PANEL-32). What
-/// a choice does to the connection is said in the row, so no dialog asks.
+/// The hotspot's menu, the same in the panel and both menu bars (PANEL-32), and
+/// the same whoever turned the hotspot on.
 public struct HotspotMenuRow: Codable, Equatable, Sendable, Identifiable {
     public var pick: HotspotPick
     public var title: String
-    public var detail: String?
+    /// Why the row cannot be picked; nil while it can.
+    public var reason: String?
     public var checked: Bool
-    public var enabled: Bool
     public var id: HotspotPick { pick }
+    public var enabled: Bool { reason == nil }
+
+    public init(_ pick: HotspotPick, _ title: String, reason: String? = nil, checked: Bool = false) {
+        self.pick = pick
+        self.title = title
+        self.reason = reason
+        self.checked = checked
+    }
 
     public static func rows(_ status: HotspotStatus, busy: Bool, allowed: Bool = true) -> [HotspotMenuRow] {
-        guard allowed else {
-            return [HotspotMenuRow(pick: .settings, title: "Turn On in Settings…", detail: nil, checked: false, enabled: true)]
-        }
-        var rows: [HotspotMenuRow]
-        if status.on, status.share == nil, !busy {
-            rows = [HotspotMenuRow(pick: .join, title: "Join Hotspot",
-                                   detail: "It's already on. Your Mac switches to it.", checked: false, enabled: true)]
-        } else {
-            let wifi = status.shares.contains(.wifi), mobile = status.shares.contains(.mobile)
-            rows = [
-                HotspotMenuRow(pick: .wifi, title: "Keep Phone on Wi-Fi",
-                               detail: wifi ? "Shares the phone's Wi-Fi."
-                                   : "This phone can't use Wi-Fi and a hotspot at once.",
-                               checked: status.on && status.share == .wifi, enabled: wifi),
-                HotspotMenuRow(pick: .mobile, title: "Use Mobile Data",
-                               detail: mobile ? "Your Mac disconnects briefly, then rejoins."
-                                   : status.mobileIssue?.line ?? "This phone can't share mobile data now.",
-                               checked: status.on && status.share == .mobile, enabled: mobile),
-            ]
-        }
-        if status.on || busy {
-            rows.append(HotspotMenuRow(pick: .off, title: "Turn Off", detail: nil, checked: false, enabled: true))
-        }
+        guard allowed else { return [HotspotMenuRow(.settings, "Turn On in Settings…")] }
+        var rows = [
+            HotspotMenuRow(.wifi, "Share Wi-Fi",
+                           reason: status.shares.contains(.wifi) ? nil : "This phone can't share a Wi-Fi now.",
+                           checked: status.on && status.share == .wifi),
+            HotspotMenuRow(.mobile, "Share Mobile Data",
+                           reason: status.shares.contains(.mobile) ? nil
+                               : status.mobileIssue?.line ?? "This phone can't share mobile data now.",
+                           checked: status.on && status.share == .mobile),
+        ]
+        if status.on || busy { rows.append(HotspotMenuRow(.off, "Turn Off")) }
         return rows
     }
 }
@@ -200,6 +193,8 @@ public struct HotspotMachine: Equatable, Sendable {
         case network
         /// The Mac is on the hotspot.
         case joined
+        /// It was on it before it was asked to join, by the person's own hand.
+        case alreadyJoined
         case joinFailed(HotspotFailure)
         /// `error` `hotspot_failed` or `hotspot_no_internet`.
         case phoneRefused(HotspotFailure)
@@ -252,7 +247,7 @@ public struct HotspotMachine: Equatable, Sendable {
         if case .timeout(let fired) = event, fired != token { return [] }
         switch event {
         case .turnOff, .phoneReportedOff, .cancel: joined = false
-        case .joined where state == .joining: joined = true
+        case .joined where state == .joining, .alreadyJoined where state == .joining: joined = true
         case .timeout where state == .returning: joined = false
         // A drop outside a trip: the Mac may be on another network when it is back.
         case .offline where state == .idle: joined = false
@@ -281,9 +276,11 @@ public struct HotspotMachine: Equatable, Sendable {
 
         case (.joining, .joined):
             return enter(.returning, [.dropNetwork, .redial], timeout: Self.returnTimeout)
+        case (.joining, .alreadyJoined):
+            return end([.dropNetwork])
         case (.joining, .joinFailed(let failure)):
             return end([.dropNetwork, .show(failure)])
-        case (_, .joined), (_, .joinFailed):
+        case (_, .joined), (_, .alreadyJoined), (_, .joinFailed):
             return []
 
         case (.joining, .phoneRefused(let failure)):

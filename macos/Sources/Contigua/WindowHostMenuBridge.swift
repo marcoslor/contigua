@@ -65,7 +65,6 @@ extension ConnectionController {
             actions.setDnd(!on)
         case .hotspotWifi: actions.pickHotspot(.wifi)
         case .hotspotMobile: actions.pickHotspot(.mobile)
-        case .hotspotJoin: actions.pickHotspot(.join)
         case .hotspotOff: actions.pickHotspot(.off)
         case .hotspotSettings: actions.pickHotspot(.settings)
         case .ringPhone:

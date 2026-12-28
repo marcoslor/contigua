@@ -37,7 +37,7 @@ enum class MobileData(val wire: String?) {
 /** `state.hotspot`, `state.hotspotShare`, `state.hotspotShares` and `state.hotspotMobile`. */
 data class HotspotStatus(
     val on: Boolean,
-    /** What Contigua made it share; null while it is off or the person's own. */
+    /** What it shares, whoever turned it on; null while it is off. */
     val share: HotspotShare?,
     /** What this phone can share now. */
     val shares: List<HotspotShare>,
@@ -52,8 +52,14 @@ interface HotspotPlatform {
     /** Whether the hotspot is on; null on a phone that cannot run one. */
     fun isOn(): Boolean?
 
-    /** Whether this phone can stay on Wi-Fi with its hotspot on. */
+    /**
+     * Whether this phone has a Wi-Fi to share, or one Contigua switched off, and
+     * can stay on it with its hotspot on.
+     */
     fun sharesWifi(): Boolean
+
+    /** Whether the phone is on a Wi-Fi network: that is what a hotspot then shares. */
+    fun onWifi(): Boolean
 
     /** Read from settings and signal alone: it wakes no radio. */
     fun mobileData(): MobileData
@@ -96,7 +102,8 @@ interface HotspotPlatform {
  * sharing mobile data always does, so the Mac may lose the only way it has to
  * turn it off again. A hotspot Contigua started is therefore held against a
  * clock: with no Mac session it goes off and the Wi-Fi comes back. One the person
- * started ([State.Off] here, whatever the radio does) is never timed or changed.
+ * started ([State.Off] here, whatever the radio does) is never turned off by it;
+ * only the Wi-Fi it was asked to switch off is given back ([State.Borrowed]).
  */
 object HotspotMachine {
     const val TICK_SECONDS = 15L
@@ -117,19 +124,21 @@ object HotspotMachine {
         /** Contigua holds nothing: off, or on by the person's own hand. */
         data object Off : State
         /** Asking whether mobile data reaches the internet; nothing has changed yet. */
-        data object Checking : State
+        data class Checking(/** The person's own hotspot is on meanwhile. */ val own: Boolean = false) : State
         data class Starting(val share: HotspotShare, val waited: Int = 0) : State
         /** On, started by Contigua, no Mac seen to stay yet. */
         data class Unproven(val share: HotspotShare, val seen: Int = 0, val missed: Int = 0) : State
         /** On, started by Contigua, and a Mac came back. */
         data class Proven(val share: HotspotShare, val missed: Int = 0) : State
+        /** The person's own, sharing mobile data because the Mac asked: only the Wi-Fi is Contigua's to undo. */
+        data class Borrowed(val missed: Int = 0) : State
         /** Waiting for the radio to go down; the platform refuses a start before that. */
         data class Stopping(val next: HotspotShare? = null) : State
     }
 
     sealed interface Event {
-        /** The Mac asked for it; [running] is whether the hotspot is on already. */
-        data class MacOn(val share: HotspotShare, val running: Boolean) : Event
+        /** The Mac asked for it; [sharing] is what the hotspot shares already, null while it is off. */
+        data class MacOn(val share: HotspotShare, val sharing: HotspotShare?) : Event
         data object MacOff : Event
         /** The answer to [Action.CHECK]. */
         data class Checked(val ok: Boolean) : Event
@@ -146,19 +155,27 @@ object HotspotMachine {
 
     fun step(state: State, event: Event): Step = when (state) {
         State.Off -> when (event) {
-            is Event.MacOn ->
-                if (event.running) Step(state, listOf(Action.SEND_NETWORK)) else ask(event.share)
+            is Event.MacOn -> when {
+                event.sharing == null -> ask(event.share)
+                event.wantsMobileInstead -> Step(State.Checking(own = true), listOf(Action.CHECK))
+                else -> Step(state, listOf(Action.SEND_NETWORK))
+            }
             Event.MacOff -> Step(State.Stopping(), listOf(Action.STOP))
             is Event.Checked, is Event.Started, Event.Stopped, Event.WentOff, is Event.Tick -> Step(state)
         }
         // The Wi-Fi can still be off from the hotspot that has just stopped.
-        State.Checking -> when (event) {
-            is Event.MacOn ->
-                if (event.running) Step(State.Off, listOf(Action.WIFI_BACK, Action.SEND_NETWORK)) else ask(event.share)
+        is State.Checking -> when (event) {
+            is Event.MacOn -> when {
+                event.sharing == null -> ask(event.share)
+                event.wantsMobileInstead -> Step(State.Checking(own = true), listOf(Action.CHECK))
+                else -> Step(State.Off, listOf(Action.WIFI_BACK, Action.SEND_NETWORK))
+            }
             Event.MacOff -> Step(State.Stopping(), listOf(Action.STOP))
-            is Event.Checked ->
-                if (event.ok) send(HotspotShare.MOBILE)
-                else Step(State.Off, listOf(Action.WIFI_BACK, Action.NO_INTERNET))
+            is Event.Checked -> when {
+                !event.ok -> Step(State.Off, listOf(Action.WIFI_BACK, Action.NO_INTERNET))
+                state.own -> Step(State.Borrowed(), listOf(Action.SEND_NETWORK, Action.WIFI_OFF, Action.START_CLOCK))
+                else -> send(HotspotShare.MOBILE)
+            }
             is Event.Started, Event.Stopped, Event.WentOff, is Event.Tick -> Step(state)
         }
         is State.Starting -> when (event) {
@@ -198,6 +215,21 @@ object HotspotMachine {
                 else -> Step(state.copy(missed = state.missed + 1))
             }
         }
+        is State.Borrowed -> when (event) {
+            is Event.MacOn -> when (event.share) {
+                HotspotShare.MOBILE -> Step(state, listOf(Action.SEND_NETWORK))
+                HotspotShare.WIFI ->
+                    Step(State.Off, listOf(Action.STOP_CLOCK, Action.SEND_NETWORK, Action.WIFI_BACK))
+            }
+            Event.MacOff -> release()
+            Event.WentOff -> Step(State.Off, listOf(Action.STOP_CLOCK, Action.WIFI_BACK))
+            is Event.Tick -> when {
+                event.session -> Step(State.Borrowed())
+                state.missed + 1 >= PROVEN_MISSES -> Step(State.Off, listOf(Action.STOP_CLOCK, Action.WIFI_BACK))
+                else -> Step(State.Borrowed(state.missed + 1))
+            }
+            is Event.Checked, is Event.Started, Event.Stopped -> Step(state)
+        }
         is State.Stopping -> when (event) {
             // Mobile data is checked, and the network sent, once the radio is down.
             is Event.MacOn -> Step(
@@ -214,12 +246,14 @@ object HotspotMachine {
         }
     }
 
+    private val Event.MacOn.wantsMobileInstead get() = share == HotspotShare.MOBILE && sharing == HotspotShare.WIFI
+
     private fun begin(share: HotspotShare) = listOf(wifi(share), Action.START_CLOCK, Action.START)
 
     /** Mobile data is proven before the Wi-Fi goes off and takes the Mac's session with it. */
     private fun ask(share: HotspotShare) = when (share) {
         HotspotShare.WIFI -> send(share)
-        HotspotShare.MOBILE -> Step(State.Checking, listOf(Action.CHECK))
+        HotspotShare.MOBILE -> Step(State.Checking(), listOf(Action.CHECK))
     }
 
     /** The network goes out first: the rest may end this session. */
@@ -244,19 +278,22 @@ object HotspotMachine {
 
     private fun release() = Step(State.Stopping(), listOf(Action.STOP_CLOCK, Action.STOP))
 
-    /** What Contigua made the hotspot share; null when it holds none. */
+    /** What Contigua makes the hotspot share; null when it holds none. */
     fun share(state: State): HotspotShare? = when (state) {
+        is State.Starting -> state.share
+        is State.Borrowed -> HotspotShare.MOBILE
         is State.Unproven -> state.share
         is State.Proven -> state.share
-        State.Off, State.Checking, is State.Starting, is State.Stopping -> null
+        State.Off, is State.Checking, is State.Stopping -> null
     }
 
     fun token(state: State): String = when (state) {
         State.Off -> "off"
-        State.Checking -> "checking"
+        is State.Checking -> "checking"
         is State.Starting -> "starting ${state.share.wire}"
         is State.Unproven -> "unproven ${state.share.wire}"
         is State.Proven -> "proven ${state.share.wire}"
+        is State.Borrowed -> "borrowed"
         is State.Stopping -> "stopping"
     }
 }
@@ -298,15 +335,19 @@ class HotspotControl(
     }
 
     /** Null on a phone that cannot run a hotspot. */
-    fun status(): HotspotStatus? = runCatching {
-        platform.isOn()?.let { on ->
-            val mobile = platform.mobileData()
-            val shares = HotspotShare.entries.filter {
-                if (it == HotspotShare.WIFI) platform.sharesWifi() else mobile == MobileData.READY
-            }
-            HotspotStatus(on, if (on) HotspotMachine.share(state) else null, shares, mobile)
+    fun status(): HotspotStatus? = runCatching { platform.isOn()?.let(::status) }.getOrNull()
+
+    /** [on] as the platform's listener has it, which can be ahead of its own state. */
+    private fun status(on: Boolean): HotspotStatus? = runCatching {
+        val mobile = platform.mobileData()
+        val shares = HotspotShare.entries.filter {
+            if (it == HotspotShare.WIFI) platform.sharesWifi() else mobile == MobileData.READY
         }
+        HotspotStatus(on, if (on) HotspotMachine.share(state) ?: actualShare() else null, shares, mobile)
     }.getOrNull()
+
+    /** Android shares the connection the phone is on. */
+    private fun actualShare() = if (platform.onWifi()) HotspotShare.WIFI else HotspotShare.MOBILE
 
     fun request(on: Boolean, share: HotspotShare?, reply: Reply) = post {
         // The newest request decides: an earlier one's check no longer counts.
@@ -317,22 +358,22 @@ class HotspotControl(
             return@post
         }
         val status = status()
-        val running = status?.on == true
+        val sharing = status?.share
         // Nothing starts that the Mac could not join, or that this phone cannot share.
-        if (platform.saved() == null || (share !in status?.shares.orEmpty() && !running)) {
+        if (platform.saved() == null || (share !in status?.shares.orEmpty() && share != sharing)) {
             log("hotspot: ${share.wire} not possible; refused")
             reply.refused()
             return@post
         }
         this.reply = reply
-        dispatch(HotspotMachine.Event.MacOn(share, running))
+        dispatch(HotspotMachine.Event.MacOn(share, sharing))
     }
 
     /** One session's view of the hotspot, for its `state` stream. */
     fun start(onChange: (HotspotStatus) -> Unit): AutoCloseable {
         val tell = { status()?.let(onChange) ?: Unit }
         watchers.add(tell)
-        val platformWatch = platform.listen { on -> status()?.let { onChange(it.copy(on = on, share = it.share.takeIf { _ -> on })) } }
+        val platformWatch = platform.listen { on -> status(on)?.let(onChange) }
         // Mobile data and signal change with no event a shell process is sent.
         val poll = runCatching {
             clock.scheduleWithFixedDelay({ runCatching(tell) }, POLL_SECONDS, POLL_SECONDS, TimeUnit.SECONDS)
@@ -350,6 +391,12 @@ class HotspotControl(
         post {
             if (state == HotspotMachine.State.Off) return@post stopped.countDown()
             perform(HotspotMachine.Action.STOP_CLOCK)
+            if (state is HotspotMachine.State.Borrowed) {
+                state = HotspotMachine.State.Off
+                platform.wifiBack()
+                platform.remember(false)
+                return@post stopped.countDown()
+            }
             checkId++
             stopId++
             startId++
@@ -388,7 +435,15 @@ class HotspotControl(
             HotspotMachine.Action.CHECK -> {
                 val id = ++checkId
                 platform.checkInternet { ok ->
-                    post { if (id == checkId) dispatch(HotspotMachine.Event.Checked(ok)) }
+                    post {
+                        if (id != checkId) return@post
+                        // The person's own went off meanwhile: this one is Contigua's to start.
+                        val gone = state == HotspotMachine.State.Checking(own = true) && platform.isOn() != true
+                        dispatch(
+                            if (ok && gone) HotspotMachine.Event.MacOn(HotspotShare.MOBILE, null)
+                            else HotspotMachine.Event.Checked(ok),
+                        )
+                    }
                 }
             }
             HotspotMachine.Action.NO_INTERNET -> reply?.noInternet()

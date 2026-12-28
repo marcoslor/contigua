@@ -1738,8 +1738,7 @@ struct PanelShape: Shape {
     }
 }
 
-/// The hotspot's rows, in the card's menu and the Phone menu alike. A second
-/// line under a row's title says what the choice does to the connection.
+/// The hotspot's rows, in the card's menu and the Phone menu alike.
 struct HotspotMenuItems: View {
     let rows: [HotspotMenuRow]
     let pick: (HotspotPick) -> Void
@@ -1750,11 +1749,9 @@ struct HotspotMenuItems: View {
             if row.pick == .settings {
                 Button(row.title) { pick(row.pick) }
             } else {
-                Toggle(isOn: Binding(get: { row.checked }, set: { _ in pick(row.pick) })) {
-                    Text(row.title)
-                    if let detail = row.detail { Text(detail) }
-                }
-                .disabled(!row.enabled)
+                Toggle(row.title, isOn: Binding(get: { row.checked }, set: { _ in pick(row.pick) }))
+                    .disabled(!row.enabled)
+                    .help(row.reason ?? "")
             }
         }
     }
