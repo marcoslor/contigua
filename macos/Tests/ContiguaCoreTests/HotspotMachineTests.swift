@@ -56,6 +56,12 @@ final class HotspotMachineTests: XCTestCase {
         for state in [Machine.State.asking, .joining, .returning] { check(state, .turnOn(.mobile), state) }
     }
 
+    /// A request the phone has not answered can still be on its way: the phone
+    /// must not act on it once this Mac has given up.
+    func testAnUnansweredRequestIsTakenBack() {
+        check(.asking, .timeout(token: 1), .idle, [.takeBack, .show(.noAnswer)])
+    }
+
     func testAChangeOfShareWhileJoinedOnlyAsksThePhone() {
         var machine = machine(in: .returning)
         _ = machine.handle(.online)
@@ -163,7 +169,7 @@ final class HotspotMachineTests: XCTestCase {
 
     func testEveryTimeoutEndsTheTripAndAStaleOneIsIgnored() {
         let ends: [Machine.State: [Machine.Action]] = [
-            .idle: [], .asking: [.show(.noAnswer)], .joining: [.dropNetwork, .show(.notFound)],
+            .idle: [], .asking: [.takeBack, .show(.noAnswer)], .joining: [.dropNetwork, .show(.notFound)],
             .returning: [.show(.phoneNotBack)], .stopping: [],
         ]
         for state in Machine.State.allCases {

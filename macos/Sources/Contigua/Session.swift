@@ -1115,6 +1115,13 @@ final class Session {
             case .ping:
                 break
             case .peerSwitch(let path, let seq, let arrivedOn):
+                // PATH-8: the phone's marker only answers this Mac's. One that
+                // names another path is an old answer, replayed after a switch:
+                // following it would leave a good path for a dead one.
+                guard path == pathLayer.currentPath else {
+                    Log.session.notice("paths: old marker for \(path, privacy: .public) ignored")  // log-ok: a path id
+                    break
+                }
                 if arrivedOn != path { pathLayer.drainNow(arrivedOn) }
                 handlePath(.peerSwitch(id: path, seq: seq, arrivedOn: arrivedOn))
             case .down(let path):

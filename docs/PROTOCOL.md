@@ -474,6 +474,8 @@ Example bytes, `ACK` with `ack` 42:
 - On receiving `path.switch{path, seq}` a side sends its own later frames on
   `path`, and the phone answers with its own `path.switch` marker for its
   direction. The old path is closed once both markers are in, or after 2 s.
+  A replay can carry an old answer: the Mac ignores a marker that names a path
+  other than the one it is sending on.
 - After every switch the Mac sends `window.keyframe` for each open video stream
   (the phone may answer with a fresh `VIDEO_CONFIG` first, as it always may),
   and the phone repeats its current `AUDIO_CONFIG` before its next

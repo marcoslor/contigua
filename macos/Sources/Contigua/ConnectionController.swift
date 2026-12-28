@@ -2829,7 +2829,7 @@ final class ConnectionController {
             Log.app.notice("hotspot: \(before.rawValue, privacy: .public) -> \(self.hotspot.state.rawValue, privacy: .public)")
         }
         for action in actions { runHotspot(action) }
-        if event == .cancel || (event == .online && !hotspot.joined) {
+        if event == .cancel {
             hotspotMonitor?.cancel()
             hotspotMonitor = nil
         }
@@ -2849,8 +2849,9 @@ final class ConnectionController {
     func macNetworkChanged(to addresses: Set<String>) { session?.networkMoved(keeping: addresses) }
 
     /// The Mac leaves the hotspot as abruptly as it came: the phone turns it off, or
-    /// walks away. While the phone says it is on, and until the Mac is back elsewhere, each change of the
-    /// Mac's network drops the paths whose own address went with it.
+    /// walks away, and the Mac can try two networks before it settles. From the first
+    /// use on, each change of the Mac's network drops the paths whose own address
+    /// went with it.
     private func watchHotspotAddress() {
         hotspotMonitor?.cancel()
         let monitor = NWPathMonitor()
@@ -2864,6 +2865,9 @@ final class ConnectionController {
     private func runHotspot(_ action: HotspotMachine.Action) {
         switch action {
         case .askOn(let share): session?.startHotspot(sharing: share)
+        case .takeBack:
+            // One the person had on by hand is theirs, answered or not.
+            if status?.hotspot?.on != true { session?.stopHotspot() }
         case .askOff:
             // Also for a hotspot an earlier run of the app joined.
             watchHotspotAddress()

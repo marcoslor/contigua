@@ -216,7 +216,7 @@ final class HotspotControllerTests: XCTestCase {
         controller.macNetworkChanged(to: [])
         XCTAssertTrue(spin(until: { self.received.contains { $0.string("join") != nil } }, timeout: 20), "[CTRL-32]")
         XCTAssertTrue(spin(until: { !controller.pathsDown }, timeout: 20), "[CTRL-32] and the Mac is back")
-        XCTAssertTrue(spin { controller.hotspotMonitor == nil }, "[CTRL-32] nothing left to watch")
+        XCTAssertNotNil(controller.hotspotMonitor, "[CTRL-32] the Mac can move again before it settles")
     }
 
     func testARefusalAndAFailedJoinSayWhy() throws {

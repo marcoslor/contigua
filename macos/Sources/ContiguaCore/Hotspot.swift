@@ -215,6 +215,9 @@ public struct HotspotMachine: Equatable, Sendable {
     public enum Action: Equatable, Sendable {
         case askOn(HotspotShare)
         case askOff
+        /// Undo a request that was never answered: it can still be on its way, and
+        /// nobody would be there for the hotspot it starts.
+        case takeBack
         case join
         /// Stop a join in flight and forget the network.
         case dropNetwork
@@ -308,7 +311,7 @@ public struct HotspotMachine: Equatable, Sendable {
         case (.idle, .timeout):
             return []
         case (.asking, .timeout):
-            return end([.show(.noAnswer)])
+            return end([.takeBack, .show(.noAnswer)])
         case (.joining, .timeout):
             return end([.dropNetwork, .show(.notFound)])
         case (.stopping, .timeout):
