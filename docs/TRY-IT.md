@@ -427,7 +427,7 @@ the installed app is fine.
 - **Accessibility and Screen Recording.** Building, installing, pairing and
   using the app need neither. Only the VM preparation script
   (`macos/scripts/vm-prepare.sh`) grants them, inside its own VM.
-- **Control Center controls** do not appear yet (see README.md).
+- **Control Center controls** do not appear yet ([FEATURES.md](FEATURES.md)).
 
 ## 6. Pair
 

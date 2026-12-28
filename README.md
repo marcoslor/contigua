@@ -1,102 +1,94 @@
+<div align="center">
+
 # Contigua
 
-Mac-style continuity for Android phones. Contigua uses
-[Shizuku](https://shizuku.rikka.app/) and modern Android APIs to put your
-phone's apps on your Mac, each in its own window, while the phone stays locked
-in your pocket.
+**Leave your Android phone in your pocket. Use it from your Mac.**
 
-> **Alpha: expect rough edges.**
->
-> - **Android:** the signed APK is on the [Releases](https://github.com/marcoslor/contigua/releases) page.
-> - **Mac:** the same page carries a drag-and-drop `Contigua-<VERSION>.dmg`. It
->   is ad-hoc signed, not notarized — that needs an Apple Developer certificate
->   (US$99 a year) — so macOS asks for **Open Anyway** on the first launch, and
->   five seconds of local re-signing keeps the Local Network permission across
->   updates. Neither needs Xcode, and building from source works too.
->   [Download and local signing](docs/TRY-IT.md#download-and-local-signing).
->
-> Want Apple notarization sooner?
-> [Buy me a coffee](https://buymeacoffee.com/marcoslor): it goes toward the certificate.
+[Download](https://github.com/marcoslor/contigua/releases/latest) · [Get started](#get-started) · [Everything it does](docs/FEATURES.md) · [What's new](CHANGELOG.md)
 
 ![The Mac window and the phone app](docs/images/home.jpg)
 
-| Drop a file on an app or a chat | The phone's controls in the menu bar | The phone app |
-|---|---|---|
-| ![Sharing a file with a chat from the Mac](docs/images/share.jpg) | ![The menu bar card](docs/images/card.jpg) | ![Setup and paired Macs on the phone](docs/images/phone.jpg) |
+</div>
+
+Open Contigua on your Mac and see what your phone wants from you: messages,
+codes, missed calls, the photo you just took. Answer from there. The phone stays
+locked the whole time.
+
+## Your apps, in Mac windows
 
 ![The phone's screen and a phone app, each in a Mac window](docs/images/windows.jpg)
 
-<sub>Pictures of the real apps, with made-up people, messages and photos; the last one uses an Android emulator.</sub>
+Any phone app opens in its own window, and you can make it any size. Type, click
+and scroll as usual. You can also put the whole phone screen on your Mac.
 
-## What you can do
+## Drop a file on a person
 
-| | |
-|---|---|
-| ✅ | 🪟 Open any phone app in its own Mac window, and resize it to any shape |
-| ✅ | 📱 See and use your phone's whole screen on the Mac |
-| ✅ | ⌨️ Type, click and scroll in phone apps with your Mac's keyboard and trackpad |
-| ✅ | 🔊 Hear the phone's sound on the Mac |
-| ✅ | 📋 Copy on one, paste on the other: text and pictures |
-| ✅ | 👋 See what waits on the phone: messages, codes, missed calls, new photos |
-| ✅ | 🔗 Send links and shares between the Mac and the phone |
-| ✅ | 💬 Drop a file on a phone app or a chat to share it there |
-| ✅ | 🌐 Pick up a web page or an app where you left it, in both directions |
-| ✅ | 📶 Turn on the phone's hotspot from the Mac and join it |
-| ✅ | 📂 Drag files onto the phone, or install Android apps from the Mac |
-| ✅ | 🗂️ Browse the phone's files in Finder |
-| ✅ | 🚀 Start phone apps from the Dock, Launchpad or Spotlight |
-| ✅ | 🌙 Mac Focus mode silences the phone too |
-| ✅ | 🔍 Select and copy text inside any phone app window |
-| ✅ | 🤖 Let an AI agent on your Mac use the phone (off unless you turn it on) |
-| 🧪 | 🔔 Phone notifications on the Mac, with reply |
-| 🧪 | 🎵 Phone music in the Mac's Now Playing |
-| 🚧 | 🎛️ Phone controls in Control Center |
-| 🚧 | 📷 Use the phone as the Mac's camera |
+![Sharing a file with a chat from the Mac](docs/images/share.jpg)
 
-✅ works · 🧪 built, still being tested on real devices · 🚧 in progress
+Drag a file onto an app and it opens with the file ready to send. Turn on **Chats
+when sharing** to pick the person right there. It works from the Dock, the menu bar
+and Finder's Share menu too.
 
-🔒 Always: the phone stays locked, nothing leaves your home network (encrypted
-end to end, keys made at pairing), no accounts, no tracking. Details and known
-limits: [docs/FEATURES.md](docs/FEATURES.md).
+## The phone's controls, in your menu bar
 
-## Requirements
+![The menu bar card](docs/images/card.jpg)
 
-- Android 14 or later, with [Shizuku](https://shizuku.rikka.app/) running. No
-  root. App windows need a phone that gives them a display group of their own
-  (docs/FEATURES.md).
-- macOS 26 or later. The `.dmg` on Releases needs no Xcode, and neither does
-  re-signing it locally; building from source needs Xcode with Swift 6.4 and the
-  macOS 27 SDK ([docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)).
-- The Mac and the phone on the same network, or the Mac on the phone's hotspot.
+Volume, Do Not Disturb, and a button that rings a lost phone. Turn on the phone's
+hotspot and your Mac joins it by itself.
 
-Tested on Android 16 (an emulator and a Samsung phone) and macOS 26 and later.
+## And the small things
+
+- 📋 Copy on one, paste on the other.
+- 🌐 Read a page on the phone, finish it on the Mac.
+- 🔊 Hear the phone's sound on the Mac.
+- 🚀 Keep phone apps in the Dock and find them in Spotlight.
+- 📦 Drop an Android app on the window to install it.
+- 🌙 Mac Focus quiets the phone as well.
+- 🤖 Let an AI agent use a phone app, if you turn that on.
+
+## Private by design
+
+- **It stays at home.** Your phone and Mac talk directly over your own network, encrypted. No account, no cloud, no tracking.
+- **Pairing is yours to approve.** Both screens show the same code, and the phone asks for your fingerprint or PIN.
+- **Personal things start off.** Notifications, photos and clipboard are shared only after you switch them on.
 
 ## Get started
 
-[docs/TRY-IT.md](docs/TRY-IT.md) walks through installing the phone app and
-downloading or building the Mac app, signing it, and pairing.
+You need a Mac with **macOS 26** or later and a phone with **Android 14** or later,
+on the same Wi-Fi. No root.
 
-## Docs
+1. **Download** the `.apk` and the `.dmg` from [Releases](https://github.com/marcoslor/contigua/releases/latest).
+2. **On the phone**, install the `.apk` and open it.
+3. **On the Mac**, drag Contigua to Applications and open it. The first time, allow it in System Settings › Privacy & Security › **Open Anyway**.
+4. **Pair** them: compare the code and tap Allow.
+5. **Start [Shizuku](https://shizuku.rikka.app/)** when the phone asks. This free app is what lets Contigua run your apps while the phone is locked.
 
-| | |
-|---|---|
-| [docs/TRY-IT.md](docs/TRY-IT.md) | build, sign, pair, troubleshoot |
-| [docs/FEATURES.md](docs/FEATURES.md) | every feature and known limit |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how the phone and the Mac work |
-| [docs/PROTOCOL.md](docs/PROTOCOL.md) | the wire protocol |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | status and what is next |
-| [docs/design/mcp.md](docs/design/mcp.md) | connecting an AI agent |
-| [SECURITY.md](SECURITY.md) · [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) | reporting a vulnerability, threat model |
-| [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | contributing; the code is written with AI agents under human review ([AGENTS.md](AGENTS.md)) |
+Stuck, or building it yourself? [The full guide](docs/TRY-IT.md) has every step.
 
-## Support
+## Good to know
 
-Contigua is built by one person. If it is useful to you, you can
-[buy me a coffee](https://buymeacoffee.com/marcoslor).
+Contigua is an **alpha**, made by one person. Expect rough edges.
 
-## License
+- Tested on Android 16, with a Samsung phone and an emulator. Other phones may work; some can't open app windows, and the Mac says so.
+- After the phone restarts, Shizuku has to be started again.
+- The Mac app isn't notarized by Apple yet, which is why it needs **Open Anyway**. A [quick local signing step](docs/TRY-IT.md#download-and-local-signing) keeps its network permission after updates.
+- Replying from Mac notification banners and Now Playing are built but still being tested. Browsing the phone's files in Finder needs a copy signed with an Apple Team ID.
 
-Source-available under the [Functional Source License 1.1, Apache 2.0 future
-license](LICENSE) (FSL-1.1-ALv2): use, change and share it for anything except
-a competing product or service. Each release becomes Apache 2.0 two years
-after it is published. Dependencies keep their own licenses.
+## More
+
+[Features and limits](docs/FEATURES.md) ·
+[Roadmap](docs/ROADMAP.md) ·
+[How it works](docs/ARCHITECTURE.md) ·
+[Protocol](docs/PROTOCOL.md) ·
+[AI agents](docs/design/mcp.md) ·
+[Security](SECURITY.md) and [threat model](docs/THREAT-MODEL.md) ·
+[Contributing](docs/CONTRIBUTING.md), with AI agents under human review ([AGENTS.md](AGENTS.md))
+
+Like it? [Buy me a coffee](https://buymeacoffee.com/marcoslor). It goes toward the
+US$99 a year Apple asks to notarize the app.
+
+Source-available under the [Functional Source License 1.1](LICENSE): use, change and
+share it for anything except a competing product or service. Each release becomes
+Apache 2.0 two years after it is published.
+
+<sub>The pictures show the real apps with made-up people, messages and photos; the app windows come from an Android emulator.</sub>
