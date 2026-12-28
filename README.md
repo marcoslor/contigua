@@ -33,8 +33,8 @@ and Finder's Share menu too.
 
 ![A code copied on the phone and pasted on the Mac](docs/images/clipboard.jpg)
 
-Copy a code on your phone and press ⌘V on your Mac. It works both ways, for text
-and pictures, once you turn on **Share clipboard with your phone**.
+It works both ways, for text and pictures. Turn on **Share clipboard with your phone**
+in Settings and forget about it.
 
 ## Control your phone directly from your Mac
 
