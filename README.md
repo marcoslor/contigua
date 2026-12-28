@@ -14,14 +14,14 @@ Open Contigua on your Mac and see what your phone wants from you: messages,
 codes, missed calls, the photo you just took. Answer from there. The phone stays
 locked the whole time.
 
-## Your apps, in Mac windows
+## Your apps right on your desktop
 
-![The phone's screen and a phone app, each in a Mac window](docs/images/windows.jpg)
+![The phone's screen and a phone app in windows on a Mac desktop](docs/images/windows.jpg)
 
 Any phone app opens in its own window, and you can make it any size. Type, click
 and scroll as usual. You can also put the whole phone screen on your Mac.
 
-## Drop a file on a person
+## Drop files directly to your apps
 
 ![Sharing a file with a chat from the Mac](docs/images/share.jpg)
 
@@ -29,7 +29,14 @@ Drag a file onto an app and it opens with the file ready to send. Turn on **Chat
 when sharing** to pick the person right there. It works from the Dock, the menu bar
 and Finder's Share menu too.
 
-## The phone's controls, in your menu bar
+## Copy here, paste there
+
+![A code copied on the phone and pasted on the Mac](docs/images/clipboard.jpg)
+
+Copy a code on your phone and press ⌘V on your Mac. It works both ways, for text
+and pictures, once you turn on **Share clipboard with your phone**.
+
+## Control your phone directly from your Mac
 
 ![The menu bar card](docs/images/card.jpg)
 
@@ -38,7 +45,6 @@ hotspot and your Mac joins it by itself.
 
 ## And the small things
 
-- 📋 Copy on one, paste on the other.
 - 🌐 Read a page on the phone, finish it on the Mac.
 - 🔊 Hear the phone's sound on the Mac.
 - 🚀 Keep phone apps in the Dock and find them in Spotlight.
@@ -91,4 +97,10 @@ Source-available under the [Functional Source License 1.1](LICENSE): use, change
 share it for anything except a competing product or service. Each release becomes
 Apache 2.0 two years after it is published.
 
-<sub>The pictures show the real apps with made-up people, messages and photos; the app windows come from an Android emulator.</sub>
+<sub>The pictures show the real apps with made-up people and messages; the phone apps
+run in an Android emulator, and the desktop and the sign-in window are drawn. Photos from Unsplash by
+[Nail Gilfanov](https://unsplash.com/photos/nqWi9UtUN5I),
+[Luckas Spalinger](https://unsplash.com/photos/g0fC4moCpb4),
+[danilo.alvesd](https://unsplash.com/photos/bmaWArQQY-M),
+[Dan Gold](https://unsplash.com/photos/t0RjOJ-rhoc) and
+[Saksham Kapoor](https://unsplash.com/photos/vBKuAMpKZA4).</sub>
