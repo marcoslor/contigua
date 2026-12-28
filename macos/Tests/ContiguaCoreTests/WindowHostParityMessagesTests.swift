@@ -15,7 +15,7 @@ final class WindowHostParityMessagesTests: XCTestCase {
     static let menuState = WindowHostMenuState(
         mirrorEnabled: true, continueEnabled: true, continueTitle: "Open Maps on Mac",
         continueHelp: "help", pasteEnabled: true, online: true, dndEnabled: true, dndOn: true,
-        ringEnabled: true, ringing: false, ringTitle: "Ring Phone", installEnabled: true,
+        hotspotEnabled: true, hotspotMenu: HotspotMenuRow.rows(HotspotStatus(on: true, share: .wifi), busy: false), ringEnabled: true, ringing: false, ringTitle: "Ring Phone", installEnabled: true,
         installTitle: "Install APK…", newWindowTitle: "New Notes Window", newWindowEnabled: false,
         newWindowHelp: "Close a Notes window to open another.",
         recentPages: [WindowHostRecentPage(title: "Example", url: "https://example.com/")], isBrowser: true)

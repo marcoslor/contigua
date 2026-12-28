@@ -100,7 +100,7 @@ WRITE_TYPES = frozenset([
     "clip.image.abort", "fs.write", "fs.move", "fs.delete", "fs.mkdir",
     "fs.setAttrs", "media.command", "media.choose", "notify.action",
     "notify.dismiss", "notify.enable", "notify.open", "phone.dnd",
-    "phone.ringer", "phone.volume", "phone.ring", "phone.ring.stop", "window.launch",
+    "phone.ringer", "phone.hotspot", "phone.volume", "phone.ring", "phone.ring.stop", "window.launch",
     "task.continue", "task.release", "clip.enable", "page.enable",
 ])
 
@@ -471,6 +471,20 @@ class FakeRinger(object):
             return "dnd_on"
         self.mode = name
         return None
+
+
+class FakeHotspot(object):
+    """The fake phone's hotspot (docs/PROTOCOL.md "Personal Hotspot"). It only
+    remembers on or off; the name and password it sends are made up."""
+
+    SSID = "Fake hotspot"
+    PASSPHRASE = "fake-passphrase"
+
+    def __init__(self, supported=True, fails=False):
+        self.supported = supported
+        self.fails = fails
+        self.on = False
+        self.share = None
 
 
 class FakeVolume(object):
@@ -1054,6 +1068,10 @@ class EventLog(object):
     def ringer(self, mode):
         """The phone's ringer after a Mac command (mode name only)."""
         self._emit({"ev": "ringer", "mode": mode, "ts": time.time()})
+
+    def hotspot(self, on, share):
+        """The phone's hotspot after a Mac command (on or off, and what it shares)."""
+        self._emit({"ev": "hotspot", "on": on, "share": share, "ts": time.time()})
 
     def volume(self, level, maximum):
         """The phone's music stream after a Mac command (level and maximum)."""
@@ -3556,6 +3574,11 @@ class Session(object):
         if self.phone.fake_volume.supported:
             state["volume"] = self.phone.fake_volume.level
             state["volumeMax"] = self.phone.fake_volume.maximum
+        if self.phone.fake_hotspot.supported:
+            state["hotspot"] = "on" if self.phone.fake_hotspot.on else "off"
+            if self.phone.fake_hotspot.on:
+                state["hotspotShare"] = self.phone.fake_hotspot.share
+            state["hotspotShares"] = ["wifi", "mobile"]
         self._send(state)
 
     def _send_shares(self):
@@ -3664,6 +3687,9 @@ class Session(object):
         # And an old build with no volume: no state fields, unknown message.
         if self.phone.fake_volume.supported:
             handlers["phone.volume"] = self._on_phone_volume
+        # And a phone that cannot run a hotspot: no state field, unknown message.
+        if self.phone.fake_hotspot.supported:
+            handlers["phone.hotspot"] = self._on_phone_hotspot
         handlers["phone.wake"] = self._on_phone_wake
         handlers["phone.panel"] = self._on_phone_panel
         handlers["phone.ring"] = self._on_phone_ring
@@ -3766,6 +3792,28 @@ class Session(object):
             self._send_error("unsupported", "phone.ringer needs the shell service")
             return
         self.phone.events.ringer(self.phone.fake_ringer.mode)
+        self.send_state()
+
+    def _on_phone_hotspot(self, msg):
+        """phone.hotspot: hotspot.join goes out before the start, as on a real
+        phone; --hotspot-fails then answers hotspot_failed."""
+        hotspot = self.phone.fake_hotspot
+        on = msg.get("on")
+        if not isinstance(on, bool):
+            self._send_error("bad_request", "phone.hotspot needs on true or false")
+            return
+        if on:
+            if msg.get("share") not in ("wifi", "mobile"):
+                self._send_error("bad_request", "phone.hotspot needs share wifi or mobile")
+                return
+            hotspot.share = msg["share"]
+            self._send({"t": "hotspot.join", "ssid": hotspot.SSID.encode("utf-8").hex(),
+                        "passphrase": hotspot.PASSPHRASE})
+            if hotspot.fails:
+                self._send_error("hotspot_failed", "the phone did not start its hotspot")
+                return
+        hotspot.on = on
+        self.phone.events.hotspot(on, hotspot.share if on else None)
         self.send_state()
 
     def _on_phone_volume(self, msg):
@@ -6447,6 +6495,8 @@ class FakePhone(object):
         # Now Playing (v0.2 #9): the two fake sessions, their position and volume.
         self.media = FakeMedia()
         self.fake_ringer = FakeRinger(supported=not args.ringer_unsupported)
+        self.fake_hotspot = FakeHotspot(supported=not args.hotspot_unsupported,
+                                        fails=args.hotspot_fails)
         # Music volume (docs/PROTOCOL.md "Volume"): --volume-unsupported acts
         # like a build that cannot read STREAM_MUSIC (no state fields, unknown
         # phone.volume).
@@ -7251,6 +7301,11 @@ def build_parser():
     p.add_argument("--ringer-unsupported", action="store_true",
                    help="act like a build without ringer support: state carries no "
                         "ringer and phone.ringer is an unknown message")
+    p.add_argument("--hotspot-unsupported", action="store_true",
+                   help="act like a phone that cannot run a hotspot: state carries no "
+                        "hotspot and phone.hotspot is an unknown message")
+    p.add_argument("--hotspot-fails", action="store_true",
+                   help="refuse to start the hotspot (error hotspot_failed)")
     p.add_argument("--volume", type=int, default=6, metavar="LEVEL",
                    help="the music stream's starting level (default 6)")
     p.add_argument("--volume-max", type=int, default=15, metavar="LEVEL",

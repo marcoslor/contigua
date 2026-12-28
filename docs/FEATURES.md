@@ -122,9 +122,18 @@ appear in Control Center) — Phone Do Not Disturb as a toggle, Ring Phone, a
 ringer-mode control and Open Contigua, built as a small widget extension. In the
 test VM an ad-hoc signed build never showed them in the gallery, and whether a
 signed build would is not known
-([docs/design/controls.md](design/controls.md)). A hotspot control is not
-included: at shell UID Android offers no way to toggle the person's existing
-hotspot without replacing its configuration.
+([docs/design/controls.md](design/controls.md)).
+
+**Personal Hotspot** — turn on the phone's own hotspot from the menu-bar panel or
+the Phone menu, and the Mac joins it and reconnects to the phone over it. Choose whether the phone keeps its Wi-Fi
+and shares that, or shares its mobile data; the second takes the phone off Wi-Fi,
+so the Mac drops for a moment, and the Wi-Fi comes back when the hotspot stops. It is off
+per phone until you switch it on in Settings, because the phone sends the hotspot's
+password over the encrypted connection, and macOS asks once for Location access, which it
+requires to join a network by name. The phone must be connected when you turn it
+on, it checks that its mobile data works before it leaves its Wi-Fi, and it turns the
+hotspot off by itself if the Mac doesn't come back. Each side has run on a real phone and
+Mac; the two apps together have not.
 
 **Phone as a Mac camera** is on the `feature/camera` branch, not in `main`; it
 needs a Developer ID (docs/ROADMAP.md item 7).

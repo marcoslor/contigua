@@ -5,8 +5,7 @@
 macOS 26 Control Center and the menu bar can carry four Contigua controls:
 **Phone Do Not Disturb** (toggle), **Ring Phone**, **Phone Ringer**
 (normal / vibrate / silent), and **Open Contigua**. A hotspot control is
-research only (below) because the shell UID cannot toggle it without replacing
-the person's hotspot configuration.
+not among them; Personal Hotspot is in the panel and the Phone menu (below).
 
 ## Shape
 
@@ -125,9 +124,9 @@ Findings from the Android 16 / API 36 emulator at shell UID:
 `state.ringer` rides the existing tracker (sent on change, like `dnd`). An old
 phone sends no `ringer`, and `phone.ringer` is an unknown message to it.
 
-## Hotspot (research only)
+## Hotspot
 
-On the API 36 emulator at shell UID 2000:
+The `cmd` routes are closed. On the API 36 emulator at shell UID 2000:
 
 - `cmd wifi start-softap` → `SecurityException: Uid 2000 does not have access to
   start-softap wifi command`.
@@ -138,7 +137,57 @@ On the API 36 emulator at shell UID 2000:
   normal scan/connect commands; there is no start/stop of the person's existing
   hotspot without an SSID/passphrase, which would replace its configuration.
 
-No hotspot control is implemented.
+`TetheringManager` is open (2026-12-25, same emulator). `com.android.shell` holds
+`TETHER_PRIVILEGED`, `NETWORK_SETTINGS` and `OVERRIDE_WIFI_CONFIG`, so it can:
+
+- start the person's saved hotspot: a `TETHERING_WIFI` request with no
+  configuration came up in 3.4 s, and the configuration was equal before and after;
+- stop it, and hear every change through `TetheringEventCallback`;
+- read the saved name and password (`WifiManager.getSoftApConfiguration`).
+
+The manager must be built with a context that names itself `com.android.shell`. The
+one from `getSystemService` says `android`, and the start fails with error 14.
+
+The emulator's own Wi-Fi went off while its hotspot was on. A phone that does the
+same drops the Mac's session, which is why the network is sent before the start and
+the phone turns off a hotspot no Mac comes back to. On the Mac, a CoreWLAN scan for
+one known name finds it without Location access, but macOS takes the name out of the
+result, and the join then fails with -3900 after the Mac has already left its own Wi-Fi
+(2026-12-26, macOS 27.3, a real phone). The app
+therefore asks for Location access (CTRL-31). Just after launch the status still reads "not
+asked" for an app that has it, so the app waits for the answer.
+
+Android shares the connection the phone is on, so sharing mobile data means its
+Wi-Fi goes off (`cmd wifi set-wifi-enabled`), and sharing Wi-Fi takes a radio that can
+be a client and an access point at once (`isStaApConcurrencySupported`; the emulator's
+cannot). The shipped `HotspotControl` and `AndroidHotspot`, run at shell UID on the
+emulator, did this for mobile data:
+
+- on in 4.7 s with the Wi-Fi off, and off in 1.9 s with it back on;
+- off and on again at once: the second start waited for the radio, and came up. Sent
+  straight away, the platform fails it with error 5;
+- a second service, started as if the first had crashed, stopped the hotspot and put the
+  Wi-Fi back from the mark in `/data/local/tmp/contigua-hotspot`.
+
+After a reboot that mark is only read once Shizuku and the service run again, so a phone
+that restarts while sharing mobile data keeps its Wi-Fi off until then. The SIM is read
+from `gsm.sim.state`: `TelephonyManager` throws in a bare shell process.
+
+Specified in docs/specs/controls.md CTRL-18 to CTRL-30. Run on a real phone (Galaxy S26 Ultra, Android 16, 2026-12-26) at shell UID over USB:
+
+- sharing Wi-Fi came up in 0.4 s with the phone still on its Wi-Fi; changing to mobile
+  data and stopping both worked, and the saved configuration was unchanged;
+- sharing mobile data came up in 0.6 s and the Wi-Fi came back after it stopped;
+- the internet check took 3 ms with mobile data up, 0.6 s just after it was switched on,
+  8.6 s just after airplane mode, and 10 s to say no;
+- with no signal, the phone's overall data state still said "in service", because Wi-Fi
+  calling registers too. The phone therefore reads the cell radio's own registration.
+
+A Mac on macOS 27.3 with Location access joined it with the shipped `WiFiHotspotJoiner`:
+on the network 3.9 s after it was told to, with internet 1.3 s later, and back on its own
+Wi-Fi by itself about 6 s after the hotspot stopped. macOS remembers the network. That run used
+a small test app and the phone's classes over USB; the two whole apps have not run this
+together yet.
 
 ## Experiment results (2026-10-20)
 

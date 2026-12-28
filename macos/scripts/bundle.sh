@@ -172,6 +172,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<string>NSApplication</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Contigua connects to Android phones on your local network to run their apps in Mac windows.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>macOS requires this to join your phone's hotspot by name. Contigua never reads your location.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

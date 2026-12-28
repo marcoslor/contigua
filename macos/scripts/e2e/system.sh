@@ -727,6 +727,9 @@ ring_received() {
 check_controls() {
     # (1) the snapshot the extension reads, and DND from a control.
     clean
+    # A known phone id, so the hotspot switch can be on before the launch (SET-DEV-32).
+    printf '{"id":"e2e0e2e0e2e0e2e0","clients":{}}' > "$WORK/state.json"
+    defaults write "$DEFAULTS_SUITE" "hotspot.e2e0e2e0e2e0e2e0" -bool YES
     FAKE_ARGS="--foreground-pkg com.example.maps --ignore-task-front" start_fake || return 1
     rm -rf "$WORK-control"
     mkdir -p "$WORK-control"
@@ -792,7 +795,7 @@ if root["width"] != 300:
 if not root["mapped"]:
     print("items:", len(root["items"]), "controls:", len(root["controls"])); sys.exit(1)
 kinds = [row["kind"] for row in root["items"]]
-if kinds[:5] != ["gear", "volume", "dnd", "ringer", "ring"]:
+if kinds[:6] != ["gear", "volume", "dnd", "ringer", "ring", "hotspot"]:
     print("items:", kinds); sys.exit(1)
 if "installApk" in kinds:
     print("Install APK… is a card row again:", kinds); sys.exit(1)
@@ -838,6 +841,15 @@ PY
     wait_until 3 ringer_is vibrate \
         && ok "[PANEL-10] the Ringer tile's menu sent phone.ringer vibrate" \
         || bad "[PANEL-10] the Ringer tile's menu sent no phone.ringer vibrate"
+    # The run's profile has a stand-in joiner: this Mac's Wi-Fi is never touched.
+    control panelhotspot panel mobile || bad "CONTROLS panelhotspot mobile: $CONTROL_REPLY"
+    wait_until 5 events_have '"ev":"hotspot","on":true,"share":"mobile"' \
+        && ok "[PANEL-32] Use Mobile Data turned the phone's hotspot on, sharing mobile data" \
+        || bad "[PANEL-32] Use Mobile Data sent no phone.hotspot"
+    control panelhotspot panel off || bad "CONTROLS panelhotspot off: $CONTROL_REPLY"
+    wait_until 5 events_have '"ev":"hotspot","on":false' \
+        && ok "[PANEL-32] Turn Off turned it off" \
+        || bad "[PANEL-32] Turn Off sent no phone.hotspot off"
     local volume_before
     volume_before="$(grep -c '"ev":"volume"' "$WORK/events.jsonl" 2>/dev/null || true)"
     control panelvolumedrag panel 0.2 "$WORK/controls-volume.json" \
@@ -888,7 +900,7 @@ try:
 except (OSError, ValueError) as error:
     print("no dump:", error); sys.exit(1)
 kinds = [row["kind"] for row in root["items"]]
-want = ["volume", "dnd", "ringer", "ring"]
+want = ["volume", "dnd", "ringer", "ring", "hotspot"]
 if kinds != want:
     print("items:", kinds); sys.exit(1)
 if "settings" in kinds or "quit" in kinds:

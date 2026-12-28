@@ -516,6 +516,12 @@ struct AppCommands: Commands {
                 Label("Do Not Disturb", systemImage: "moon.fill")
             }
             .disabled(!phone.dndEnabled)
+            Menu {
+                HotspotMenuItems(rows: phone.hotspotMenu, pick: actions.pickHotspot)
+            } label: {
+                Label(PhonePanelItem.hotspot.label, systemImage: "personalhotspot")
+            }
+            .disabled(!phone.hotspotEnabled)
             Button {
                 if phone.ringing {
                     actions.stopRing()

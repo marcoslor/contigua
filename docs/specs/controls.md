@@ -2,12 +2,13 @@
 
 Prefix: `CTRL`. Owner docs: `docs/design/focus.md`, `docs/design/controls.md`,
 `docs/design/phone-mirror.md`, `docs/PROTOCOL.md` ("Focus and Do Not Disturb",
-"Phone screen", "Ringer", "Volume"). Last reviewed: 2026-11-13, against
+"Phone screen", "Ringer", "Personal Hotspot", "Volume"). Last reviewed: 2026-11-13, against
 main `8a313043` (the dark panel removed, #142).
 
 ## Purpose
 
 Every value the Mac sets on the phone (Do Not Disturb, the ringer, the volume,
+the hotspot,
 the phone screen's panel, keep-awake, clipboard and notification gates, audio
 routing) has a person on both ends. This spec pins the one rule that keeps them
 from fighting: **a Mac intent is applied on its edge, not re-asserted.** A
@@ -27,6 +28,7 @@ control, and it follows CTRL-5 and CTRL-6.
 | CTRL-S1 | P1 | As a person, I want a control I changed on the phone to stay changed, so that Contigua does not undo my choice behind my back. |
 | CTRL-S2 | P1 | As a person, I want a Focus or a menu pick to reach the phone when I make it, so that the Mac's controls still do what they say. |
 | CTRL-S3 | P1 | As a person, I want the phone's screen to come back to me the moment I unlock or use it, so that closing a Mac window never blacks it out in my hand. (Met by phone-app.md PHONE-22 since #142: app windows never touch the phone's own screen.) |
+| CTRL-S4 | P2 | As a person away from my usual Wi-Fi, I want to turn on my phone's hotspot from the Mac and be connected to it, so that I never pick up the phone or type its password. |
 
 ## Requirements
 
@@ -49,6 +51,21 @@ control, and it follows CTRL-5 and CTRL-6.
 | CTRL-15 | ~~WHILE the plan owes `panelOff` on a shared panel group no keep-alive step SHALL wake the group, and the `power: panel` line SHALL name the override (`held off`) rather than the platform's display state, which still reads on after the wake.~~ **Removed 2026-11-13 (#142):** app windows now run in a display group of their own (app-windows.md WIN-74), so Contigua never holds the panel dark for them; the only panel hold left is the Phone Mirror's Turn Off Phone Screen (phone-app.md PHONE-12). | — |
 | CTRL-16 | ~~WHEN an episode takes over a sleeping shared panel group THE phone SHALL arm the panel off before its wake and re-apply it at 100, 250, 500 and 1 500 ms, so the physical panel's ON window is as short as the platform allows; the window SHALL NOT exceed 350 ms on the emulator rig.~~ **Removed 2026-11-13 (#142):** app windows now run in a display group of their own (app-windows.md WIN-74), so Contigua never holds the panel dark for them; the only panel hold left is the Phone Mirror's Turn Off Phone Screen (phone-app.md PHONE-12). | — |
 | CTRL-17 | WHILE none of the Control Center snapshot's values (`connected`, `phone`, `dnd`, `ringer`, `ringing`) changes THE Mac SHALL NOT rewrite `controls.json` nor ask Control Center to reload its controls; WHEN one changes THE Mac SHALL write the snapshot once, stamped with that change's time (`updated`), and reload once; at launch it SHALL write the snapshot even when it is unchanged (the file may be missing after a crash). The one-second comparison SHALL ignore the stamp. | K2 `ControlsHostTests.testTheSnapshotIsWrittenOnlyWhenAValueChanges`, `testAForcedRefreshWritesAnIdenticalSnapshot`; the reload itself (an XPC call) is **untested** on the host: no extension is registered there (design/controls.md) |
+| CTRL-18 | WHEN the phone can run a Wi-Fi hotspot THE phone SHALL report it as `state.hotspot`, with what it can share; IF it cannot THEN THE phone SHALL omit the field and answer `phone.hotspot` with `unsupported`, and THE Mac SHALL send nothing. | K1 `HotspotSessionTest`; K2 `HotspotControllerTests.testOffWithoutTheSwitchAndOnAPhoneThatCannot` |
+| CTRL-19 | WHEN the Mac asks for the hotspot THE phone SHALL first answer with its saved network (`hotspot.join`), then start the hotspot as the person saved it, SHALL give up on a start the platform has not answered in 90 s, and SHALL NOT write its configuration; IF the hotspot is on already THEN THE phone SHALL only answer; IF the saved network cannot be read or the start is refused THEN THE phone SHALL answer `hotspot_failed` and show nothing on its screen. | K1 `HotspotMachineTest`, `HotspotSessionTest`; emulator run of `AndroidHotspot` (docs/design/controls.md "Hotspot") |
+| CTRL-20 | WHILE a hotspot Contigua started is on THE phone SHALL turn it off when no Mac session has been up for 90 s, or for 10 minutes once a session has stayed up for 90 s, and when the shell service stops; THE phone SHALL NOT time a hotspot the person started. | K1 `HotspotMachineTest`, `HotspotSessionTest` |
+| CTRL-21 | WHEN the hotspot goes on or off, whoever changed it, THE phone SHALL send `state`, naming what it shares only for a hotspot Contigua holds, and THE Mac SHALL show it as on only from that report. | K1 `HotspotSessionTest`; K2 `HotspotControllerTests` |
+| CTRL-22 | THE hotspot's name and password SHALL NOT be logged, stored or printed by Contigua on either side; THE Mac SHALL hold them in memory only until the join ends. macOS itself remembers the joined network, as it does any other. | K1 `HotspotMachineTest`, `HotspotSessionTest`; K2 `HotspotMachineTests.testTheNetworkNeverPrintsItself` |
+| CTRL-23 | WHEN `hotspot.join` answers the person's own request THE Mac SHALL look for that network, from 3 s after the answer (the phone starts it only then, and macOS allows one real scan in about 10 s), and join it with the access CTRL-31 asks for; THE Mac SHALL NOT join a network it did not ask for, and a test profile SHALL NOT touch the Mac's Wi-Fi. | K2 `HotspotMachineTests`, `HotspotControllerTests`; the join run on a real Mac and phone (docs/design/controls.md "Hotspot") |
+| CTRL-24 | WHILE the hotspot is being turned on or off THE Mac SHALL show the step it is at ("Turning on…", "Joining…", "Reconnecting…", "Turning off…"), SHALL treat the connection dropping as part of it, and SHALL look for the phone again as soon as it has joined; Turn Off meanwhile SHALL take the request back. | K2 `HotspotMachineTests`, `HotspotControllerTests` |
+| CTRL-25 | IF any step fails or takes too long THEN THE Mac SHALL stop, forget the network and show one line that names what failed, in the Mac window and, for a minute or until the next pick, on the card. | K2 `HotspotMachineTests.testEveryTimeoutEndsTheTripAndAStaleOneIsIgnored`, `HotspotControllerTests.testARefusalAndAFailedJoinSayWhy` |
+| CTRL-26 | WHEN the person picks what to share THE phone SHALL keep its Wi-Fi for `wifi`, or switch it off for `mobile` and remember that it did; THE phone SHALL switch it back on when the hotspot ends for any reason, when the share changes to `wifi`, and, after a crash, when the service next starts; it SHALL NOT switch on a Wi-Fi it found off, nor touch the Wi-Fi for a hotspot the person started; IF the phone cannot share that THEN it SHALL refuse and change nothing. WHILE the Mac is on the hotspot a change of share SHALL NOT join again. | K1 `HotspotMachineTest`, `HotspotSessionTest`; K2 `HotspotMachineTests`, `HotspotControllerTests`; emulator run of `AndroidHotspot` (docs/design/controls.md "Hotspot") |
+| CTRL-27 | WHEN the Mac asks for the hotspot WHILE it is stopping THE phone SHALL start it once the radio is down. | K1 `HotspotMachineTest`, `HotspotSessionTest`; the same emulator run |
+| CTRL-28 | WHERE other networks in range have the hotspot's name THE Mac SHALL pass over any that is open when the hotspot has a password (or the reverse), SHALL try the rest in turn, least refused first and then strongest, and SHALL NOT take a refusal as final in the first 30 s, since the phone's own network can still be coming up. A network with the same name and the same password is not told apart: the Mac may join it, and CTRL-25 ends the trip if the phone does not answer there. | K2 `HotspotJoinerTests`; the real join: untested (needs a phone and a Mac) |
+| CTRL-29 | THE phone SHALL report why its mobile data cannot be shared (no SIM ready, mobile data off, or no signal) from settings and signal alone, waking no radio, and SHALL look again every 15 s while a Mac session is up; THE Mac SHALL disable Use Mobile Data with that reason; IF the phone cannot read it THEN it SHALL offer mobile data and leave the answer to CTRL-30. | K1 `HotspotSessionTest`; K2 `HotspotMachineTests.testTheMenuSaysWhatEachChoiceDoes` |
+| CTRL-30 | WHEN the person picks mobile data THE phone SHALL first ask Android, for up to 10 s and with its Wi-Fi left as it is, whether mobile data reaches the internet; IF it does not THEN THE phone SHALL send no password, change nothing and answer `hotspot_no_internet`, and THE Mac SHALL say "Your phone's mobile data has no internet."; a newer request SHALL cancel the check. A hotspot the person started is joined with no check. | K1 `HotspotMachineTest`, `HotspotSessionTest`; K2 `HotspotMachineTests`, `HotspotControllerTests.testARefusalAndAFailedJoinSayWhy` |
+| CTRL-31 | WHEN the person turns on SET-DEV-32 THE Mac SHALL ask macOS for Location access, which it needs to join a network by name, and SHALL turn the switch on only once that is allowed; IF it is refused THEN the switch SHALL stay off, with one line that says why and a button to System Settings. WHEN a hotspot is picked THE Mac SHALL have that access before it asks the phone for anything, else say so and send nothing; THE Mac SHALL NOT try to join a network whose name macOS hides, since the try drops its Wi-Fi. Contigua SHALL NOT request or read a location, and a test profile SHALL NOT prompt. | K2 `HotspotControllerTests` `[CTRL-31]`, `HotspotJoinerTests.testANetworkWithNoNameIsNeverTried`; the prompt and the join on a real Mac (docs/design/controls.md "Hotspot") |
+| CTRL-32 | WHEN the Mac has joined the hotspot THE Mac SHALL drop the connection made on the old network at once, whatever it says, and rejoin the session over the hotspot; WHEN the Mac then leaves the hotspot THE Mac SHALL likewise drop every connection made from an address it no longer has. The session, its windows and its transfers continue as after any lost path. | K2 `HotspotMachineTests.testTheJoinsResult`, `HotspotControllerTests` `[CTRL-32]` |
 
 ## States and events
 
@@ -89,6 +106,38 @@ held.
 
 Transitions are logged as `episode: <from> --<event>--> <to> displays=<n>`.
 
+### The hotspot on the phone (`server/Hotspot.kt`)
+
+One per shell service, since the hotspot outlives the session that asked for it.
+A tick is 15 s and says whether a Mac session is up. `Off` means Contigua holds
+nothing: the hotspot is off, or on by the person's own hand.
+
+| From \ Event | Mac on | Mac off | started / refused | stopped | went off | tick |
+|---|---|---|---|---|---|---|
+| `Off` | already on: send the network; `mobile`: check it → `Checking`; `wifi`: send the network, set the Wi-Fi, start → `Starting` | stop → `Stopping` | nothing | nothing | nothing | nothing |
+| `Checking` | as `Off` | stop → `Stopping` | nothing | nothing | nothing | nothing |
+| `Starting(share)` | same share: send the network; `wifi`: send it, set the Wi-Fi; `mobile`: check it, stay | stop → `Stopping` | → `Unproven` / `hotspot_failed`, Wi-Fi back → `Off` | nothing | nothing | 6 without an answer: stop → `Stopping` |
+| `Unproven(share)` | as `Starting` | stop → `Stopping` | nothing | nothing | Wi-Fi back → `Off` | 6 in a row with a Mac → `Proven`; 6 without: stop → `Stopping` |
+| `Proven(share)` | as `Starting` | stop → `Stopping` | nothing | nothing | Wi-Fi back → `Off` | 40 in a row without a Mac: stop → `Stopping` |
+| `Stopping(next?)` | keep it as `next`; `wifi`: send the network | forget `next` | nothing | `next` `wifi`: start → `Starting`; `next` `mobile`: check it → `Checking`; none: Wi-Fi back → `Off` | nothing | nothing |
+
+The answer to a check: from `Checking`, internet → send the network, set the Wi-Fi, start → `Starting`; none → Wi-Fi back, `hotspot_no_internet` → `Off`. While `Starting`, `Unproven` or `Proven` on `wifi`, internet → send the network, set the Wi-Fi, now `mobile`; none → `hotspot_no_internet`, unchanged. Anywhere else it is ignored, and a newer request cancels it.
+
+"Set the Wi-Fi" is off for `mobile`, back on for `wifi` if Contigua switched it off.
+
+### The hotspot trip on the Mac (`macos/Sources/ContiguaCore/Hotspot.swift`)
+
+| State | Leaves on | Times out after |
+|---|---|---|
+| `idle` | turn on: ask → `asking`; turn off: ask → `stopping` | never |
+| `asking` | `hotspot.join`: join → `joining`; refused: say so → `idle` | 30 s: "didn't answer" → `idle` |
+| `joining` | joined: drop the old connection, redial → `returning`; join failed or refused: say so → `idle` | 60 s: "couldn't find" → `idle` |
+| `returning` | link back → `idle` | 60 s: "isn't answering" → `idle` |
+| `stopping` | phone reports off, or link back → `idle`; turn on → `asking` | 30 s → `idle` |
+
+A pick of the other share while the Mac is on the hotspot only asks the phone and stays in `idle`. Turn off from any busy state goes to `stopping`. Another phone in use, or
+quitting, cancels to `idle`. A timer carries a token, so a stale one is ignored.
+
 ## Phone count and connection
 
 - A control's memory is per phone (CONV-PD-01): the same Focus on two phones
@@ -121,13 +170,13 @@ Transitions are logged as `episode: <from> --<event>--> <to> displays=<n>`.
 | CONV-MAC-21 | applies: the DND and panel controls keep their existing labels; no label changes here. |
 | CONV-MAC-22 | n/a: no new animation. |
 | CONV-MAC-23 | n/a: no new text. |
-| CONV-MAC-24 | applies: CTRL-2; a Focus is still respected, and Contigua asks for nothing new. |
+| CONV-MAC-24 | applies: CTRL-2; a Focus is still respected, and Contigua asks for nothing new (the hotspot join asks for Location access, CTRL-31, and only when its switch is turned on). |
 | CONV-MAC-25 | n/a: no new clickable control. |
 | CONV-MAC-26 | n/a: no layout change. |
 | CONV-AND-01 | n/a: no navigation change. |
 | CONV-AND-02 | n/a: no phone-side UI. |
 | CONV-AND-03 | n/a: no new permission. |
-| CONV-AND-04 | applies: CTRL-4 (a restore clears only what Contigua set) and CTRL-14 (app windows hold only their own displays, so the person's screen is never woken, held or slept by Contigua; phone-app.md PHONE-22). |
+| CONV-AND-04 | applies: CTRL-4 (a restore clears only what Contigua set) and CTRL-14 (app windows hold only their own displays, so the person's screen is never woken, held or slept by Contigua; phone-app.md PHONE-22); CTRL-19, CTRL-20 and CTRL-26 for the hotspot (its settings are never written, one Contigua started goes off after the Mac leaves, and the Wi-Fi switched off for mobile data comes back; the maintainer approved that switch for this control on 2026-12-25). |
 | CONV-PD-01 | applies: CTRL-3 and the per-phone memory above. |
 | CONV-PD-02 | applies: CTRL-10 and the connection paragraph above; the Control Center extension (`Controls.appex`) is unshipped (docs/design/controls.md), so Settings ▸ General does not advertise it until it ships. |
 | CONV-PD-03 | applies: CTRL-3 and CTRL-9: the Mac never claims a value the phone has not reported. |
@@ -135,11 +184,15 @@ Transitions are logged as `episode: <from> --<event>--> <to> displays=<n>`.
 | CONV-PD-05 | applies: transitions log closed tokens (states, events, reasons), never a value a person typed. |
 | CONV-PD-06 | n/a: no interactive surface's frame budget changes. |
 | CONV-PD-07 | applies: the touched labels keep their names (Phone Do Not Disturb, Turn Off Phone Screen, Phone Mirror). |
-| CONV-PD-08 | applies: the two state machines above (`Applied`/`Overridden`; the episode's `Idle`/`Live`). |
-| CONV-PD-09 | n/a: no new control or error copy. |
+| CONV-PD-08 | applies: the state machines above (`Applied`/`Overridden`; the episode's `Idle`/`Live`; the hotspot's two). |
+| CONV-PD-09 | applies: CTRL-24 and CTRL-25 (the steps and the failure lines). |
 
 ## Non-goals
 
+- No hotspot without a shared network: the Mac asks over the session, so the phone
+  must be reachable when it is turned on. Reaching it over Bluetooth is not built.
+- No editing of the hotspot's name, password or band, and no MCP tool or Shortcut for it.
+- No switching the Mac back by hand: once the hotspot is gone, macOS picks a known network.
 - No phone-side "person overrode" memory: the phone keeps only `owned` for its
   restore (cleared when the person changes the value and on a shell-service
   restart), while the Mac holds the edge memory, which must outlive restarts.

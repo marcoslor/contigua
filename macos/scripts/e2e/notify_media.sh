@@ -980,7 +980,7 @@ if not root["mapped"]:
 kinds = [row["kind"] for row in root["items"]]
 # The merged phone card (PANEL-5, UX.md §3): the gear heads it and the
 # Settings…/Quit rows live in the icon's own menu, not on the card.
-want = ["gear", "volume", "dnd", "ringer", "ring", "sessions", "phoneScreen",
+want = ["gear", "volume", "dnd", "ringer", "ring", "hotspot", "sessions", "phoneScreen",
         "findApps"]
 if kinds != want:
     print("items:", kinds); sys.exit(1)

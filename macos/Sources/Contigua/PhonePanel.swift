@@ -2,7 +2,7 @@
 // (docs/design/mac-redesign.md §3.8, docs/DESIGN.md "Deck"): one view, one
 // item model, one copy. A fixed-width card in the state's colours: the mark,
 // the state in words and the phone, with the gear that opens the icon's menu,
-// one volume line, the three controls (Do Not Disturb, the ringer, Ring Phone) as shapes, what
+// one volume line, the four controls (Do Not Disturb, the ringer, Ring Phone, the hotspot) as shapes, what
 // the phone plays, its live notifications, the app in front as one read (with
 // the browser's page beside it when the person switched that on, PANEL-31) and
 // the two window buttons. It never reads the track title, performer or
@@ -51,7 +51,8 @@ struct PhoneControlsState: Equatable {
     /// words and colour (one-look.md).
     var offlineLink: ContiguaCore.Link?
     /// The sticky problem the Deck's banner also shows (PAIR-33/35). A
-    /// transient notice (a ring, an install) never reaches this row.
+    /// transient notice (a ring, an install) never reaches this row, but a hotspot
+    /// that failed does: it was asked for here (CTRL-25).
     var notice: Banner?
     var battery: Int?
     var charging = false
@@ -102,6 +103,12 @@ struct PhoneControlsState: Equatable {
     var installTitle = "Install APK…"
     /// The phone's ringer mode (state.ringer); nil on a phone that cannot set it.
     var ringer: PhoneRingerMode?
+    /// The phone's hotspot; nil on a phone that cannot run one.
+    var hotspot: HotspotStatus?
+    /// Settings lets this Mac use it (SET-DEV-32).
+    var hotspotAllowed = false
+    /// The trip's own line while it runs ("Joining…").
+    var hotspotProgress: String?
     /// The Phone Mirror holds the phone's panel off (state.panel): the check on
     /// Phone ▸ Turn Off Phone Screen.
     var panelOff = false
@@ -135,6 +142,11 @@ struct PhoneControlsState: Equatable {
 
     var dndOn: Bool { dnd?.isOn == true }
     var ringerTitle: String { ringer?.displayName ?? "—" }
+    var hotspotOn: Bool { hotspot?.on == true }
+    var hotspotTitle: String { hotspotProgress ?? hotspot?.title ?? "Off" }
+    var hotspotMenu: [HotspotMenuRow] {
+        hotspot.map { HotspotMenuRow.rows($0, busy: hotspotProgress != nil, allowed: hotspotAllowed) } ?? []
+    }
     var showsPhonePicker: Bool { phones.count > 1 && !inWindow }
     /// The card inside the Mac window: only what the window itself lacks (PANEL-18).
     var inWindow = false
@@ -336,6 +348,7 @@ struct PhoneControlsActions {
     var setVolume: (Double) -> Void = { _ in }
     var setDnd: (Bool) -> Void = { _ in }
     var setRinger: (PhoneRingerMode) -> Void = { _ in }
+    var pickHotspot: (HotspotPick) -> Void = { _ in }
     var ring: () -> Void = {}
     var stopRing: () -> Void = {}
     var chooseSession: (String) -> Void = { _ in }
@@ -361,6 +374,7 @@ struct PhoneControlsActions {
         setVolume = { [weak controller] fraction in controller?.setPhoneVolume(fraction) }
         setDnd = { [weak controller] on in controller?.setPhoneDnd(on: on) }
         setRinger = { [weak controller] mode in controller?.setPhoneRinger(mode) }
+        pickHotspot = { [weak controller] pick in controller?.pickHotspot(pick) }
         ring = { [weak controller] in controller?.ringPhone() }
         stopRing = { [weak controller] in controller?.stopRingingPhone() }
         chooseSession = { [weak controller] key in controller?.chooseMediaSession(key) }
@@ -428,7 +442,7 @@ extension PhoneControlsState {
         connection = .resolve(link: controller.link, pathsDown: controller.pathsDown,
                               pathsOffline: controller.pathsOffline)
         offlineLink = connection == .offline ? controller.link : nil
-        notice = controller.presentation.panelNotice
+        notice = controller.presentation.panelNotice ?? controller.hotspotFailure.map { Banner(text: $0.line, action: nil) }
         battery = controller.status?.battery
         charging = controller.status?.charging ?? false
         locked = controller.status?.locked ?? false
@@ -450,6 +464,9 @@ extension PhoneControlsState {
         sessions = controller.mediaSessions
         dnd = controller.phoneDnd
         ringer = controller.phoneRinger
+        hotspot = controller.status?.hotspot
+        hotspotAllowed = controller.link.phone.map { controller.hotspotAllowed(deviceId: $0.id) } ?? false
+        hotspotProgress = controller.hotspot.progress
         panelOff = controller.windows.phoneWindow?.panelOffShown ?? false
         volume = controller.status?.volume
         volumeMax = controller.status?.volumeMax
@@ -466,7 +483,7 @@ extension PhoneControlsState {
 /// The panel's rows in focus order, top to bottom: what the keyboard tabs
 /// through and what `PhonePanelProbe` maps the hosting view's key views to.
 enum PhonePanelItem: String, CaseIterable {
-    case phonePicker, volume, dnd, ringer, ring, sessions, live, liveDismiss,
+    case phonePicker, volume, dnd, ringer, ring, hotspot, sessions, live, liveDismiss,
          openPage, continueOnMac, phoneScreen, findApps, pages, installApk, disconnectAgent, gear
 
     var id: String { "panel.\(rawValue)" }
@@ -478,6 +495,7 @@ enum PhonePanelItem: String, CaseIterable {
         case .dnd: return "Do Not Disturb"
         case .ringer: return "Ringer"
         case .ring: return "Ring Phone"
+        case .hotspot: return "Personal Hotspot"
         case .sessions: return "Now Playing follows"
         case .live: return "Live notification"
         case .liveDismiss: return "Dismiss notification"
@@ -509,7 +527,7 @@ enum PhonePanelItem: String, CaseIterable {
         if state.showsPhonePicker { items.append(.phonePicker) }
         if state.agentCount > 0, !state.inWindow { items.append(.disconnectAgent) }
         items.append(.volume)
-        items += [.dnd, .ringer, .ring]
+        items += [.dnd, .ringer, .ring, .hotspot]
         if state.showsPicker { items.append(.sessions) }
         if state.inWindow { return items }
         for _ in state.live {
@@ -572,9 +590,9 @@ enum PhonePanelMetrics {
     /// the next), 12 between sections.
     static let groupGap: CGFloat = 8
     static let sectionGap: CGFloat = 12
-    /// The three controls in one row: a 52 pt shape with its word under it.
+    /// The four controls in one row: a 52 pt shape with its word under it.
     static let tileGap: CGFloat = 8
-    static let tileWidth = (rowWidth - tileGap * 2) / 3
+    static let tileWidth = (rowWidth - tileGap * 3) / 4
     static let shapeSide: CGFloat = 52
     static let tileMinHeight: CGFloat = 70
     /// Between a control and its focus ring.
@@ -613,6 +631,7 @@ extension PhonePanelItem {
         case .dnd: return state.dndOn ? "On" : "Off"
         case .ringer: return state.ringerTitle
         case .ring: return state.ringSubtitle
+        case .hotspot: return state.hotspotTitle
         default: return ""
         }
     }
@@ -625,6 +644,7 @@ extension PhonePanelItem {
         case .dnd: return state.dndOn
         case .ringer: return state.ringer != .normal && state.ringer != nil
         case .ring: return state.ringing
+        case .hotspot: return state.hotspotOn
         default: return false
         }
     }
@@ -647,6 +667,9 @@ extension PhonePanelItem {
             return nil
         case .ring, .phoneScreen, .continueOnMac, .openPage:
             return state.connection.isOnline ? nil : .offline
+        case .hotspot:
+            guard state.connection.isOnline else { return .offline }
+            return state.hotspot == nil ? .hotspotUnreported : nil
         case .installApk:
             guard state.connection.isOnline else { return .offline }
             return state.installBusy ? .installBusy : nil
@@ -676,6 +699,7 @@ enum PanelUnavailable: Equatable {
     case ringerUnreported
     case volumeUnreported
     case ringerNeedsDndOff
+    case hotspotUnreported
     case installBusy
 
     var sentence: String {
@@ -685,6 +709,7 @@ enum PanelUnavailable: Equatable {
         case .ringerUnreported: return "This phone doesn't report a ringer."
         case .volumeUnreported: return "Your phone hasn't sent a volume."
         case .ringerNeedsDndOff: return "Turn off Do Not Disturb to change the ringer."
+        case .hotspotUnreported: return "This phone can't share its connection."
         case .installBusy: return "An install is already running."
         }
     }
@@ -1025,15 +1050,16 @@ struct PhonePanelView: View {
         .frame(minHeight: 24)
     }
 
-    // MARK: - The three controls
+    // MARK: - The four controls
 
     private var modules: some View {
         HStack(spacing: PhonePanelMetrics.tileGap) {
             dndModule
             ringerModule
             ringModule
+            hotspotModule
         }
-        // One height for the three, whatever their words need.
+        // One height for the four, whatever their words need.
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -1070,6 +1096,18 @@ struct PhonePanelView: View {
         }
         .modifier(PanelModule(item: .ring, state: state, shape: .burst, name: state.ringTitle,
                               symbol: state.ringing ? "bell.slash" : "bell.and.waves.left.and.right",
+                              focus: $focused))
+    }
+
+    /// Personal Hotspot (PANEL-32) opens a menu, as the Ringer does: what to
+    /// share, and Turn Off. Its word is the step while the trip runs.
+    private var hotspotModule: some View {
+        Menu(state.hotspotProgress ?? "Hotspot") {
+            HotspotMenuItems(rows: state.hotspotMenu, pick: actions.pickHotspot)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .modifier(PanelModule(item: .hotspot, state: state, shape: .clover, symbol: "personalhotspot",
                               focus: $focused))
     }
 
@@ -1697,5 +1735,27 @@ struct PanelShape: Shape {
     func path(in rect: CGRect) -> Path {
         Path(shape.path(centre: CGPoint(x: rect.midX, y: rect.midY),
                         radius: min(rect.width, rect.height) / 2, swell: swell))
+    }
+}
+
+/// The hotspot's rows, in the card's menu and the Phone menu alike. A second
+/// line under a row's title says what the choice does to the connection.
+struct HotspotMenuItems: View {
+    let rows: [HotspotMenuRow]
+    let pick: (HotspotPick) -> Void
+
+    var body: some View {
+        ForEach(rows) { row in
+            if row.pick == .off { Divider() }
+            if row.pick == .settings {
+                Button(row.title) { pick(row.pick) }
+            } else {
+                Toggle(isOn: Binding(get: { row.checked }, set: { _ in pick(row.pick) })) {
+                    Text(row.title)
+                    if let detail = row.detail { Text(detail) }
+                }
+                .disabled(!row.enabled)
+            }
+        }
     }
 }

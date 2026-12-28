@@ -66,7 +66,7 @@ final class ShimMenuBarTests: XCTestCase {
         XCTAssertEqual(
             titles(submenu(menu, "Phone")),
             ["Find Apps", "Phone Mirror", "Open Current App on Mac", ContinueOnPhoneCopy.title, MenuModel.openPageTitle,
-             RecentPages.menuTitle, PasteFromPhoneCopy.title, "-", "Do Not Disturb", "Ring Phone", "-", "Add Phone…",
+             RecentPages.menuTitle, PasteFromPhoneCopy.title, "-", "Do Not Disturb", "Personal Hotspot", "Ring Phone", "-", "Add Phone…",
              "Install APK…"])
     }
 

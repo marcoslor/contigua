@@ -38,6 +38,8 @@ struct MenuSnapshot: Equatable {
         var online = false
         var dndEnabled = false
         var dndOn = false
+        var hotspotEnabled = false
+        var hotspotMenu: [HotspotMenuRow] = []
         var ringEnabled = false
         var ringing = false
         var ringTitle = "Ring Phone"
@@ -57,6 +59,8 @@ struct MenuSnapshot: Equatable {
             online = state.connection.isOnline
             dndEnabled = PhonePanelItem.dnd.isEnabled(in: state)
             dndOn = state.dnd?.isOn ?? false
+            hotspotEnabled = PhonePanelItem.hotspot.isEnabled(in: state)
+            hotspotMenu = state.hotspotMenu
             ringEnabled = PhonePanelItem.ring.isEnabled(in: state)
             ringing = state.ringing
             ringTitle = state.ringTitle

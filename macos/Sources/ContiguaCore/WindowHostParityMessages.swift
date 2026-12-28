@@ -25,6 +25,11 @@ public enum WindowHostMenuItem: String, Codable, CaseIterable, Equatable, Sendab
     case continueOnMac
     case pasteFromPhone
     case toggleDnd
+    case hotspotWifi
+    case hotspotMobile
+    case hotspotJoin
+    case hotspotOff
+    case hotspotSettings
     case ringPhone
     /// Phone ▸ Recent Pages ▸ one page; `url` names it.
     case recentPage
@@ -37,14 +42,25 @@ public enum WindowHostMenuItem: String, Codable, CaseIterable, Equatable, Sendab
     /// View ▸ Show Touches toggled in a shim, synced across host and shims (MENU-17).
     case toggleShowTouches
 
+    public init(hotspot pick: HotspotPick) {
+        switch pick {
+        case .wifi: self = .hotspotWifi
+        case .mobile: self = .hotspotMobile
+        case .join: self = .hotspotJoin
+        case .off: self = .hotspotOff
+        case .settings: self = .hotspotSettings
+        }
+    }
+
     /// Items that bring one of `Contigua.app`'s windows forward: the shim
     /// yields activation to the host before it posts them (DOCK-10). The rest
     /// show nothing on the Mac and post without yielding.
     public var bringsHostForward: Bool {
         switch self {
-        case .settings, .findApps, .phoneMirror, .addPhone, .installApk, .exportDiagnostics:
+        case .settings, .findApps, .phoneMirror, .addPhone, .installApk, .exportDiagnostics, .hotspotSettings:
             return true
-        case .continueOnMac, .pasteFromPhone, .toggleDnd, .ringPhone, .recentPage,
+        case .continueOnMac, .pasteFromPhone, .toggleDnd, .hotspotWifi, .hotspotMobile, .hotspotJoin,
+            .hotspotOff, .ringPhone, .recentPage,
             .clearRecentPages, .openPage, .cancelDrop, .toggleShowTouches:
             return false
         }
@@ -269,6 +285,8 @@ public struct WindowHostMenuState: Codable, Equatable, Sendable {
     public var online: Bool
     public var dndEnabled: Bool
     public var dndOn: Bool
+    public var hotspotEnabled: Bool
+    public var hotspotMenu: [HotspotMenuRow]
     public var ringEnabled: Bool
     public var ringing: Bool
     public var ringTitle: String
@@ -282,7 +300,7 @@ public struct WindowHostMenuState: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case t, mirrorEnabled, continueEnabled, continueTitle, continueHelp, pasteEnabled, online,
-            dndEnabled, dndOn, ringEnabled, ringing, ringTitle, installEnabled, installTitle,
+            dndEnabled, dndOn, hotspotEnabled, hotspotMenu, ringEnabled, ringing, ringTitle, installEnabled, installTitle,
             newWindowTitle, newWindowEnabled, newWindowHelp, recentPages, isBrowser
     }
 
@@ -290,7 +308,7 @@ public struct WindowHostMenuState: Codable, Equatable, Sendable {
         mirrorEnabled: Bool = false, continueEnabled: Bool = false,
         continueTitle: String = "Open Current App on Mac", continueHelp: String? = nil,
         pasteEnabled: Bool = false, online: Bool = false, dndEnabled: Bool = false,
-        dndOn: Bool = false, ringEnabled: Bool = false, ringing: Bool = false,
+        dndOn: Bool = false, hotspotEnabled: Bool = false, hotspotMenu: [HotspotMenuRow] = [], ringEnabled: Bool = false, ringing: Bool = false,
         ringTitle: String = "Ring Phone", installEnabled: Bool = false,
         installTitle: String = "Install APK…", newWindowTitle: String = "New Window",
         newWindowEnabled: Bool = false, newWindowHelp: String? = nil,
@@ -304,6 +322,8 @@ public struct WindowHostMenuState: Codable, Equatable, Sendable {
         self.online = online
         self.dndEnabled = dndEnabled
         self.dndOn = dndOn
+        self.hotspotEnabled = hotspotEnabled
+        self.hotspotMenu = hotspotMenu
         self.ringEnabled = ringEnabled
         self.ringing = ringing
         self.ringTitle = ringTitle
@@ -327,6 +347,8 @@ public struct WindowHostMenuState: Codable, Equatable, Sendable {
         online = try c.decode(Bool.self, forKey: .online)
         dndEnabled = try c.decode(Bool.self, forKey: .dndEnabled)
         dndOn = try c.decode(Bool.self, forKey: .dndOn)
+        hotspotEnabled = try c.decode(Bool.self, forKey: .hotspotEnabled)
+        hotspotMenu = try c.decode([HotspotMenuRow].self, forKey: .hotspotMenu)
         ringEnabled = try c.decode(Bool.self, forKey: .ringEnabled)
         ringing = try c.decode(Bool.self, forKey: .ringing)
         ringTitle = try c.decode(String.self, forKey: .ringTitle)
@@ -350,6 +372,8 @@ public struct WindowHostMenuState: Codable, Equatable, Sendable {
         try c.encode(online, forKey: .online)
         try c.encode(dndEnabled, forKey: .dndEnabled)
         try c.encode(dndOn, forKey: .dndOn)
+        try c.encode(hotspotEnabled, forKey: .hotspotEnabled)
+        try c.encode(hotspotMenu, forKey: .hotspotMenu)
         try c.encode(ringEnabled, forKey: .ringEnabled)
         try c.encode(ringing, forKey: .ringing)
         try c.encode(ringTitle, forKey: .ringTitle)

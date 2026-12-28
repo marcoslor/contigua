@@ -128,6 +128,8 @@ final class PhonePanelTests: XCTestCase {
         state.sessions = sessions
         state.dnd = dnd
         state.ringer = ringer
+        state.hotspot = HotspotStatus(on: false)
+        state.hotspotAllowed = true
         return state
     }
 
@@ -147,7 +149,7 @@ final class PhonePanelTests: XCTestCase {
                                      chip: nil, progress: nil, chrono: nil, countDown: false,
                                      updated: Date())]
         XCTAssertEqual(PhonePanelItem.focusOrder(for: state),
-                       [.volume, .dnd, .ringer, .ring, .sessions, .live, .liveDismiss,
+                       [.volume, .dnd, .ringer, .ring, .hotspot, .sessions, .live, .liveDismiss,
                         .phoneScreen, .findApps])
 
         // The agent row's Disconnect button sits after the gear and before the
@@ -158,7 +160,7 @@ final class PhonePanelTests: XCTestCase {
         // Without live rows and with one session the picker is not there.
         state = panelState(sessions: [row("a", "Spotify")])
         XCTAssertEqual(PhonePanelItem.focusOrder(for: state),
-                       [.volume, .dnd, .ringer, .ring,
+                       [.volume, .dnd, .ringer, .ring, .hotspot,
                         .phoneScreen, .findApps])
     }
 
@@ -187,7 +189,7 @@ final class PhonePanelTests: XCTestCase {
         XCTAssertEqual(state.reason, "Connect your phone to use these.")
         XCTAssertNil(state.volumeFraction)
         XCTAssertEqual(state.headline, "Out of reach")
-        for item in [PhonePanelItem.dnd, .ringer, .ring, .phoneScreen] {
+        for item in [PhonePanelItem.dnd, .ringer, .ring, .hotspot, .phoneScreen] {
             XCTAssertFalse(item.isEnabled(in: state), "\(item) stayed enabled offline")
             XCTAssertEqual(item.reason(in: state), state.reason, "\(item) has a reason of its own offline")
         }
@@ -502,7 +504,7 @@ final class PhonePanelTests: XCTestCase {
         XCTAssertLessThan(pickerRect.height, PhonePanelMetrics.tileMinHeight)
     }
 
-    /// The rhythm: the volume, the three controls in one row, then the two
+    /// The rhythm: the volume, the four controls in one row, then the two
     /// window buttons.
     func testThePanelIsVolumeThenOneRowOfControlsThenTheWindows() throws {
         let state = panelState()

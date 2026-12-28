@@ -775,6 +775,7 @@ Mac → phone (after `welcome`):
 | `phone.ring.stop` | — | stop a running ring |
 | `phone.dnd` | `mode`: `priority`/`alarms`/`none`/`off` | set the phone's Do Not Disturb (its zen mode) for a Mac Focus or a manual set; see "Focus and Do Not Disturb" |
 | `phone.ringer` | `mode`: `normal`/`vibrate`/`silent` | set the phone's ringer mode (never a volume); see "Ringer" |
+| `phone.hotspot` | `on`: bool, `share`: `"wifi"`/`"mobile"` (with `on: true`) | **wire addition:** start or stop the phone's own saved Wi-Fi hotspot; see "Personal Hotspot" |
 | `phone.volume` | `level`: int | set the phone's music volume (STREAM_MUSIC), clamped to its maximum; see "Volume" |
 | `phone.wake` | — | wake the phone's own screen (display 0) without unlocking it; see "Phone screen" |
 | `phone.panel` | `off`: bool, `ignorePower`?: bool | hold the mirrored panel off while the phone window keeps rendering, or give it back (`off: false`); `ignorePower` says a power press does not end the hold; see "Phone screen" |
@@ -815,7 +816,8 @@ Phone → Mac:
 | `page.front` | `seq` (the request echoed), `ok`; success: `url` (an `http`/`https` URL the phone checked, at most 8 KiB), `exact` (bool: `true` when the browser itself reported the page's address) and, for the phone's own screen only, an optional `title` (the browser task's own description, at most 120 characters, one line; absent when the phone has none or it is only the app's name); failure: `code` — `no_window`, `no_page`, `busy`, `disabled`, `locked`, `screen_off` or `not_available` ("Current webpage"). A read: the phone never sends it unasked |
 | `page.state` | `on`: bool — the phone's "Share open webpage" switch (**wire addition**, #367): sent right after `welcome`, whenever the person flips it on the phone, and as the answer to every `page.enable`. The Mac's own switch follows it. See "Current webpage" |
 | `page.seen` | `url`, `title`?, `stream`? (**wire addition**, #445) — a page the person viewed in a browser on the phone, pushed unasked: on the phone's own screen (no `stream`) only while the "Share open webpage" switch is on and the phone is unlocked and lit, and in a streamed app, link or handoff window (`stream`) without the switch. `url` passed the same check as `page.front`'s; `title` is the browser task's own description (at most 120 characters, one line). The Mac only adds it to Phone ▸ Recent Pages: it never opens it. See "Current webpage" item 7 |
-| `state` | `locked`: bool, `battery`: int, `charging`: bool, `dnd`: `"off"`/`"priority"`/`"alarms"`/`"none"`, `ringer`: `"normal"`/`"vibrate"`/`"silent"`, `volume`: int, `volumeMax`: int, `screen`: `"on"`/`"off"`, `secure`: bool, `panel`: `"on"`/`"off"`, `maxWindows`: int (the most app windows this phone allows at once; 4 today), `lockSource`: `"keyguard_listener"`/`"broadcast"`/`"app_relay"`/`"initial_read"` (**wire addition**: which source gave the current `locked`: the hidden window-manager keyguard listener, the screen broadcasts, the app process's relay, or the read at start that no event has replaced since; a change of source alone is a change) — sent on change; `dnd`/`ringer` are absent on a phone that does not support them (old builds), `volume`/`volumeMax` are both absent on one that cannot read its music stream, `secure` while no phone window is open; see "Phone screen", "Volume" and "Secure screens" |
+| `state` | `locked`: bool, `battery`: int, `charging`: bool, `dnd`: `"off"`/`"priority"`/`"alarms"`/`"none"`, `ringer`: `"normal"`/`"vibrate"`/`"silent"`, `volume`: int, `volumeMax`: int, `screen`: `"on"`/`"off"`, `secure`: bool, `panel`: `"on"`/`"off"`, `maxWindows`: int (the most app windows this phone allows at once; 4 today), `hotspot`: `"on"`/`"off"`, `hotspotShares`: what the phone can share, any of `"wifi"`/`"mobile"`, `hotspotMobile`?: why `"mobile"` is not in it, `"no_sim"`/`"off"`/`"no_signal"`, `hotspotShare`?: which one Contigua made it share (**wire additions**: all absent on a phone that cannot run a hotspot; `hotspotShare` also while it is off or the person's own; see "Personal Hotspot"), `lockSource`: `"keyguard_listener"`/`"broadcast"`/`"app_relay"`/`"initial_read"` (**wire addition**: which source gave the current `locked`: the hidden window-manager keyguard listener, the screen broadcasts, the app process's relay, or the read at start that no event has replaced since; a change of source alone is a change) — sent on change; `dnd`/`ringer` are absent on a phone that does not support them (old builds), `volume`/`volumeMax` are both absent on one that cannot read its music stream, `secure` while no phone window is open; see "Phone screen", "Volume" and "Secure screens" |
+| `hotspot.join` | `ssid`: hex of the name's bytes, `passphrase`? (absent = open) | **wire addition:** the saved hotspot, only as the answer to `phone.hotspot {on:true}`; see "Personal Hotspot" |
 | `audio.state` | `on`: bool, `codec`: int — audio capture on/off (for the UI dot) |
 | `ring.state` | `ringing`: bool — a `phone.ring` started (`true`) or ended (`false`) |
 | `power.locked` | — **no longer sent** (#142): app windows run in a display group of their own, so a power press never stops their picture. A Mac still accepts it and holds each app window's last frame for a short grace; see "Phone screen" |
@@ -1557,6 +1559,39 @@ ringer modes. It never touches a volume level, the lock settings or any other se
 4. A phone that predates the field omits `ringer` from `state`, and `phone.ringer` is an
    unknown message to it. An older Mac ignores the new field.
 
+## Personal Hotspot
+
+The Mac turns on the phone's own Wi-Fi hotspot and joins it (docs/specs/controls.md
+CTRL-18 to CTRL-32). The hotspot starts exactly as the person saved it: the phone reads its
+configuration at shell UID and never writes it.
+
+1. Mac → `{"t":"phone.hotspot","on":true,"share":"wifi"|"mobile"}`, sent only when the person
+   picks it. `wifi` keeps the phone on its Wi-Fi and shares that; `mobile` shares its mobile data.
+   For `mobile` the phone first asks Android whether its mobile data reaches the internet, with
+   its Wi-Fi left on, for up to 10 s; if not, it answers `error` `hotspot_no_internet`, and
+   has sent no password and changed nothing.
+2. Phone → `{"t":"hotspot.join","ssid":"<hex>","passphrase":"…"}` **before** it touches a
+   radio, because what follows can take the phone off the shared Wi-Fi and end this
+   connection. `ssid` is the name's raw bytes in hex, at most 32 bytes. With no `passphrase`
+   the hotspot is open. The phone sends this message only as this answer, and neither side
+   stores or logs either value.
+3. For `mobile` the phone switches its own Wi-Fi off, since Android shares the connection the
+   phone is on. It starts the hotspot (`TetheringManager` with no configuration of its own).
+   The next `state` carries `hotspot: "on"` and `hotspotShare`, if the session is still there
+   to carry it. A phone that did not start it, cannot read its saved network, or does not list
+   that share in `hotspotShares` answers `error` `hotspot_failed`.
+4. The Mac joins and finds the phone again by discovery. The session on the new network is an
+   ordinary one, with the same pinned keys.
+5. The same message with the other `share` changes only what is shared; the hotspot stays up.
+   A hotspot the person turned on by hand gets step 2 and nothing else: `share` is ignored.
+6. Mac → `{"t":"phone.hotspot","on":false}` stops it, whoever started it. The phone waits for
+   the radio to be down before a later start, then switches back on the Wi-Fi it switched off.
+7. The phone does step 6 on its own for a hotspot it started for the Mac when no Mac session
+   comes back for 90 s, or, once one has stayed, 10 minutes after the last one ends. A service
+   that died without doing it does it when it next starts.
+8. `on` missing or not a boolean, or `on: true` with no known `share`, answers `bad_request`.
+   A phone that cannot run a hotspot omits the fields and answers `unsupported`.
+
 ## Volume
 
 The phone panel's volume slider (docs/design/controls.md) reads and sets the phone's music
@@ -2152,7 +2187,7 @@ the `stream`: the phone released the display and launched nothing, and the Mac's
 "This phone can't give app windows a screen of their own.", docs/specs/app-windows.md WIN-74),
 `bad_url` (a `link.open` URL that is
 not allowed), `bad_size` (`task.continue` without w/h) — plus the device commands'
-own codes: `dnd_on` (a `phone.ringer` while Do Not Disturb is on) and `unavailable`
+own codes: `dnd_on` (a `phone.ringer` while Do Not Disturb is on), `hotspot_failed` (the phone did not start its hotspot), `hotspot_no_internet` (its mobile data reaches nothing, so it changed nothing) and `unavailable`
 (the phone would not write the ringer setting or the music volume), `connections_off` (the phone's
 connections are off: the Mac shows "Connections are turned off on
 <phone name>." with the line "Open Contigua on your phone and tap Turn on." and slows to one attempt per 30 s), `pairing_off` (the phone's "Allow new pairings" switch is off and
@@ -2347,7 +2382,7 @@ decode. Fields not listed are ignored.
 | `window.setContentSize` | `stream`, `w`, `h` |
 | `session.state` | `linkPhase`, `phoneName`, `maxWindows`, `online`, `capabilities`, `frontApp?`, `recentPages` |
 | `settings.sync` | `defaultDensity`, `pkgDensity?`, `showTouches`, `revealDelay`, `hover`, `secondaryClick`, `streamStrategy` |
-| `menu.state` | `mirrorEnabled`, `continueEnabled`, `continueTitle`, `continueHelp?`, `pasteEnabled`, `online`, `dndEnabled`, `dndOn`, `ringEnabled`, `ringing`, `ringTitle`, `installEnabled`, `installTitle`, `newWindowTitle`, `newWindowEnabled`, `newWindowHelp?`, `recentPages` (`[{title, url}]`), `isBrowser` |
+| `menu.state` | `mirrorEnabled`, `continueEnabled`, `continueTitle`, `continueHelp?`, `pasteEnabled`, `online`, `dndEnabled`, `dndOn`, `hotspotEnabled`, `hotspotMenu` (`[{pick, title, detail?, checked, enabled}]`), `ringEnabled`, `ringing`, `ringTitle`, `installEnabled`, `installTitle`, `newWindowTitle`, `newWindowEnabled`, `newWindowHelp?`, `recentPages` (`[{title, url}]`), `isBrowser` |
 | `window.pageFrontReply` | `stream`, `ok`, `url?`, `exact`, `code?`, `title?` |
 | `window.continueOnPhoneRefused` | `stream`, `reason?` |
 | `window.dropPill` | `stream`, `phase` (`hidden` \| `sending` \| `outcome`), `text`, `done`, `total` |
@@ -2367,7 +2402,7 @@ reads it with its own key window's values and rebuilds at most every 250 ms,
 never while a menu tracks. `menu.pick`'s `item` is a closed token: `settings`,
 `findApps`, `phoneMirror`, `addPhone`, `installApk`, `exportDiagnostics` (the
 shim yields activation to the host before posting these), `continueOnMac`,
-`pasteFromPhone`, `toggleDnd`, `ringPhone`, `recentPage` and `openPage` (both
+`pasteFromPhone`, `toggleDnd`, `hotspotWifi`, `hotspotMobile`, `hotspotJoin`, `hotspotOff`, `hotspotSettings`, `ringPhone`, `recentPage` and `openPage` (both
 with `url`), `clearRecentPages`, `cancelDrop` (the drop pill's Cancel) and
 `toggleShowTouches`. The
 host runs the same action its own bar runs. A `stream`, when present, must be
