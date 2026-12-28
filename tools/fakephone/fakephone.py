@@ -3081,6 +3081,8 @@ class Session(object):
             self.hub.send_json_on(path_id, {"t": "welcome", "session": self.session_id,
                                             "device": self.device_message()})
             self._path_conns[path_id].start()
+            # D-1: a joined path is pinged at once, also when it is the only one.
+            self.hub.ping_now(path_id)
             self.phone.events.path("up", path_id, current=self.hub.current_path, joined=True)
             self._apply_path_flags(path_id, len(self._path_conns))
             dbg("paths: joined %s" % path_id)
