@@ -150,6 +150,8 @@
     {"name": "error_nothing_to_continue", "dir": "phone_to_mac", "msg": {"t": "error", "code": "nothing_to_continue", "message": "nothing in front", "stream": 10}},
     {"name": "error_bad_request", "dir": "phone_to_mac", "msg": {"t": "error", "code": "bad_request", "message": "unknown mode"}},
     {"name": "error_dnd_on", "dir": "phone_to_mac", "msg": {"t": "error", "code": "dnd_on", "message": "Do Not Disturb is on"}},
+    {"name": "error_hotspot_failed", "dir": "phone_to_mac", "msg": {"t": "error", "code": "hotspot_failed", "message": "the hotspot did not start"}},
+    {"name": "error_hotspot_no_internet", "dir": "phone_to_mac", "msg": {"t": "error", "code": "hotspot_no_internet", "message": "mobile data reaches nothing"}},
     {"name": "error_unavailable", "dir": "phone_to_mac", "msg": {"t": "error", "code": "unavailable", "message": "the volume could not be read back"}},
     {"name": "error_unsupported", "dir": "phone_to_mac", "msg": {"t": "error", "code": "unsupported", "message": "this phone cannot ring"}},
     {"name": "error_internal", "dir": "phone_to_mac", "msg": {"t": "error", "code": "internal", "message": "window.open failed", "stream": 3}}
