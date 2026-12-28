@@ -846,7 +846,8 @@ PY
     wait_until 5 events_have '"ev":"hotspot","on":true,"share":"mobile"' \
         && ok "[PANEL-32] Share Mobile Data turned the phone's hotspot on, sharing mobile data" \
         || bad "[PANEL-32] Share Mobile Data sent no phone.hotspot"
-    control panelhotspot panel off || bad "CONTROLS panelhotspot off: $CONTROL_REPLY"
+    # The phone says "on" before the Mac has joined: the tile redraws in between.
+    wait_until 5 control panelhotspot panel off || bad "CONTROLS panelhotspot off: $CONTROL_REPLY"
     wait_until 5 events_have '"ev":"hotspot","on":false' \
         && ok "[PANEL-32] Turn Off turned it off" \
         || bad "[PANEL-32] Turn Off sent no phone.hotspot off"
