@@ -297,6 +297,11 @@ public final class WindowHostShimDriver: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// Files dropped on this app's Dock icon (SHARE-35).
+    public func application(_ application: NSApplication, open urls: [URL]) {
+        ShimFileDrop.send(urls, socket: ShimFileDrop.socket(profile: profileName))
+    }
+
     public func applicationDidBecomeActive(_ notification: Notification) {
         apply(.appBecameActive)
     }

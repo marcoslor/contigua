@@ -1,54 +1,78 @@
-// The link between the "Contigua" share extension and the app (SHARE-30…32):
-// one JSON line each way over a unix socket in the profile's folder, one
-// connection per question. A send carries the open files themselves
-// (SCM_RIGHTS), so the app never needs its own access to the person's folders.
+// The link from the "Contigua" share extension (SHARE-30…32) and from a phone
+// app's Dock icon (SHARE-35) to the app: one JSON line each way over a unix
+// socket in the profile's folder, one connection per question. The files go
+// open (SCM_RIGHTS), so the app never needs its own access to the person's folders.
 //
-// Built into the app and, by scripts/bundle.sh, into the sandboxed extension:
-// it imports nothing of ours.
+// Built into the app, the Dock apps' library and, by scripts/bundle.sh, the
+// sandboxed extension: it imports nothing of ours.
 
 import Foundation
 
 /// A chat or an app's screen the files can go to, as the sheet shows it.
-struct ShareSheetTarget: Codable, Identifiable, Equatable, Sendable {
-    let id: String
-    let label: String
-    let app: String
-    let person: Bool
+public struct ShareSheetTarget: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let label: String
+    public let app: String
+    public let person: Bool
+
+    public init(id: String, label: String, app: String, person: Bool) {
+        self.id = id
+        self.label = label
+        self.app = app
+        self.person = person
+    }
 }
 
-struct ShareSheetRequest: Codable, Equatable, Sendable {
-    enum Op: String, Codable, Sendable { case list, picture, send }
+public struct ShareSheetRequest: Codable, Equatable, Sendable {
+    /// `drop` is a Dock app's: files were dropped on its icon.
+    public enum Op: String, Codable, Sendable { case list, picture, send, drop }
 
-    var op: Op
+    public var op: Op
     /// The names the files go under; the app takes their type from them.
-    var names: [String] = []
+    public var names: [String]
     /// The `ShareSheetTarget.id` a picture or a send is for.
-    var target: String?
+    public var target: String?
+    /// Where on the screen a drop was let go: x, y.
+    public var point: [Double]?
+
+    public init(op: Op, names: [String] = [], target: String? = nil, point: [Double]? = nil) {
+        self.op = op
+        self.names = names
+        self.target = target
+        self.point = point
+    }
 }
 
-enum ShareSheetFailure: String, Error, Codable, Equatable, Sendable, CaseIterable {
-    case offline, silent, busy, tooBig, empty, unreadable, gone, notOpened
+public enum ShareSheetFailure: String, Error, Codable, Equatable, Sendable, CaseIterable {
+    case offline, silent, busy, tooBig, tooMany, empty, unreadable, gone, notOpened
 }
 
-struct ShareSheetReply: Codable, Equatable, Sendable {
-    var targets: [ShareSheetTarget]?
+public struct ShareSheetReply: Codable, Equatable, Sendable {
+    public var targets: [ShareSheetTarget]?
     /// PNG, and for a chat its app's icon beside it.
-    var picture: Data?
-    var badge: Data?
-    var failure: ShareSheetFailure?
+    public var picture: Data?
+    public var badge: Data?
+    public var failure: ShareSheetFailure?
+
+    public init(targets: [ShareSheetTarget]? = nil, picture: Data? = nil, badge: Data? = nil, failure: ShareSheetFailure? = nil) {
+        self.targets = targets
+        self.picture = picture
+        self.badge = badge
+        self.failure = failure
+    }
 }
 
-enum ShareSheetWire {
+public enum ShareSheetWire {
     struct Failure: Error {}
 
-    static let socketName = "share.sock"
+    public static let socketName = "share.sock"
     /// What the phone shares at once.
-    static let maxFiles = 5
-    static let maxRequest = 64 * 1024
+    public static let maxFiles = 5
+    public static let maxRequest = 64 * 1024
     static let maxReply = 8 * 1024 * 1024
 
     /// nil when the path does not fit a socket's address.
-    static func withAddress<T>(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> T) -> T? {
+    public static func withAddress<T>(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> T) -> T? {
         var address = sockaddr_un()
         guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
         address.sun_family = sa_family_t(AF_UNIX)
@@ -60,7 +84,7 @@ enum ShareSheetWire {
     }
 
     /// A blocking socket that gives up after `seconds` and never raises SIGPIPE.
-    static func settle(_ fd: Int32, seconds: Int) {
+    public static func settle(_ fd: Int32, seconds: Int) {
         var one: Int32 = 1
         var limit = timeval(tv_sec: seconds, tv_usec: 0)
         _ = fcntl(fd, F_SETFL, 0)
@@ -70,7 +94,7 @@ enum ShareSheetWire {
     }
 
     /// One question and its answer. Blocks: never on the main thread.
-    static func ask(_ request: ShareSheetRequest, files: [FileHandle] = [], path: String) throws -> ShareSheetReply {
+    public static func ask(_ request: ShareSheetRequest, files: [FileHandle] = [], path: String) throws -> ShareSheetReply {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw Failure() }
         defer { close(fd) }
@@ -80,7 +104,7 @@ enum ShareSheetWire {
         return try JSONDecoder().decode(ShareSheetReply.self, from: receive(fd, limit: maxReply).line)
     }
 
-    static func send(_ fd: Int32, _ message: some Encodable, files: [FileHandle] = []) throws {
+    public static func send(_ fd: Int32, _ message: some Encodable, files: [FileHandle] = []) throws {
         guard files.count <= maxFiles else { throw Failure() }
         let bytes = [UInt8](try JSONEncoder().encode(message)) + [10]
         var passed = files.map(\.fileDescriptor)
@@ -114,7 +138,7 @@ enum ShareSheetWire {
     }
 
     /// One line and the files that came with it; they close when nobody holds them.
-    static func receive(_ fd: Int32, limit: Int) throws -> (line: Data, files: [FileHandle]) {
+    public static func receive(_ fd: Int32, limit: Int) throws -> (line: Data, files: [FileHandle]) {
         var line = Data()
         var files: [FileHandle] = []
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
@@ -159,15 +183,15 @@ enum ShareSheetWire {
 
 /// What goes for each thing shared. A folder, or a package such as a .pages
 /// bundle, goes as a zip: the phone's apps take neither.
-enum ShareSheetFile {
-    static func isFolder(_ url: URL) -> Bool {
+public enum ShareSheetFile {
+    public static func isFolder(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
     }
 
-    static func name(of url: URL) -> String { url.lastPathComponent + (isFolder(url) ? ".zip" : "") }
+    public static func name(of url: URL) -> String { url.lastPathComponent + (isFolder(url) ? ".zip" : "") }
 
     /// The open file; the system zips a folder first, into its own temporary file.
-    static func open(_ url: URL) throws -> FileHandle {
+    public static func open(_ url: URL) throws -> FileHandle {
         guard isFolder(url) else { return try FileHandle(forReadingFrom: url) }
         var refused: NSError?
         var result: Result<FileHandle, Error> = .failure(ShareSheetWire.Failure())

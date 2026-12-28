@@ -1,6 +1,7 @@
 // The Mac's share sheet to the phone (SHARE-30…32): its steps, its list, the
 // socket between the extension and the app, and the copies the app sends.
 
+import ContiguaCore
 import XCTest
 @testable import Contigua
 
@@ -100,7 +101,7 @@ final class ShareSheetSocketTests: XCTestCase {
     func testFilesArriveOpen() async throws {
         let server = ShareSheetServer(path: folder.appendingPathComponent(ShareSheetWire.socketName).path)
         defer { server.stop() }
-        XCTAssertTrue(server.start(peerAllowed: { _ in true }) { request, files in
+        XCTAssertTrue(server.start(peer: { _ in .sheet }) { _, request, files in
             let read = files.map { String(decoding: (try? $0.readToEnd()) ?? Data(), as: UTF8.self) }
             return ShareSheetReply(targets: zip(request.names, read).map { ShareSheetTarget(id: $0, label: $1, app: "", person: false) })
         })
@@ -120,7 +121,8 @@ final class ShareSheetSocketTests: XCTestCase {
     func testAStrangerIsNotAnswered() async {
         let server = ShareSheetServer(path: folder.appendingPathComponent(ShareSheetWire.socketName).path)
         defer { server.stop() }
-        XCTAssertTrue(server.start { _, _ in ShareSheetReply(targets: []) })
+        let folder = folder
+        XCTAssertTrue(server.start(peer: { ShareSheetPeer.asker($0, dockApps: folder) }, handler: { _, _, _ in ShareSheetReply(targets: []) }))
         do {
             _ = try await ask(ShareSheetRequest(op: .list, names: ["a.txt"]))
             XCTFail("[SHARE-31] a stranger was answered")
@@ -148,6 +150,8 @@ final class ShareSheetSocketTests: XCTestCase {
         XCTAssertEqual(copied.files.map(\.lastPathComponent), ["a.txt", "a.txt"])
         XCTAssertTrue(copied.files.allSatisfy { $0.path.hasPrefix(copied.folder.path) })
         XCTAssertEqual(try copied.files.map { try String(contentsOf: $0, encoding: .utf8) }, ["hello", "hello"])
+        let again = try ShareSheetFiles.copy(two, names: ["a.txt", "b.txt"], root: root).get()
+        XCTAssertEqual(try again.files.map { try String(contentsOf: $0, encoding: .utf8) }, ["hello", "hello"], "[SHARE-35] a second try reads all of it")
         func why(_ files: [FileHandle], _ names: [String]) -> ShareSheetFailure? {
             if case .failure(let why) = ShareSheetFiles.copy(files, names: names, root: root) { why } else { nil }
         }

@@ -147,8 +147,7 @@ private struct PhotoTile: View {
         .focused($focused)
         .scaleEffect(pressed ? 0.95 : 1)
         .overlay {
-            DragSource(help: "Open the original, or drag it out",
-                       onClick: { controller.newPhotos.run(.open, on: photo) },
+            DragSource(onClick: { controller.newPhotos.run(.open, on: photo) },
                        onPress: { pressed = $0 },
                        onHover: hover,
                        drag: {

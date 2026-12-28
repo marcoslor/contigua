@@ -92,6 +92,11 @@ public final class LegacyDockShim: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// Files dropped on this app's Dock icon (SHARE-35).
+    public func application(_ application: NSApplication, open urls: [URL]) {
+        ShimFileDrop.send(urls, socket: ShimFileDrop.socket(profile: profile))
+    }
+
     /// ⌘-Tab to the shim: the window it stands for comes forward.
     public func applicationDidBecomeActive(_ notification: Notification) {
         apply(.activate)

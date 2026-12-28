@@ -216,7 +216,8 @@ system-privileged steps):
   `FileDrop` sender (chunked/resumable drops + pill UI), `OpenLink`
   (`contigua://open` + the bundled Share extension "Open on Phone"),
   `ShareSheetHost` (the "Contigua" share extension's picker for files, over a
-  private socket that answers only that extension, SHARE-30…32),
+  private socket that answers only that extension and our own Dock apps,
+  SHARE-30…32) and `IconDrop` (files dropped on an icon, SHARE-34/35),
   `ApkInstall`/`ApkBundle`, `AudioEngine` (menu bar volume/mute),
   `NotifyCenter`/`NowPlaying`, `DockApps` (shim bundles in
   `~/Applications/Contigua Apps/` with the real icon), `Spotlight`,

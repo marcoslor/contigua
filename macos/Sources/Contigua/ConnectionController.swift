@@ -3145,6 +3145,8 @@ final class ConnectionController {
     /// The Mac's share sheet (ShareSheetHost.swift): its server, who hears how
     /// its share went, and the copies that go once it is sent.
     @ObservationIgnored var shareSheet: ShareSheetHost?
+    /// Files dropped on the icon before that server was up (IconDrop.swift).
+    @ObservationIgnored var iconDropsWaiting: (files: [URL], point: CGPoint)?
     @ObservationIgnored var sheetSettled: ((Bool) -> Void)?
     @ObservationIgnored var sheetFolder: URL?
     /// The pictures of the chats the picker shows, and only while it does (SHARE-29).

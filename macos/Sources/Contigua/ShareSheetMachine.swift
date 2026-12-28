@@ -1,6 +1,10 @@
-// What the share sheet shows and does next (SHARE-30…32). Pure: the extension
-// runs its actions, `ShareSheetView` draws its state.
+// What the share sheet and the panel of a drop on an icon show and do next
+// (SHARE-30…32, SHARE-34/35). Pure: the extension and `IconDropPanel` run its
+// actions, `ShareSheetView` draws its state.
 
+#if canImport(ContiguaCore)
+    import ContiguaCore
+#endif
 import Foundation
 
 struct ShareSheetMachine: Equatable {
@@ -29,12 +33,28 @@ struct ShareSheetMachine: Equatable {
     }
 
     private(set) var state = State.asking
+    /// The files were dropped on one app's icon: with one place in it, there is nothing to pick.
+    let forOneApp: Bool
+
+    init(forOneApp: Bool = false) { self.forOneApp = forOneApp }
+
+    /// The files are on their way or there: nothing to call off any more.
+    var isSending: Bool {
+        switch state {
+        case .sending, .opened: true
+        case .asking, .choosing, .failed: false
+        }
+    }
 
     mutating func handle(_ event: Event) -> [Action] {
         switch (state, event) {
         case (.asking, .started):
             return [.ask]
         case (.asking, .listed(let targets)):
+            if forOneApp, targets.count == 1 {
+                state = .sending(targets[0])
+                return [.send(targets[0])]
+            }
             state = .choosing(targets)
             return []
         case (.asking, .refused(let why)), (.sending, .refused(let why)):
@@ -62,12 +82,16 @@ struct ShareSheetMachine: Equatable {
 }
 
 extension ShareSheetFailure {
+    /// The same files can never pass, so asking again is no offer.
+    var canRetry: Bool { self != .tooMany }
+
     var text: String {
         switch self {
         case .offline: "Your phone is out of reach."
         case .silent: "Contigua didn't answer."
         case .busy: "The phone is still taking a file."
         case .tooBig: "That's more than the 200 MB the phone takes."
+        case .tooMany: "The phone takes five files at a time."
         case .empty: "That file is empty."
         case .unreadable: "That file couldn't be read."
         case .gone: "That isn't there any more. Nothing was shared."

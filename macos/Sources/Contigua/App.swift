@@ -528,7 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !environment.controller.isPreview {
             let sheet = ShareSheetHost(controller: environment.controller, folder: environment.profile.supportDirectoryUrl)
             sheet.start()
-            environment.controller.shareSheet = sheet
+            environment.controller.shareSheetStarted(sheet)
         }
         // The Control Center snapshot and socket (docs/design/controls.md): a
         // release bundle only has one when it carries the extension's group,
@@ -546,14 +546,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
     }
 
+    /// Files dropped on the Dock icon (SHARE-34) or opened with Contigua, and
     /// `contigua://open?url=…` (docs/design/links.md).
     @MainActor
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls {
-            if url.isFileURL {
-                AppEnvironment.shared.controller.installApk(url)
-                continue
-            }
+        let files = urls.filter(\.isFileURL)
+        if !files.isEmpty { AppEnvironment.shared.controller.droppedOnIcon(files, at: NSEvent.mouseLocation) }
+        for url in urls where !url.isFileURL {
             guard let request = OpenLinkRequest.parse(schemeURL: url) else {
                 Log.app.notice("ignored an unsupported or invalid contigua URL")
                 continue

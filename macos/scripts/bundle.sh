@@ -315,6 +315,18 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 				<string>app.contigua.xapk</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>File for the phone</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>None</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+		</dict>
 	</array>
 	<key>NSBonjourServices</key>
 	<array>
@@ -436,7 +448,7 @@ SHAREFILE_APPEX="$APP/Contents/PlugIns/ShareFile.appex"
 SHAREFILE_ENTITLEMENTS="build/ShareFile-$VARIANT.entitlements"
 mkdir -p "$SHAREFILE_APPEX/Contents/MacOS" build
 swiftc -O -application-extension -parse-as-library -module-name ShareFile -target "$(uname -m)-apple-macos26.0" \
-    -swift-version 5 Extensions/ShareFile/ShareFileViewController.swift Sources/Contigua/ShareSheetWire.swift \
+    -swift-version 5 Extensions/ShareFile/ShareFileViewController.swift Sources/ContiguaCore/ShareSheetWire.swift \
     Sources/Contigua/ShareSheetMachine.swift Sources/Contigua/ShareSheetView.swift \
     -Xlinker -e -Xlinker _NSExtensionMain -o "$SHAREFILE_APPEX/Contents/MacOS/ShareFile"
 sed -e "s/__SHARE_FOLDER__/$SHARE_FOLDER/" Extensions/ShareFile/ShareFile.entitlements > "$SHAREFILE_ENTITLEMENTS"

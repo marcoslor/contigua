@@ -324,6 +324,11 @@ struct DockShimSpec: Equatable {
             "LSApplicationCategoryType": "public.app-category.utilities",
             "NSHighResolutionCapable": true,
             "NSPrincipalClass": "NSApplication",
+            // The icon takes files (SHARE-35); rank None keeps it out of Open With.
+            "CFBundleDocumentTypes": [[
+                "CFBundleTypeName": "File for the phone", "CFBundleTypeRole": "Viewer",
+                "LSHandlerRank": "None", "LSItemContentTypes": ["public.item"],
+            ] as [String: Any]],
             DockMessage.plistDeviceId: deviceId,
             DockMessage.plistPackage: pkg,
             DockMessage.plistProfile: profile.name,
@@ -1051,6 +1056,10 @@ final class DockApps: NSObject {
         return Set(records.filter { !isRunning($0.url) && $0.shimHash != current }.map(\.url))
     }
 
+    /// Goes up when `infoPlist` gains something an old bundle must have: the
+    /// hash then changes and the refresh replaces it. 2: the icon takes files.
+    private static let plistRevision = "2"
+
     /// The hash the bundle records for the shim executable this build copies.
     /// The installed copy is re-signed per bundle id, so its bytes never equal
     /// the app's shim; this hash is what the refresh compares.
@@ -1059,7 +1068,7 @@ final class DockApps: NSObject {
     /// Hashed once: the bundled executable does not change under a running app.
     private static let bundledShimHashOnce: String? = {
         guard let binary = shimBinary, let data = FileManager.default.contents(atPath: binary.path) else { return nil }
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return SHA256.hash(data: data + Data(plistRevision.utf8)).map { String(format: "%02x", $0) }.joined()
     }()
 
     func forget(deviceId: String) {
