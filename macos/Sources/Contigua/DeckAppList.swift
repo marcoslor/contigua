@@ -37,6 +37,7 @@ struct DeckAppList: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.never)
+            .softEdges()
             .onChange(of: navigator.selection) { _, cell in
                 guard let cell else { return }
                 withAnimation(Motion.animation(DeckMotion.touch, system: systemReduceMotion)) { proxy.scrollTo(cell) }
@@ -62,6 +63,7 @@ struct DeckAppList: View {
                 let cell = DeckPageCell(section: .list, app: app)
                 AppLine(app: app, digit: digits[cell.id], selected: navigator.selection == cell.id,
                         open: open.contains(app.pkg), pinned: pins.contains(app.pkg))
+                    .softens(at: .top)
                     .id(cell.id)
                     .transition(.opacity)
             }

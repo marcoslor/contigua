@@ -427,7 +427,7 @@ the installed app is fine.
 - **Accessibility and Screen Recording.** Building, installing, pairing and
   using the app need neither. Only the VM preparation script
   (`macos/scripts/vm-prepare.sh`) grants them, inside its own VM.
-- **Control Center controls** do not appear yet (see README.md).
+- **Control Center controls** do not appear yet ([FEATURES.md](FEATURES.md)).
 
 ## 6. Pair
 
@@ -441,13 +441,13 @@ the installed app is fine.
    connections** and **Allow new pairings** must be on.
 2. Mac: the phone appears under **Nearby**; click **Pair**. Both screens show
    the same six-digit code: tap **Allow** on the phone and confirm with its fingerprint or PIN. The sheet closes itself
-   when paired and the Mac shows the app list.
+   when paired and the Mac window opens.
 3. Lock the phone. It never needs to be unlocked.
 
 ## 7. Open your first window
 
-Double-click an app in the Deck (or press Command-K, type, then Return). Each
-app gets its own window.
+Click an app in the Mac window, or press Command-K, type its name and press
+Return. Each app gets its own window.
 
 Things to try next:
 
@@ -468,13 +468,13 @@ Things to try next:
    reconnects silently to the last phone.
 4. Send a link to the phone: in Safari, Chrome, Notes or any app, **Share,
    Open on Phone** (also: right-click, Services, Open on Phone, or drop a link
-   on the Deck). It opens in its Android app (Maps, YouTube, the browser) in a
+   on the Mac window). It opens in its Android app (Maps, YouTube, the browser) in a
    new window; with several phones Contigua asks which. If "Open on Phone"
    isn't in the Share menu, turn it on in System Settings, General, Login Items
    & Extensions, Sharing.
 5. Install an Android app: drop an `.apk` (or an `.apks` / `.xapk` split bundle)
-   on the Deck, or use the menu bar's **Install APK...** (also: Finder, Open
-   With, Contigua, or right-click, Services, Install on Phone). The Deck shows
+   on the Mac window, or use the menu bar's **Install APK...** (also: Finder, Open
+   With, Contigua, or right-click, Services, Install on Phone). The window shows
    the progress and the result ("Installed Example 1.2", or why the phone
    refused it).
 6. Send something from the phone to the Mac: in any Android app, **Share, Send
@@ -485,7 +485,7 @@ Things to try next:
    **Open on Mac** in the text menu to do the same; when an app offers a
    choice of browsers for a link, **Open on Mac** opens it on the Mac. With no
    Mac connected the phone says "No Mac connected".
-7. Give a phone app its own Mac app: in the Deck, right-click it, **Add to
+7. Give a phone app its own Mac app: in the Mac window, right-click it, **Add to
    Dock**. "WhatsApp (Phone)" appears in the Dock with the app's icon
    (Options, Keep in Dock to pin it), in Launchpad, Spotlight and Command-Tab
    (it lives in `~/Applications/Contigua Apps/`). Launching it opens that app's

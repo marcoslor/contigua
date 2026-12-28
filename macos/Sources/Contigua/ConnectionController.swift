@@ -1513,7 +1513,8 @@ final class ConnectionController {
     /// item follows the key app's count at once (WIN-26, WIN-29).
     private func windowSetChanged() {
         openWindowsRevision += 1
-        MenuMarks.apply(to: NSApp.mainMenu)
+        // `init` gets here with a remembered phone, and `NSApp` may not exist yet (WIN-85).
+        MenuMarks.apply(to: NSApp?.mainMenu)
         dockApps.refreshWindowMenus()
     }
 
@@ -5264,7 +5265,8 @@ final class ConnectionController {
             case "done": DeckDrop(line: "Saved to Downloads", fraction: nil, running: false)
             default: nil
             }
-            deckDropPkg = stage == "app" || arguments.last == "app" ? deckFoot.first?.pkg : nil
+            let place = arguments.last.flatMap(Int.init) ?? 0
+            deckDropPkg = arguments.contains("app") ? deckFoot.dropFirst(place).first?.pkg : nil
             deckDropRow = nil
             if stage == "person" || arguments.last == "person", case .rows(let board) = waitingContent {
                 deckDropRow = board.first.first { $0.chat != nil }?.id

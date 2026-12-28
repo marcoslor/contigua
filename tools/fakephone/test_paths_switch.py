@@ -10,13 +10,16 @@ that starts fakephone: python3.11 tools/fakephone/test_paths_switch.py
 
 import os
 import sys
+import threading
 import unittest
+from unittest import mock
 
 import OpenSSL.SSL
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import fakephone  # noqa: E402
 import paths  # noqa: E402
 import proto  # noqa: E402
 
@@ -95,6 +98,29 @@ class TransportErrorTests(unittest.TestCase):
         frame = proto.pack_frame(proto.TYPE_VIDEO_FRAME, 1, b"x")
         self.assertFalse(hub.send(frame))
         self.assertEqual(0, hub.path_count, "the failed path stayed attached")
+
+
+class LoneRejoinTests(unittest.TestCase):
+    """The path that ends an outage is pinged at once, as the phone does (D-1,
+    PATH-13): a session with one path has no other ping, and without a pong the
+    fake dropped a good path every 5 s."""
+
+    def testALoneRejoinedPathIsPingedAndStays(self):
+        clock = {"now": 1_000}
+        with mock.patch.object(paths, "now_ms", lambda: clock["now"]):
+            session = object.__new__(fakephone.Session)
+            session.hub = paths.PathHub(now=lambda: clock["now"])
+            session._attach_lock = threading.Lock()
+            session._welcomed, session._ending = True, False
+            session._path_conns, session.session_id = {}, "s"
+            session.phone = mock.Mock()
+            session.phone.args = mock.Mock(ping_on_welcome=False, no_pong=[], slow_pong=[], drop_path=[])
+            session.device_message = lambda: {}
+            sent = []
+            session.hub.send_json_on = lambda path, message: sent.append((path, message["t"]))
+            with mock.patch.object(fakephone, "PathConn"):
+                self.assertEqual("attached", session.attach_conn(mock.Mock(), {"path": "aaaa0001"}))
+            self.assertEqual([("aaaa0001", "welcome"), ("aaaa0001", "path.ping")], sent)
 
 
 if __name__ == "__main__":

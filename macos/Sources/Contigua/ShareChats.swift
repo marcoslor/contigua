@@ -170,7 +170,10 @@ struct SharePicker: View {
     @FocusState private var focused: Bool
 
     private static let gap: CGFloat = 2
-    /// Six chats and a half: what is cut says there is more.
+    private static let pad: CGFloat = 12
+    private static let titleHeight: CGFloat = 38
+    private static let lastHeight: CGFloat = 56
+    /// Six chats and a half: the half says there is more.
     private static let tallest: CGFloat = 6 * (46 + gap) + 23
 
     init(app: AppInfo, offer: ShareOffer, look: CoLook, pick: @escaping (SharePick) -> Void) {
@@ -181,36 +184,40 @@ struct SharePicker: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Share with \(app.displayLabel)")
-                .font(.system(size: 12, weight: .semibold))
-                .opacity(0.85)
-                .padding(.horizontal, 12)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0) {
-                ScrollViewReader { scroll in
-                    ScrollView {
-                        // Only the rows seen ask for their pictures.
-                        LazyVStack(spacing: Self.gap) {
-                            ForEach(Array(list.rows.dropLast(pinned).enumerated()), id: \.element.id) { index, row in
-                                if index > 0, row.chat == nil, list.rows[index - 1].chat != nil { divider }
-                                button(row, at: index).id(row.id)
-                            }
-                        }
+        ScrollViewReader { scroll in
+            ScrollView {
+                // Only the rows seen ask for their pictures.
+                LazyVStack(spacing: Self.gap) {
+                    ForEach(Array(list.rows.dropLast(pinned).enumerated()), id: \.element.id) { index, row in
+                        if index > 0, row.chat == nil, list.rows[index - 1].chat != nil { divider }
+                        button(row, at: index).softens().id(row.id)
                     }
-                    .scrollIndicators(.never)
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(height: min(tall, Self.tallest))
-                    .onChange(of: keyed.count) { scroll.scrollTo(list.rows[list.selected].id) }
-                }
-                // The app's own list stays in view under any number of chats.
-                if pinned == 1, let row = list.rows.last {
-                    divider
-                    button(row, at: list.rows.count - 1)
                 }
             }
+            .scrollIndicators(.never)
+            .scrollBounceBehavior(.basedOnSize)
+            .contentMargins(.horizontal, Self.pad, for: .scrollContent)
+            .contentMargins(.bottom, pinned == 1 ? 0 : Self.pad, for: .scrollContent)
+            .softEdges()
+            // The title and the app's own list stay in view.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Text("Share with \(app.displayLabel)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .opacity(0.85)
+                    .padding(.horizontal, Self.pad * 2)
+                    .frame(maxWidth: .infinity, minHeight: Self.titleHeight, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if pinned == 1, let row = list.rows.last {
+                    button(row, at: list.rows.count - 1)
+                        .padding(.horizontal, Self.pad)
+                        .frame(minHeight: Self.lastHeight)
+                }
+            }
+            .frame(height: Self.titleHeight + min(tall, Self.tallest) + (pinned == 1 ? Self.lastHeight : Self.pad))
+            .onChange(of: keyed.count) { scroll.scrollTo(list.rows[list.selected].id) }
         }
-        .padding(12)
         .frame(width: 280)
         .foregroundStyle(look.inkColor)
         .environment(\.coLook, look)

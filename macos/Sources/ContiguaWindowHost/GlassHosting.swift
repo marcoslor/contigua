@@ -47,6 +47,15 @@ public struct DropPillState {
     public var isSending: Bool { showsProgress }
 }
 
+extension NSGlassEffectView {
+    /// Glass under a control lights and gives with the pointer, from macOS 27.
+    /// The release is built with the macOS 26 SDK, which cannot name the property.
+    func setInteractive(_ on: Bool) {
+        guard responds(to: Selector(("setEffectIsInteractive:"))) else { return }
+        setValue(on, forKey: "effectIsInteractive")
+    }
+}
+
 public final class GlassPillView: NSGlassEffectView {
     /// The pill's row: spinner, caption and the optional link button, 8 pt
     /// apart, 14 pt in from each side, 36 pt tall.
@@ -61,6 +70,9 @@ public final class GlassPillView: NSGlassEffectView {
     /// Where `fade(to:)` is taking the alpha; nil until the first fade, so the
     /// state never counts a pill whose fade-in was never started as shown.
     public private(set) var fadeTarget: CGFloat?
+
+    /// The glass gives under the pointer: only while there is a button on it.
+    private(set) var answersPointer = false
 
     static let height: CGFloat = 36
     static let horizontalPadding: CGFloat = 14
@@ -127,6 +139,8 @@ public final class GlassPillView: NSGlassEffectView {
         if showsProgress { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         buttonAction = button?.action
         linkButton.isHidden = button == nil
+        answersPointer = button != nil
+        setInteractive(answersPointer)
         if let button {
             let font = linkButton.font ?? NSFont.preferredFont(forTextStyle: .caption1)
             linkButton.attributedTitle = NSAttributedString(

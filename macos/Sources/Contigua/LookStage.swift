@@ -56,6 +56,8 @@ struct LookStage<Content: View>: View {
             }
             // The colour is the same in light and in dark, so what stands on it is too.
             .environment(\.colorScheme, look.scheme)
+            // The toolbar's glass follows the window, not the environment.
+            .preferredColorScheme(look.scheme)
     }
 }
 

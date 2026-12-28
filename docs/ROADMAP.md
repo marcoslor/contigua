@@ -95,6 +95,17 @@ Batch D (M-L)
 | 13 | Remote wake | wake a dozing phone server from the Mac: the rendezvous connection doubles as the wake channel off the LAN; on the LAN, find the cheapest keepalive that survives doze | M |
 | 14 | Audio output switch (person, 2026-10-20) | in the menu bar panel: "Sound plays on: This Mac / Phone speaker". This Mac = the existing phone → Mac audio (REMOTE_SUBMIX capture, which also silences the phone speaker); Phone speaker = stop the capture so Android routes to its own output. Remembered per Mac; the panel row shows the current route from the phone's state | S‑M |
 
+## v0.3 — one look (released 2026-12-28)
+
+- [x] Both apps in one look, with the Co mark (docs/design/one-look.md)
+- [x] The Mac window opens on what waits for you, with new photos (docs/specs/deck.md DECK-40, docs/specs/photos.md)
+- [x] Files shared to a phone app or a chat, from the window, the Dock, the menu bar and Finder (SHARE-28 to SHARE-35)
+- [x] Personal Hotspot from the Mac, over a shared network (docs/specs/controls.md CTRL-18 to CTRL-34)
+- [x] A new Mac needs the phone's fingerprint or PIN (PAIR-42)
+- [ ] Send to… and an app's chats over its open window (#530)
+- [ ] A short walkthrough in the setup (#539)
+- [ ] Calls on the Mac (#495)
+
 ## After the v0.2 features: maintainability
 
 - [ ] Source file size gate: fail a source file over 10k tokens (≈ 40 KB), warn over 5k. Source only

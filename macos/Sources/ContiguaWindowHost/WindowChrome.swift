@@ -539,6 +539,7 @@ final class HeaderCapsuleView: NSView {
         // is what keeps the symbols readable over white, black and busy frames
         // (and what the off-screen contrast test sees).
         glass.style = .clear
+        glass.setInteractive(true)
         glass.cornerRadius = HeaderBar.buttonHeight / 2
         glass.tintColor = material.fill.withAlphaComponent(0.35)
         addSubview(glass)

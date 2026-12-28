@@ -93,18 +93,22 @@ struct PagesPopover: View {
     @FocusState private var focused: Bool
 
     static let rowHeight: CGFloat = 52
-    /// Six and a half: what is cut says there is more.
+    /// Six and a half: the half says there is more.
     static let mostHeight: CGFloat = rowHeight * 6.5
+    private static let pad: CGFloat = 12
+    private static let clearHeight: CGFloat = 54
 
     var body: some View {
         let rows = controller.pageRows
-        VStack(alignment: .leading, spacing: 8) {
+        let clears = rows.contains { !$0.now }
+        Group {
             if rows.isEmpty {
                 VStack(spacing: 3) {
                     Text("Start browsing").font(.system(size: 14.5, weight: .bold))
                     Text("Pages from your phone appear here").font(.system(size: 12.5, weight: .medium)).opacity(0.85)
                 }
                 .frame(maxWidth: .infinity, minHeight: 72)
+                .padding(Self.pad)
                 .accessibilityElement(children: .combine)
                     .transition(.opacity)
             } else {
@@ -114,22 +118,31 @@ struct PagesPopover: View {
                             ForEach(rows) { row in
                                 PageLine(row: row, look: look, selected: row.id == selected,
                                          point: { selected = row.id }, open: { open(row) })
+                                    .softens()
                                     .transition(.opacity)
                             }
                         }
                     }
                     .scrollIndicators(.never)
-                    .frame(height: min(CGFloat(rows.count) * Self.rowHeight, Self.mostHeight))
+                    .scrollBounceBehavior(.basedOnSize)
+                    .contentMargins(.horizontal, Self.pad, for: .scrollContent)
+                    .contentMargins(.top, Self.pad, for: .scrollContent)
+                    .contentMargins(.bottom, clears ? 0 : Self.pad, for: .scrollContent)
+                    .softEdges()
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if clears {
+                            Button(RecentPages.clearListTitle) { controller.clearRecentPages() }
+                                .buttonStyle(LookButtonStyle(look: look, small: true, outlined: true))
+                                .padding(.horizontal, Self.pad)
+                                .frame(maxWidth: .infinity, minHeight: Self.clearHeight, alignment: .trailing)
+                        }
+                    }
+                    .frame(height: min(CGFloat(rows.count) * Self.rowHeight, Self.mostHeight)
+                        + Self.pad + (clears ? Self.clearHeight : Self.pad))
                     .onChange(of: selected) { _, id in scroll.scrollTo(id) }
-                }
-                if rows.contains(where: { !$0.now }) {
-                    Button(RecentPages.clearListTitle) { controller.clearRecentPages() }
-                        .buttonStyle(LookButtonStyle(look: look, small: true, outlined: true))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         }
-        .padding(12)
         .frame(width: 340)
         .foregroundStyle(look.inkColor)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: rows)

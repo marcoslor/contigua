@@ -34,7 +34,9 @@ struct LookBackground: ViewModifier {
                 LookGround(look: look, moves: !Motion.reduce(system: systemReduceMotion)).ignoresSafeArea()
             }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .toolbarColorScheme(look.scheme, for: .windowToolbar)
+            // The colour is the same in light and in dark. The toolbar's glass follows
+            // the window, not the environment: in dark mode it was dark over a light colour.
+            .preferredColorScheme(look.scheme)
     }
 }
 
@@ -346,14 +348,7 @@ private struct WaitingSection: View {
         .scrollDisabled(!open)
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
-        // What scrolls out goes softly.
-        .mask {
-            VStack(spacing: 0) {
-                Rectangle()
-                LinearGradient(colors: [.black, open ? .clear : .black], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 18)
-            }
-        }
+        .softEdges()
         .padding(.horizontal, -8)
         .frame(maxHeight: board.first.isEmpty && !open ? 0 : .infinity, alignment: .top)
         .fixedSize(horizontal: false, vertical: !open)
@@ -371,6 +366,7 @@ private struct WaitingSection: View {
         ForEach(items) { row in
             WaitingRow(row: row, navigator: navigator)
                 .modifier(PersonDrop(row: row, look: look))
+                .softens(within: SoftEdge.clippedSpan)
                 .transition(DeckMotion.arrival(reduce: reduce))
         }
     }
@@ -432,7 +428,7 @@ private struct WaitingRow: View {
         if let action = row.action {
             Button { act(action) } label: {
                 HStack(spacing: 5) {
-                    if done != nil { Image(systemName: "checkmark").accessibilityHidden(true) }
+                    if done != nil { Image(systemName: "checkmark").transition(Motion.drawn(system: systemReduceMotion)).accessibilityHidden(true) }
                     Text(done ?? action.label).contentTransition(.opacity)
                 }
             }
@@ -618,16 +614,25 @@ private struct DeckFoot: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     let navigator: GridNavigator
 
+    /// The app under the pointer, and for a moment the one it left: the name
+    /// flows on to the next instead of going between them.
+    @State private var pointed: String?
+    @State private var leaving: Task<Void, Never>?
+
     var body: some View {
         let live = controller.presentation.deckInteractive
         let apps = controller.deckFoot
+        // A photo has no pill to name the app under it.
+        let named = DeckFootLine.named(in: apps, dropped: controller.deckPhotoDragging ? controller.deckDropPkg : nil, pointed: pointed,
+                                       selected: { navigator.selection == DeckPageCell(section: .foot, app: $0).id })
         let digits = DeckShortcutCue.digits(cells: apps.map { DeckPageCell(section: .foot, app: $0) }, online: live)
         let dragging = live && controller.deckDragging
         HStack(spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: DeckFootLine.gap) {
                 ForEach(apps, id: \.id) { app in
                     let cell = DeckPageCell(section: .foot, app: app)
-                    FootApp(app: app, digit: digits[cell.id], selected: navigator.selection == cell.id)
+                    FootApp(app: app, digit: digits[cell.id], selected: navigator.selection == cell.id,
+                            named: named.map { apps[$0].id == app.id } ?? false, point: { point(app.pkg, $0) })
                         .transition(DeckMotion.arrival(reduce: Motion.reduce(system: systemReduceMotion)))
                 }
             }
@@ -636,6 +641,10 @@ private struct DeckFoot: View {
                     DropArea(look: look, taking: controller.deckDropPkg != nil).padding(-10)
                         .transition(Motion.reduce(system: systemReduceMotion) ? .opacity : .opacity.combined(with: .scale(scale: 1.06)))
                 }
+            }
+            .overlay(alignment: .topLeading) {
+                FootName(app: named.map { apps[$0] },
+                         digit: named.flatMap { digits[DeckPageCell(section: .foot, app: apps[$0]).id] }, index: named ?? 0)
             }
             Spacer(minLength: 0)
             // Neither takes a drop.
@@ -652,6 +661,71 @@ private struct DeckFoot: View {
         // A name rises over the page, not under it.
         .zIndex(1)
     }
+
+    private func point(_ pkg: String, _ over: Bool) {
+        if over {
+            leaving?.cancel()
+            pointed = pkg
+        } else if pointed == pkg {
+            leaving = Task {
+                try? await Task.sleep(for: .seconds(0.12))
+                if !Task.isCancelled { pointed = nil }
+            }
+        }
+    }
+}
+
+/// Where the last line's apps stand, and which of them has its name up.
+enum DeckFootLine {
+    static let side: CGFloat = 48
+    static let gap: CGFloat = 8
+
+    static func leading(of index: Int) -> CGFloat { CGFloat(index) * (side + gap) }
+
+    /// In the window, from its left edge.
+    static func centre(of index: Int) -> CGFloat { DeckCatchUp.margin + leading(of: index) + side / 2 }
+
+    /// The app under a drag, else under the pointer, else the keyboard's.
+    static func named(in apps: [AppInfo], dropped: String?, pointed: String?, selected: (AppInfo) -> Bool) -> Int? {
+        for pkg in [dropped, pointed] {
+            if let pkg, let index = apps.firstIndex(where: { $0.pkg == pkg }) { return index }
+        }
+        return apps.firstIndex(where: selected)
+    }
+}
+
+/// The one name over the line: a drop of glass that goes from app to app and
+/// takes each name's width.
+private struct FootName: View {
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    let app: AppInfo?
+    let digit: Int?
+    let index: Int
+
+    var body: some View {
+        GlassEffectContainer {
+            if let app {
+                HStack(spacing: 7) {
+                    Text(app.displayLabel).contentTransition(.opacity)
+                    if let digit {
+                        Text(verbatim: "⌘\(digit)").contentTransition(.numericText()).opacity(0.6)
+                    }
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 12)
+                .frame(height: 26)
+                .glassEffect(.regular, in: .capsule)
+                .glassEffectTransition(.materialize)
+                .offset(x: DeckFootLine.leading(of: index), y: -36)
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.animation(.smooth(duration: 0.24), system: systemReduceMotion), value: app?.pkg)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 /// One app as its icon. Its name floats over it under the pointer, as in the Dock.
@@ -662,44 +736,25 @@ private struct FootApp: View {
     let app: AppInfo
     let digit: Int?
     let selected: Bool
+    let named: Bool
+    /// The pointer came or went.
+    let point: (Bool) -> Void
 
     @State private var hovering = false
     @State private var held = false
 
     var body: some View {
         let open = controller.deckOpenPkgs.contains(app.pkg)
-        // A photo has no pill to name the app under it.
-        let named = hovering || selected || (controller.deckPhotoDragging && controller.deckDropPkg == app.pkg)
         // Under a file, or while its picker is up; the pill has the name then.
         let aimed = controller.deckDropPkg == app.pkg || controller.deckDropTaker == app.pkg
         Button { controller.openApp(app) } label: {
-            FootIcon(app: app, lifted: named || aimed, held: held)
+            FootIcon(app: app, lifted: hovering || named || aimed, held: held)
                 .overlay(alignment: .bottom) { OpenDot(open: open, color: look.inkColor) }
                 .contentShape(.rect)
         }
         .buttonStyle(RowPressStyle(plain: true))
         .modifier(AppHandle(app: app, help: "", hovering: $hovering, pressed: $held))
-        .overlay(alignment: .topLeading) {
-            if named {
-                HStack(spacing: 7) {
-                    Text(app.displayLabel)
-                    if let digit {
-                        Text(verbatim: "⌘\(digit)").opacity(0.6)
-                    }
-                }
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 12)
-                    .frame(height: 26)
-                    .glassEffect(.regular, in: .capsule)
-                    .offset(y: -36)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-            }
-        }
-        .zIndex(named ? 1 : 0)
+        .onChange(of: hovering) { _, over in point(over) }
         .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: named)
         .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: aimed)
         .contextMenu { DockMenuItems(app: app) }

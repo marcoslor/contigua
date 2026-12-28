@@ -846,7 +846,10 @@ PY
     wait_until 5 events_have '"ev":"hotspot","on":true,"share":"mobile"' \
         && ok "[PANEL-32] Share Mobile Data turned the phone's hotspot on, sharing mobile data" \
         || bad "[PANEL-32] Share Mobile Data sent no phone.hotspot"
-    control panelhotspot panel off || bad "CONTROLS panelhotspot off: $CONTROL_REPLY"
+    # Joined, the Mac dials the phone again, and the card's controls wait for it.
+    local joined_at=$SECONDS
+    wait_until 30 control panelhotspot panel off || bad "CONTROLS panelhotspot off: $CONTROL_REPLY"
+    echo "the card took the hotspot's Off after $((SECONDS - joined_at)) s"
     wait_until 5 events_have '"ev":"hotspot","on":false' \
         && ok "[PANEL-32] Turn Off turned it off" \
         || bad "[PANEL-32] Turn Off sent no phone.hotspot off"
