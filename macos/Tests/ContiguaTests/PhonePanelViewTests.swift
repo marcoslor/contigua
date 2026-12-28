@@ -44,6 +44,8 @@ final class PhonePanelViewTests: XCTestCase {
         state.sessions = sessions
         state.dnd = dnd
         state.ringer = ringer
+        state.hotspot = HotspotStatus(on: false)
+        state.hotspotAllowed = true
         return state
     }
 

@@ -432,6 +432,18 @@ public final class ShimMenuBar: NSObject {
         let dnd = item("Do Not Disturb", .forward(.toggleDnd, url: nil), enabled: phone.dndEnabled, symbol: "moon.fill")
         dnd.state = phone.dndOn ? .on : .off
         items.append(dnd)
+        let hotspot = NSMenuItem(title: "Personal Hotspot", action: nil, keyEquivalent: "")
+        hotspot.image = NSImage(systemSymbolName: "personalhotspot", accessibilityDescription: nil)
+        hotspot.isEnabled = phone.hotspotEnabled
+        hotspot.submenu = menu(
+            "Personal Hotspot",
+            phone.hotspotMenu.flatMap { row -> [NSMenuItem] in
+                let pick = item(row.title, .forward(WindowHostMenuItem(hotspot: row.pick), url: nil), enabled: row.enabled)
+                pick.toolTip = row.reason
+                pick.state = row.checked ? .on : .off
+                return row.pick == .off ? [.separator(), pick] : [pick]
+            })
+        items.append(hotspot)
         items.append(
             item(
                 phone.ringTitle, .forward(.ringPhone, url: nil), enabled: phone.ringEnabled,

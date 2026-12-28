@@ -153,6 +153,9 @@ class DeckService internal constructor(
     /** STREAM_MUSIC's level, shared by every session (docs/PROTOCOL.md "Volume"). */
     private var volume: VolumeControl? = null
 
+    /** The phone's hotspot; it outlives the session that turned it on (CTRL-20). */
+    private var hotspot: HotspotControl? = null
+
     /** The window streams and their virtual device, while the server runs. */
     private var display: AndroidDisplayLayer? = null
 
@@ -276,6 +279,10 @@ class DeckService internal constructor(
         // state stream must name the same stream (STREAM_MUSIC) at all times.
         val volumeControl = VolumeControl(AndroidVolumeSettings(base, ::log), ::log)
         volume = volumeControl
+        val hotspotControl = HotspotControl(
+            AndroidHotspot(shell, ::log), { server?.sessionReady == true }, ::log,
+        )
+        hotspot = hotspotControl
         val titles = AndroidWindowObserver(shell, ::log)
         val uids = AppUids(base, ::log)
         val audio = AudioCapture(shell, ::log, uids::uidOf)
@@ -354,6 +361,7 @@ class DeckService internal constructor(
                 zen = zenControl,
                 ringerMode = ringerControl,
                 volume = volumeControl,
+                hotspot = hotspotControl,
                 secureProbe = secureProbe,
                 // WIN-79: the window displays' accessibility trees, at shell UID.
                 // One source per process, shared across sessions (F3).
@@ -393,6 +401,8 @@ class DeckService internal constructor(
 
     @Synchronized
     override fun stopServer() {
+        hotspot?.close()
+        hotspot = null
         server?.stop()
         server = null
         display?.shutdown()
@@ -668,6 +678,7 @@ class DeckService internal constructor(
             volume = level?.first,
             volumeMax = level?.second,
             lockSource = LockSource.INITIAL_READ,
+            hotspot = hotspot?.status(),
         )
     }
 
@@ -686,6 +697,7 @@ class DeckService internal constructor(
                     ringer = ringer?.current(),
                     volume = level?.first,
                     volumeMax = level?.second,
+                    hotspot = hotspot?.status(),
                 ))
             }
         }

@@ -11,6 +11,7 @@ import AppKit
 import ContiguaCore
 import ContiguaWindowHost
 import UniformTypeIdentifiers
+import Network
 import Observation
 
 /// What an attempt connects to. Pure so the choice is unit-tested.
@@ -63,6 +64,8 @@ struct PhoneStatus: Equatable {
     var screen: PhoneScreen? = nil
     /// `state.lockSource` (MCP-31): which phone source gave `locked`.
     var lockSource: PhoneLockSource? = nil
+    /// The phone's Wi-Fi hotspot; nil on a phone that cannot run one.
+    var hotspot: HotspotStatus? = nil
 }
 
 enum DeckMode: Equatable { case welcome, nearby, phone }
@@ -269,6 +272,23 @@ final class ConnectionController {
     private let clipImageBuffer = ClipImageBuffer()
     /// Paste from Phone's one pull at a time (SHARE-21), and who waits for its line.
     @ObservationIgnored private var clipPull = ClipPullMachine()
+    /// Personal Hotspot: the trip, the network it is joining (memory only,
+    /// dropped once joined) and the join in flight (CTRL-23, CTRL-24).
+    private(set) var hotspot = HotspotMachine()
+    /// The phones whose hotspot this Mac may use (SET-DEV-32), as last read.
+    private var hotspotAllowedById: [String: Bool] = [:]
+    /// The phone whose switch waits for macOS's Location prompt (CTRL-31).
+    @ObservationIgnored private var hotspotAsking: String?
+    /// macOS said no, so the switch went back off; Settings says why.
+    private(set) var hotspotLocationDenied = false
+    /// Why the last trip failed, for the card, until the next pick or a minute on.
+    private(set) var hotspotFailure: HotspotFailure?
+    @ObservationIgnored private var hotspotFailureTimer: Task<Void, Never>?
+    @ObservationIgnored lazy var hotspotLocation: HotspotLocating = HotspotLocations.access(for: profile)
+    @ObservationIgnored private var hotspotNetwork: HotspotNetwork?
+    @ObservationIgnored private var hotspotJoin: Task<Void, Never>?
+    @ObservationIgnored private(set) var hotspotMonitor: NWPathMonitor?
+    @ObservationIgnored lazy var hotspotJoiner: HotspotJoining = HotspotJoiners.joiner(for: profile)
     @ObservationIgnored private var clipPullWaiters: [(String) -> Void] = []
     /// Shares from the phone (docs/design/sharein.md).
     @ObservationIgnored private lazy var shareActions: SystemShareActions = {
@@ -1031,6 +1051,7 @@ final class ConnectionController {
 
     func shutdown() {
         isShuttingDown = true
+        hotspotEvent(.cancel)
         // The shims hear it first: `host.shutdown`, then the listener stops.
         windows.remoteHost?.shutdown()
         // A launch that has not started yet will never be seen: drop it now, so
@@ -1130,6 +1151,7 @@ final class ConnectionController {
         } else {
             windows.linkRestored()
         }
+        hotspotEvent(down ? .offline : .online)
     }
 
     private func clearPathOutage() {
@@ -1270,6 +1292,7 @@ final class ConnectionController {
     /// Settings ▸ Phones ▸ Use This Phone.
     func use(_ phone: RememberedPhone) {
         guard book.currentId != phone.id else { return }
+        hotspotEvent(.cancel)
         // The §3 mirror follows the phone in use: it is that phone's record
         // from here on, and the TLS layer checks the record itself.
         mirrorIdentityPin(deviceId: phone.id)
@@ -2745,6 +2768,144 @@ final class ConnectionController {
         return true
     }
 
+    // MARK: Personal Hotspot (docs/specs/controls.md CTRL-18…CTRL-31)
+
+    /// Whether this Mac may use that phone's hotspot (Settings ▸ <Phone>, SET-DEV-32).
+    func hotspotAllowed(deviceId: String) -> Bool {
+        hotspotAllowedById[deviceId] ?? HotspotSetting.read(from: profile.defaults, deviceId: deviceId)
+    }
+
+    /// On only once macOS allows the join: a switch that is on works (CTRL-31).
+    func setHotspotAllowed(_ on: Bool, for deviceId: String) {
+        hotspotAsking = nil
+        hotspotLocationDenied = false
+        guard on, hotspotLocation.status != .allowed else { return storeHotspotAllowed(on, for: deviceId) }
+        hotspotAsking = deviceId
+        Task { @MainActor [weak self] in
+            guard let answer = await self?.hotspotLocation.request(), let self, self.hotspotAsking == deviceId
+            else { return }
+            self.hotspotAsking = nil
+            if answer == .allowed { self.storeHotspotAllowed(true, for: deviceId) } else { self.hotspotLocationDenied = true }
+        }
+    }
+
+    private func storeHotspotAllowed(_ on: Bool, for deviceId: String) {
+        HotspotSetting.write(on, for: deviceId, to: profile.defaults)
+        hotspotAllowedById[deviceId] = on
+    }
+
+    /// The one route the panel, the Deck popover and both menu bars take.
+    /// Before the phone is asked for anything, the Mac makes sure it can join. The
+    /// status alone is not enough: just after launch macOS still says "not asked".
+    func pickHotspot(_ pick: HotspotPick) {
+        if pick == .settings { return openSettingsWindow(selecting: link.phone.map { .phone($0.id) }) }
+        showHotspotFailure(nil)
+        guard pick != .off, hotspotLocation.status != .allowed else { return sendHotspotPick(pick) }
+        Task { @MainActor [weak self] in
+            guard let answer = await self?.hotspotLocation.request(), let self else { return }
+            if answer == .allowed { self.sendHotspotPick(pick) } else { self.showHotspotFailure(.noLocation) }
+        }
+    }
+
+    private func sendHotspotPick(_ pick: HotspotPick) {
+        guard link.isOnline, session != nil, let status = status?.hotspot,
+              let id = link.phone?.id, hotspotAllowed(deviceId: id) else { return }
+        guard HotspotMenuRow.rows(status, busy: hotspot.isBusy).contains(where: { $0.pick == pick && $0.enabled })
+        else { return }
+        switch pick {
+        case .wifi: hotspotEvent(.turnOn(.wifi))
+        case .mobile: hotspotEvent(.turnOn(.mobile))
+        case .off: hotspotEvent(.turnOff)
+        case .settings: break
+        }
+    }
+
+    private func hotspotEvent(_ event: HotspotMachine.Event) {
+        let before = hotspot.state
+        let actions = hotspot.handle(event)
+        if hotspot.state != before {
+            Log.app.notice("hotspot: \(before.rawValue, privacy: .public) -> \(self.hotspot.state.rawValue, privacy: .public)")
+        }
+        for action in actions { runHotspot(action) }
+        if event == .cancel {
+            hotspotMonitor?.cancel()
+            hotspotMonitor = nil
+        }
+    }
+
+    private func showHotspotFailure(_ failure: HotspotFailure?) {
+        hotspotFailureTimer?.cancel()
+        hotspotFailure = failure
+        guard let failure else { return }
+        showTransient(failure.line)
+        hotspotFailureTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            if !Task.isCancelled { self?.hotspotFailure = nil }
+        }
+    }
+
+    func macNetworkChanged(to addresses: Set<String>) { session?.networkMoved(keeping: addresses) }
+
+    /// The Mac leaves the hotspot as abruptly as it came: the phone turns it off, or
+    /// walks away, and the Mac can try two networks before it settles. From the first
+    /// use on, each change of the Mac's network drops the paths whose own address
+    /// went with it.
+    private func watchHotspotAddress() {
+        hotspotMonitor?.cancel()
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] _ in
+            Task { @MainActor in self?.macNetworkChanged(to: LocalAddresses.current()) }
+        }
+        monitor.start(queue: .main)
+        hotspotMonitor = monitor
+    }
+
+    private func runHotspot(_ action: HotspotMachine.Action) {
+        switch action {
+        case .askOn(let share): session?.startHotspot(sharing: share)
+        case .takeBack:
+            // One the person had on by hand is theirs, answered or not.
+            if status?.hotspot?.on != true { session?.stopHotspot() }
+        case .askOff:
+            // Also for a hotspot an earlier run of the app joined.
+            watchHotspotAddress()
+            session?.stopHotspot()
+        case .join:
+            guard let network = hotspotNetwork else { return }
+            let joiner = hotspotJoiner
+            // The name alone could be another network's: only while the phone says it is on.
+            if status?.hotspot?.on == true, joiner.isOn(network) { return hotspotEvent(.alreadyJoined) }
+            hotspotJoin = Task { @MainActor [weak self] in
+                let failure = await joiner.join(network)
+                guard !Task.isCancelled, let self else { return }
+                self.hotspotEvent(failure.map(HotspotMachine.Event.joinFailed) ?? .joined)
+            }
+        case .watchNetwork:
+            guard let network = hotspotNetwork else { return }
+            let joiner = hotspotJoiner
+            hotspotJoin = Task { @MainActor [weak self] in
+                while !Task.isCancelled, joiner.isOn(network) { try? await Task.sleep(for: .seconds(1)) }
+                if !Task.isCancelled { self?.hotspotEvent(.leftNetwork) }
+            }
+        case .dropNetwork:
+            hotspotJoin?.cancel()
+            hotspotJoin = nil
+            hotspotNetwork = nil
+        case .arm(let token, let seconds):
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                self?.hotspotEvent(.timeout(token: token))
+            }
+        case .redial:
+            session?.phoneIsRouter(WifiRouter.address)
+            macNetworkChanged(to: [])
+            watchHotspotAddress()
+            reachabilityHint()
+        case .show(let failure):
+            showHotspotFailure(failure)
+        }
+    }
+
     /// The Focus filter's perform() (and the `--debug-focus` hook): store what
     /// it asks for, then apply it as one Mac-side edge (a Focus started or
     /// ended). A phone that connects later gets the stored intent by
@@ -3481,6 +3642,8 @@ final class ConnectionController {
             clipImageBuffer.discard()
         }
         if result.currentLinkRestored { windows.linkRestored() }
+        if result.currentLinkLost { hotspotEvent(.offline) }
+        if result.currentLinkRestored { hotspotEvent(.online) }
         // PAIR-30/33: a phone that lost trust has no session, so no window may
         // keep saying Reconnecting; the windows go and the banner is the one
         // truth. A generic pairing failure (kind nil) keeps today's down window.
@@ -4099,10 +4262,15 @@ final class ConnectionController {
         case .linkNavigate(let reply):
             linkNavigateBroker.reply(reply)
         case .phoneState(let locked, let battery, let charging, let dnd, let ringer, let volume,
-                         let volumeMax, let screen, let secure, let panel, let lockSource):
+                         let volumeMax, let screen, let secure, let panel, let lockSource, let hotspotStatus):
             if status?.locked != locked { lockChangedAt = .now }
             status = PhoneStatus(locked: locked, battery: battery, charging: charging, dnd: dnd, ringer: ringer,
-                                 volume: volume, volumeMax: volumeMax, screen: screen, lockSource: lockSource)
+                                 volume: volume, volumeMax: volumeMax, screen: screen, lockSource: lockSource,
+                                 hotspot: hotspotStatus)
+            if hotspotStatus?.on == false { hotspotEvent(.phoneReportedOff) }
+            session?.phoneIsRouter(hotspotStatus?.on == true ? WifiRouter.address : nil)
+            // The Mac may be on it already, from before the app was opened.
+            if hotspotStatus?.on == true, hotspotMonitor == nil { watchHotspotAddress() }
             windows.setPhoneScreen(screen)
             if let secure { windows.setPhoneSecure(secure) }
             windows.setPhonePanel(panel)
@@ -4118,6 +4286,9 @@ final class ConnectionController {
             runPendingDebugDnd()
             // PANEL-30: a lock stops the page read; an unlock may start it.
             reconcilePanelPage()
+        case .hotspotNetwork(let network):
+            hotspotNetwork = network
+            hotspotEvent(.network)
         case .ringState(let playing):
             ringing = playing
         case .powerLocked:
@@ -4148,6 +4319,10 @@ final class ConnectionController {
                 // The window never opened: it goes away, the notice is what stays.
                 windows.closeFailedHandoff(stream: stream)
                 showTransient("Nothing to move. Your phone is showing its home screen or Contigua.")
+            } else if code == "hotspot_failed" {
+                hotspotEvent(.phoneRefused(.refused))
+            } else if code == "hotspot_no_internet" {
+                hotspotEvent(.phoneRefused(.noInternet))
             } else if code == "launch_failed" {
                 showTransient(ConnectionFailure.message(for: code) ?? "Something went wrong.")
             } else if stream == 0 && (code == "unavailable" || code == "bad_request") {
@@ -4561,7 +4736,7 @@ final class ConnectionController {
         windows.setPhoneName(displayName(for: ref))
         status = PhoneStatus(locked: info.locked, battery: info.battery, charging: info.charging ?? false,
                              ringer: status?.ringer, volume: status?.volume, volumeMax: status?.volumeMax,
-                             screen: status?.screen)
+                             screen: status?.screen, hotspot: status?.hotspot)
         lockChangedAt = .now
         // A new connection: its first `state` reconciles the Focus once.
         focusReconciled = false
@@ -5394,6 +5569,11 @@ final class ConnectionController {
                 return "panelringer needs HOST and MODE (normal, vibrate, silent)"
             }
             return PanelProbe.ringer(host: arguments[0], mode: mode) ? nil : "panelringer failed"
+        case "panelhotspot":
+            guard arguments.count == 2, let pick = HotspotPick(rawValue: arguments[1]) else {
+                return "panelhotspot needs HOST and PICK (wifi, mobile, off, settings)"
+            }
+            return PanelProbe.hotspot(host: arguments[0], pick: pick) ? nil : "panelhotspot failed"
         case "deckpin", "deckunpin":
             // The Pin / Unpin menu item's action (DECK-28), for a quiet run
             // that cannot click a context menu: setup, the same controller

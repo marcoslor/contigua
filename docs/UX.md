@@ -45,7 +45,7 @@ The app's own menu items carry SF Symbols, as Apple's apps draw theirs, and the 
 Find Apps · Framed / Compact / Immersive (⌥⌘F cycles) · Hide Controls › (enabled only while the window is Immersive; disabled, never hidden, otherwise) · Show Touches · Live Text · Density › (Default, the other percentages, Larger ⌘+, Smaller ⌘−, Actual Size ⌘0) · the
 system's Enter Full Screen (fn‑F). **Phone** holds Phone Mirror ⌘P · Open <App> on Mac ⇧⌘C · Continue on Phone ⇧⌘↩ (the key app window back to the phone's screen; see below) · **Open Page on Mac** ⌥⌘O
 (enabled only while a live browser window is key and the phone is online; disabled with its reason otherwise) · **Recent Pages ›** (the phone's pages this run — those the Mac opened (Open Page on Mac, the card's page row, Send to Mac links) and those viewed in a browser on the phone, which the phone sends while its Browser switch is on and it is unlocked, or from a streamed browser window, and which are only listed, never opened by themselves — newest first, at most 8, then Clear Menu; "No Recent Pages" when there are none; memory only, gone when the phone disconnects) · Paste from Phone ⌥⌘V (one read of the phone's clipboard onto this Mac's, disabled while the phone is away; clipboard sharing stays as it is) · Turn Off Phone
-Screen · Do Not Disturb · Ring Phone / Stop Ringing · Install APK…. **Navigate** holds Back · Home · Recents, **Window** the
+Screen · Do Not Disturb · Personal Hotspot · Ring Phone / Stop Ringing · Install APK…. **Navigate** holds Back · Home · Recents, **Window** the
 standard items, the system's window group, Next Window ⌘` and Keep on Top ⌥⌘T, and **Help** holds only **Export Diagnostics…** (there is no help book). **File** is
 Add Phone… ⇧⌘N · **New <App> Window** ⌘N · Close ⌘W · Close All ⌥⌘W. The Dock icon's own menu (a right-click on it)
 offers **Find Apps** and **Phone Mirror**, with Phone Mirror disabled while the phone is away. The items that act on a stream
@@ -171,7 +171,7 @@ work is disabled, never hidden.
    phones a checkmark pop-up; the card keeps its width), its battery and a lock while it is locked; away from the
    phone, the last-seen line; with no phone paired, "Open the Deck to pair a phone." (pairing stays in the Deck, phone
    settings in Settings). Below: the volume on one line (its symbol is a Mac while a phone window plays the sound
-   here), three controls in one row, **Do Not Disturb**, the ringer's mode (**Sound**, **Vibrate** or **Silent**) and **Ring Phone** / **Stop**, each a circle at rest and
+   here), four controls in one row, **Do Not Disturb**, the ringer's mode (**Sound**, **Vibrate** or **Silent**), **Ring Phone** / **Stop** and **Hotspot**, each a circle at rest and
    its own shape when on, the chosen app when several apps play, one **Live** row per notification (app · state · age, a
    wavy progress line, an ended row muted for a minute) each
    with its own **Dismiss** (it hides that row on the Mac only), **Open <App> on Mac** ⇧⌘C only while the phone
@@ -184,7 +184,9 @@ work is disabled, never hidden.
    menu, the Deck's drop and Finder's Open With. A **gear** at the card's top-right opens the icon's own menu.
    When the phone no longer trusts this Mac (or its connections switch is off) one banner row sits under the header
    with the same sentence the Deck shows and its **Pair again** action; it cannot be closed. The ringer opens
-   Sound / Vibrate / Silent with the current mode checked; the volume follows the pointer while it is dragged. A
+   Sound / Vibrate / Silent with the current mode checked; **Hotspot** opens **Share Wi-Fi** / **Share Mobile Data** /
+   **Turn Off**, the same whether it was turned on here or on the phone, or **Turn On in Settings…** until its switch is on, and its word is the step while it
+   works (Turning on… / Joining… / Finding phone… / Turning off…); the volume follows the pointer while it is dragged. A
    control that cannot work is dimmed and writes nothing on the card; its help tag and VoiceOver hint say why ("Open
    Phone Mirror first.", or "Connect your phone to use these." for all of them while the phone is away). The card opens with the keyboard on **Do Not Disturb**, with or without an AI agent
    connected; the ring shows once the keyboard is used, and never on the gear, the phone pop-up or **Disconnect**. The Deck's status pill opens the same card

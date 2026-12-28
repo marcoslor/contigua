@@ -143,6 +143,8 @@ class Session(
     private val ringerMode: RingerControl? = null,
     /** STREAM_MUSIC's level (docs/PROTOCOL.md "Volume"); null refuses `phone.volume`. */
     private val volume: VolumeControl? = null,
+    /** The phone's Wi-Fi hotspot (docs/PROTOCOL.md "Personal Hotspot"); null refuses `phone.hotspot`. */
+    private val hotspot: HotspotControl? = null,
     /**
      * Display 0's secure-surface state (`state.secure`, docs/PROTOCOL.md "Secure
      * screens"); null never reports it (tests, or a phone that cannot read it).
@@ -587,6 +589,7 @@ class Session(
     private var dndHandle: AutoCloseable? = null
     private var ringerHandle: AutoCloseable? = null
     private var volumeHandle: AutoCloseable? = null
+    private var hotspotHandle: AutoCloseable? = null
     private var watchThread: Thread? = null
 
     /** The protocol's `state` stream: one emission per real change. */
@@ -608,6 +611,12 @@ class Session(
         state.screen?.let { message["screen"] = it.wire }
         state.secure?.let { message["secure"] = it }
         state.lockSource?.let { message["lockSource"] = it.wire }
+        state.hotspot?.let { hotspot ->
+            message["hotspot"] = if (hotspot.on) "on" else "off"
+            hotspot.share?.let { message["hotspotShare"] = it.wire }
+            message["hotspotShares"] = hotspot.shares.map { it.wire }
+            hotspot.mobile.wire?.let { message["hotspotMobile"] = it }
+        }
         // Both or neither: an old phone omits the pair, and the Mac then
         // disables its slider with a reason instead of guessing a level.
         if (state.volume != null && state.volumeMax != null) {
@@ -1624,6 +1633,7 @@ class Session(
                 "phone.ring.stop" -> onPhoneRingStop()
                 "phone.dnd" -> onPhoneDnd(obj)
                 "phone.ringer" -> onPhoneRinger(obj)
+                "phone.hotspot" -> onPhoneHotspot(obj)
                 "phone.volume" -> onPhoneVolume(obj)
                 "phone.wake" -> onPhoneWake()
                 "phone.panel" -> onPhonePanel(obj)
@@ -3441,6 +3451,38 @@ class Session(
     }
 
     /**
+     * `phone.hotspot` (docs/PROTOCOL.md "Personal Hotspot"): start or stop the
+     * phone's own saved hotspot. `hotspot.join` answers a start before the
+     * radio moves; the change itself arrives as the next `state`.
+     */
+    private fun onPhoneHotspot(obj: Map<String, Any?>) {
+        val control = hotspot?.takeIf { it.status() != null } ?: run {
+            sendError("unsupported", "phone.hotspot is not available on this phone", 0)
+            return
+        }
+        val on = obj["on"] as? Boolean ?: run {
+            sendError("bad_request", "phone.hotspot needs on true or false", 0)
+            return
+        }
+        val share = HotspotShare.fromWire(Json.str(obj["share"]))
+        if (on && share == null) {
+            sendError("bad_request", "phone.hotspot needs share wifi or mobile", 0)
+            return
+        }
+        control.request(on, share, object : HotspotControl.Reply {
+            override fun network(network: HotspotNetwork) {
+                val message = linkedMapOf<String, Any?>("t" to "hotspot.join", "ssid" to network.ssidHex)
+                network.passphrase?.let { message["passphrase"] = it }
+                sendJson(message)
+            }
+
+            override fun refused() = sendError("hotspot_failed", "the phone did not start its hotspot", 0)
+
+            override fun noInternet() = sendError("hotspot_no_internet", "mobile data does not reach the internet", 0)
+        })
+    }
+
+    /**
      * `phone.volume` (docs/PROTOCOL.md "Volume"): clamp the level to the
      * stream's maximum, write STREAM_MUSIC with no UI flag, and answer with the
      * state the phone reports afterwards.
@@ -4639,6 +4681,12 @@ class Session(
                 }
             }
         }.getOrNull()
+        hotspotHandle = runCatching {
+            hotspot?.takeIf { it.status() != null }?.start { status ->
+                val current = stateTracker.current
+                if (current != null) stateTracker.update(current.copy(hotspot = status))
+            }
+        }.getOrNull()
     }
 
     private fun stopStateWatch() {
@@ -4648,6 +4696,8 @@ class Session(
         ringerHandle = null
         volumeHandle?.let { runCatching { it.close() } }
         volumeHandle = null
+        hotspotHandle?.let { runCatching { it.close() } }
+        hotspotHandle = null
         val handle = stateHandle ?: return
         stateHandle = null
         runCatching { handle.close() }

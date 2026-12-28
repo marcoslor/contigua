@@ -44,7 +44,8 @@ final class PathRejoinSessionTests: XCTestCase {
     /// hello, and hands each join connection to `onJoin` (close it = a fast
     /// failure, say nothing = the dial's own timeout). `joinTimes` reads the
     /// recorded dials.
-    private func startAndOrphan(onJoin: @escaping (FakeServer.Connection) -> Void)
+    private func startAndOrphan(router: (@Sendable () -> String?)? = nil,
+                                onJoin: @escaping (FakeServer.Connection) -> Void)
         throws -> (Session, () -> [TimeInterval]) {
         server = try FakeServer(phoneIdentity: phoneIdentity, trustingClientPem: macIdentity.identity.certPem)
         let lock = NSLock()
@@ -71,6 +72,7 @@ final class PathRejoinSessionTests: XCTestCase {
                               clientId: "test-client", identity: macIdentity.identity,
                               pinnedPhone: record, connectTimeout: 6)
         session.pairingPolicy = .never
+        session.phoneIsRouter(router)
         session.start()
         XCTAssertTrue(waitFor { session.state == .ready }, "never ready: \(session.state)")
         lock.lock(); let founderConnection = founder; lock.unlock()
@@ -122,6 +124,38 @@ final class PathRejoinSessionTests: XCTestCase {
         let gap = times[1] - times[0]
         XCTAssertLessThanOrEqual(gap, 3.0,
                                  "an orphaned rejoin waited \(gap)s before the next dial (E-11c: 2.0 s timeout)")
+    }
+
+    /// CTRL-33: on the phone's hotspot a round dials the router beside the usual
+    /// target, at the port the phone was last on, so a stale lookup costs nothing.
+    func testOnTheHotspotARoundAlsoDialsTheRouter() throws {
+        let router: @Sendable () -> String? = { "127.0.0.1" }
+        let (session, joinTimes) = try startAndOrphan(router: router) { _ in }
+        defer { session.closeAndWait() }
+        XCTAssertTrue(waitFor(timeout: 4) { joinTimes().count >= 2 }, "[CTRL-33] the router was not dialed")
+        let times = joinTimes()
+        guard times.count >= 2 else { return }
+        XCTAssertLessThan(times[1] - times[0], 1, "[CTRL-33] the router waited for the other dial to end")
+    }
+
+    func testWithNoRouterYetARoundDialsTheUsualTargetAlone() throws {
+        let router: @Sendable () -> String? = { nil }
+        let (session, joinTimes) = try startAndOrphan(router: router) { _ in }
+        defer { session.closeAndWait() }
+        XCTAssertTrue(waitFor(timeout: 4) { joinTimes().count >= 2 })
+        let times = joinTimes()
+        guard times.count >= 2 else { return XCTFail("[CTRL-33] the usual target is still dialed") }
+        XCTAssertGreaterThan(times[1] - times[0], 1, "[CTRL-33]")
+    }
+
+    func testTheRouterIsTheWifisOwn() {
+        let services: [[String: Any]] = [
+            ["InterfaceName": "utun3", "Router": "10.0.0.1"],
+            ["InterfaceName": "en0", "Addresses": ["10.1.0.2"]],
+            ["InterfaceName": "en0", "Router": "10.1.0.1"],
+        ]
+        XCTAssertEqual(WifiRouter.router(of: "en0", in: services), "10.1.0.1", "[CTRL-33]")
+        XCTAssertNil(WifiRouter.router(of: "en1", in: services), "[CTRL-33]")
     }
 
     // MARK: A pairing session's own pin (ISS-95, PATH-51/PATH-52)

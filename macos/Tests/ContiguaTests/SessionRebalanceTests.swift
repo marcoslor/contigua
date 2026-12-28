@@ -207,4 +207,58 @@ final class SessionRebalanceTests: XCTestCase {
         XCTAssertEqual(.ready, session.state, "the session ended during the switch")
         session.closeAndWait()
     }
+
+    /// [PATH-8] A switch's replay can carry the phone's marker for a path the
+    /// Mac has left since. Following it closed the good path for a dead one, and
+    /// the session stood still until its next lost path (seen on 2026-12-28).
+    func testAMarkerForAPathTheMacIsNotOnMovesNothing() throws {
+        server = try FakeServer(phoneIdentity: phoneIdentity, trustingClientPem: macIdentity.identity.certPem)
+        let lock = NSLock()
+        var foundingSession: String?
+        var founder: FakeServer.Connection?
+        var joinedPath: String?
+        var enabledOn: [FakeServer.Connection] = []
+        var markers = 0
+        server.onFrame = { connection, frame in
+            guard frame.type == MessageType.json.rawValue,
+                  let message = JSONFrame.decode(payload: frame.payload) else { return }
+            lock.lock()
+            defer { lock.unlock() }
+            switch message.t {
+            case "hello":
+                if let join = message.string("join") {
+                    guard join == foundingSession else { return }
+                    joinedPath = message.string("path")
+                    connection.sendJSON(Self.welcomeJSON(session: join))
+                } else {
+                    let session = PathIds.sessionId()
+                    foundingSession = session
+                    founder = connection
+                    connection.sendJSON(Self.welcomeJSON(session: session))
+                }
+            case "path.switch": markers += 1
+            case "notify.enable": enabledOn.append(connection)
+            default: break
+            }
+        }
+        let session = makeSession(port: server.port)
+        session.start()
+        XCTAssertTrue(waitFor { session.state == .ready }, "never ready: \(session.state)")
+        XCTAssertTrue(waitFor { lock.withLock { joinedPath != nil } }, "the second provider never joined")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+
+        let (current, stale) = try lock.withLock { (try XCTUnwrap(founder), try XCTUnwrap(joinedPath)) }
+        let marker = Frame(type: MessageType.json.rawValue, stream: 0,
+                           payload: JSONFrame.payload(["t": "path.switch", "path": stale, "seq": 2]))
+        current.send(try XCTUnwrap(Frame(encoded: PathCodec.encodeReliable(seq: 1, inner: marker).encoded)))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
+
+        session.enableNotifications(true)
+        XCTAssertTrue(waitFor { lock.withLock { !enabledOn.isEmpty } }, "[PATH-8] the Mac's frames went nowhere")
+        lock.withLock {
+            XCTAssertTrue(enabledOn.first === founder, "[PATH-8] the path the Mac was on is still the one it uses")
+            XCTAssertEqual(markers, 0, "[PATH-8] the Mac switched nothing")
+        }
+        session.closeAndWait()
+    }
 }

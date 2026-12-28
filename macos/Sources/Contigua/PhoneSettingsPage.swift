@@ -46,6 +46,7 @@ enum PhonePageSection: String, CaseIterable {
     case notifications = "Notifications"
     case browser = "Browser"
     case applications = "Applications"
+    case hotspot = "Hotspot"
     case screen = "Screen"
     case forget = "Forget"
 }
@@ -152,6 +153,27 @@ struct PhoneSettingsPage: View {
             .help("Give every app on this phone its own Mac app in Applications. Turning it off keeps the ones you added yourself.")
         } header: {
             Text(PhonePageSection.applications.rawValue)
+        }
+
+        Section {
+            Toggle(HotspotSetting.label, isOn: Binding(
+                get: { controller.hotspotAllowed(deviceId: phone.id) },
+                set: { controller.setHotspotAllowed($0, for: phone.id) },
+            ))
+            .help(HotspotSetting.help)
+            if controller.hotspotLocationDenied {
+                Text(HotspotSetting.denied)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                Button("Open System Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .controlSize(.small)
+            }
+        } header: {
+            Text(PhonePageSection.hotspot.rawValue)
         }
 
         Section {

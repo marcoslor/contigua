@@ -28,7 +28,8 @@ extension ConnectionController {
             mirrorEnabled: phone.mirrorEnabled, continueEnabled: phone.continueEnabled,
             continueTitle: phone.continueTitle, continueHelp: phone.continueHelp,
             pasteEnabled: phone.pasteEnabled, online: phone.online, dndEnabled: phone.dndEnabled,
-            dndOn: phone.dndOn, ringEnabled: phone.ringEnabled, ringing: phone.ringing,
+            dndOn: phone.dndOn, hotspotEnabled: phone.hotspotEnabled, hotspotMenu: phone.hotspotMenu,
+            ringEnabled: phone.ringEnabled, ringing: phone.ringing,
             ringTitle: phone.ringTitle, installEnabled: phone.installEnabled,
             installTitle: phone.installTitle, newWindowTitle: item.title, newWindowEnabled: item.enabled,
             newWindowHelp: item.help,
@@ -62,6 +63,10 @@ extension ConnectionController {
         case .toggleDnd:
             let on = MenuSnapshot.Phone(PhoneControlsState(controller: self)).dndOn
             actions.setDnd(!on)
+        case .hotspotWifi: actions.pickHotspot(.wifi)
+        case .hotspotMobile: actions.pickHotspot(.mobile)
+        case .hotspotOff: actions.pickHotspot(.off)
+        case .hotspotSettings: actions.pickHotspot(.settings)
         case .ringPhone:
             if MenuSnapshot.Phone(PhoneControlsState(controller: self)).ringing {
                 actions.stopRing()

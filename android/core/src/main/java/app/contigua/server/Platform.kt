@@ -56,6 +56,8 @@ data class DeviceState(
     val volumeMax: Int? = null,
     /** Which source gave the current [locked] value (PROTOCOL.md `state.lockSource`). */
     val lockSource: LockSource? = null,
+    /** The phone's Wi-Fi hotspot; null on a phone that cannot run one. */
+    val hotspot: HotspotStatus? = null,
 )
 
 /**

@@ -29,21 +29,18 @@ class DeviceStateTracker(private val emit: (DeviceState) -> Unit) {
 
     /** A keyguard event: only `locked` and its [source] change. */
     fun onLockChanged(locked: Boolean, source: LockSource) =
-        update(DeviceState(locked, current?.battery ?: 0, current?.charging ?: false, current?.dnd, current?.ringer,
-            current?.screen, current?.secure, current?.volume, current?.volumeMax, source))
+        update(last().copy(locked = locked, lockSource = source))
 
     /** A battery event: only the battery fields change. */
     fun onBatteryChanged(battery: Int, charging: Boolean) =
-        update(DeviceState(current?.locked ?: false, battery, charging, current?.dnd, current?.ringer,
-            current?.screen, current?.secure, current?.volume, current?.volumeMax, current?.lockSource))
+        update(last().copy(battery = battery, charging = charging))
 
     /** A display-0 power change: only `screen` changes. */
-    fun onScreenChanged(screen: ScreenState?) =
-        update(DeviceState(current?.locked ?: false, current?.battery ?: 0, current?.charging ?: false,
-            current?.dnd, current?.ringer, screen, current?.secure, current?.volume, current?.volumeMax, current?.lockSource))
+    fun onScreenChanged(screen: ScreenState?) = update(last().copy(screen = screen))
 
     /** The display-0 secure surface changed while a phone window is open. */
-    fun onSecureChanged(secure: Boolean) =
-        update(DeviceState(current?.locked ?: false, current?.battery ?: 0, current?.charging ?: false,
-            current?.dnd, current?.ringer, current?.screen, secure, current?.volume, current?.volumeMax, current?.lockSource))
+    fun onSecureChanged(secure: Boolean) = update(last().copy(secure = secure))
+
+    /** The last state, or an empty one before the first emission. */
+    private fun last() = current ?: DeviceState(locked = false, battery = 0, charging = false)
 }

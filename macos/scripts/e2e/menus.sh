@@ -27,7 +27,7 @@ menu_dump_ok() {
 import json, re, sys
 APP_ITEMS = ["Add Phone…", "Find Apps", "Phone Mirror", "Open Current App on Mac", "Continue on Phone", "Open Page on Mac", "Recent Pages", "Paste from Phone", "Show Touches",
              "Live Text", "Framed", "Compact", "Immersive", "Hide Controls", "Density",
-             "Turn Off Phone Screen", "Do Not Disturb", "Ring Phone", "Install APK…",
+             "Turn Off Phone Screen", "Do Not Disturb", "Personal Hotspot", "Ring Phone", "Install APK…",
              "Back", "Home", "Recents", "Keep on Top", "Export Diagnostics…"]
 # SwiftUI items often have no target at all (nil action target); an item the
 # app installed with AppKit carries one of the app's own classes.
@@ -49,7 +49,7 @@ WANT = {
     "View": ["Find Apps", "—", "Framed", "Compact", "Immersive", "—", "Hide Controls", "—",
              "Show Touches", "Live Text", "—", "Density"],
     "Phone": ["Phone Mirror", "Open … on Mac", "Continue on Phone", "Open Page on Mac", "Recent Pages", "Paste from Phone", "—", "Turn Off Phone Screen",
-              "Do Not Disturb", "Ring Phone", "—", "Install APK…"],
+              "Do Not Disturb", "Personal Hotspot", "Ring Phone", "—", "Install APK…"],
     "Navigate": ["Back", "Home", "Recents"],
     # File's New item names the key window's app ("New Chrome Window") and
     # reads "New Window" with no app window key (MENU-2), so it is checked by
@@ -949,7 +949,7 @@ root = json.load(open(sys.argv[1]))
 if root["width"] != 300:
     print("width:", root["width"]); sys.exit(1)
 kinds = [row["kind"] for row in root["items"]]
-for kind in ["gear", "volume", "dnd", "ringer", "ring", "phoneScreen", "findApps"]:
+for kind in ["gear", "volume", "dnd", "ringer", "ring", "hotspot", "phoneScreen", "findApps"]:
     if kind not in kinds:
         print("missing", kind, kinds); sys.exit(1)
 if "installApk" in kinds:

@@ -391,10 +391,11 @@ applied when tracking ends.
   own bar runs. Items that bring a host window forward call
   `NSApp.yieldActivation(to:)` the host first, as DOCK-10 does today: Find Apps ⌘K,
   Phone Mirror ⌘P, Add Phone… ⇧⌘N, Settings… ⌘,, Install APK…, Help ▸ Export
-  Diagnostics…. Items that show nothing on the Mac post without yielding: New <App>
+  Diagnostics…, and Personal Hotspot ▸ Turn On in Settings…. Items that show nothing on the Mac post without yielding: New <App>
   Window ⌘N (`window.openAdditional`; the new window attaches to this same shim),
   Open <App> on Mac ⇧⌘C, Continue on Phone ⇧⌘↩, Open Page on Mac ⌥⌘O, Recent
-  Pages, Paste from Phone ⌥⌘V, Do Not Disturb, Ring Phone.
+  Pages, Paste from Phone ⌥⌘V, Do Not Disturb, Ring Phone, and Personal Hotspot's other
+  rows.
 - **Not in a shim's bar**: Turn Off Phone Screen (the
   Phone Mirror's only; it is never enabled in an app window).
 - **TCC and the pasteboard stay in `Contigua.app`**: Paste, Paste from Phone,

@@ -292,6 +292,11 @@ On receiving `path.switch{path:P, seq:N}`:
    back on margin or fails.
 4. Every open video stream gets one `window.keyframe` from the Mac (§5.6).
 
+The Mac ignores a marker that names a path other than the one it is sending on.
+The phone's marker only answers the Mac's, and being reliable it is replayed after
+a later switch: followed then, it closed a good path for a dead one (2026-12-28,
+two network changes in 2 s).
+
 RTT is measured as `now − ts` on the side that receives the `pong`, using that
 side's monotonic clock, so no clock agreement is needed. A ping with no pong
 within 1.5 s is one lost sample and, if it is the current path and nothing else
@@ -408,7 +413,9 @@ detach route (E-10).
 While `Orphaned` (and whenever the path count is below what the ready providers
 can give) the Mac re-dials them with `hello{join}`: back to back with a 2.0 s
 connect timeout inside the grace (E-11c), and on the reconnect backoff
-(1, 2, 4, 8, 15 s) outside it, inside the 30 s grace (PATH-22/D-3). A rejoin is
+(1, 2, 4, 8, 15 s) outside it, inside the 30 s grace (PATH-22/D-3). While the
+phone's hotspot is on, an orphan also dials the Wi-Fi's router, which on that
+network is the phone (controls.md CTRL-33). A rejoin is
 `PathUp` on the orphan, so it gets the unplanned switch's marker and replay.
 
 The session ends (not just the path) on: the 30 s grace expiring, an oversized

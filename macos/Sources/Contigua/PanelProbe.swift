@@ -334,6 +334,21 @@ enum PanelProbe {
         return true
     }
 
+    /// `panelhotspot HOST PICK`: one of the hotspot module's menu rows, as
+    /// `ringer` does: laid out, enabled, then the row's own action.
+    static func hotspot(host: String, pick: HotspotPick) -> Bool {
+        guard let host = Host(rawValue: host), let state = currentState(host),
+              let window = window(for: host), let controller else { return false }
+        settle(window, items: focusableItems(state, host: host))
+        guard PhonePanelItem.hotspot.isEnabled(in: state),
+              state.hotspotMenu.contains(where: { $0.pick == pick && $0.enabled }),
+              control(for: PhonePanelItem.hotspot.id, state: state, host: host, in: window) != nil else {
+            return false
+        }
+        PhoneControlsActions(controller: controller, openDeck: {}).pickHotspot(pick)
+        return true
+    }
+
     /// `panelwindows PATH`: what the app's windows are, for a failed lookup
     /// (the popover is its own window and may not be there yet).
     static func windowsReport(to path: String) -> Bool {

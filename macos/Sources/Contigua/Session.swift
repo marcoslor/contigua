@@ -101,7 +101,9 @@ enum SessionEvent {
     case phoneStats(stream: UInt32, stats: PhoneStreamStats)
     case phoneState(locked: Bool, battery: Int, charging: Bool, dnd: PhoneDndMode?, ringer: PhoneRingerMode?,
                     volume: Int?, volumeMax: Int?, screen: PhoneScreen?, secure: Bool?, panel: PhonePanel?,
-                    lockSource: PhoneLockSource? = nil)
+                    lockSource: PhoneLockSource? = nil, hotspot: HotspotStatus? = nil)
+    /// `hotspot.join`: the phone's saved hotspot, for the join this Mac asked for.
+    case hotspotNetwork(HotspotNetwork)
     /// `task.front`: the app in front on the phone's own screen, as one read
     /// (docs/PROTOCOL.md "Foreground app"). `seq` echoes the request; `pkg` is
     /// nil when nothing continuable was in front.
@@ -287,6 +289,8 @@ final class Session {
     /// The dialed host:port of the current/most recent attempt (§2): welcome
     /// turns it into the cached address the planner falls back on (C10).
     private var dialedAddress: CachedAddress?
+    /// Looks up the router WHILE the phone's hotspot is on, else nil (CTRL-33).
+    private let hotspotRouter = SessionLockedBox<(@Sendable () -> String?)?>(value: nil)
     /// The peer state the TLS layer learns: the phone's certificate fingerprint
     /// and the cert itself. Set asynchronously by the handshake watcher, read
     /// on demand (pairing happens well after the handshake completed).
@@ -366,6 +370,8 @@ final class Session {
     /// path id -> the provider that dialed it: a provider with no path and no
     /// attempt is missing and gets re-dialed (D-3).
     private var pathProvider: [String: Int] = [:]
+    /// The address of this Mac each path was made from (CTRL-32).
+    private var pathAddress: [String: String] = [:]
     /// The orphan's rejoin schedule (E-11c): back-to-back with a 2.0 s timeout
     /// inside the grace, the reconnect backoff outside it.
     private var pathRejoin = PathRejoinMachine()
@@ -857,12 +863,23 @@ final class Session {
         }
     }
 
+    /// The phone is the router of its own hotspot, so a Mac on it knows where the
+    /// phone is without asking: macOS can go on answering a lookup with the
+    /// phone's address on the network just left for over a minute (CTRL-33).
+    func phoneIsRouter(_ lookup: (@Sendable () -> String?)?) { hotspotRouter.set(lookup) }
+
+    private func routerProvider() -> (Int, PathProvider)? {
+        guard pathMachine.isOrphaned, let port = dialedAddress?.port,
+              let router = hotspotRouter.get()?() else { return nil }
+        return (providers.count, LanPathProvider(endpoint: .hostPort(host: router, port: port)))
+    }
+
     /// Dials the providers that have neither a path nor an attempt while the
     /// session is below the paths its providers can give (D-3: orphaned or a
     /// path short). Runs on the session queue's tick.
     private func maintainPaths() {
         guard !intentionalClose, pathSessionId.get() != nil else { return }
-        let ready = readyProviders()
+        let ready = readyProviders() + [routerProvider()].compactMap { $0 }
         guard !ready.isEmpty else { return }
         let target = min(ready.count, PathLayer.maxPaths)
         let dialing: Set<Int> = Set(attempts.values.map(\.providerIndex))
@@ -950,6 +967,7 @@ final class Session {
             if message.contains("closed-by-peer") { token = "closed-by-peer" }
             else if message.hasPrefix("framing") { token = "framing" }
             else if message.hasPrefix("tls") { token = "tls" }
+            else if message == "network-moved" { token = "network-moved" }
             else { token = "other" }
             Log.session.notice("paths: path down \(id, privacy: .public) (\(token, privacy: .public))")  // log-ok: closed reason token, never the wire message
             let wasCurrent = pathLayer.currentPath == id
@@ -976,6 +994,18 @@ final class Session {
         }
         attemptReasons[id] = reason
         closeAttempt(id, failure: reason)
+    }
+
+    /// The Mac changed networks (CTRL-32): every path made from an address it no
+    /// longer has is dead, though TCP can take most of a minute to say so. The
+    /// session stays, and rejoins as after any lost path.
+    func networkMoved(keeping addresses: Set<String>) {
+        queue.async {
+            for id in self.pathLayer.pathIds {
+                if let own = self.pathAddress[id], addresses.contains(own) { continue }
+                self.handlePathError(id, "network-moved")
+            }
+        }
     }
 
     /// Ends one attempt that never became a path. `failure` records a failed
@@ -1008,6 +1038,7 @@ final class Session {
     private func dropPath(_ id: String) {
         pathLayer.detach(id)
         pathProvider.removeValue(forKey: id)
+        pathAddress.removeValue(forKey: id)
         attempts.removeValue(forKey: id)
         var readers = tcpInfoReaders.get()
         readers.removeValue(forKey: id)?.stop()
@@ -1031,6 +1062,7 @@ final class Session {
         readers[id] = TCPInfoReader(channel: channel)
         tcpInfoReaders.set(readers)
         pathProvider[id] = attempt.providerIndex
+        pathAddress[id] = channel.localAddress?.ipAddress.map(LocalAddresses.plain)
         // E-5: the attempt is the path now. Counting a welcomed attempt as
         // well made `pathCount + attempts.count` count every attached path
         // twice, so a session that lost one of two never re-dialed.
@@ -1096,6 +1128,13 @@ final class Session {
             case .ping:
                 break
             case .peerSwitch(let path, let seq, let arrivedOn):
+                // PATH-8: the phone's marker only answers this Mac's. One that
+                // names another path is an old answer, replayed after a switch:
+                // following it would leave a good path for a dead one.
+                guard path == pathLayer.currentPath else {
+                    Log.session.notice("paths: old marker for \(path, privacy: .public) ignored")  // log-ok: a path id
+                    break
+                }
                 if arrivedOn != path { pathLayer.drainNow(arrivedOn) }
                 handlePath(.peerSwitch(id: path, seq: seq, arrivedOn: arrivedOn))
             case .down(let path):
@@ -1305,6 +1344,7 @@ final class Session {
         preWelcomeSender.set(nil)
         pathSessionId.set(nil)
         pathProvider.removeAll()
+        pathAddress.removeAll()
         let readers = tcpInfoReaders.get()
         for reader in readers.values { reader.stop() }
         tcpInfoReaders.set([:])
@@ -1850,7 +1890,15 @@ final class Session {
                              screen: message.string("screen").flatMap(PhoneScreen.init(rawValue:)),
                              secure: message.bool("secure"),
                              panel: message.string("panel").flatMap(PhonePanel.init(rawValue:)),
-                             lockSource: message.string("lockSource").flatMap(PhoneLockSource.init(rawValue:))))
+                             lockSource: message.string("lockSource").flatMap(PhoneLockSource.init(rawValue:)),
+                             hotspot: HotspotStatus(on: message.string("hotspot"), share: message.string("hotspotShare"),
+                                                    shares: message.raw["hotspotShares"] as? [String] ?? [],
+                                                    mobile: message.string("hotspotMobile"))))
+        case "hotspot.join":
+            if let network = HotspotNetwork(ssidHex: message.string("ssid"),
+                                            passphrase: message.string("passphrase")) {
+                emit(.hotspotNetwork(network))
+            }
         case "ring.state":
             emit(.ringState(ringing: message.bool("ringing") ?? false))
         case "power.locked":
@@ -2563,6 +2611,13 @@ final class Session {
 
     /// `phone.ringer` (docs/PROTOCOL.md "Ringer").
     func setRinger(_ mode: PhoneRingerMode) { sendJSON(["t": "phone.ringer", "mode": mode.rawValue]) }
+
+    /// `phone.hotspot` (docs/PROTOCOL.md "Personal Hotspot").
+    func startHotspot(sharing share: HotspotShare) {
+        sendJSON(["t": "phone.hotspot", "on": true, "share": share.rawValue])
+    }
+
+    func stopHotspot() { sendJSON(["t": "phone.hotspot", "on": false]) }
 
     /// `phone.volume` (docs/PROTOCOL.md "Volume"): the phone's music stream.
     func setVolume(_ level: Int) { sendJSON(["t": "phone.volume", "level": level]) }
