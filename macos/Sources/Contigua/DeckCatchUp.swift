@@ -34,7 +34,9 @@ struct LookBackground: ViewModifier {
                 LookGround(look: look, moves: !Motion.reduce(system: systemReduceMotion)).ignoresSafeArea()
             }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .toolbarColorScheme(look.scheme, for: .windowToolbar)
+            // The colour is the same in light and in dark. The toolbar's glass follows
+            // the window, not the environment: in dark mode it was dark over a light colour.
+            .preferredColorScheme(look.scheme)
     }
 }
 
@@ -346,14 +348,7 @@ private struct WaitingSection: View {
         .scrollDisabled(!open)
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
-        // What scrolls out goes softly.
-        .mask {
-            VStack(spacing: 0) {
-                Rectangle()
-                LinearGradient(colors: [.black, open ? .clear : .black], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 18)
-            }
-        }
+        .softEdges()
         .padding(.horizontal, -8)
         .frame(maxHeight: board.first.isEmpty && !open ? 0 : .infinity, alignment: .top)
         .fixedSize(horizontal: false, vertical: !open)
@@ -371,6 +366,7 @@ private struct WaitingSection: View {
         ForEach(items) { row in
             WaitingRow(row: row, navigator: navigator)
                 .modifier(PersonDrop(row: row, look: look))
+                .softens(within: SoftEdge.clippedSpan)
                 .transition(DeckMotion.arrival(reduce: reduce))
         }
     }

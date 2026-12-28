@@ -18,6 +18,8 @@ The accepted next look for both apps, not built yet, is [design/one-look.md](des
 
 ### Liquid Glass rules
 - Glass is for the **floating/navigation layer** only: cards, rows in lists over a backdrop, the launcher panel, chips, the Immersive pill, footer buttons. Never put glass on glass: content *inside* a glass surface uses `.quaternary` fills or accent tints, not another `.glassEffect`.
+- A window on a state's colour takes that colour's own appearance (`preferredColorScheme(look.scheme)`): the toolbar's glass follows the window, and dark glass on a light colour cannot be read.
+- A list runs to its container's edges with its padding inside the scroll, and each row goes soft where something floats over it or the edge would cut it (`softEdges()` on the scroll view, `softens()` on the row, `SoftEdge.swift`): up to 7 pt of blur and gone 34 pt past the edge, 64 for a tall tile, 18 where the edge clips. The system's scroll edge effect is not used on the colour: it lays a flat band with a line over the grain.
 - Static surfaces: `.glassEffect(.regular, in: .rect(cornerRadius: R))`. Things the user clicks/hovers that are themselves glass (rows, chips): `.glassEffect(.regular.interactive(), in: …)`.
 - Group adjacent glass elements in `GlassEffectContainer(spacing: 8)`; give morphing elements `.glassEffectID(id, in: ns)` with a `@Namespace var ns`.
 - Buttons: the one primary action per screen = `.buttonStyle(.glassProminent)` (accent-tinted); everything else = `.buttonStyle(.glass)`. Destructive = `.glass` + `role: .destructive`. Primary uses `.controlSize(.large)`, row buttons `.controlSize(.small)`.
@@ -41,7 +43,7 @@ The accepted next look for both apps, not built yet, is [design/one-look.md](des
 | Notification row | a 10 % wash of the ink, radius 18 | a 20 % wash, and its shape sinks towards the circle | grows from 86 %, its shape swelling out of a circle; fades at 96 % |
 | Pill | 22 % lighter; an outlined one fills 16 % | squares up to 28 % of its height | |
 | Copy, Reply | | | **Copy** says "Copied" for 1.6 s; the reply field takes the row's own place, its send shape swelling with the first letter, then "Sent" |
-| N more | | | the rows open in place, fading at the lower edge; the number rolls |
+| N more | | | the rows open in place, going soft at both edges; the number rolls |
 | Phone chip | a 20 % wash from 12 % | a 28 % wash, radius 10 from 17; it stays while its controls are open | fades with the link |
 | Photo, screenshot | its shape opens into a square that shows all of it, 0.28 s; with the keyboard focus too, with a second 2 pt line in the ink 4 pt outside | 95 % | grows from 86 %; the others slide; dragged, it is the square, the page stays and the dotted area is the apps alone |
 | App icon | rises to 110 % from its foot, its name on a glass pill over it | 92 % | grows from 86 %; the dot of an open one grows; dragged, it is the icon at 48 pt |

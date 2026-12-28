@@ -66,6 +66,8 @@ struct ShareSheetView: View {
     /// One app's chats and its own row, without the empty half under them.
     static let sizeForOneApp = CGSize(width: 440, height: 368)
 
+    private static let margin: CGFloat = 16
+
     @Bindable var model: ShareSheetModel
     @FocusState private var searching: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -98,7 +100,7 @@ struct ShareSheetView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(16)
+        .padding(Self.margin)
         .frame(width: size.width, height: size.height)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.86), value: model.machine)
     }
@@ -122,34 +124,44 @@ struct ShareSheetView: View {
     private func browser(_ shown: [ShareSheetTarget], none: Bool) -> some View {
         let people = shown.filter(\.person)
         let apps = shown.filter { !$0.person }
-        return VStack(spacing: 12) {
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if !people.isEmpty {
+                    title("People").padding(.horizontal, Self.margin).softens(at: .top)
+                    ScrollView(.horizontal) { LazyHStack(spacing: 4) { ForEach(people) { tile($0) } } }
+                        .scrollIndicators(.never)
+                        .contentMargins(.horizontal, Self.margin, for: .scrollContent)
+                        .softens(at: .top, within: SoftEdge.tileSpan)
+                }
+                if !apps.isEmpty {
+                    VStack(alignment: .leading, spacing: 16) {
+                        title("Apps").softens(at: .top)
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 8) {
+                            ForEach(apps) { tile($0).softens(at: .top, within: SoftEdge.tileSpan) }
+                        }
+                    }
+                    .padding(.horizontal, Self.margin)
+                }
+                if shown.isEmpty {
+                    Text(none ? (model.machine.forOneApp ? "\(model.place) can't take this." : "No app on your phone takes this.") : "Nothing called “\(model.query)”.")
+                        .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 48)
+                }
+            }
+        }
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
+        .contentMargins(.bottom, Self.margin, for: .scrollContent)
+        .softEdges()
+        .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField("Search", text: $model.query).textFieldStyle(.plain).focused($searching)
                     .onSubmit { if let first = shown.first { model.handle(.picked(id: first.id)) } }
             }
             .padding(.horizontal, 12).padding(.vertical, 8).background(.quaternary, in: .capsule)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if !people.isEmpty {
-                        title("People")
-                        ScrollView(.horizontal) { LazyHStack(spacing: 4) { ForEach(people) { tile($0) } } }
-                            .scrollIndicators(.never)
-                    }
-                    if !apps.isEmpty {
-                        title("Apps")
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 8) {
-                            ForEach(apps) { tile($0) }
-                        }
-                    }
-                    if shown.isEmpty {
-                        Text(none ? (model.machine.forOneApp ? "\(model.place) can't take this." : "No app on your phone takes this.") : "Nothing called “\(model.query)”.")
-                            .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 48)
-                    }
-                }
-            }
-            .scrollIndicators(.never)
+            .padding(.horizontal, Self.margin).padding(.bottom, 12)
         }
+        .padding(.horizontal, -Self.margin).padding(.bottom, -Self.margin)
         .onAppear { searching = true }
     }
 
