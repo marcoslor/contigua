@@ -186,7 +186,7 @@ work is disabled, never hidden.
    with the same sentence the Deck shows and its **Pair again** action; it cannot be closed. The ringer opens
    Sound / Vibrate / Silent with the current mode checked; **Hotspot** opens **Keep Phone on Wi-Fi** / **Use Mobile Data** /
    **Turn Off** with what each does under its name, or **Turn On in Settings…** until its switch is on, and its word is the step while it
-   works (Turning on… / Joining… / Reconnecting… / Turning off…); the volume follows the pointer while it is dragged. A
+   works (Turning on… / Joining… / Finding phone… / Turning off…); the volume follows the pointer while it is dragged. A
    control that cannot work is dimmed and writes nothing on the card; its help tag and VoiceOver hint say why ("Open
    Phone Mirror first.", or "Connect your phone to use these." for all of them while the phone is away). The card opens with the keyboard on **Do Not Disturb**, with or without an AI agent
    connected; the ring shows once the keyboard is used, and never on the gear, the phone pop-up or **Disconnect**. The Deck's status pill opens the same card

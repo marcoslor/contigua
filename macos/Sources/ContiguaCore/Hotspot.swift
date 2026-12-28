@@ -240,7 +240,7 @@ public struct HotspotMachine: Equatable, Sendable {
         case .idle: return nil
         case .asking: return "Turning on…"
         case .joining: return "Joining…"
-        case .returning: return "Reconnecting…"
+        case .returning: return "Finding phone…"
         case .stopping: return "Turning off…"
         }
     }

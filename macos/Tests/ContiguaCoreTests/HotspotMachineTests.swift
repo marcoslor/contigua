@@ -45,7 +45,7 @@ final class HotspotMachineTests: XCTestCase {
         XCTAssertEqual(machine.handle(.offline), [], "[CTRL-24] the phone leaving the Wi-Fi is expected")
         XCTAssertEqual(machine.handle(.joined),
                        [.dropNetwork, .redial, .arm(token: 3, seconds: 60)], "[CTRL-23]")
-        XCTAssertEqual(machine.progress, "Reconnecting…")
+        XCTAssertEqual(machine.progress, "Finding phone…")
         XCTAssertEqual(machine.handle(.online), [], "[CTRL-24]")
         XCTAssertFalse(machine.isBusy)
     }
