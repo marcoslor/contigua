@@ -212,6 +212,7 @@ struct ShareSheetView: View {
             HStack(spacing: 8) {
                 if done {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                        .transition(reduceMotion ? .opacity : AnyTransition(.symbolEffect(.drawOn)))
                 } else {
                     ProgressView().controlSize(.small)
                 }

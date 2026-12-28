@@ -38,15 +38,15 @@ The accepted next look for both apps, not built yet, is [design/one-look.md](des
 | Element | Under the pointer | Pressed | Comes and goes |
 |---|---|---|---|
 | Page | | | the list comes forward from 102 %, the page behind it from 98 %, both fading |
-| A file over the window | what takes no file steps back to 28 %; a person's row that takes it has its own dotted area, radius 18; a 2.5 pt dotted edge in the ink, radius 22, marks each area, the page and the apps, the one under it filled 14 %; one glass pill says where it goes | the app under it lifts; the pill says "Drop to share with <App>" | the pill goes on as the transfer; an app with several share screens opens its picker from its icon, a panel (12 % of the ink) with no line of its own (SHARE-27) |
+| A file over the window | what takes no file steps back to 28 %; a person's row that takes it has its own dotted area, radius 18; a 2.5 pt dotted edge in the ink, radius 22, marks each area, the page and the apps, the one under it filled 14 %; one glass pill says where it goes | the app under it lifts; the pill goes over it, whole in the window, and says "Drop to share with <App>" | the pill goes on as the transfer; an app with several share screens opens its picker from its icon, a panel (12 % of the ink) with no line of its own (SHARE-27) |
 | Mark and headline | while looking, the O drifts | pulled, the O follows less and less, at most 1.4 times the mark's height, and returns in 0.38 s without overshoot, with a tick; clicked, it turns through the circle into its next shape (DECK-42) | the mark grows from 52 to 148 pt and moves to the middle when nothing is left to list, and back; the words cross-fade |
 | Notification row | a 10 % wash of the ink, radius 18 | a 20 % wash, and its shape sinks towards the circle | grows from 86 %, its shape swelling out of a circle; fades at 96 % |
 | Pill | 22 % lighter; an outlined one fills 16 % | squares up to 28 % of its height | |
-| Copy, Reply | | | **Copy** says "Copied" for 1.6 s; the reply field takes the row's own place, its send shape swelling with the first letter, then "Sent" |
+| Copy, Reply | | | **Copy** says "Copied" for 1.6 s, its tick drawing itself; the reply field takes the row's own place, its send shape swelling with the first letter, then "Sent" |
 | N more | | | the rows open in place, going soft at both edges; the number rolls |
 | Phone chip | a 20 % wash from 12 % | a 28 % wash, radius 10 from 17; it stays while its controls are open | fades with the link |
 | Photo, screenshot | its shape opens into a square that shows all of it, 0.28 s; with the keyboard focus too, with a second 2 pt line in the ink 4 pt outside | 95 % | grows from 86 %; the others slide; dragged, it is the square, the page stays and the dotted area is the apps alone |
-| App icon | rises to 110 % from its foot, its name on a glass pill over it | 92 % | grows from 86 %; the dot of an open one grows; dragged, it is the icon at 48 pt |
+| App icon | rises to 110 % from its foot; one glass pill over the line has its name, and flows to the next app with the pointer, taking each name's width in 0.24 s | 92 % | grows from 86 %; the dot of an open one grows; dragged, it is the icon at 48 pt |
 | Pages | as an outlined pill, round | as a pill | grows from 90 %; its list opens from it, a panel (12 % of the ink) with no line of its own, its rows as the list of apps; dragged, a page is its site on a pill |
 | Pick up | as a pill | as a pill | grows from 90 % at its end of the line |
 | App in the list | a 12 % wash | a 24 % wash, radius 12 | fades; the selection's ink fades between lines |
@@ -307,8 +307,9 @@ bar and 10 in Android's small icon, so the O keeps its hole. `CoMark` (`Contigua
 the Mac.
 
 **Mac.** `macos/Resources/AppIcon.icon`, an Icon Composer package: a flat `#2A2BEB` ground and two glass layers in
-`#FFC4E9`, the O over the C. `bundle.sh` compiles it with `actool` (Xcode), and the system lights it and derives the
-dark, clear and tinted variants.
+`#FFC4E9`, the O over the C, clear enough (25 %) that the end of the C shows through it. In dark the ground is `#0E0E4D` under the
+same ink; tinted, the mark is white before the system tints it. `bundle.sh` compiles it with `actool` (Xcode), and the system lights it and derives the
+clear variants.
 
 **Android.** An adaptive icon with the same two colours, the mark at 0.66 inside the 66 dp safe circle, and a
 monochrome layer for themed icons. `ic_mark` is the 24 dp version for notifications, the tile and the share sheet.

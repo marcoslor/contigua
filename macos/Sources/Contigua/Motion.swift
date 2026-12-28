@@ -11,6 +11,11 @@ extension Motion {
     static func animation(_ animation: Animation, system: Bool) -> Animation? {
         reduce(system: system) ? nil : animation
     }
+
+    /// A symbol that says something is done draws itself, stroke by stroke.
+    static func drawn(system: Bool) -> AnyTransition {
+        reduce(system: system) ? .opacity : AnyTransition(.symbolEffect(.drawOn))
+    }
 }
 
 /// A discrete success effect (a pairing sheet's bounce), drawn only when the

@@ -29,6 +29,12 @@ struct DeckRoot: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
+    /// Where the app under the drag stands on the last line.
+    private var dropAim: CGFloat? {
+        guard controller.deckPlace == .catchUp, let pkg = controller.deckDropPkg ?? controller.deckDropTaker else { return nil }
+        return controller.deckFoot.firstIndex { $0.pkg == pkg }.map(DeckFootLine.centre)
+    }
+
     var body: some View {
         @Bindable var controller = controller
         ZStack {
@@ -71,6 +77,7 @@ struct DeckRoot: View {
                            app: controller.deckDropName,
                            photo: controller.deckPhotoDragging,
                            appsInFront: controller.deckPlace == .apps,
+                           aim: dropAim,
                            look: controller.link.look, drop: controller.deckDrop,
                            cancel: { controller.cancelDrop() })
         }
@@ -124,11 +131,22 @@ struct DeckDropTarget: View {
     var photo = false
     /// The list is up: every line of it takes the drop.
     var appsInFront = false
+    /// The middle of the app under the drag, from the window's left edge.
+    var aim: CGFloat?
     let look: CoLook
     let drop: ConnectionController.DeckDrop?
     let cancel: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var width: CGFloat = 0
+    @State private var pillWidth: CGFloat = 0
+
+    /// How far the pill goes from the middle to stand over the app it names,
+    /// whole in the window.
+    static func shift(to aim: CGFloat?, width: CGFloat, pill: CGFloat) -> CGFloat {
+        guard let aim, width > pill + 24 else { return 0 }
+        return min(max(aim, pill / 2 + 12), width - pill / 2 - 12) - width / 2
+    }
 
     /// The last line and the space over it: its own area.
     private static let footHeight: CGFloat = 86
@@ -178,7 +196,9 @@ struct DeckDropTarget: View {
                 .padding(.leading, 20)
                 .padding(.trailing, drop?.running == true ? 10 : 20)
                 .frame(minHeight: 44)
-                .glassEffect(.regular, in: .capsule)
+                .glassEffect(.regular.interactive(drop?.running == true), in: .capsule)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
+                .offset(x: Self.shift(to: aim, width: width, pill: pillWidth))
                 // Above the last line: the apps stay in reach.
                 .padding(.bottom, 88)
                 .transition(Motion.reduce(system: systemReduceMotion)
@@ -187,7 +207,9 @@ struct DeckDropTarget: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: isTargeted)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: aim)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: line == nil)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: drop?.running)
         .animation(Motion.animation(.smooth(duration: 0.25), system: systemReduceMotion), value: drop?.fraction)
@@ -397,6 +419,8 @@ struct ApkInstallView: View {
 
     @Environment(\.coLook) private var look
 
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
@@ -415,6 +439,7 @@ struct ApkInstallView: View {
                     }
                 case .finished(let text, let ok):
                     Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .transition(Motion.drawn(system: systemReduceMotion))
                     Text(text).font(.callout)
                 }
                 Spacer(minLength: 8)

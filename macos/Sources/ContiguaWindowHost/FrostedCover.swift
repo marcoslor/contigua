@@ -387,6 +387,7 @@ public class FrostedCoverView: NSView {
         buttonGlass.style = .clear
         buttonGlass.tintColor = NSColor.black.withAlphaComponent(0.35)
         buttonGlass.isHidden = true
+        buttonGlass.setInteractive(true)
         addSubview(buttonGlass)
 
         isHidden = true
