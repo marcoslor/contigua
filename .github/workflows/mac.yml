@@ -214,9 +214,10 @@ jobs:
           name: e2e-app
           path: macos/build/e2e
       # The fake phone needs a TLS 1.3 interpreter and ffmpeg reads the frames.
-      - name: python@3.11 and ffmpeg
+      - name: python@3.11 with pyOpenSSL, and ffmpeg
         run: |
           brew install python@3.11 ffmpeg
+          "$(brew --prefix python@3.11)/bin/python3.11" -m pip install --user --break-system-packages pyopenssl
           echo "$(brew --prefix python@3.11)/bin" >> "$GITHUB_PATH"
       - name: A temporary unlocked keychain
         run: |
