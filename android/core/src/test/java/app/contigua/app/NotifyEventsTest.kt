@@ -26,6 +26,17 @@ class NotifyEventsTest {
     }
 
     @Test
+    fun `NOTIFY-28 a conversation travels as its one-way id only`() {
+        val number = "551191234567@s.example"
+        val post = NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true, shortcut = number)!!
+        assertEquals(app.contigua.server.ChatId.of("com.a", number), post["chat"])
+        assertTrue(post.values.none { it.toString().contains("5511") })
+        for (none in listOf(null, "")) {
+            assertNull(NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true, shortcut = none)!!["chat"])
+        }
+    }
+
+    @Test
     fun `notification event keeps fields and caps`() {
         val event = NotifyEvents.notificationEvent(
             id = "0_com.whatsapp_7_null_10213",

@@ -116,7 +116,7 @@
     {"name": "drop_cancel", "dir": "mac_to_phone", "msg": {"t": "drop.cancel", "id": 6}},
     {"name": "notify_enable", "dir": "mac_to_phone", "msg": {"t": "notify.enable", "on": true}},
     {"name": "notify_state", "dir": "phone_to_mac", "msg": {"t": "notify.state", "on": false, "reason": "no_access"}},
-    {"name": "notify_post", "dir": "phone_to_mac", "msg": {"t": "notify.post", "id": "n-1", "pkg": "org.example.chat", "app": "Chat", "when": 1764500000000, "title": "Sam", "text": "See you at 6", "alert": true, "group": "0123456789abcdef", "actions": [{"i": 0, "title": "Reply", "reply": true}]}},
+    {"name": "notify_post", "dir": "phone_to_mac", "msg": {"t": "notify.post", "id": "n-1", "pkg": "org.example.chat", "app": "Chat", "when": 1764500000000, "title": "Sam", "text": "See you at 6", "alert": true, "group": "0123456789abcdef", "kind": "message", "chat": "0f1e2d3c4b5a69788796a5b4c3d2e1f0", "actions": [{"i": 0, "title": "Reply", "reply": true}]}},
     {"name": "notify_post_live", "dir": "phone_to_mac", "msg": {"t": "notify.post", "id": "n-2", "pkg": "org.example.rides", "when": 1764500000000, "alert": false, "ongoing": true, "live": {"progress": 0.5, "chip": "5 min", "chrono": 1764500300000, "countDown": true}}},
     {"name": "notify_image", "dir": "phone_to_mac", "msg": {"t": "notify.image", "id": "n-1", "mime": "image/jpeg", "w": 64, "h": 64, "data": "/9j/4AAQ"}},
     {"name": "notify_remove", "dir": "phone_to_mac", "msg": {"t": "notify.remove", "id": "n-1"}},

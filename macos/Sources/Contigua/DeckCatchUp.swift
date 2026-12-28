@@ -51,6 +51,8 @@ enum DeckMotion {
     static let move = Animation.smooth(duration: 0.34)
     /// What answers the pointer.
     static let touch = Animation.smooth(duration: 0.16)
+    /// How much stays of what takes no file while one is over the window.
+    static let steppedBack = 0.28
 
     /// A row or a tile: it grows from where it stands and fades where it stood.
     static func arrival(reduce: Bool) -> AnyTransition {
@@ -83,11 +85,11 @@ struct DeckCatchUp: View {
     var body: some View {
         let still = isStill
         VStack(alignment: .leading, spacing: 18) {
-            DeckStateHeader(showPanel: $showPanel, centred: still)
+            DeckStateHeader(showPanel: $showPanel, centred: still).stepsBack(controller.deckFileDragging)
             if !still {
                 CatchUpColumns {
                     WaitingSection(navigator: navigator)
-                    if JustTaken.shows(controller) { JustTaken(look: look) }
+                    if JustTaken.shows(controller) { JustTaken(look: look).stepsBack(controller.deckFileDragging) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .transition(.opacity)
@@ -315,7 +317,7 @@ private struct WaitingSection: View {
             case .caughtUp:
                 caughtUp
             case .rows(let board):
-                if board.first.isEmpty, !showsMore { caughtUp } else { CatchUpTitle("Waiting for you") }
+                if board.first.isEmpty, !showsMore { caughtUp } else { CatchUpTitle("Waiting for you").stepsBack(controller.deckFileDragging) }
                 list(board)
             }
         }
@@ -360,6 +362,7 @@ private struct WaitingSection: View {
                 Text(open ? "Less" : "\(board.moreCount) more").contentTransition(.numericText())
             }
             .buttonStyle(LookButtonStyle(look: look, small: true, outlined: true))
+            .stepsBack(controller.deckFileDragging)
             .accessibilityHint(open ? "Shows only what needs you" : "Shows every other notification")
         }
     }
@@ -367,6 +370,7 @@ private struct WaitingSection: View {
     private func rows(_ items: [WaitingRowItem]) -> some View {
         ForEach(items) { row in
             WaitingRow(row: row, navigator: navigator)
+                .modifier(PersonDrop(row: row, look: look))
                 .transition(DeckMotion.arrival(reduce: reduce))
         }
     }
@@ -618,7 +622,7 @@ private struct DeckFoot: View {
         let live = controller.presentation.deckInteractive
         let apps = controller.deckFoot
         let digits = DeckShortcutCue.digits(cells: apps.map { DeckPageCell(section: .foot, app: $0) }, online: live)
-        let dragging = live && (controller.deckPhotoDragging || controller.deckDragHovering || controller.deckDropPkg != nil)
+        let dragging = live && controller.deckDragging
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 ForEach(apps, id: \.id) { app in

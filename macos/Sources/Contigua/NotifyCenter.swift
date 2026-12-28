@@ -383,6 +383,8 @@ struct PhoneNotification: Equatable {
     /// (NOTIFY-27).
     var kind: NotifyKind? = nil
     var quiet: Bool = false
+    /// The conversation it belongs to, as `share.ways` names it (NOTIFY-28).
+    var chat: String? = nil
 }
 
 /// One row of the menu bar's "Live on <phone>" section, updated in place.
@@ -848,6 +850,7 @@ final class NotifyCenter {
         var live: NotifyLive?
         var kind: NotifyKind?
         var quiet = false
+        var chat: String?
         var requestId: String?
     }
 
@@ -1027,8 +1030,7 @@ final class NotifyCenter {
                 return
             }
         }
-        remember(PhoneNotification(id: n.id, pkg: n.pkg, when: n.when, title: n.title, text: n.text,
-                                   ongoing: n.ongoing, actions: n.actions, live: n.live),
+        remember(n,
                  click: NotifyClick(id: n.id, pkg: n.pkg, phoneId: phoneId),
                  label: labelFor(n.pkg),
                  code: code,
@@ -1433,7 +1435,7 @@ final class NotifyCenter {
         let requestId = requestId(phoneId: key.phoneId, id: key.id)
         known[key] = Known(click: click, label: label, title: n.title, text: n.text,
                           actions: n.actions, code: code, link: link, ongoing: n.ongoing,
-                          live: n.live, kind: n.kind, quiet: n.quiet, requestId: requestId)
+                          live: n.live, kind: n.kind, quiet: n.quiet, chat: n.chat, requestId: requestId)
         knownOrder.removeAll { $0 == key }
         knownOrder.append(key)
         while knownOrder.count > Self.maxKnown {
@@ -1459,7 +1461,7 @@ final class NotifyCenter {
                                title: known.title, text: known.text,
                                action: .choose(actions: known.actions, hasCode: known.code != nil,
                                                hasLink: known.link != nil),
-                               code: known.code, live: live, kind: known.kind, quiet: known.quiet)
+                               code: known.code, live: live, kind: known.kind, quiet: known.quiet, chat: known.chat)
         }
     }
 

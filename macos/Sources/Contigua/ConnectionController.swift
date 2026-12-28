@@ -3123,9 +3123,19 @@ final class ConnectionController {
     /// A photo of the page is being dragged: the apps can take it (PHOTOS-13).
     var deckPhotoDragging = false
     /// The app a drop went to, until its window has the file.
-    var deckDropTaker: String? { deckDrop == nil ? appDrop.pkg : appDrop.pkg ?? pendingDropApp?.pkg }
+    var deckDropTaker: String? {
+        guard let goal = appDropGoal ?? pendingDropApp else { return appDrop.pkg }
+        return goal.person == nil ? goal.app.pkg : nil
+    }
+    /// The same for a person's row (SHARE-33).
+    var deckDropTakerRow: String? { (appDropGoal ?? pendingDropApp)?.person?.row }
+    /// The person's row under the drag now.
+    var deckDropRow: String?
+    /// What the running drop is for.
+    var appDropGoal: AppDropGoal?
     @ObservationIgnored var appDropFiles: [URL] = []
-    @ObservationIgnored var pendingDropApp: AppInfo?
+    /// The same while its files are still being made.
+    var pendingDropApp: AppDropGoal?
     @ObservationIgnored var appDropWait: Task<Void, Never>?
     @ObservationIgnored var shareWaysSeq = 0
     /// The pictures of the chats the picker shows, and only while it does (SHARE-29).
@@ -3219,9 +3229,9 @@ final class ConnectionController {
 
     /// The flow's own hand-off uses the target recorded for this drag.
     private func beginResolvedDrop(_ files: [URL], folder: URL?) {
-        if let app = pendingDropApp {
+        if let goal = pendingDropApp {
             pendingDropApp = nil
-            return beginAppDrop(files, app: app)
+            return beginAppDrop(files, goal: goal)
         }
         beginResolvedDrop(files, folder: folder, target: pendingDropTarget)
     }
@@ -3969,7 +3979,7 @@ final class ConnectionController {
                 notifyCenter.clearAll()
             }
         case .notifyPosted(let id, let pkg, let when, let title, let text, let actions, let ongoing, let live,
-                          let alert, let group, let kind, let quiet):
+                          let alert, let group, let kind, let quiet, let chat):
             let ref = link.phone?.id.isEmpty == false ? link.phone
                 : session?.phone.map { PhoneRef(id: $0.id, name: $0.name, model: $0.model) }
             guard let phone = ref, !phone.id.isEmpty else { break }
@@ -3983,7 +3993,7 @@ final class ConnectionController {
             notifyCenter.post(
                 PhoneNotification(id: id, pkg: pkg, when: when, title: title, text: text,
                                   ongoing: ongoing, actions: actions, live: live,
-                                  alert: alert, group: group, kind: kind, quiet: quiet),
+                                  alert: alert, group: group, kind: kind, quiet: quiet, chat: chat),
                 phoneId: phone.id,
                 phoneName: displayName(for: phone, fallback: "your phone"),
                 // NOTIFY-4: the name suffixes a banner title only with 2+
@@ -5050,7 +5060,7 @@ final class ConnectionController {
             return DeckCellClick.click(label: label, in: deck)
         case "deckdrop":
             // The drop's three looks, staged: a real drag needs a pointer.
-            guard isPreview, let stage = arguments.first else { return "deckdrop hint|photo|app|ways|chats|sending|done|off, in a preview" }
+            guard isPreview, let stage = arguments.first else { return "deckdrop hint|photo|app|person|ways|chats|sending|done|off, in a preview" }
             setDeckDragHover(stage == "hint")
             deckPhotoDragging = stage == "photo"
             deckDrop = switch stage {
@@ -5059,6 +5069,10 @@ final class ConnectionController {
             default: nil
             }
             deckDropPkg = stage == "app" || arguments.last == "app" ? deckFoot.first?.pkg : nil
+            deckDropRow = nil
+            if stage == "person" || arguments.last == "person", case .rows(let board) = waitingContent {
+                deckDropRow = board.first.first { $0.chat != nil }?.id
+            }
             if stage == "ways" || stage == "chats", let app = deckFoot.first {
                 let screens = stage == "ways" ? ["Stories", "Reels", "Feed", "Message"] : ["Send"]
                 let people = ["Ana Lima", "Bruno", "Family", "Climbing on Sunday", "Júlia", "Theo Park", "Book club", "Mara"]

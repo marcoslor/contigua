@@ -1333,7 +1333,7 @@ Phone → Mac:
 | t | fields |
 |---|---|
 | `notify.state` | `on` — forwarding is live; `reason` — `no_access` when the Mac asked but the phone's listener grant is missing |
-| `notify.post` | `id`, `pkg`, `app`?, `when`, `title`?, `text`?, `alert`, `group`?, `kind`?, `quiet`?, `ongoing`?, `actions`?, `live`? — the shell server re-validates each field and forwards every one of them |
+| `notify.post` | `id`, `pkg`, `app`?, `when`, `title`?, `text`?, `alert`, `group`?, `kind`?, `quiet`?, `chat`?, `ongoing`?, `actions`?, `live`? — the shell server re-validates each field and forwards every one of them |
 | `notify.image` | `id`, `mime`, `w`, `h`, `data` (base64) — re-validated by the shell server and forwarded unchanged |
 | `notify.remove` | `id` |
 | `notify.snapshot` | `ids`: the active set — up to 200 opaque ids the phone still holds, sent once after the quiet `notify.post` for each |
@@ -1407,6 +1407,10 @@ is not that 16-hex shape is ignored and the banner joins the phone's thread.
 `kind` is `message`, `call`, `mail` or `reminder`, from the notification's own category, and absent when it has
 none of those; `quiet` is `true` for a post Android lists with its silent ones, in a snapshot too. Neither changes
 what is presented: the Mac's window orders its list by them.
+
+`chat` (**wire addition**, NOTIFY-28) is present when the app ties the notification to a conversation: the same
+32 lowercase hex a chat has as its `id` in `share.ways` ("Drop Mac → phone"), so the Mac can tell that a row and a
+chat are one. It is one way: the app's own id for the conversation never crosses the wire.
 
 `actions` is an array of up to 3 `{"i": <index in the phone's Notification.actions>, "title": "≤ 64 chars", "reply": true?}`; `reply` marks an action with a free-form RemoteInput.
 A Mac that does not know the field ignores it. `notify.action` names only an id the phone

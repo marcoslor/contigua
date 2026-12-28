@@ -24,6 +24,31 @@ final class AppDropMachineTests: XCTestCase {
         XCTAssertEqual(machine.state, .idle)
     }
 
+    /// [SHARE-33] A person's row: their chat gets it with no question; one the app
+    /// does not offer for this file is never swapped for another.
+    func testAPersonsRowGoesToTheirChat() {
+        let ana = ShareChat(id: "a1", label: "Ana", way: chat.id)
+        let tom = ShareChat(id: "b2", label: "Tom", way: chat.id)
+        func dropped() -> AppDropMachine { machine(.dropped(pkg: app, chat: "a1")) }
+
+        var known = dropped()
+        XCTAssertEqual(known.handle(.answered(ShareOffer(ways: [story, chat], chats: [tom, ana]))),
+                       [.wait(seconds: 20), .open(pkg: app)], "[SHARE-33]")
+        XCTAssertEqual(known.handle(.windowReady(pkg: app)),
+                       [.stopWaiting, .share(pkg: app, pick: SharePick(way: chat.id, chat: "a1"))], "[SHARE-33]")
+
+        var other = dropped()
+        XCTAssertEqual(other.handle(.answered(ShareOffer(ways: [chat], chats: [tom]))), [.stopWaiting], "[SHARE-33] asks")
+        XCTAssertEqual(other.choosing, app)
+        var none = dropped()
+        _ = none.handle(.answered(ShareOffer(ways: [chat])))
+        XCTAssertEqual(none.handle(.windowReady(pkg: app)),
+                       [.stopWaiting, .share(pkg: app, pick: SharePick(way: chat.id))], "[SHARE-33] the app asks")
+        var silent = dropped()
+        _ = silent.handle(.timedOut)
+        XCTAssertEqual(silent.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, pick: SharePick())], "[SHARE-33]")
+    }
+
     /// [SHARE-27] Several ways are the person's choice, and nothing opens before it.
     func testSeveralWaysAreChosenOnTheMac() {
         var machine = machine(.dropped(pkg: app))

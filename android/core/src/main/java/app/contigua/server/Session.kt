@@ -3556,6 +3556,7 @@ class Session(
         if (group != null) message["group"] = group
         Json.str(obj["kind"])?.takeIf { it in NotifyEvents.KINDS }?.let { message["kind"] = it }
         if (Json.bool(obj["quiet"]) == true) message["quiet"] = true
+        ChatId.parse(obj["chat"])?.let { message["chat"] = it }
         if (actions.isNotEmpty()) message["actions"] = actions
         sendJson(message)
     }
