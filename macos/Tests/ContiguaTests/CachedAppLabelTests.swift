@@ -54,6 +54,22 @@ final class CachedAppLabelTests: XCTestCase {
         XCTAssertEqual(window.window?.title, "AliExpress (Pixel 9)")
     }
 
+    /// The app makes the controller before `NSApp` exists when an older Xcode
+    /// builds it, as the release does: reading `NSApp` there ended every launch
+    /// that remembered a phone.
+    func testWIN85_ALaunchWithARememberedPhoneNeedsNoNSApp() {
+        RememberedPhones(profile: profile).remember(PhoneRef(id: "p1", name: "Pixel 9", model: "pixel"))
+        AppsCache(profile: profile).store([Self.aliexpress], deviceId: "p1")
+        let app = NSApp
+        NSApp = nil
+        defer { NSApp = app }
+
+        let controller = ConnectionController(options: LaunchOptions.parse(["Contigua"]), profile: profile)
+        self.controller = controller
+
+        XCTAssertEqual(controller.windows.appLabel(for: Self.aliexpress.pkg), "AliExpress")
+    }
+
     /// Switching the phone in use seeds that phone's cached labels, not the
     /// previous phone's.
     func testWIN85_UsingAnotherPhoneSeedsItsCachedLabels() throws {

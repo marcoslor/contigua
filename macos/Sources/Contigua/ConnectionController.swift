@@ -1513,7 +1513,8 @@ final class ConnectionController {
     /// item follows the key app's count at once (WIN-26, WIN-29).
     private func windowSetChanged() {
         openWindowsRevision += 1
-        MenuMarks.apply(to: NSApp.mainMenu)
+        // `init` gets here with a remembered phone, and `NSApp` may not exist yet (WIN-85).
+        MenuMarks.apply(to: NSApp?.mainMenu)
         dockApps.refreshWindowMenus()
     }
 
