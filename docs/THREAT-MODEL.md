@@ -17,7 +17,9 @@ Sources: [PROTOCOL](PROTOCOL.md), [ARCHITECTURE](ARCHITECTURE.md),
 - One LAN session per phone: mutual TLS 1.3, both certificates pinned
   (PROTOCOL, "Transport").
 - Optional pieces on the Mac: a local MCP socket (mcp, "Transport"), a File
-  Provider extension, and a Share extension (files, links).
+  Provider extension, a Share extension for links (links), and one for files with
+  its own local socket, which answers only the extension sealed in the app's
+  bundle (specs/share-clipboard SHARE-31).
 
 ## Assets
 

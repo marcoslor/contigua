@@ -2387,8 +2387,9 @@ final class Session {
     }
     /// `share.ways` (SHARE-27): which of the app's screens take these files, and
     /// which of its chats once the person lets them be named (SHARE-29).
-    func shareWays(seq: Int, pkg: String, mime: String, many: Bool, chats: Bool) {
-        var message: [String: Any] = ["t": "share.ways", "seq": seq, "pkg": pkg, "mime": mime, "many": many]
+    func shareWays(seq: Int, pkg: String?, mime: String, many: Bool, chats: Bool) {
+        var message: [String: Any] = ["t": "share.ways", "seq": seq, "mime": mime, "many": many]
+        if let pkg { message["pkg"] = pkg }
         if chats { message["chats"] = true }
         sendJSON(message)
     }

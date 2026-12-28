@@ -81,7 +81,7 @@ unquarantined:
 | --- | --- | --- | --- |
 | The app launches | Yes, after **Open Anyway** or `xattr` | Yes | Yes, no prompt |
 | Finder: phone files (`Files.appex` and its App Group) | **No.** Since macOS 15 the files App Group opens only for an app whose signature carries an Apple Team ID, and an ad-hoc signature has none (#349). Settings shows the switch dimmed with the reason; a later version brings it to the download | **No.** A local certificate has no Team ID either, so re-signing doesn't help | Yes, after the one-time **Login Items & Extensions** switch |
-| Share extension ("Open on Phone") | Works, after its one-time switch under **Login Items & Extensions → Sharing** | Works | Works |
+| Share extensions ("Open on Phone" for links, "Contigua" for files) | Works, after its one-time switch under **Login Items & Extensions → Sharing** | Works | Works |
 | Dock, Launchpad and Spotlight entries for phone apps | Works with a single `/Applications` copy (`Spotlight.swift:105` covers a second copy in a higher-provenance place) | Works | Works |
 | **Local Network** permission (#132) | **Prompts on first connect, re-prompts on update.** macOS shows the normal Local Network prompt on a clean install (verified SIP-on), so pairing and connecting work out of the box. Because an ad-hoc signature's Designated Requirement is only a `cdhash`, System Settings refuses manual `+` addition ("Missing designated requirement in app rule match executable") and each update asks again | **Persists across updates:** the certificate gives a stable Designated Requirement | Persists across updates |
 | **Control Center controls** (in progress) and **Phone as Mac camera** (#124) | **No.** Controls are opt-in and did not appear ad-hoc; Camera extensions require a Developer ID | **No** (Camera requires Developer ID; Controls are opt-in/WIP) | Camera needs Developer ID + Apple entitlement; Controls WIP |
@@ -416,7 +416,8 @@ the installed app is fine.
   with a certificate (built with `CONTIGUA_SIGN_IDENTITY` set above, or
   re-signed locally as in [Download and local signing](#download-and-local-signing)).
   The app does not yet name this cause itself (#132).
-- **Login Items & Extensions.** The Share extension ("Open on Phone") and the
+- **Login Items & Extensions.** The Share extensions ("Open on Phone" for links,
+  "Contigua" for files) and the
   Finder files extension need a one-time switch in System Settings, General,
   Login Items & Extensions. The app tells you when the files one is off ("Turn
   on Contigua in System Settings > Login Items & Extensions to show phone files

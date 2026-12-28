@@ -76,6 +76,18 @@ final class AppDropMachineTests: XCTestCase {
         XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, pick: SharePick())])
     }
 
+    /// [SHARE-32] The Mac's share sheet has picked already: nothing is asked, and it waits its turn.
+    func testAPickFromTheShareSheetOpensAtOnce() {
+        let pick = SharePick(way: chat.id, chat: "1")
+        var machine = AppDropMachine()
+        XCTAssertEqual(machine.handle(.chosen(pkg: app, pick: pick)), [.wait(seconds: 20), .open(pkg: app)])
+        XCTAssertEqual(machine.handle(.chosen(pkg: app, pick: pick)), [.busy])
+        XCTAssertEqual(machine.handle(.windowReady(pkg: app)), [.stopWaiting, .share(pkg: app, pick: pick)])
+        for var busy in [self.machine(.dropped(pkg: app)), self.machine(.dropped(pkg: app), .answered(ShareOffer(ways: [story, chat])))] {
+            XCTAssertEqual(busy.handle(.chosen(pkg: app, pick: pick)), [.busy])
+        }
+    }
+
     /// [SHARE-27] Closing the picker, Cancel and a lost phone end it at every step.
     func testEveryStepCanEnd() {
         for end in [AppDropMachine.Event.dismissed, .lost] {

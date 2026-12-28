@@ -723,7 +723,10 @@ final class ConnectionController {
             }
         }
         dropSender.onSettled = { [weak self] in
-            MainActor.assumeIsolated { self?.dropFlow.settled() }
+            MainActor.assumeIsolated {
+                self?.dropFlow.settled()
+                self?.removeSheetFiles()
+            }
         }
         DropScratch.sweep()
         newPhotos.makeClient = { [weak self] in
@@ -3138,18 +3141,34 @@ final class ConnectionController {
     var pendingDropApp: AppDropGoal?
     @ObservationIgnored var appDropWait: Task<Void, Never>?
     @ObservationIgnored var shareWaysSeq = 0
+    @ObservationIgnored private var shareWaysAsked = 0
+    /// The Mac's share sheet (ShareSheetHost.swift): its server, who hears how
+    /// its share went, and the copies that go once it is sent.
+    @ObservationIgnored var shareSheet: ShareSheetHost?
+    @ObservationIgnored var sheetSettled: ((Bool) -> Void)?
+    @ObservationIgnored var sheetFolder: URL?
     /// The pictures of the chats the picker shows, and only while it does (SHARE-29).
     var chatPictures: [String: NSImage] = [:]
     @ObservationIgnored var askedChatPictures: Set<String> = []
 
     func askChatPicture(_ chat: ShareChat, pkg: String) {
         guard asksForChats, askedChatPictures.insert(chat.id).inserted else { return }
+        requestChatPicture(chat, pkg: pkg)
+    }
+
+    func requestChatPicture(_ chat: ShareChat, pkg: String) {
         session?.requestChatIcon(chat, pkg: pkg, px: 96)
     }
 
-    func askShareWays(seq: Int, pkg: String) {
-        session?.shareWays(seq: seq, pkg: pkg, mime: DropPreparation.commonMime(appDropFiles),
-                           many: appDropFiles.count > 1, chats: asksForChats)
+    /// The drop and the share sheet ask side by side; the number tells their answers apart.
+    func nextShareWays() -> Int {
+        shareWaysAsked += 1
+        return shareWaysAsked
+    }
+
+    func askShareWays(seq: Int, pkg: String?, files: [URL]) {
+        session?.shareWays(seq: seq, pkg: pkg, mime: DropPreparation.commonMime(files),
+                           many: files.count > 1, chats: asksForChats)
     }
 
     func shareAppDrop(_ files: [URL], target: String, pick: SharePick) {

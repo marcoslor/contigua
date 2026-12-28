@@ -98,7 +98,7 @@ jobs:
           restore-keys: |
             bundle-${{ runner.os }}-${{ hashFiles('macos/Package.resolved') }}-
       # Everything a person can install in one bundle: the app, the Dock shim,
-      # the MCP shim and all three extensions.
+      # the MCP shim and all four extensions.
       - name: Bundle
         run: macos/scripts/bundle.sh build/ci/Contigua.app --variant dev --with-files --with-controls
       - name: The bundle carries every piece
@@ -109,6 +109,7 @@ jobs:
                       Contents/Frameworks/libContiguaWindowHost.dylib \
                       Contents/Helpers/contigua-mcp \
                       Contents/PlugIns/Share.appex \
+                      Contents/PlugIns/ShareFile.appex \
                       Contents/PlugIns/Files.appex \
                       Contents/PlugIns/Controls.appex; do
             if [ -e "$app/$part" ]; then

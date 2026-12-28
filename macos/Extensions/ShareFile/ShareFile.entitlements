@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- The app's socket and nothing else. An App Group needs a team id, and
+	     neither network.client nor a path exception opens a unix socket. -->
+	<key>com.apple.security.temporary-exception.sbpl</key>
+	<array>
+		<string>(allow network-outbound (regex #"^/Users/[^/]+/Library/Application Support/__SHARE_FOLDER__/share[.]sock$"))</string>
+	</array>
+</dict>
+</plist>
