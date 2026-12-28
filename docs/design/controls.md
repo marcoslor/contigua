@@ -173,7 +173,7 @@ After a reboot that mark is only read once Shizuku and the service run again, so
 that restarts while sharing mobile data keeps its Wi-Fi off until then. The SIM is read
 from `gsm.sim.state`: `TelephonyManager` throws in a bare shell process.
 
-Specified in docs/specs/controls.md CTRL-18 to CTRL-33. Run on a real phone (Galaxy S26 Ultra, Android 16, 2026-12-26) at shell UID over USB:
+Specified in docs/specs/controls.md CTRL-18 to CTRL-34. Run on a real phone (Galaxy S26 Ultra, Android 16, 2026-12-26) at shell UID over USB:
 
 - sharing Wi-Fi came up in 0.4 s with the phone still on its Wi-Fi; changing to mobile
   data and stopping both worked, and the saved configuration was unchanged;

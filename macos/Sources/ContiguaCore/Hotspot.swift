@@ -181,9 +181,12 @@ public struct HotspotMachine: Equatable, Sendable {
     /// Joined: how long the phone has to come back.
     public static let returnTimeout: Double = 60
     public static let stopTimeout: Double = 30
+    /// After a change of share: back on its Wi-Fi, the phone moves the hotspot to
+    /// that Wi-Fi's channel, and the Mac falls off (seen 9 s after the pick).
+    public static let settleTimeout: Double = 30
 
     public enum State: String, Equatable, Sendable, CaseIterable {
-        case idle, asking, joining, returning, stopping
+        case idle, asking, joining, settling, returning, stopping
     }
 
     public enum Event: Equatable, Sendable {
@@ -195,6 +198,8 @@ public struct HotspotMachine: Equatable, Sendable {
         case joined
         /// It was on it before it was asked to join, by the person's own hand.
         case alreadyJoined
+        /// It is no longer on it.
+        case leftNetwork
         case joinFailed(HotspotFailure)
         /// `error` `hotspot_failed` or `hotspot_no_internet`.
         case phoneRefused(HotspotFailure)
@@ -214,7 +219,9 @@ public struct HotspotMachine: Equatable, Sendable {
         /// nobody would be there for the hotspot it starts.
         case takeBack
         case join
-        /// Stop a join in flight and forget the network.
+        /// Say when the Mac leaves the network it is on.
+        case watchNetwork
+        /// Stop a join or a watch in flight and forget the network.
         case dropNetwork
         case arm(token: Int, seconds: Double)
         /// Drop the connection made on the old network, which can look alive for
@@ -225,17 +232,15 @@ public struct HotspotMachine: Equatable, Sendable {
 
     public private(set) var state: State = .idle
     private var token = 0
-    /// This Mac made the trip and the phone's hotspot has not gone since.
-    public private(set) var joined = false
 
     public init() {}
 
-    public var isBusy: Bool { state != .idle }
+    public var isBusy: Bool { progress != nil }
 
     /// The control's line while the trip runs; nil when the phone's own report is it.
     public var progress: String? {
         switch state {
-        case .idle: return nil
+        case .idle, .settling: return nil
         case .asking: return "Turning on…"
         case .joining: return "Joining…"
         case .returning: return "Finding phone…"
@@ -245,23 +250,13 @@ public struct HotspotMachine: Equatable, Sendable {
 
     public mutating func handle(_ event: Event) -> [Action] {
         if case .timeout(let fired) = event, fired != token { return [] }
-        switch event {
-        case .turnOff, .phoneReportedOff, .cancel: joined = false
-        case .joined where state == .joining, .alreadyJoined where state == .joining: joined = true
-        case .timeout where state == .returning: joined = false
-        // A drop outside a trip: the Mac may be on another network when it is back.
-        case .offline where state == .idle: joined = false
-        default: break
-        }
         switch (state, event) {
-        case (.idle, .turnOn(let share)), (.stopping, .turnOn(let share)):
-            // On it already: only what the phone shares changes, nothing to join.
-            if state == .idle, joined { return [.askOn(share)] }
+        case (.idle, .turnOn(let share)), (.settling, .turnOn(let share)), (.stopping, .turnOn(let share)):
             return enter(.asking, [.askOn(share)], timeout: Self.askTimeout)
         case (_, .turnOn):
             return []
 
-        case (.joining, .turnOff):
+        case (.joining, .turnOff), (.settling, .turnOff):
             return enter(.stopping, [.dropNetwork, .askOff], timeout: Self.stopTimeout)
         case (.stopping, .turnOff):
             return []
@@ -272,12 +267,17 @@ public struct HotspotMachine: Equatable, Sendable {
             return enter(.joining, [.join], timeout: Self.joinTimeout)
         case (_, .network):
             // Late or unasked for: this Mac joins only what its person just asked for.
+            if state == .settling { return end([.dropNetwork]) }
             return state == .joining ? [] : [.dropNetwork]
 
         case (.joining, .joined):
             return enter(.returning, [.dropNetwork, .redial], timeout: Self.returnTimeout)
         case (.joining, .alreadyJoined):
-            return end([.dropNetwork])
+            return enter(.settling, [.watchNetwork], timeout: Self.settleTimeout)
+        case (.settling, .leftNetwork):
+            return enter(.joining, [.join], timeout: Self.joinTimeout)
+        case (_, .leftNetwork):
+            return []
         case (.joining, .joinFailed(let failure)):
             return end([.dropNetwork, .show(failure)])
         case (_, .joined), (_, .alreadyJoined), (_, .joinFailed):
@@ -287,9 +287,6 @@ public struct HotspotMachine: Equatable, Sendable {
             return end([.dropNetwork, .show(failure)])
         case (.asking, .phoneRefused(let failure)):
             return end([.show(failure)])
-        case (.idle, .phoneRefused(let failure)):
-            // The answer to a change of what is shared; the hotspot stays as it was.
-            return joined ? [.show(failure)] : []
         case (_, .phoneRefused):
             return []
 
@@ -301,6 +298,8 @@ public struct HotspotMachine: Equatable, Sendable {
             return []
         case (.stopping, .phoneReportedOff):
             return end([])
+        case (.settling, .phoneReportedOff):
+            return end([.dropNetwork])
         case (_, .phoneReportedOff):
             // An early report is the state from before the start.
             return []
@@ -309,6 +308,8 @@ public struct HotspotMachine: Equatable, Sendable {
             return []
         case (.asking, .timeout):
             return end([.takeBack, .show(.noAnswer)])
+        case (.settling, .timeout):
+            return end([.dropNetwork])
         case (.joining, .timeout):
             return end([.dropNetwork, .show(.notFound)])
         case (.stopping, .timeout):

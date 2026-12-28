@@ -2800,7 +2800,7 @@ final class ConnectionController {
     func pickHotspot(_ pick: HotspotPick) {
         if pick == .settings { return openSettingsWindow(selecting: link.phone.map { .phone($0.id) }) }
         showHotspotFailure(nil)
-        guard pick != .off, !hotspot.joined, hotspotLocation.status != .allowed else { return sendHotspotPick(pick) }
+        guard pick != .off, hotspotLocation.status != .allowed else { return sendHotspotPick(pick) }
         Task { @MainActor [weak self] in
             guard let answer = await self?.hotspotLocation.request(), let self else { return }
             if answer == .allowed { self.sendHotspotPick(pick) } else { self.showHotspotFailure(.noLocation) }
@@ -2879,6 +2879,13 @@ final class ConnectionController {
                 let failure = await joiner.join(network)
                 guard !Task.isCancelled, let self else { return }
                 self.hotspotEvent(failure.map(HotspotMachine.Event.joinFailed) ?? .joined)
+            }
+        case .watchNetwork:
+            guard let network = hotspotNetwork else { return }
+            let joiner = hotspotJoiner
+            hotspotJoin = Task { @MainActor [weak self] in
+                while !Task.isCancelled, joiner.isOn(network) { try? await Task.sleep(for: .seconds(1)) }
+                if !Task.isCancelled { self?.hotspotEvent(.leftNetwork) }
             }
         case .dropNetwork:
             hotspotJoin?.cancel()

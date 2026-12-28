@@ -15,6 +15,7 @@ final class HotspotMachineTests: XCTestCase {
         case .idle: path = []
         case .asking: path = [.turnOn(.mobile)]
         case .joining: path = [.turnOn(.mobile), .network]
+        case .settling: path = [.turnOn(.mobile), .network, .alreadyJoined]
         case .returning: path = [.turnOn(.mobile), .network, .joined]
         case .stopping: path = [.turnOff]
         }
@@ -25,7 +26,7 @@ final class HotspotMachineTests: XCTestCase {
 
     /// The live timer's token: every entered state arms exactly one.
     private func liveToken(_ state: Machine.State) -> Int {
-        [.idle: 0, .asking: 1, .joining: 2, .returning: 3, .stopping: 1][state]!
+        [.idle: 0, .asking: 1, .joining: 2, .settling: 3, .returning: 3, .stopping: 1][state]!
     }
 
     private func check(_ from: Machine.State, _ event: Machine.Event, _ to: Machine.State,
@@ -53,6 +54,7 @@ final class HotspotMachineTests: XCTestCase {
     func testTurnOn() {
         check(.idle, .turnOn(.mobile), .asking, [.askOn(.mobile), .arm(token: 1, seconds: 30)])
         check(.stopping, .turnOn(.mobile), .asking, [.askOn(.mobile), .arm(token: 2, seconds: 30)])
+        check(.settling, .turnOn(.wifi), .asking, [.askOn(.wifi), .arm(token: 4, seconds: 30)])
         for state in [Machine.State.asking, .joining, .returning] { check(state, .turnOn(.mobile), state) }
     }
 
@@ -62,24 +64,10 @@ final class HotspotMachineTests: XCTestCase {
         check(.asking, .timeout(token: 1), .idle, [.takeBack, .show(.noAnswer)])
     }
 
-    func testAChangeOfShareWhileJoinedOnlyAsksThePhone() {
-        var machine = machine(in: .returning)
-        _ = machine.handle(.online)
-        XCTAssertTrue(machine.joined, "[CTRL-26]")
-        XCTAssertEqual(machine.handle(.turnOn(.wifi)), [.askOn(.wifi)], "[CTRL-26] nothing to join again")
-        XCTAssertEqual(machine.state, .idle, "[CTRL-26]")
-        XCTAssertEqual(machine.handle(.network), [.dropNetwork], "[CTRL-22] the answer's password is not kept")
-        _ = machine.handle(.phoneReportedOff)
-        XCTAssertEqual(machine.handle(.turnOn(.wifi)), [.askOn(.wifi), .arm(token: 5, seconds: 30)], "[CTRL-26]")
-
-        var dropped = self.machine(in: .returning)
-        _ = dropped.handle(.online)
-        _ = dropped.handle(.offline)
-        XCTAssertFalse(dropped.joined, "[CTRL-26] a later drop may have moved the Mac")
-
-        var failed = self.machine(in: .returning)
-        _ = failed.handle(.timeout(token: 3))
-        XCTAssertFalse(failed.joined, "[CTRL-26] a phone that never came back is a trip to make again")
+    /// Back on its Wi-Fi, the phone moves the hotspot to another channel and the Mac falls off.
+    func testAMacThatFallsOffAfterAChangeOfShareJoinsAgain() {
+        check(.settling, .leftNetwork, .joining, [.join, .arm(token: 4, seconds: 60)])
+        for state in Machine.State.allCases where state != .settling { check(state, .leftNetwork, state) }
     }
 
     func testTheMenuIsTheSameWhoeverTurnedItOn() {
@@ -110,9 +98,10 @@ final class HotspotMachineTests: XCTestCase {
 
     func testAMacAlreadyOnTheHotspotHasNothingToJoin() {
         var machine = machine(in: .joining)
-        XCTAssertEqual(machine.handle(.alreadyJoined), [.dropNetwork], "[CTRL-23] no redial: the connection is good")
-        XCTAssertEqual(machine.state, .idle, "[CTRL-23]")
-        XCTAssertTrue(machine.joined, "[CTRL-26]")
+        XCTAssertEqual(machine.handle(.alreadyJoined), [.watchNetwork, .arm(token: 3, seconds: 30)],
+                       "[CTRL-23] no redial: the connection is good")
+        XCTAssertFalse(machine.isBusy, "[CTRL-34] nothing for the person to wait for")
+        XCTAssertNil(machine.progress, "[CTRL-34]")
         for state in Machine.State.allCases where state != .joining { check(state, .alreadyJoined, state) }
     }
 
@@ -129,6 +118,7 @@ final class HotspotMachineTests: XCTestCase {
         check(.idle, .turnOff, .stopping, [.askOff, .arm(token: 1, seconds: 30)])
         check(.asking, .turnOff, .stopping, [.askOff, .arm(token: 2, seconds: 30)])
         check(.joining, .turnOff, .stopping, [.dropNetwork, .askOff, .arm(token: 3, seconds: 30)])
+        check(.settling, .turnOff, .stopping, [.dropNetwork, .askOff, .arm(token: 4, seconds: 30)])
         check(.returning, .turnOff, .stopping, [.askOff, .arm(token: 4, seconds: 30)])
         check(.stopping, .turnOff, .stopping)
     }
@@ -138,6 +128,7 @@ final class HotspotMachineTests: XCTestCase {
         for state in [Machine.State.idle, .returning, .stopping] {
             check(state, .network, state, [.dropNetwork])
         }
+        check(.settling, .network, .idle, [.dropNetwork])
     }
 
     func testTheJoinsResult() {
@@ -154,30 +145,26 @@ final class HotspotMachineTests: XCTestCase {
         for failure in [HotspotFailure.refused, .noInternet] {
             check(.asking, .phoneRefused(failure), .idle, [.show(failure)])
             check(.joining, .phoneRefused(failure), .idle, [.dropNetwork, .show(failure)])
-            for state in [Machine.State.idle, .returning, .stopping] {
+            for state in [Machine.State.idle, .settling, .returning, .stopping] {
                 check(state, .phoneRefused(failure), state)
             }
         }
-        var joined = machine(in: .returning)
-        _ = joined.handle(.online)
-        XCTAssertEqual(joined.handle(.phoneRefused(.noInternet)), [.show(.noInternet)],
-                       "[CTRL-30] a refused change of share says why")
-        XCTAssertTrue(joined.joined, "[CTRL-30] and the Mac is still on the hotspot")
         check(.stopping, .phoneReportedOff, .idle)
-        for state in Machine.State.allCases where state != .stopping { check(state, .phoneReportedOff, state) }
+        check(.settling, .phoneReportedOff, .idle, [.dropNetwork])
+        for state in [Machine.State.idle, .asking, .joining, .returning] { check(state, .phoneReportedOff, state) }
     }
 
     func testTheLink() {
         for state in Machine.State.allCases { check(state, .offline, state) }
         check(.returning, .online, .idle)
         check(.stopping, .online, .idle)
-        for state in [Machine.State.idle, .asking, .joining] { check(state, .online, state) }
+        for state in [Machine.State.idle, .asking, .joining, .settling] { check(state, .online, state) }
     }
 
     func testEveryTimeoutEndsTheTripAndAStaleOneIsIgnored() {
         let ends: [Machine.State: [Machine.Action]] = [
             .idle: [], .asking: [.takeBack, .show(.noAnswer)], .joining: [.dropNetwork, .show(.notFound)],
-            .returning: [.show(.phoneNotBack)], .stopping: [],
+            .settling: [.dropNetwork], .returning: [.show(.phoneNotBack)], .stopping: [],
         ]
         for state in Machine.State.allCases {
             check(state, .timeout(token: liveToken(state)), .idle, ends[state]!)

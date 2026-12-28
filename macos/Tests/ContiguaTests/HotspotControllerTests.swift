@@ -13,19 +13,24 @@ final class HotspotControllerTests: XCTestCase {
         private let lock = NSLock()
         private var seen: [HotspotNetwork] = []
         let result: HotspotFailure?
-        let there: Bool
+        private var there: Bool
 
         init(_ result: HotspotFailure? = nil, there: Bool = false) {
             self.result = result
             self.there = there
         }
 
-        func isOn(_ network: HotspotNetwork) -> Bool { there }
+        func isOn(_ network: HotspotNetwork) -> Bool { lock.withLock { there } }
+
+        func fallOff() { lock.withLock { there = false } }
 
         var networks: [HotspotNetwork] { lock.withLock { seen } }
 
         func join(_ network: HotspotNetwork) async -> HotspotFailure? {
-            lock.withLock { seen.append(network) }
+            lock.withLock {
+                seen.append(network)
+                there = result == nil
+            }
             return result
         }
     }
@@ -156,9 +161,14 @@ final class HotspotControllerTests: XCTestCase {
         controller.pickHotspot(.mobile)
         XCTAssertTrue(spin { self.asks == [true] }, "[CTRL-26]")
         phone(join)
-        XCTAssertTrue(spin { controller.hotspot.state == .idle && controller.hotspot.joined }, "[CTRL-23]")
+        XCTAssertTrue(spin { controller.hotspot.state == .settling }, "[CTRL-23]")
         XCTAssertTrue(joiner.networks.isEmpty, "[CTRL-23]")
         XCTAssertTrue(controller.link.isOnline, "[CTRL-23] and the connection is kept")
+
+        joiner.fallOff()
+        XCTAssertTrue(spin { joiner.networks.count == 1 }, "[CTRL-34] back on it by itself")
+        XCTAssertTrue(spin(until: { controller.hotspot.state == .idle }, timeout: 20), "[CTRL-34]")
+        XCTAssertNil(controller.transientBanner, "[CTRL-34]")
     }
 
     func testOffWithoutTheSwitchAndOnAPhoneThatCannot() throws {
