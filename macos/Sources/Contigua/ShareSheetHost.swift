@@ -1,6 +1,7 @@
-// The app's end of the "Contigua" share extension (SHARE-30…32): a socket in the
-// profile's folder that answers only the extension inside this bundle. The list
-// is the phone's `share.ways`; a send becomes an app drop (AppDrop.swift).
+// The app's end of the "Contigua" share extension (SHARE-30…32) and of files
+// dropped on an icon (SHARE-34/35): a socket in the profile's folder that answers
+// only the extension inside this bundle and the Dock apps this app built. The
+// list is the phone's `share.ways`; a send becomes an app drop (AppDrop.swift).
 
 import AppKit
 import ContiguaCore
@@ -8,10 +9,25 @@ import ContiguaWindowHost
 import Foundation
 import Security
 
+/// Who is at the other end of the socket.
+enum ShareSheetAsker: Equatable, Sendable {
+    case sheet
+    /// A phone app's Dock bundle, by where its running code is.
+    case dockApp(URL)
+
+    func may(_ op: ShareSheetRequest.Op) -> Bool {
+        switch self {
+        case .sheet: op != .drop
+        case .dockApp: op == .drop
+        }
+    }
+}
+
 /// Reads one question per connection and writes its answer.
 @MainActor
 final class ShareSheetServer {
-    typealias Handler = @Sendable (ShareSheetRequest, [FileHandle]) async -> ShareSheetReply
+    typealias Handler = @Sendable (ShareSheetAsker, ShareSheetRequest, [FileHandle]) async -> ShareSheetReply
+    typealias Peer = @Sendable (Int32) -> ShareSheetAsker?
 
     private nonisolated static let queue = DispatchQueue(label: "app.contigua.share.accept")  // gcd: the socket's accept source needs a queue
     private nonisolated static let workers = DispatchQueue(label: "app.contigua.share.io", attributes: .concurrent)  // gcd: blocking socket reads stay off Swift's own threads
@@ -21,7 +37,7 @@ final class ShareSheetServer {
 
     init(path: String) { self.path = path }
 
-    func start(peerAllowed: @escaping @Sendable (Int32) -> Bool = ShareSheetPeer.isOurExtension, handler: @escaping Handler) -> Bool {
+    func start(peer: @escaping Peer, handler: @escaping Handler) -> Bool {
         guard accepting == nil else { return true }
         let folder = (path as NSString).deletingLastPathComponent
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -36,7 +52,7 @@ final class ShareSheetServer {
         _ = fcntl(fd, F_SETFL, O_NONBLOCK)
         _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: Self.queue)
-        source.setEventHandler { Self.accept(on: fd, peerAllowed, handler) }
+        source.setEventHandler { Self.accept(on: fd, peer, handler) }
         source.setCancelHandler { close(fd) }
         source.resume()
         accepting = source
@@ -50,20 +66,20 @@ final class ShareSheetServer {
         unlink(path)
     }
 
-    private nonisolated static func accept(on listener: Int32, _ peerAllowed: @escaping @Sendable (Int32) -> Bool, _ handler: @escaping Handler) {
+    private nonisolated static func accept(on listener: Int32, _ peer: @escaping Peer, _ handler: @escaping Handler) {
         while true {
             let fd = Darwin.accept(listener, nil, nil)
             guard fd >= 0 else { return }
             _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
             ShareSheetWire.settle(fd, seconds: 5)
             workers.async {
-                guard peerAllowed(fd), let (line, files) = try? ShareSheetWire.receive(fd, limit: ShareSheetWire.maxRequest),
-                      let request = try? JSONDecoder().decode(ShareSheetRequest.self, from: line) else {
+                guard let asker = peer(fd), let (line, files) = try? ShareSheetWire.receive(fd, limit: ShareSheetWire.maxRequest),
+                      let request = try? JSONDecoder().decode(ShareSheetRequest.self, from: line), asker.may(request.op) else {
                     close(fd)
                     return
                 }
                 Task {
-                    let reply = await handler(request, files)
+                    let reply = await handler(asker, request, files)
                     workers.async {
                         try? ShareSheetWire.send(fd, reply)
                         close(fd)
@@ -77,20 +93,29 @@ final class ShareSheetServer {
 /// Who asks: the list can name people, and a send reaches the phone.
 enum ShareSheetPeer {
     /// The same person's process, whose running code is the extension sealed
-    /// inside this bundle. The code hash works with every kind of signature.
-    static func isOurExtension(_ fd: Int32) -> Bool {
+    /// inside this bundle (the code hash works with every kind of signature), or
+    /// a Dock app in the folder this app builds them in.
+    static func asker(_ fd: Int32, dockApps folder: URL) -> ShareSheetAsker? {
         var uid: uid_t = 0, gid: gid_t = 0
-        guard getpeereid(fd, &uid, &gid) == 0, uid == getuid(), let ours = bundled else { return false }
+        guard getpeereid(fd, &uid, &gid) == 0, uid == getuid() else { return nil }
         var token = audit_token_t()
         var size = socklen_t(MemoryLayout<audit_token_t>.size)
-        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &size) == 0 else { return false }
+        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &size) == 0 else { return nil }
         let who = [kSecGuestAttributeAudit: Data(bytes: &token, count: Int(size))] as CFDictionary
         var running: SecCode?
         var onDisk: SecStaticCode?
         guard SecCodeCopyGuestWithAttributes(nil, who, [], &running) == errSecSuccess, let running,
               SecCodeCheckValidity(running, [], nil) == errSecSuccess,
-              SecCodeCopyStaticCode(running, [], &onDisk) == errSecSuccess, let onDisk else { return false }
-        return codeHash(onDisk) == ours
+              SecCodeCopyStaticCode(running, [], &onDisk) == errSecSuccess, let onDisk else { return nil }
+        if let bundled, codeHash(onDisk) == bundled { return .sheet }
+        var place: CFURL?
+        guard SecCodeCopyPath(onDisk, [], &place) == errSecSuccess, let place = place as URL? else { return nil }
+        return isDockApp(place, in: folder) ? .dockApp(place) : nil
+    }
+
+    static func isDockApp(_ place: URL, in folder: URL) -> Bool {
+        place.pathExtension == "app"
+            && place.resolvingSymlinksInPath().deletingLastPathComponent().path == folder.resolvingSymlinksInPath().path
     }
 
     /// Read once: an app replaced under us answers again after its next start.
@@ -186,6 +211,8 @@ enum ShareSheetFiles {
     }
 
     private static func write(_ file: FileHandle, to copy: URL) -> Bool {
+        // A second try reads the same open file.
+        guard lseek(file.fileDescriptor, 0, SEEK_SET) == 0 else { return false }
         let out = open(copy.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard out >= 0 else { return false }
         defer { close(out) }
@@ -204,6 +231,7 @@ final class ShareSheetHost {
     private var list = ShareSheetList(offer: ShareOffer(), apps: [:], recent: [])
     private var ways: [Int: CheckedContinuation<ShareOffer?, Never>] = [:]
     private var pictures: [String: [CheckedContinuation<Data?, Never>]] = [:]
+    private lazy var panel = IconDropPanel(host: self)
 
     init(controller: ConnectionController, folder: URL) {
         self.controller = controller
@@ -211,9 +239,10 @@ final class ShareSheetHost {
     }
 
     func start() {
-        let up = server.start { [weak self] request, files in
-            await self?.answer(request, files) ?? ShareSheetReply(failure: .offline)
-        }
+        guard let folder = controller?.dockApps.folder else { return }
+        let up = server.start(peer: { ShareSheetPeer.asker($0, dockApps: folder) }, handler: { [weak self] asker, request, files in
+            await self?.answer(asker, request, files) ?? ShareSheetReply(failure: .offline)
+        })
         if !up { Log.app.error("share sheet: no socket") }
     }
 
@@ -230,25 +259,62 @@ final class ShareSheetHost {
         for waiting in pictures.removeValue(forKey: id) ?? [] { waiting.resume(returning: png) }
     }
 
-    private func answer(_ request: ShareSheetRequest, _ files: [FileHandle]) async -> ShareSheetReply {
-        guard let controller else { return ShareSheetReply(failure: .offline) }
-        switch request.op {
-        case .list: return await targets(request.names, controller)
-        case .picture: return await picture(request.target, controller)
-        case .send: return ShareSheetReply(failure: await send(request, files, controller))
+    private func answer(_ asker: ShareSheetAsker, _ request: ShareSheetRequest, _ files: [FileHandle]) async -> ShareSheetReply {
+        switch (asker, request.op) {
+        case (.sheet, .list): return await targets(request.names)
+        case (.sheet, .picture): return await picture(request.target)
+        case (.sheet, .send): return ShareSheetReply(failure: await send(request, files))
+        case (.dockApp(let place), .drop): return dropped(on: place, request, files)
+        case (.sheet, .drop), (.dockApp, .list), (.dockApp, .picture), (.dockApp, .send): return ShareSheetReply(failure: .gone)
         }
     }
 
-    private func targets(_ names: [String], _ controller: ConnectionController) async -> ShareSheetReply {
-        while !controller.link.isOnline || controller.apps.isEmpty, ContinuousClock.now - started < Self.startUp {
+    // MARK: Drops on icons (SHARE-34/35)
+
+    /// On Contigua's own icon.
+    func dropped(_ files: [URL], at point: CGPoint) { show(IconDrop(files: files), files: files, at: point) }
+
+    /// On a phone app's Dock icon. Which app it is comes from the bundle, never from the question.
+    private func dropped(on place: URL, _ request: ShareSheetRequest, _ files: [FileHandle]) -> ShareSheetReply {
+        let path = place.resolvingSymlinksInPath().path
+        guard let app = controller?.dockApps.records().first(where: { $0.url.resolvingSymlinksInPath().path == path }) else {
+            return ShareSheetReply(failure: .gone)
+        }
+        let point = request.point.flatMap { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil } ?? NSEvent.mouseLocation
+        show(IconDrop(names: request.names.map(ShareSheetFiles.name), files: files,
+                      app: IconDrop.App(deviceId: app.deviceId, pkg: app.pkg, label: app.label.isEmpty ? app.name : app.label)), at: point)
+        return ShareSheetReply()
+    }
+
+    private func show(_ drop: IconDrop, files: [URL] = [], at point: CGPoint) {
+        guard !panel.isSending else { return controller?.dropSender.busy() ?? () }
+        Log.app.notice("icon drop: files=\(drop.names.count, privacy: .public) app=\(drop.app != nil, privacy: .public)")  // log-ok: a count and a state
+        panel.show(drop, files: files, at: point)
+    }
+
+    /// The phone the files are for is in use, connected, and has said what it can open.
+    private func ready(_ controller: ConnectionController, for phone: String?) -> Bool {
+        controller.link.isOnline && !controller.apps.isEmpty && (phone == nil || controller.activePhone?.id == phone)
+    }
+
+    /// Every place these files can go, or only the ones in `app`.
+    func targets(_ names: [String], app: IconDrop.App? = nil) async -> ShareSheetReply {
+        guard let controller else { return ShareSheetReply(failure: .offline) }
+        var waiting = started
+        if let app, controller.activePhone?.id != app.deviceId {
+            guard let phone = controller.rememberedPhones.first(where: { $0.id == app.deviceId }) else { return ShareSheetReply(failure: .offline) }
+            controller.use(phone)
+            waiting = .now
+        }
+        while !ready(controller, for: app?.deviceId), ContinuousClock.now - waiting < Self.startUp {
             try? await Task.sleep(for: .milliseconds(200))
         }
-        guard controller.link.isOnline else { return ShareSheetReply(failure: .offline) }
+        guard controller.link.isOnline, app == nil || controller.activePhone?.id == app?.deviceId else { return ShareSheetReply(failure: .offline) }
         let files = names.map { URL(fileURLWithPath: "/" + ShareSheetFiles.name($0)) }
         let offer: ShareOffer? = await withCheckedContinuation { waiting in
             let seq = controller.nextShareWays()
             ways[seq] = waiting
-            controller.askShareWays(seq: seq, pkg: nil, files: files)
+            controller.askShareWays(seq: seq, pkg: app?.pkg, files: files)
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(8))
                 _ = self?.waysReplied(seq: seq, offer: nil)
@@ -264,8 +330,8 @@ final class ShareSheetHost {
         return ShareSheetReply(targets: list.entries.map(\.target))
     }
 
-    private func picture(_ id: String?, _ controller: ConnectionController) async -> ShareSheetReply {
-        guard let entry = list.entry(id) else { return ShareSheetReply(failure: .gone) }
+    func picture(_ id: String?) async -> ShareSheetReply {
+        guard let controller, let entry = list.entry(id) else { return ShareSheetReply(failure: .gone) }
         let icon = (controller.deckIcons[entry.pkg] ?? controller.icons[entry.pkg]).flatMap(Self.png)
         guard let chat = entry.chat else { return ShareSheetReply(picture: icon) }
         guard controller.link.isOnline, controller.asksForChats else { return ShareSheetReply() }
@@ -280,8 +346,8 @@ final class ShareSheetHost {
         return ShareSheetReply(picture: face.flatMap { $0.isEmpty ? nil : $0 }, badge: icon)
     }
 
-    private func send(_ request: ShareSheetRequest, _ files: [FileHandle], _ controller: ConnectionController) async -> ShareSheetFailure? {
-        guard let entry = list.entry(request.target) else { return .gone }
+    func send(_ request: ShareSheetRequest, _ files: [FileHandle]) async -> ShareSheetFailure? {
+        guard let controller, let entry = list.entry(request.target) else { return .gone }
         guard controller.link.isOnline else { return .offline }
         guard controller.canShareFromSheet else { return .busy }
         let names = request.names

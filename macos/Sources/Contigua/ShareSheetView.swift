@@ -1,25 +1,54 @@
-// The picker in the Mac's own share sheet (SHARE-30): the phone's chats, then
-// its apps. It uses the system's materials, because it stands in Finder's window
-// and not in one of ours. Built into the app and into the extension.
+// The picker in the Mac's own share sheet (SHARE-30) and of a drop on an icon
+// (SHARE-34/35): the phone's chats, then its apps. It uses the system's materials,
+// because it stands in Finder's window or alone on the desktop, not in a window
+// of ours. Built into the app and into the extension.
 
 import AppKit
+#if canImport(ContiguaCore)
+    import ContiguaCore
+#endif
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class ShareSheetModel {
-    struct Picture { var image: NSImage?; var badge: NSImage? }
+    struct Picture {
+        var image: NSImage?
+        var badge: NSImage?
+    }
 
-    private(set) var machine = ShareSheetMachine()
+    private(set) var machine: ShareSheetMachine
     private(set) var pictures: [String: Picture] = [:]
     var query = ""
-    let files: [URL]
+    /// The files as they are named here, and their picture.
+    let names: [String]
+    let icon: NSImage
+    let zips: Bool
+    /// Where they go: "your phone", or the app whose icon they were dropped on.
+    let place: String
 
     @ObservationIgnored var perform: (ShareSheetMachine.Action) -> Void = { _ in }
     @ObservationIgnored var askPicture: (String) async -> Picture? = { _ in nil }
     @ObservationIgnored var cancel: () -> Void = {}
     @ObservationIgnored private var asked: Set<String> = []
 
-    init(files: [URL]) { self.files = files }
+    init(files: [URL]) {
+        machine = ShareSheetMachine()
+        names = files.map(\.lastPathComponent)
+        icon = NSWorkspace.shared.icon(forFile: files.first?.path ?? "/")
+        zips = files.contains(where: ShareSheetFile.isFolder)
+        place = "your phone"
+    }
+
+    /// Files that came open from an app's Dock icon, a folder already as its zip.
+    init(names: [String], app: String) {
+        machine = ShareSheetMachine(forOneApp: true)
+        self.names = names
+        let ending = names.first.map { ($0 as NSString).pathExtension } ?? ""
+        icon = NSWorkspace.shared.icon(for: UTType(filenameExtension: ending) ?? .data)
+        zips = false
+        place = app
+    }
 
     func handle(_ event: ShareSheetMachine.Event) {
         for action in machine.handle(event) { perform(action) }
@@ -34,6 +63,8 @@ final class ShareSheetModel {
 
 struct ShareSheetView: View {
     static let size = CGSize(width: 440, height: 520)
+    /// One app's chats and its own row, without the empty half under them.
+    static let sizeForOneApp = CGSize(width: 440, height: 368)
 
     @Bindable var model: ShareSheetModel
     @FocusState private var searching: Bool
@@ -46,7 +77,10 @@ struct ShareSheetView: View {
             ZStack {
                 switch model.machine.state {
                 case .asking:
-                    status { ProgressView().controlSize(.small); Text("Asking your phone…").foregroundStyle(.secondary) }
+                    status {
+                        ProgressView().controlSize(.small)
+                        Text("Asking your phone…").foregroundStyle(.secondary)
+                    }
                 case .choosing(let targets):
                     browser(targets.matching(model.query), none: targets.isEmpty).transition(.opacity)
                 case .sending(let target):
@@ -58,31 +92,30 @@ struct ShareSheetView: View {
                         Image(systemName: "iphone.slash").font(.largeTitle).foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                         Text(why.text).multilineTextAlignment(.center)
-                        Button("Try Again") { model.handle(.retried) }.buttonStyle(.glass)
+                        if why.canRetry { Button("Try Again") { model.handle(.retried) }.buttonStyle(PillStyle()) }
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(16)
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: size.width, height: size.height)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.86), value: model.machine)
     }
 
+    private var size: CGSize { model.machine.forOneApp ? Self.sizeForOneApp : Self.size }
+
     private var header: some View {
         HStack(spacing: 12) {
-            if let first = model.files.first {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: first.path)).resizable().frame(width: 32, height: 32)
-                    .accessibilityHidden(true)
-            }
+            Image(nsImage: model.icon).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text(model.files.count == 1 ? model.files[0].lastPathComponent : "\(model.files.count) files")
+                Text(model.names.count == 1 ? model.names[0] : "\(model.names.count) files")
                     .font(.headline).lineLimit(1).truncationMode(.middle)
-                Text(model.files.contains(where: ShareSheetFile.isFolder) ? "to your phone, as a zip" : "to your phone")
+                Text(model.zips ? "to \(model.place), as a zip" : "to \(model.place)")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Cancel") { model.cancel() }.buttonStyle(.glass).keyboardShortcut(.cancelAction)
+            Button("Cancel") { model.cancel() }.buttonStyle(PillStyle()).keyboardShortcut(.cancelAction)
         }
     }
 
@@ -110,11 +143,12 @@ struct ShareSheetView: View {
                         }
                     }
                     if shown.isEmpty {
-                        Text(none ? "No app on your phone takes this." : "Nothing called “\(model.query)”.")
+                        Text(none ? (model.machine.forOneApp ? "\(model.place) can't take this." : "No app on your phone takes this.") : "Nothing called “\(model.query)”.")
                             .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 48)
                     }
                 }
             }
+            .scrollIndicators(.never)
         }
         .onAppear { searching = true }
     }
@@ -176,6 +210,25 @@ struct ShareSheetView: View {
 
     private func status(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(spacing: 12) { content() }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Drawn like the search field: the system's glass button all but vanishes on
+/// this material while the window has no keys.
+private struct PillStyle: ButtonStyle {
+    @State private var over = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.medium)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(.quaternary, in: .capsule)
+            .background(.quaternary.opacity(configuration.isPressed ? 1 : over ? 0.6 : 0), in: .capsule)
+            .contentShape(.capsule)
+            .onHover { over = $0 }
+            .animation(.smooth(duration: 0.15), value: over)
     }
 }
 

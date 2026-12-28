@@ -14,7 +14,8 @@ Launching it opens (or focuses) that app's Contigua window; quitting it closes i
                        CFBundleName/DisplayName "WhatsApp (Pixel)", CFBundleIconFile AppIcon,
                        PDDeviceId, PDPackage, PDProfile, PDHostPath (the Contigua.app that made it),
                        PDLabel (the phone's raw label), PDOrigins (why the bundle exists, §Shortcuts),
-                       PDShimHash (the shim executable it was built from; §Lifecycle)
+                       PDShimHash (the shim executable and the Info.plist revision it was built from; §Lifecycle),
+                       CFBundleDocumentTypes public.item at rank None (the icon takes files, SHARE-35)
   MacOS/ContiguaShim the shim binary, copied from the host's Contents/MacOS
   Resources/AppIcon.icns rendered by PhoneAppIcon (all sizes from one 1024 px render)
 ```

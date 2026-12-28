@@ -276,6 +276,12 @@ final class MenuBarController: NSObject {
     private var globalMouseMonitor: Any?
     private var localKeyMonitor: Any?
     private var defaultsObserver: NSObjectProtocol?
+    /// Files over the icon (SHARE-34).
+    private lazy var iconDrop = MenuBarIconDrop { [weak self] files in
+        guard let self, let button = self.statusItem.button else { return }
+        let frame = self.buttonFrame(button)
+        self.controller.droppedOnIcon(files, at: CGPoint(x: frame.midX, y: frame.midY))
+    }
 
     init(controller: ConnectionController, defaults: UserDefaults) {
         self.controller = controller
@@ -313,6 +319,7 @@ final class MenuBarController: NSObject {
         let wanted = defaults.object(forKey: Self.showMenuBarKey) as? Bool ?? true
         if statusItem.isVisible != wanted {
             statusItem.isVisible = wanted
+            if wanted, let button = statusItem.button { iconDrop.watch(button) }
             if !wanted { handle(.clickOutside) }
         }
     }
@@ -323,6 +330,7 @@ final class MenuBarController: NSObject {
         button.action = #selector(iconClicked(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         button.toolTip = "Contigua"
+        iconDrop.watch(button)
         // The glyph is the button's own template image: AppKit centres it and
         // the menu bar dims it on an inactive display. Nothing is layered over
         // the button; the states it had (the reconnecting pulse, the agent dot)

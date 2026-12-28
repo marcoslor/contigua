@@ -23,7 +23,7 @@ struct DragOut {
 }
 
 struct DragSource: NSViewRepresentable {
-    var help: String
+    var help: String?
     var onClick: () -> Void
     var onPress: (Bool) -> Void
     var onHover: (Bool) -> Void

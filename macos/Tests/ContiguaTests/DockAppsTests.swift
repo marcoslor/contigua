@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 final class DockAppsTests: XCTestCase {
     private var folder: URL!
@@ -62,6 +63,14 @@ final class DockAppsTests: XCTestCase {
         XCTAssertEqual(spec(label: ".hidden").fileName, "hidden (Pixel).app")
     }
 
+    /// [DOCK-10] A Dock app asks for its window while it is made, so the app object
+    /// is there first: without it, a click on the icon of a closed app crashed.
+    func testTheAppObjectComesBeforeTheShim() {
+        var made: [String] = []
+        _ = LegacyDockShim.made(app: { made.append("app") }, shim: { made.append("shim") })
+        XCTAssertEqual(made, ["app", "shim"], "[DOCK-10]")
+    }
+
     func testInfoPlistKeys() {
         let plist = spec(label: "Tom & \"Jerry\" <1>").infoPlist
         XCTAssertEqual(plist["CFBundleExecutable"] as? String, "ContiguaShim")
@@ -74,6 +83,9 @@ final class DockAppsTests: XCTestCase {
         XCTAssertEqual(plist["PDHostPath"] as? String, "/tmp/Contigua.app")
         XCTAssertEqual(plist["PDLabel"] as? String, "Tom & \"Jerry\" <1>",
                        "the raw label survives a rebuild that only changes the origins")
+        let takes = (plist["CFBundleDocumentTypes"] as? [[String: Any]])?.first
+        XCTAssertEqual(takes?["LSItemContentTypes"] as? [String], ["public.item"], "[SHARE-35] the icon takes files")
+        XCTAssertEqual(takes?["LSHandlerRank"] as? String, "None", "[SHARE-35] and stays out of Open With")
         XCTAssertEqual(plist["PDOrigins"] as? [String], ["window"], "an automatic shim exists for its window")
         XCTAssertNil(plist["PDPinned"], "only the origin set is written")
         XCTAssertNil(plist["LSUIElement"], "the shim must show in the Dock and ⌘-Tab")

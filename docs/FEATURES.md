@@ -55,6 +55,11 @@ waiting for a hands-on check on a real Mac and phone.
 - **Drag and drop** — drop files from Finder on any phone window; the phone
   writes them to `Downloads/Contigua/`, scans them and offers the app's Send
   chooser. Up to 200 MiB per file, resumable.
+- **Share to an app or a chat** — drop a file on an app or a person in the Mac
+  window, on an app's Dock icon, or on Contigua's icon in the Dock or the menu
+  bar, or use Finder ▸ Share ▸ **Contigua**. The app opens in a window with the
+  file attached, the phone still locked. Chats are listed only once **Chats when
+  sharing** is on.
 - **Install APKs from the Mac** — drop an `.apk` / `.apks` / `.xapk` bundle on
   the Deck, or use Open With, Services or the menu bar. The Deck shows
   progress and the result.

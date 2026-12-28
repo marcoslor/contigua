@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 @objc(ShareFileViewController)
 final class ShareFileViewController: NSViewController {
     private var model: ShareSheetModel?
+    private var files: [URL] = []
 
     override func loadView() {
         view = NSView(frame: NSRect(origin: .zero, size: ShareSheetView.size))
@@ -40,6 +41,7 @@ final class ShareFileViewController: NSViewController {
     private func show(_ files: [URL]) {
         let model = ShareSheetModel(files: files)
         self.model = model
+        self.files = files
         model.cancel = { [weak self] in self?.stop() }
         model.perform = { [weak self] in self?.perform($0) }
         model.askPicture = { id in
@@ -55,7 +57,7 @@ final class ShareFileViewController: NSViewController {
 
     private func perform(_ action: ShareSheetMachine.Action) {
         guard let model else { return }
-        let files = model.files
+        let files = files
         switch action {
         case .ask:
             Task {
