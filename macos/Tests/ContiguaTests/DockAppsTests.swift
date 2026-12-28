@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 @testable import Contigua
 @testable import ContiguaCore
+@testable import ContiguaWindowHost
 
 final class DockAppsTests: XCTestCase {
     private var folder: URL!
@@ -60,6 +61,14 @@ final class DockAppsTests: XCTestCase {
         XCTAssertEqual(spec().fileName, "WhatsApp (Pixel).app")
         XCTAssertEqual(spec(label: "../evil:app", phoneName: "a/b").fileName, "-evil-app (a-b).app")
         XCTAssertEqual(spec(label: ".hidden").fileName, "hidden (Pixel).app")
+    }
+
+    /// [DOCK-10] A Dock app asks for its window while it is made, so the app object
+    /// is there first: without it, a click on the icon of a closed app crashed.
+    func testTheAppObjectComesBeforeTheShim() {
+        var made: [String] = []
+        _ = LegacyDockShim.made(app: { made.append("app") }, shim: { made.append("shim") })
+        XCTAssertEqual(made, ["app", "shim"], "[DOCK-10]")
     }
 
     func testInfoPlistKeys() {

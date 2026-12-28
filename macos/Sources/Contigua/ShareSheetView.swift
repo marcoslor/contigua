@@ -90,7 +90,7 @@ struct ShareSheetView: View {
                         Image(systemName: "iphone.slash").font(.largeTitle).foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                         Text(why.text).multilineTextAlignment(.center)
-                        if why.canRetry { Button("Try Again") { model.handle(.retried) }.buttonStyle(.glass) }
+                        if why.canRetry { Button("Try Again") { model.handle(.retried) }.buttonStyle(PillStyle()) }
                     }
                 }
             }
@@ -111,7 +111,7 @@ struct ShareSheetView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Cancel") { model.cancel() }.buttonStyle(.glass).keyboardShortcut(.cancelAction)
+            Button("Cancel") { model.cancel() }.buttonStyle(PillStyle()).keyboardShortcut(.cancelAction)
         }
     }
 
@@ -144,6 +144,7 @@ struct ShareSheetView: View {
                     }
                 }
             }
+            .scrollIndicators(.never)
         }
         .onAppear { searching = true }
     }
@@ -205,6 +206,25 @@ struct ShareSheetView: View {
 
     private func status(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(spacing: 12) { content() }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Drawn like the search field: the system's glass button all but vanishes on
+/// this material while the window has no keys.
+private struct PillStyle: ButtonStyle {
+    @State private var over = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.medium)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(.quaternary, in: .capsule)
+            .background(.quaternary.opacity(configuration.isPressed ? 1 : over ? 0.6 : 0), in: .capsule)
+            .contentShape(.capsule)
+            .onHover { over = $0 }
+            .animation(.smooth(duration: 0.15), value: over)
     }
 }
 

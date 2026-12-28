@@ -47,13 +47,20 @@ public final class LegacyDockShim: NSObject, NSApplicationDelegate {
 
     /// Starts the legacy shim and runs the app. Never returns.
     public static func run(arguments: [String]) {
-        let delegate = LegacyDockShim(arguments: arguments)
-        NSApplication.shared.delegate = delegate
+        let (app, delegate) = made(app: { NSApplication.shared }, shim: { LegacyDockShim(arguments: arguments) })
+        app.delegate = delegate
         // A background-mode (e2e) shim is built as an agent and stays one.
         if Bundle.main.object(forInfoDictionaryKey: "LSUIElement") as? Bool != true {
             NSApp.setActivationPolicy(.regular)
         }
         NSApp.run()
+    }
+
+    /// The app object first: the shim already asks for its window while it is
+    /// made, and `NSApp` is nil until somebody has asked for `shared`.
+    static func made<App, Shim>(app: () -> App, shim: () -> Shim) -> (App, Shim) {
+        let app = app()
+        return (app, shim())
     }
 
     private init(arguments: [String]) {
