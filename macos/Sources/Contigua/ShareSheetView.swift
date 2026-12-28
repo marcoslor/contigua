@@ -63,6 +63,8 @@ final class ShareSheetModel {
 
 struct ShareSheetView: View {
     static let size = CGSize(width: 440, height: 520)
+    /// One app's chats and its own row, without the empty half under them.
+    static let sizeForOneApp = CGSize(width: 440, height: 368)
 
     @Bindable var model: ShareSheetModel
     @FocusState private var searching: Bool
@@ -97,9 +99,11 @@ struct ShareSheetView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(16)
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: size.width, height: size.height)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.86), value: model.machine)
     }
+
+    private var size: CGSize { model.machine.forOneApp ? Self.sizeForOneApp : Self.size }
 
     private var header: some View {
         HStack(spacing: 12) {

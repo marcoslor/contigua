@@ -92,7 +92,7 @@ final class IconDropPanel: NSObject, NSWindowDelegate {
             guard let reply = await self?.host?.picture(id), let picture = reply.picture else { return nil }
             return ShareSheetModel.Picture(image: NSImage(data: picture), badge: reply.badge.flatMap(NSImage.init(data:)))
         }
-        present(ShareSheetView(model: model), at: point)
+        present(ShareSheetView(model: model), size: drop.app == nil ? ShareSheetView.size : ShareSheetView.sizeForOneApp, at: point)
         model.handle(.started)
     }
 
@@ -128,8 +128,7 @@ final class IconDropPanel: NSObject, NSWindowDelegate {
 
     private var reduceMotion: Bool { Motion.reduce(system: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
 
-    private func present(_ view: some View, at point: CGPoint) {
-        let size = ShareSheetView.size
+    private func present(_ view: some View, size: CGSize, at point: CGPoint) {
         let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
         let place = IconDropPlace(size: size, point: point, visible: screen?.visibleFrame ?? CGRect(origin: .zero, size: size))
         let panel = Panel(contentRect: CGRect(origin: reduceMotion ? place.origin : place.from, size: size),
