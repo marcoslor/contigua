@@ -247,6 +247,21 @@ jobs:
           else
             ./scripts/check-e2e.sh all --shard ${{ matrix.shard }}/4
           fi
+      # An app that dies at launch fails every check the same way; say where it died.
+      - name: Crash reports
+        if: failure()
+        run: |
+          sleep 5
+          python3 - "$HOME"/Library/Logs/DiagnosticReports/*.ips <<'PY'
+          import json, os, sys
+          for path in [p for p in sys.argv[1:] if os.path.exists(p)][:10]:
+              body = json.loads(open(path).read().split("\n", 1)[1])
+              print("==", os.path.basename(path), body["exception"].get("type"), body.get("termination", {}).get("indicator"))
+              for reason in (body.get("asi") or {}).values():
+                  print("  ", reason)
+              for frame in body["threads"][body["faultingThread"]]["frames"][:16]:
+                  print("  ", body["usedImages"][frame["imageIndex"]].get("name"), frame.get("symbol"))
+          PY
       - name: Remove the keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/contigua-ci.keychain-db" || true
