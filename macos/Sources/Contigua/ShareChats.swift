@@ -22,6 +22,11 @@ struct ShareChat: Identifiable, Equatable, Sendable {
     let way: String
 
     var shape: CoShape { CoShape.standing(for: id) }
+
+    /// An id as the wire has it, 32 lowercase hex; nil for anything else.
+    static func id(_ raw: String) -> String? {
+        raw.count == 32 && raw.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) } ? raw : nil
+    }
 }
 
 /// What the phone says an app can do with these files.
@@ -149,7 +154,7 @@ extension ConnectionController {
     }
 
     /// The phone in use may name its chats.
-    var asksForChats: Bool { activePhone.map { shareChatsOn(deviceId: $0.id) } ?? false }
+    var asksForChats: Bool { isPreview || activePhone.map { shareChatsOn(deviceId: $0.id) } ?? false }
 }
 
 /// The chats and share screens of one app, at its icon.

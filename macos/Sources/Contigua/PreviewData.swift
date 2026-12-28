@@ -53,9 +53,9 @@ enum PreviewData {
     static func waiting(phoneId: String) -> [WaitingItem] {
         func item(_ id: String, _ app: String, _ title: String, _ text: String, action: WaitingAction? = nil,
                   code: String? = nil, live: NotifyLiveItem? = nil, kind: NotifyKind? = nil,
-                  quiet: Bool = false) -> WaitingItem {
+                  quiet: Bool = false, chat: String? = nil) -> WaitingItem {
             WaitingItem(id: id, pkg: "preview.\(app.lowercased())", phoneId: phoneId, label: app, title: title,
-                        text: text, action: action, code: code, live: live, kind: kind, quiet: quiet)
+                        text: text, action: action, code: code, live: live, kind: kind, quiet: quiet, chat: chat)
         }
         let dinner = NotifyLiveItem(id: "live", pkg: "preview.uber", label: "Uber", chip: "19:40", progress: 0.62,
                                     chrono: nil, countDown: false, updated: Date())
@@ -63,7 +63,7 @@ enum PreviewData {
             item("d1", "Files", "Download complete", "report.pdf"),
             item("d2", "Files", "Download complete", "report.pdf"),
             item("ana2", "WhatsApp", "Ana", "Are we still on for 8? I can book the table if you want",
-                 action: .reply(index: 0), kind: .message),
+                 action: .reply(index: 0), kind: .message, chat: "ana"),
             item("sys", "Home", "Weekly report", "Your energy use this week"),
             item("live", "Uber", "Dinner is on its way", "", live: dinner),
             item("ana1", "WhatsApp", "Ana", "Hey", action: .reply(index: 0), kind: .message),
