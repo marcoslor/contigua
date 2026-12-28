@@ -205,6 +205,9 @@ class HotspotSessionTest {
         readUntil("hotspot.join")
         hotspot(false)
         hotspot(true, "mobile")
+        // The session has read the request, so the radio's answer comes after it.
+        send(mapOf("t" to "ping", "ts" to 1))
+        readUntil("pong")
         val first = checkNotNull(radio.pending.poll(5, TimeUnit.SECONDS))
         val stopped = checkNotNull(radio.stops.poll(5, TimeUnit.SECONDS))
         assertEquals("no start while the radio is stopping", 1, radio.starts)
