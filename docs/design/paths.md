@@ -413,7 +413,9 @@ detach route (E-10).
 While `Orphaned` (and whenever the path count is below what the ready providers
 can give) the Mac re-dials them with `hello{join}`: back to back with a 2.0 s
 connect timeout inside the grace (E-11c), and on the reconnect backoff
-(1, 2, 4, 8, 15 s) outside it, inside the 30 s grace (PATH-22/D-3). A rejoin is
+(1, 2, 4, 8, 15 s) outside it, inside the 30 s grace (PATH-22/D-3). While the
+phone's hotspot is on, an orphan also dials the Wi-Fi's router, which on that
+network is the phone (controls.md CTRL-33). A rejoin is
 `PathUp` on the orphan, so it gets the unplanned switch's marker and replay.
 
 The session ends (not just the path) on: the 30 s grace expiring, an oversized

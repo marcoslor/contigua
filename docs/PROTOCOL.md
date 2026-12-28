@@ -1564,7 +1564,7 @@ ringer modes. It never touches a volume level, the lock settings or any other se
 ## Personal Hotspot
 
 The Mac turns on the phone's own Wi-Fi hotspot and joins it (docs/specs/controls.md
-CTRL-18 to CTRL-32). The hotspot starts exactly as the person saved it: the phone reads its
+CTRL-18 to CTRL-33). The hotspot starts exactly as the person saved it: the phone reads its
 configuration at shell UID and never writes it.
 
 1. Mac → `{"t":"phone.hotspot","on":true,"share":"wifi"|"mobile"}`, sent only when the person
@@ -1582,7 +1582,8 @@ configuration at shell UID and never writes it.
    The next `state` carries `hotspot: "on"` and `hotspotShare`, if the session is still there
    to carry it. A phone that did not start it, cannot read its saved network, or does not list
    that share in `hotspotShares` answers `error` `hotspot_failed`.
-4. The Mac joins and finds the phone again by discovery. The session on the new network is an
+4. The Mac joins and finds the phone again by discovery, or at the network's router, which on
+   its own hotspot is the phone (CTRL-33). The session on the new network is an
    ordinary one, with the same pinned keys.
 5. The same message with the other `share` changes only what is shared; the hotspot stays up.
    A hotspot the person turned on by hand is the same to the Mac: `hotspotShare` says what it

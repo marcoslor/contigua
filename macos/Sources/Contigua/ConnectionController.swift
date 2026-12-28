@@ -2890,6 +2890,7 @@ final class ConnectionController {
                 self?.hotspotEvent(.timeout(token: token))
             }
         case .redial:
+            session?.phoneIsRouter(WifiRouter.address)
             macNetworkChanged(to: [])
             watchHotspotAddress()
             reachabilityHint()
@@ -4260,6 +4261,7 @@ final class ConnectionController {
                                  volume: volume, volumeMax: volumeMax, screen: screen, lockSource: lockSource,
                                  hotspot: hotspotStatus)
             if hotspotStatus?.on == false { hotspotEvent(.phoneReportedOff) }
+            session?.phoneIsRouter(hotspotStatus?.on == true ? WifiRouter.address : nil)
             // The Mac may be on it already, from before the app was opened.
             if hotspotStatus?.on == true, hotspotMonitor == nil { watchHotspotAddress() }
             windows.setPhoneScreen(screen)

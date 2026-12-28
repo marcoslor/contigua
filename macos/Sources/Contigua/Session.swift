@@ -289,6 +289,8 @@ final class Session {
     /// The dialed host:port of the current/most recent attempt (§2): welcome
     /// turns it into the cached address the planner falls back on (C10).
     private var dialedAddress: CachedAddress?
+    /// Looks up the router WHILE the phone's hotspot is on, else nil (CTRL-33).
+    private let hotspotRouter = SessionLockedBox<(@Sendable () -> String?)?>(value: nil)
     /// The peer state the TLS layer learns: the phone's certificate fingerprint
     /// and the cert itself. Set asynchronously by the handshake watcher, read
     /// on demand (pairing happens well after the handshake completed).
@@ -861,12 +863,23 @@ final class Session {
         }
     }
 
+    /// The phone is the router of its own hotspot, so a Mac on it knows where the
+    /// phone is without asking: macOS can go on answering a lookup with the
+    /// phone's address on the network just left for over a minute (CTRL-33).
+    func phoneIsRouter(_ lookup: (@Sendable () -> String?)?) { hotspotRouter.set(lookup) }
+
+    private func routerProvider() -> (Int, PathProvider)? {
+        guard pathMachine.isOrphaned, let port = dialedAddress?.port,
+              let router = hotspotRouter.get()?() else { return nil }
+        return (providers.count, LanPathProvider(endpoint: .hostPort(host: router, port: port)))
+    }
+
     /// Dials the providers that have neither a path nor an attempt while the
     /// session is below the paths its providers can give (D-3: orphaned or a
     /// path short). Runs on the session queue's tick.
     private func maintainPaths() {
         guard !intentionalClose, pathSessionId.get() != nil else { return }
-        let ready = readyProviders()
+        let ready = readyProviders() + [routerProvider()].compactMap { $0 }
         guard !ready.isEmpty else { return }
         let target = min(ready.count, PathLayer.maxPaths)
         let dialing: Set<Int> = Set(attempts.values.map(\.providerIndex))
