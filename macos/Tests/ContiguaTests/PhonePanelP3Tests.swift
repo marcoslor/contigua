@@ -84,7 +84,7 @@ final class PhonePanelP3Tests: XCTestCase {
         window.handoff = front.handoff
         window.live = live.live
         window.agentCount = 1
-        XCTAssertEqual(PhonePanelItem.focusOrder(for: window), [.volume, .dnd, .ringer, .ring, .sessions])
+        XCTAssertEqual(PhonePanelItem.focusOrder(for: window), [.volume, .dnd, .ringer, .ring, .hotspot, .sessions])
 
         XCTAssertFalse(PhonePanelItem.allCases.contains { $0.rawValue == "settings" || $0.rawValue == "quit" },
                        "the footer rows are gone from the item model")

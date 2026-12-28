@@ -92,11 +92,12 @@ final class WindowHostParityMessagesTests: XCTestCase {
         XCTAssertThrowsError(try WindowHostControl.decode(data))
     }
 
-    /// The items that bring a host window forward are exactly the six the
+    /// The items that bring a host window forward are exactly the seven the
     /// design names; the rest never yield (DOCK-10).
     func testOnlyHostWindowItemsYieldActivation() {
         let yielding = Set(WindowHostMenuItem.allCases.filter(\.bringsHostForward))
-        XCTAssertEqual(yielding, [.settings, .findApps, .phoneMirror, .addPhone, .installApk, .exportDiagnostics])
+        XCTAssertEqual(yielding, [.settings, .findApps, .phoneMirror, .addPhone, .installApk, .exportDiagnostics,
+                                  .hotspotSettings])
         XCTAssertEqual(Set(WindowHostMenuItem.allCases.filter(\.needsURL)), [.recentPage, .openPage])
     }
 
