@@ -18,7 +18,15 @@ in your pocket.
 > Want Apple notarization sooner?
 > [Buy me a coffee](https://buymeacoffee.com/marcoslor): it goes toward the certificate.
 
+![The Mac window and the phone app](docs/images/home.jpg)
+
+| Drop a file on an app or a chat | The phone's controls in the menu bar | The phone app |
+|---|---|---|
+| ![Sharing a file with a chat from the Mac](docs/images/share.jpg) | ![The menu bar card](docs/images/card.jpg) | ![Setup and paired Macs on the phone](docs/images/phone.jpg) |
+
 ![Phone apps and the phone's own screen as Mac windows](docs/images/desktop.jpg)
+
+<sub>The first four pictures show the apps with made-up people, messages and photos.</sub>
 
 ## What you can do
 
@@ -29,7 +37,11 @@ in your pocket.
 | ✅ | ⌨️ Type, click and scroll in phone apps with your Mac's keyboard and trackpad |
 | ✅ | 🔊 Hear the phone's sound on the Mac |
 | ✅ | 📋 Copy on one, paste on the other: text and pictures |
+| ✅ | 👋 See what waits on the phone: messages, codes, missed calls, new photos |
 | ✅ | 🔗 Send links and shares between the Mac and the phone |
+| ✅ | 💬 Drop a file on a phone app or a chat to share it there |
+| ✅ | 🌐 Pick up a web page or an app where you left it, in both directions |
+| ✅ | 📶 Turn on the phone's hotspot from the Mac and join it |
 | ✅ | 📂 Drag files onto the phone, or install Android apps from the Mac |
 | ✅ | 🗂️ Browse the phone's files in Finder |
 | ✅ | 🚀 Start phone apps from the Dock, Launchpad or Spotlight |
@@ -55,7 +67,7 @@ limits: [docs/FEATURES.md](docs/FEATURES.md).
 - macOS 26 or later. The `.dmg` on Releases needs no Xcode, and neither does
   re-signing it locally; building from source needs Xcode with Swift 6.4 and the
   macOS 27 SDK ([docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)).
-- The Mac and the phone on the same network.
+- The Mac and the phone on the same network, or the Mac on the phone's hotspot.
 
 Tested on Android 16 (an emulator and a Samsung phone) and macOS 26 and later.
 

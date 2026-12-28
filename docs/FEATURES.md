@@ -6,9 +6,24 @@ waiting for a hands-on check on a real Mac and phone.
 
 ## Works from a source build
 
+![The Mac window and the phone app](images/home.jpg)
+
+**The Mac window**
+
+- **Waiting for you** — the messages, codes, missed calls and live activities on the
+  phone, each with its one button: Reply, Copy, Call back. It shows them once
+  notifications are shared (below).
+- **Just taken** — the phone's four newest photos and screenshots. Click to open one,
+  drag it to a Mac app or onto a phone app, right-click for Finder's verbs. Off per phone
+  until **New photos** is on.
+- **Your apps in one line** — the ones you pinned, then the last ones you opened; a dot marks
+  an app with an open window. ⌘K or the search field lists every app.
+- **Pick up** — opens the app that is on the phone's screen now.
+- **Low battery** — one warning on the Mac per discharge, with **Ring**.
+
 **Windows and input**
 
-- **One window per app** — pick any app in the Deck (⌘K to search) and it opens
+- **One window per app** — pick any app in the Mac window (⌘K to search) and it opens
   in its own resizable Mac window; resize into any shape and the app re-lays
   out. Several app windows at once.
 - **Phone window** — a mirror of the phone's own screen (status bar, lock
@@ -43,15 +58,40 @@ waiting for a hands-on check on a real Mac and phone.
   Added latency measured around 80–125 ms on the API 36 emulator
   ([docs/design/audio.md](design/audio.md)).
 
+- **Keep on Top** — Window ▸ Keep on Top (⌥⌘T) floats one app window above the others.
+- **Input methods** — accents, the emoji picker, dictation, and Japanese, Chinese and
+  Korean compose on the Mac; the phone gets the finished text.
+
+**Personal Hotspot**
+
+Turn on the phone's own hotspot from the menu bar card or the Phone menu; the Mac joins it
+and finds the phone again. Run on a real Mac and phone.
+
+- **Share Wi-Fi** keeps the phone on its Wi-Fi. **Share Mobile Data** checks that the data works,
+  then takes the phone off its Wi-Fi, which comes back when the hotspot stops. You can
+  switch between them while it is on; the Mac is offline for some seconds each time.
+- A hotspot you turn on from the phone shows and works the same.
+- It turns itself off if the Mac doesn't come back.
+- It is off per phone until you switch it on in Settings, because the phone sends the hotspot's
+  password over the encrypted connection. macOS asks once for Location access, which it
+  requires to join a network by name.
+- The phone must be connected to the Mac when you turn it on, and must have an internet
+  connection to share.
+
 **Clipboard, links, share, drag and drop, APK install, files**
 
 - **Clipboard text, both ways** — copy on the phone, paste on the Mac and the
   other way round; clipboard **images** travel both ways too.
+- **Paste from Phone** — Phone ▸ Paste from Phone (⌥⌘V) reads the phone's clipboard once,
+  with clipboard sharing left as it is.
+- **Web pages phone → Mac** — **Open Page on Mac** (⌥⌘O) on a browser window, the menu bar card's
+  page row or a Quick Settings tile open the page in the Mac's browser. Phone ▸ **Recent Pages** keeps the
+  last eight in memory only.
 - **Links Mac → phone** — Share → **Open on Phone**, Services, or drop a link
-  on the Deck; it opens in the Android app that handles it, in a new window.
+  on the Mac window; it opens in the Android app that handles it, in a new window.
 - **Share phone → Mac** — Android Share → **Send to Mac**: links open in the
-  Mac's browser, text lands on the Mac clipboard, images up to 50 MB each are
-  saved to `~/Downloads/Contigua/` (and the clipboard).
+  Mac's browser, text lands on the Mac clipboard, and any file up to 50 MB is saved to
+  `~/Downloads/Contigua/`, a picture also on the clipboard.
 - **Drag and drop** — drop files from Finder on any phone window; the phone
   writes them to `Downloads/Contigua/`, scans them and offers the app's Send
   chooser. Up to 200 MiB per file, resumable.
@@ -61,7 +101,7 @@ waiting for a hands-on check on a real Mac and phone.
   file attached, the phone still locked. Chats are listed only once **Chats when
   sharing** is on.
 - **Install APKs from the Mac** — drop an `.apk` / `.apks` / `.xapk` bundle on
-  the Deck, or use Open With, Services or the menu bar. The Deck shows
+  the Mac window, or use Open With, Services or the menu bar. The window shows
   progress and the result.
 - **Focus sync** — a Mac Focus with the Contigua filter turns the phone's Do
   Not Disturb on (priority, alarms only or nothing) and back when it ends. A DND
@@ -79,7 +119,7 @@ waiting for a hands-on check on a real Mac and phone.
 
 **The Mac knows the phone**
 
-- **Dock and Launchpad apps** — right-click an app in the Deck → **Add to
+- **Dock and Launchpad apps** — right-click an app in the Mac window → **Add to
   Dock**: a real Mac app bundle named "App (Phone)" with the app's icon, in
   Launchpad, Spotlight and ⌘-Tab. Launching it opens that app's window.
 - **Spotlight** — every phone app searches as "App (Phone name)".
@@ -92,7 +132,8 @@ waiting for a hands-on check on a real Mac and phone.
 
 - One LAN-only TCP session per phone, one Bonjour advertisement
   (`_contigua._tcp`), and direct connect by address. Pairing shows a
-  six-digit code on both screens (numeric comparison);
+  six-digit code on both screens (numeric comparison), and a new Mac also needs the
+  phone's fingerprint or PIN;
   sessions are authenticated with keys created at pairing (docs/PROTOCOL.md).
 
 ## Built but unproven on real hardware, or in progress
@@ -123,16 +164,6 @@ ringer-mode control and Open Contigua, built as a small widget extension. In the
 test VM an ad-hoc signed build never showed them in the gallery, and whether a
 signed build would is not known
 ([docs/design/controls.md](design/controls.md)).
-
-**Personal Hotspot** — turn on the phone's own hotspot from the menu-bar panel or
-the Phone menu, and the Mac joins it and reconnects to the phone over it; one you turn on
-on the phone shows and works the same. Choose whether it shares the phone's Wi-Fi or its mobile data; the second takes the phone off Wi-Fi,
-so the Mac drops for a moment, and the Wi-Fi comes back when the hotspot stops. It is off
-per phone until you switch it on in Settings, because the phone sends the hotspot's
-password over the encrypted connection, and macOS asks once for Location access, which it
-requires to join a network by name. The phone must be connected when you turn it
-on, it checks that its mobile data works before it leaves its Wi-Fi, and it turns the
-hotspot off by itself if the Mac doesn't come back.
 
 **Phone as a Mac camera** is on the `feature/camera` branch, not in `main`; it
 needs a Developer ID (docs/ROADMAP.md item 7).

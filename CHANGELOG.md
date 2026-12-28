@@ -3,6 +3,82 @@
 All notable changes are listed here, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The version follows [SemVer](https://semver.org/), 0.x, and lives in `VERSION`.
 
+## 0.3.0 (2026-12-28)
+
+Both apps have a new look, and the Mac window now opens on what your phone needs from you. Update the phone and the Mac together.
+
+![The Mac window and the phone app](https://raw.githubusercontent.com/marcoslor/contigua/v0.3.0/docs/images/home.jpg)
+
+### One look on the phone and the Mac
+
+- A new logo, one flat colour for each state, and shapes that move when you press them, the same on both apps.
+- The phone app is rebuilt around one home screen. Setup starts by pairing your Mac, then shows only the step that is left.
+- The Mac's first run, menu bar card, Settings and window covers follow it, with far less text to read.
+
+### The Mac window
+
+- It opens on **Waiting for you**: messages, codes, missed calls and live activities, each with its one button. It fills in once notifications are shared.
+- **Just taken** shows your newest photos and screenshots. Click to open one, drag it to a Mac app, or drop it on a phone app. Off until you turn on **New photos** for that phone.
+- Your pinned and last used apps sit in one line. Click the search field or press ⌘K for every app.
+- **Pick up** opens the app that is on your phone's screen now, and the globe lists the pages from your phone's browser.
+
+### Share files to an app or a chat
+
+- Drop a file on an app or a person in the Mac window, on an app's Dock icon, or on Contigua's icon in the Dock or the menu bar. In Finder, use **Share › Contigua** or **Services › Send to Phone**.
+- The app opens in a window with the file attached, and the phone stays locked.
+- Choosing a chat directly needs **Chats when sharing**, off by default.
+- The phone can send any type of file to the Mac.
+
+![Dropping a file on an app offers its chats](https://raw.githubusercontent.com/marcoslor/contigua/v0.3.0/docs/images/share.jpg)
+
+### Personal Hotspot
+
+- Turn on your phone's hotspot from the Mac. The Mac joins it and finds the phone again by itself.
+- Share the phone's Wi-Fi or its mobile data, and switch between them while it is on. A hotspot you turn on from the phone shows the same.
+- The phone must be connected to the Mac when you turn it on. It is off per phone until you allow it in Settings, and macOS asks once for Location access.
+
+### Between the phone and the Mac
+
+- **Open Page on Mac** and **Recent Pages** carry on a web page from the phone.
+- **Continue on Phone** sends an app window back to the phone's own screen.
+- **Paste from Phone** reads the phone's clipboard once, without turning on clipboard sharing.
+- One warning on the Mac when the phone's battery is low, with a button to ring it.
+- On the phone: a Quick Settings tile, a pause for an hour or until tomorrow, and Undo after a disconnect.
+
+### App windows
+
+- **Keep on Top** for any window, and a second window of an app that supports it.
+- Input methods work, so accents and languages such as Japanese and Chinese type correctly.
+- The first click on a window in the background only brings it forward.
+- Closing an app window never pulls another one to the front.
+- A link that opens another app gets its own window.
+
+### Pairing and security
+
+- One way to pair: the phone appears on the Mac and both show the same six-digit code. The QR code and the typed address are gone.
+- A new Mac needs the phone's fingerprint or PIN.
+
+### Agents (MCP)
+
+- Agent windows are marked, listed in the Mac window, never take the keyboard, and close when the agent leaves.
+- An agent can hand a window to you and wait until you press Done.
+- New: reading text in screenshots on the Mac, scrolling to a target, waiting on several conditions, typing into a chosen field, and tall windows.
+- An agent cannot act on a locked phone's mirror or on a secure screen.
+
+### Reliability
+
+- A change of network no longer freezes the session.
+- Contigua serves again by itself when Shizuku starts or restarts.
+- An app installed or removed on the phone shows up on the Mac at once.
+
+### Known limits
+
+- The Mac app is still not notarized, so macOS asks for **Open Anyway** on the first launch.
+- Phone files in Finder still needs a copy signed with an Apple Team ID.
+- The Mac and the phone need a shared network. The hotspot has to be turned on while they have one, or from the phone.
+
+The wire protocol is still at version 4.
+
 ## 0.2.0 (2026-12-01)
 
 ### Downloads
