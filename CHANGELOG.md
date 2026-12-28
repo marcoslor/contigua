@@ -47,6 +47,8 @@ Both apps have a new look, and the Mac window now opens on what your phone needs
 
 ### App windows
 
+![The phone's screen and a phone app, each in a Mac window](https://raw.githubusercontent.com/marcoslor/contigua/v0.3.0/docs/images/windows.jpg)
+
 - **Keep on Top** for any window, and a second window of an app that supports it.
 - Input methods work, so accents and languages such as Japanese and Chinese type correctly.
 - The first click on a window in the background only brings it forward.

@@ -24,9 +24,9 @@ in your pocket.
 |---|---|---|
 | ![Sharing a file with a chat from the Mac](docs/images/share.jpg) | ![The menu bar card](docs/images/card.jpg) | ![Setup and paired Macs on the phone](docs/images/phone.jpg) |
 
-![Phone apps and the phone's own screen as Mac windows](docs/images/desktop.jpg)
+![The phone's screen and a phone app, each in a Mac window](docs/images/windows.jpg)
 
-<sub>The first four pictures show the apps with made-up people, messages and photos.</sub>
+<sub>Pictures of the real apps, with made-up people, messages and photos; the last one uses an Android emulator.</sub>
 
 ## What you can do
 

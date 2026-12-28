@@ -21,6 +21,8 @@ waiting for a hands-on check on a real Mac and phone.
 - **Pick up** — opens the app that is on the phone's screen now.
 - **Low battery** — one warning on the Mac per discharge, with **Ring**.
 
+![The phone's screen and a phone app, each in a Mac window](images/windows.jpg)
+
 **Windows and input**
 
 - **One window per app** — pick any app in the Mac window (⌘K to search) and it opens
