@@ -40,7 +40,7 @@ class NotifyRemovalTest {
         DeckState.notifyForward = true
         pushed.clear()
         NotifyIntents.clear()
-        PdNotificationBridge.recordForTest = { event -> pushed += event }
+        PdNotificationBridge.recordForTest = { event, _ -> pushed += event }
     }
 
     @After

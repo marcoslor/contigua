@@ -11,7 +11,7 @@ package app.contigua.app
  * (PHONE-2, PHONE-6).
  */
 enum class OngoingKind {
-    /** Connected to <Mac name> · N window(s). */
+    /** Connected to <Mac name>, or to N Macs, · N window(s). */
     CONNECTED,
 
     /** The master gate is off: nothing is advertised and no Mac is served. */
@@ -44,7 +44,10 @@ data class OngoingUi(
     val kind: OngoingKind,
     /** The live Mac's name while [OngoingKind.CONNECTED]; null otherwise. */
     val macName: String? = null,
+    /** The open windows of every connected Mac. */
     val windows: Int = 0,
+    /** How many Macs are connected; with several the text counts them. */
+    val macs: Int = 0,
 ) {
     /** Only "Connections are off" carries the one action that fixes it (PHONE-6). */
     val showTurnOn: Boolean get() = kind == OngoingKind.CONNECTIONS_OFF
@@ -52,9 +55,8 @@ data class OngoingUi(
 
 /** Every fact the ongoing notification's text depends on. */
 data class OngoingInput(
-    /** The live Mac's name, or null when nothing is connected. */
-    val connectedMac: String? = null,
-    val windows: Int = 0,
+    /** The connected Macs; empty when none is. */
+    val connected: List<ConnectedMac> = emptyList(),
     /** The master gate; false means the phone is deliberately unreachable. */
     val allowConnections: Boolean = true,
     /** The shell service answered and `startServer` returned a port. */
@@ -77,8 +79,13 @@ data class OngoingInput(
  * granted and the port is not up yet, which includes an in-flight bind round.
  */
 fun ongoingUi(input: OngoingInput): OngoingUi = when {
-    input.connectedMac != null ->
-        OngoingUi(OngoingKind.CONNECTED, input.connectedMac, input.windows)
+    input.connected.isNotEmpty() ->
+        OngoingUi(
+            OngoingKind.CONNECTED,
+            macName = input.connected.singleOrNull()?.name,
+            windows = input.connected.sumOf { it.windows },
+            macs = input.connected.size,
+        )
     // Off by the person's own switch: no Mac can connect, so "Ready" would lie.
     !input.allowConnections -> OngoingUi(OngoingKind.CONNECTIONS_OFF)
     input.shellFailure?.isRootDropFailure() == true -> OngoingUi(OngoingKind.ROOT)

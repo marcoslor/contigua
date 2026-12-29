@@ -29,6 +29,30 @@ public final class WindowActQueue {
     private var holders: [UInt32: Holder] = [:]
     private var waiting: [UInt32: [Waiter]] = [:]
     private var nextWaiter = 0
+    private var runs: [Run] = []
+
+    /// One `run_steps` call (MCP-135): between two steps it holds no turn, so
+    /// the end of its call or its connection is kept here.
+    public final class Run {
+        fileprivate let client: MCPClientID?
+        fileprivate let call: MCPCallID?
+        public fileprivate(set) var ended = false
+
+        fileprivate init(client: MCPClientID?, call: MCPCallID?) {
+            self.client = client
+            self.call = call
+        }
+    }
+
+    public func beginRun(client: MCPClientID?, call: MCPCallID?) -> Run {
+        let run = Run(client: client, call: call)
+        runs.append(run)
+        return run
+    }
+
+    public func endRun(_ run: Run) {
+        runs.removeAll { $0 === run }
+    }
 
     /// Wait for the window's turn. False: the client left, or cancelled the
     /// call, while it queued, and the call must send nothing (MCP-84, MCP-123).
@@ -142,6 +166,7 @@ public final class WindowActQueue {
     /// A connection closed: its queued calls leave without sending, and its
     /// running ones end with no answer (MCP-84).
     public func clientGone(_ client: MCPClientID) {
+        for run in runs where run.client == client { run.ended = true }
         for window in Array(waiting.keys) {
             remove(window: window, where: { $0.client == client }, with: .gone)
         }
@@ -154,6 +179,7 @@ public final class WindowActQueue {
     /// connection's calls do (MCP-84). Queued, it leaves without sending;
     /// holding a turn, it ends with no answer and drains any input still out.
     public func cancel(_ call: MCPCallID) {
+        for run in runs where run.call == call { run.ended = true }
         for window in Array(waiting.keys) {
             remove(window: window, where: { $0.call == call }, with: .gone)
         }
@@ -167,7 +193,7 @@ public final class WindowActQueue {
 
 /// MCP-52's closed set of close reasons, from the phone's `window.closed`.
 public enum MCPCloseReason {
-    public static let all: Set<String> = ["closed", "app_exited", "moved_to_phone", "phone_closed",
+    public static let all: Set<String> = ["closed", "app_exited", "moved_to_phone", "moved_to_computer", "phone_closed",
                                    "open_failed", "phone_switched"]
 
     /// The phone's `requested`/`error` is `phone_closed` (design/mcp.md
@@ -203,6 +229,8 @@ public enum MCPTreeResult: Equatable {
 public enum MCPActOutcome: Equatable {
     case answer(MCPActMachine.Answer)
     case fail(String)
+    /// MCP-131: `fail` with the screen as it is now.
+    case refused(String, tree: String)
 }
 
 /// What one call's actions do: the window, the phone and the session.
@@ -216,6 +244,9 @@ public protocol MCPActEnvironment: AnyObject {
     /// call is refused `person_has_it` at its turn and nothing is sent.
     func personHasIt() -> Bool
     func sendInput() async
+    /// MCP-133: read the tree and find the call's `target`; nil when one
+    /// element is it (the press that follows is its), else why not.
+    func resolveTarget(until: ContinuousClock.Instant) async -> String?
     func sendPress() async -> MCPActMachine.Event
     func sendType() async -> MCPActMachine.Event
     /// MCP-114: `link.navigate` on the window's display; `navigateOK` or
@@ -237,6 +268,8 @@ public protocol MCPActEnvironment: AnyObject {
 extension MCPActEnvironment {
     /// An environment with no hand-over (the tests' fakes).
     public func personHasIt() -> Bool { false }
+    /// An environment whose calls name no target.
+    public func resolveTarget(until: ContinuousClock.Instant) async -> String? { "failed" }
     public func sendNavigate() async -> MCPActMachine.Event { .navigateFailed("failed") }
     /// An environment with no `ui.scroll` (a call that never scrolls).
     public func sendScroll() async -> MCPActMachine.Event { .scrollFailed("failed") }
@@ -349,6 +382,9 @@ public final class MCPActRunner {
                 await env.sendInput()
                 // Fed even after an answer: a draining call releases the turn here.
                 pending += feed(.inputSent)
+            case .resolveTarget(let req):
+                let refusal = await env.resolveTarget(until: deadlineAt)
+                pending += feed(refusal.map { .unresolved(req: req, $0) } ?? .resolved(req: req))
             case .sendPress:
                 pending += feed(await env.sendPress())
             case .sendType:
@@ -379,6 +415,8 @@ public final class MCPActRunner {
                 complete(.answer(answer))  // after the sends before it
             case .fail(let code):
                 complete(.fail(code))
+            case .refuse(let code, let tree):
+                complete(.refused(code, tree: tree))
             }
         }
     }
@@ -403,7 +441,7 @@ public final class MCPActRunner {
         // none) waits for `drive` to run them first; one alone answers now.
         let sends = actions.filter {
             switch $0 {
-            case .answer, .fail: return false
+            case .answer, .fail, .refuse: return false
             default: return true
             }
         }
@@ -412,6 +450,7 @@ public final class MCPActRunner {
             switch action {
             case .answer(let answer): complete(.answer(answer))
             case .fail(let code): complete(.fail(code))
+            case .refuse(let code, let tree): complete(.refused(code, tree: tree))
             default: break
             }
         }

@@ -27,15 +27,16 @@ object SendPageTile {
 
     /**
      * The one toast for a [PageShareStatus]; null for a locked phone, which
-     * shows nothing (the shell refused before reading anything).
+     * shows nothing (the shell refused before reading anything), and for a page
+     * the person still has to pick a Mac for. [mac] is that Mac's name (SHARE-39).
      */
-    fun message(status: Int): String? = when (status) {
-        PageShareStatus.OK -> SENT
+    fun message(status: Int, mac: String? = null): String? = when (status) {
+        PageShareStatus.OK -> if (mac == null) SENT else "Sent to $mac"
         PageShareStatus.NO_PAGE -> NO_PAGE
-        PageShareStatus.NO_SESSION -> NO_MAC
+        PageShareStatus.NO_SESSION -> if (mac == null) NO_MAC else ShareIntent.notConnected(mac)
         // SHARE-15: no shell bound is this phone's own missing Shizuku.
         PageShareStatus.NO_SHELL -> NO_SHELL
-        PageShareStatus.LOCKED -> null
-        else -> FAILED
+        PageShareStatus.LOCKED, PageShareStatus.CHOOSE -> null
+        else -> if (mac == null) FAILED else "Couldn't send to $mac"
     }
 }

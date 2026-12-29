@@ -175,6 +175,17 @@ assert touches == [], touches
 print("  k 6 covered by %s, touches 0" % reply["coveredBy"])
 PY
 
+note "ui-press: a field is labelled by its view id, never its hint or text (MCP-86, MCP-113, #466)"
+presses field -- --k 9 --expect search
+"$PY" - "$WORK/field.jsonl" "$WORK/field-events.jsonl" <<'PY' || die "ui-press field assertions failed"
+import json, sys
+replies = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+touches = [e for e in map(json.loads, open(sys.argv[2])) if e.get("kind") == "touch"]
+assert [r["ok"] for r in replies] == [True], "the search field's id is its label: %s" % replies
+assert [t["action"] for t in touches] == [0, 1], "one press: %s" % touches
+print("  k 9 pressed as \"search\", touches 2")
+PY
+
 note "ui-press --relabel: a stale expect presses nothing (MCP-86, #188)"
 presses relabel --relabel -- --k 2
 "$PY" - "$WORK/relabel.jsonl" "$WORK/relabel-events.jsonl" <<'PY' || die "ui-press relabel assertions failed"

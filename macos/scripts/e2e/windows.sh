@@ -692,7 +692,7 @@ PY
     stop_fakephone
     wait_until 5 no_fakephone
 
-    # ---- Launch 3: a forced refusal closes the window and banners (WIN-32) --
+    # ---- Launch 3: a forced refusal waits in its own window (WIN-32) -------
     : > "$WORK/events.jsonl"
     rm -f "$banner"
     FAKE_ARGS="--force-too-many-windows --tls-identity $WORK/phone.identity" start_fake || return 1
@@ -707,15 +707,28 @@ PY
     wait_until 20 events_have '"kind":"refused"' \
         && ok "[WIN-32] the fake phone refused the extra window below its cap" \
         || bad "[WIN-32] the fake never refused"
-    wait_until 15 grep -qF "Close a Chrome window to open another." "$banner" \
-        && ok "[WIN-32] the Deck banner carries the cap's sentence" \
-        || bad "[WIN-32] the banner reads '$(cat "$banner" 2>/dev/null | tail -1)'"
-    # The window that asked closes; the phone's log keeps the refused request,
-    # so count the Mac's windows, not the requests.
-    chrome_windows() { window_titles "$APP_PID" | grep -c "Chrome"; }
-    wait_until 15 eval '[ "$(window_titles "$APP_PID" | grep -c "Chrome")" = "1" ]' \
-        && ok "[WIN-32] the refused window closed" \
-        || bad "[WIN-32] the refused window stayed open ($(window_titles "$APP_PID" | tr '\n' '|'))"
+    refused_has() { ax_tree | grep -qF -- "$1"; }
+    wait_until 15 refused_has "No room for Chrome yet" \
+        && ok "[WIN-32] the refused window's cover says \"No room for Chrome yet\"" \
+        || bad "[WIN-32] no refusal cover ($(window_titles "$APP_PID" | tr '\n' '|'))"
+    refused_has "FakePhone runs 4 app windows at once. Close one here." \
+        && ok "[WIN-32] the cover's line says how many run and where to close one" \
+        || bad "[WIN-32] the cover's line: $(ax_tree | grep -F "at once" | head -1)"
+    ! grep -qF "Close a Chrome window" "$banner" 2>/dev/null \
+        && ok "[WIN-32] the Deck shows no banner for it" \
+        || bad "[WIN-32] the banner reads '$(tail -1 "$banner")'"
+    [ "$(window_titles "$APP_PID" | grep -c "Chrome")" = "2" ] \
+        && ok "[WIN-32] the refused window stayed where it opened" \
+        || bad "[WIN-32] the windows are $(window_titles "$APP_PID" | tr '\n' '|')"
+    before="$(pw_opens)"
+    sleep 6
+    [ "$(pw_opens)" = "$before" ] \
+        && ok "[WIN-32] it never asks again by itself" \
+        || bad "[WIN-32] the refused window sent another window.open"
+    control coverclick Try Again || bad "[WIN-32] Try Again: $CONTROL_REPLY"
+    wait_until 10 pw_opens_grew "$before" \
+        && ok "[WIN-32] Try Again sends the open once more" \
+        || bad "[WIN-32] Try Again sent nothing"
     stop_app
     stop_fakephone
     wait_until 5 no_fakephone

@@ -29,7 +29,7 @@ class RingSessionTest {
     private val logs = CopyOnWriteArrayList<String>()
 
     private val ringer = object : Ringer {
-        override fun start(seconds: Int) {
+        override fun start(seconds: Int, mac: String) {
             rings.add(seconds)
         }
 

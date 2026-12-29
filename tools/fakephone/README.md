@@ -12,6 +12,8 @@ LibreSSL cannot do TLS 1.3), plus `ffmpeg`/`ffprobe` and the macOS `dns-sd` CLI.
   window stream.
 - `deckctl.py` — the fake Mac client, used to conformance-test any phone server
   (this fake today, the Android server later).
+- `othermac.py` — a second Mac that stays connected and does what a file tells
+  it, for the checks that need two Macs on one phone.
 - `paths.py` — the paths core: RELIABLE/ACK, the replay buffer with credit,
   the reorder window, pings and the switch marker.
 - `test_selfcheck.sh` — end-to-end check of all of the above.
@@ -38,6 +40,13 @@ connection over TLS, with a client that stalls on it):
 
 ```sh
 python3.11 tools/fakephone/test_busy_reject.py   # prints OK, exit 0
+```
+
+Several Macs on one fake phone (three places, the shared window limit, an app
+that moves, copies between Macs) have theirs:
+
+```sh
+python3.11 tools/fakephone/test_several_macs.py   # prints OK, exit 0
 ```
 
 The window stream encoder's state machine (the `--stall-after`/`--stall-for`
@@ -74,8 +83,8 @@ python3 tools/fakephone/test_protocol_vectors.py   # prints OK, exit 0
 
 It starts `fakephone` on an ephemeral port (`--no-mdns --auto-allow`), pairs with
 `deckctl`, runs `apps`, `icon`, `open`, `resize-test`, `input-test`,
-`pause-test`, `latency`, checks that a second simultaneous session is rejected
-with `busy`, validates the recorded file with `ffprobe`, asserts the event log
+`pause-test`, `latency`, checks that a second session of the same Mac is
+rejected with `busy` while the first streams, validates the recorded file with `ffprobe`, asserts the event log
 contains a session `open`/`auth_ok`, a touch down+up and VIDEO_CONFIGs at each
 size, and confirms no ffmpeg/dns-sd process survives shutdown.
 
@@ -93,8 +102,9 @@ speaks protocol N (default 4; `3` refuses a v4 Mac with `error version`);
 `--join ID` fixes/serves only that 32-hex session id; `--no-pong PATH`,
 `--slow-pong PATH MS` and `--drop-path PATH after S` break one path by its
 8-hex id or its join order (or `all`); `--ctl-file F` does the same at run
-time (`pong ID on|off|delay [MS]`, `slow ID MS`, `drop ID`), and
-`battery LEVEL [charging]` there sends a new `state`.
+time (`pong ID on|off|delay [MS]`, `slow ID MS`, `drop ID`), `end NAME`
+there ends the whole session of the Mac paired as NAME, and `battery LEVEL
+[charging]` sends a new `state`.
 
 Options: `--port` (0 = ephemeral), `--name` (mDNS instance), `--no-mdns`,
 `--auto-allow` (with `--allow-delay SECONDS` to act like a person comparing codes), `--state` (default `~/.contigua-fakephone.json`),
@@ -110,9 +120,10 @@ against the pre-config chain), `--demo-apps N` (pads the app list to N apps for 
 `png` like the real phone). The pairing code is sent in `pair.code_shown`
 and printed to the terminal; Allow (`--auto-allow` or the y/n prompt) is the only
 step, there is no `pair.confirm`. Paired clients are persisted, so a second
-connection authenticates with its key instead of pairing again. A second
-simultaneous session is answered with `{"t":"error","code":"busy"}`; the first
-keeps working. Ctrl-C kills every ffmpeg/dns-sd child.
+connection authenticates with its key instead of pairing again. Up to
+`--max-macs N` (default 3) are served at once; the next one hears
+`{"t":"error","code":"full","max":N}` and the others keep working. What a line of
+the ctl file or a switch does to "the" session, it does to the Mac that came last. Ctrl-C kills every ffmpeg/dns-sd child.
 
 Deeper media (docs/design/notify.md "Media part 2"): `--media` serves two
 playing apps with generated artwork, a seekable position and an absolute volume
@@ -122,7 +133,7 @@ and `media.choose` switches the chosen app. `--older-phone` sends today's
 `media.state` only (no sessions, no artwork, no new fields), which is how the
 e2e checks that an older phone keeps today's behaviour. `deckctl media watch|seek|volume|choose` drives it, and `deckctl media drive`
 (one session: seek, volume and choose 3 s apart) is what the emulator script
-uses, because the phone allows a single session; the event log records action names, keys,
+uses, because the second Mac would be another Mac; the event log records action names, keys,
 positions, levels and artwork dimensions/bytes only.
 
 Do Not Disturb (docs/design/focus.md): `state` carries `dnd` and `phone.dnd`
@@ -263,8 +274,8 @@ Subcommands:
 - `dnd MODE` — send `phone.dnd` with `priority`/`alarms`/`none`/`off` and print
   the state the phone reports (docs/design/focus.md).
 
-`--wait-for-free SECONDS` (any subcommand) retries while another client holds the
-phone's single session; the default is to fail fast with `busy`.
+`--wait-for-free SECONDS` (any subcommand) retries while the phone says `busy` (this client's own
+last session is still ending, or another is pairing); the default is to fail fast.
 
 Any protocol violation (wrong order, wrong size, a frame before CONFIG, a
 non-keyframe first frame after CONFIG, an unknown frame type) exits non-zero

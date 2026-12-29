@@ -3,6 +3,7 @@ package app.contigua.ui
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.contigua.app.ConnectedMac
 import app.contigua.app.DeckState
 import app.contigua.app.Prefs
 import org.junit.After
@@ -26,8 +27,7 @@ class DeckPairedRowsTest {
     @After
     fun tearDown() {
         DeckState.paired = emptyList()
-        DeckState.connectedClientId = null
-        DeckState.connectedMac = null
+        DeckState.connected = emptyList()
         DeckState.port = -1
         DeckState.enabled = false
     }
@@ -39,8 +39,7 @@ class DeckPairedRowsTest {
         Prefs.addPaired(ctx, Prefs.PairedMac("old", "Alpha", fp, 1_000))
         Prefs.addPaired(ctx, Prefs.PairedMac("live", "Beta", fp, 500))
         Prefs.addPaired(ctx, Prefs.PairedMac("new", "Gamma", fp, 2_000))
-        DeckState.connectedClientId = "live"
-        DeckState.connectedMac = "Beta"
+        DeckState.connected = listOf(ConnectedMac("live", "Beta"))
 
         val rows = DeckViewModel(ctx).state.value.paired
 
@@ -48,6 +47,23 @@ class DeckPairedRowsTest {
         assertTrue(rows.first().connected)
         // The rest stay most-recent first.
         assertEquals(listOf("new", "old"), rows.drop(1).map { it.clientId })
+    }
+
+    /** [PHONE-9] every connected Mac first, the one that connected last on top; [PAIR-46] one name, told apart. */
+    @Test
+    fun `PHONE-9 several live Macs come first, the last to connect on top`() {
+        Prefs.addPaired(ctx, Prefs.PairedMac("a", "MacBook", fp, 1_000))
+        Prefs.addPaired(ctx, Prefs.PairedMac("b", "MacBook", fp, 9_000))
+        Prefs.addPaired(ctx, Prefs.PairedMac("c", "Studio", fp, 500))
+        DeckState.connected = listOf(ConnectedMac("c", "Studio", 1), ConnectedMac("a", "MacBook", 2))
+
+        val state = DeckViewModel(ctx).state.value
+
+        assertEquals(listOf("a", "c", "b"), state.paired.map { it.clientId })
+        assertEquals(listOf(true, true, false), state.paired.map { it.connected })
+        assertEquals(listOf("MacBook", "Studio", "MacBook 2"), state.paired.map { it.name })
+        assertEquals("the chip counts them", "2 Macs", state.connectedMac)
+        assertEquals(3, state.windows)
     }
 
     @Test

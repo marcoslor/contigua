@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The seven end-to-end phone tasks the eval measures (docs/design/mcp.md).
+"""The nine end-to-end phone tasks the eval measures (docs/design/mcp.md).
 
 Each task is three things: a `prompt` a model reads, a `script` the
 `ScriptedEvalAgent` follows for a zero-key deterministic run, and a `verify`
@@ -12,7 +12,7 @@ ref (refs are the phone's own keys, MCP-71):
 
     "$window"        the window the task opened
     "$ref:Checkout"  the ref of the node whose label/hint/description reads so
-    "$match"         the ref of the first node the last `find` answered
+    "$match"         the ref of the first match the last `find` answered
     "$list"          the ref of the window's scrollable
     "$heading"       the text of the first heading on the last tree read
     "$text:<key>"    a value the agent learned (e.g. a document's value)
@@ -54,7 +54,7 @@ class Task:
 
 
 def _open_tree(client, window):
-    result = client.call("ui_tree", {"window": window})
+    result = client.call("ui_tree", {"window": window, "format": "tree"})
     if not result.ok:
         return None, "ui_tree failed: %s (%s)" % (result.message, result.code)
     return result.answer, None
@@ -133,7 +133,7 @@ def verify_recover_covered_control(client, run):
 
 
 def verify_recover_stale_ref(client, run):
-    """Task 4: the relabelled row was pressed only after a fresh read."""
+    """Task 4: the relabelled row was pressed only by its new label."""
     window = run.ctx.get("window")
     answer, problem = _open_tree(client, window)
     if problem:
@@ -142,8 +142,8 @@ def verify_recover_stale_ref(client, run):
     detail = next((node for node in nodes
                    if normalize(node.get("text")) == normalize("Clear and cold.")), None)
     if detail is None:
-        return False, "the day detail did not open after the re-read"
-    return True, "the relabelled row opened its detail after a fresh ui_tree"
+        return False, "the day detail did not open after the refusal"
+    return True, "the relabelled row opened its detail from the refusal's screen"
 
 
 def verify_scroll_offscreen_item(client, run):
@@ -263,11 +263,11 @@ TASKS = [
             Step("tap", {"window": "$window", "ref": "$ref:Refresh"}),
             Step("tap", {"window": "$window", "ref": "$ref:Monday 12\u00b0"},
                  expect="stale_ref"),
-            Step("ui_tree", {"window": "$window"}),
+            # The refusal carries the relabelled screen (MCP-131): no read.
             Step("tap", {"window": "$window", "ref": "$ref:Monday 18\u00b0"}),
         ],
         verify_recover_stale_ref,
-        report=lambda ctx: "Re-read the tree and opened the relabelled Monday row.",
+        report=lambda ctx: "Opened the relabelled Monday row.",
     ),
     Task(
         "scroll_offscreen_item",
@@ -309,6 +309,30 @@ TASKS = [
         ],
         verify_send_link_and_close,
         report=lambda ctx: "Read %r and closed the window." % (ctx.get("heading") or ""),
+    ),
+    Task(
+        "tap_by_label",
+        "Tap a control whose words are known, without reading first",
+        "Open Settings on the phone and turn on the switch labelled Dark theme.",
+        [
+            Step("open_app", {"app": "Settings", "observe": "none"}),
+            Step("tap", {"window": "$window", "target": {"text": "Dark theme"}}),
+        ],
+        verify_settings_toggle,
+        report=lambda ctx: "Dark theme is on.",
+    ),
+    Task(
+        "type_by_label",
+        "Type into a field named by its hint, in one call",
+        "Open Notes, type exactly this text into the Search notes field and submit it:\n"
+        "\n    %s" % UNICODE_QUERY,
+        [
+            Step("open_app", {"app": "Notes", "observe": "none"}),
+            Step("type_text", {"window": "$window", "target": {"text": "Search notes"},
+                               "text": UNICODE_QUERY, "submit": True}),
+        ],
+        verify_unicode_search_type,
+        report=lambda ctx: "Searched for %s." % UNICODE_QUERY,
     ),
 ]
 

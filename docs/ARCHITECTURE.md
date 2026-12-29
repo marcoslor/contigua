@@ -334,6 +334,12 @@ docs/                    ARCHITECTURE, PROTOCOL, ROADMAP, TRY-IT, UX, design/
   three **paths** (each one TLS connection), and a path that dies is replaced
   without a new session — up to the 30 s grace, then the session ends as above
   (docs/design/paths.md).
+- A phone serves up to three Macs, one session each. A session owns its windows,
+  displays, codecs and transfers. What the phone has only one of (the sound capture,
+  the clipboard listener, the screen hold, the keep-awake episode, the notification
+  feed, the window limit) belongs to the service and is shared by rule, so a session
+  that ends gives back its own part and the last one restores the phone
+  (specs/pairing.md, "What the Macs share").
 - Windows hidden/occluded → `window.pause` (encoder stopped, VD surface
   detached). Static content emits no frames. App-level ping every 15 s.
 - Keep-awake pokes only the VDs' own display group (on stream open,
@@ -347,6 +353,10 @@ docs/                    ARCHITECTURE, PROTOCOL, ROADMAP, TRY-IT, UX, design/
 - A device VD keeps the platform's global wakefulness awake while group 0
   dozes, so "is the phone's screen on" is read from display 0 itself.
 - End of session restores every power state we touched.
+- What the phone has one of is never handed to a session itself: each session
+  gets a seat from the owner (`PowerSeats`, `AudioSeats`, `SharedClipboard`,
+  `AndroidWindowDisplays`), and its end gives back its own share only. The
+  server still serves one Mac at a time.
 
 ## End-to-end encryption (v2, shipped in this branch)
 

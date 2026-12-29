@@ -28,10 +28,10 @@ final class RemoteStreamSessionSink: StreamSessionSink, @unchecked Sendable {
     /// window.
     func openApp(
         stream: UInt32, pkg: String, activity: String?, width: Int, height: Int,
-        dpi: Double, newInstance: Bool
+        dpi: Double, newInstance: Bool, take: Bool
     ) {}
     func adoptTask(stream: UInt32, taskId: Int, pkg: String, width: Int, height: Int, dpi: Double) {}
-    func openLink(stream: UInt32, url: String, width: Int, height: Int, dpi: Double) {}
+    func openLink(stream: UInt32, url: String, width: Int, height: Int, dpi: Double, take: Bool) {}
     func openPhone(stream: UInt32, width: Int, height: Int, dpi: Double) {}
     func continueTask(stream: UInt32, width: Int, height: Int, dpi: Double) {}
 
@@ -289,6 +289,8 @@ final class RemoteWindowHost: StreamWindowHosting {
     func closeFocusDidClose(_ stream: UInt32) {}
     func recordClose(_ stream: UInt32, cause: MCPWindowLedger.Cause) {}
     func macClosed(_ stream: UInt32, by client: MCPClientID?) {}
+    /// A window in a shim is never parked: its host ends it instead (window-host.md).
+    func streamReopens(_ stream: UInt32) {}
     func remove(stream: UInt32) { driver.windowRemoved(stream: stream) }
 
     // MARK: Person and agent (MCP-84, MCP-126, WIN-90)

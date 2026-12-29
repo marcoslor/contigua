@@ -14,15 +14,15 @@ private final class RecordingSink: StreamSessionSink {
 
     func openApp(
         stream: UInt32, pkg: String, activity: String?, width: Int, height: Int, dpi: Double,
-        newInstance: Bool
+        newInstance: Bool, take: Bool
     ) {
-        sent.append("openApp:\(stream):\(pkg):\(newInstance)")
+        sent.append("openApp:\(stream):\(pkg):\(newInstance)\(take ? "" : ":no-take")")
     }
     func adoptTask(stream: UInt32, taskId: Int, pkg: String, width: Int, height: Int, dpi: Double) {
         sent.append("adoptTask:\(stream):\(taskId)")
     }
-    func openLink(stream: UInt32, url: String, width: Int, height: Int, dpi: Double) {
-        sent.append("openLink:\(stream)")
+    func openLink(stream: UInt32, url: String, width: Int, height: Int, dpi: Double, take: Bool) {
+        sent.append("openLink:\(stream)\(take ? "" : ":no-take")")
     }
     func openPhone(stream: UInt32, width: Int, height: Int, dpi: Double) { sent.append("openPhone:\(stream)") }
     func continueTask(stream: UInt32, width: Int, height: Int, dpi: Double) { sent.append("continueTask:\(stream)") }
@@ -118,6 +118,7 @@ private final class MockWindowHost: StreamWindowHosting {
     func closeFocusDidClose(_ stream: UInt32) { calls.append("closeFocusDidClose") }
     func recordClose(_ stream: UInt32, cause: MCPWindowLedger.Cause) { calls.append("recordClose") }
     func macClosed(_ stream: UInt32, by client: MCPClientID?) { calls.append("macClosed") }
+    func streamReopens(_ stream: UInt32) { calls.append("streamReopens:\(stream)") }
     func remove(stream: UInt32) { calls.append("remove:\(stream)") }
 
     func notePersonInput(_ stream: UInt32) { calls.append("personInput") }
@@ -159,6 +160,29 @@ final class StreamWindowHostingTests: XCTestCase {
         XCTAssertEqual(host.sink.sent, ["openApp:7:\(Self.pkg):false"])
         controller.sendOpen(newInstance: true)
         XCTAssertEqual(host.sink.sent.last, "openApp:7:\(Self.pkg):true")
+        // WIN-94: nobody asked just now.
+        controller.sendOpen(newInstance: false, take: false)
+        XCTAssertEqual(host.sink.sent.last, "openApp:7:\(Self.pkg):false:no-take")
+    }
+
+    /// [WIN-93] A parked window has no stream: a resize, a pause, a Back and
+    /// its close reach nobody, and the next open does.
+    func testAParkedWindowSendsNothingUntilItIsAskedForAgain() {
+        let (controller, host) = makeWindow()
+        controller.present(activate: false)
+        controller.appMoved(to: "Studio")
+        host.sink.sent = []
+        controller.sendResize()
+        controller.setPaused(true)
+        controller.session.nav(stream: 7, action: "back")
+        XCTAssertEqual(host.sink.sent, [])
+        XCTAssertTrue(controller.askAgain())
+        XCTAssertTrue(host.calls.contains("streamReopens:7"))
+        XCTAssertEqual(host.sink.sent.first, "openApp:7:\(Self.pkg):false")
+        controller.appMoved(to: "Studio")
+        host.sink.sent = []
+        controller.window?.close()
+        XCTAssertEqual(host.sink.sent, [], "⌘W on a moved window tells the phone nothing")
     }
 
     func testAResizeGoesToTheHostsSink() {

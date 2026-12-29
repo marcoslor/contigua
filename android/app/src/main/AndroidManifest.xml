@@ -82,6 +82,17 @@
             </intent-filter>
         </activity>
 
+        <!-- "Send to" (SHARE-39): which Mac, when several are connected. Over the app
+             shared from, never over the lock screen. Not exported: only the share
+             and the tile above open it. -->
+        <activity
+            android:name=".app.SendToActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|keyboard|keyboardHidden|navigation|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- The grant half of a drop's SEND (docs/design/dragdrop.md): the shell
              process (UID 2000) cannot grant one of our provider URIs, so it stages
              the finished file in files/shared/ and starts this activity by name.

@@ -10,6 +10,9 @@ object PageShareStatus {
 
     /** The app side only: no shell service bound, or the root shim refused the call (SHARE-15). */
     const val NO_SHELL = 5
+
+    /** Several Macs are connected: the page is read, and the person picks one (SHARE-39). */
+    const val CHOOSE = 6
 }
 
 /**
@@ -30,6 +33,8 @@ class PageShare(
     private val probe: PageProbe?,
     /** `share.text` on the live session, answering a [ShareStatus]. */
     private val sendText: (String) -> Int,
+    /** Hands the page over for the person to pick a Mac; false while one is connected (SHARE-39). */
+    private val choose: (String) -> Boolean = { false },
     private val ownPkg: String = Session.OWN_PACKAGE,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val log: (String) -> Unit = {},
@@ -55,6 +60,7 @@ class PageShare(
             is PageProbeResult.Found -> PageUrl.accept(found.url, found.exact)
             is PageProbeResult.Missing -> null
         } ?: return PageShareStatus.NO_PAGE
+        if (runCatching { choose(url) }.getOrDefault(false)) return PageShareStatus.CHOOSE
         return when (runCatching { sendText(url) }.getOrDefault(ShareStatus.FAILED)) {
             ShareStatus.OK -> PageShareStatus.OK
             ShareStatus.NO_SESSION -> PageShareStatus.NO_SESSION

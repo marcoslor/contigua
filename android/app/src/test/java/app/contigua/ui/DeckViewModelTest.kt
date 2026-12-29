@@ -48,8 +48,7 @@ class DeckViewModelTest {
         Prefs.setAllowConnections(ctx, true)
         Prefs.setAllowPairings(ctx, true)
         DeckState.port = 4711
-        DeckState.connectedMac = null
-        DeckState.connectedClientId = null
+        DeckState.connected = emptyList()
         DeckState.notifyNoAccess = false
         // The JVM has no Shizuku service; the app's two readings are the
         // process-global binder and the cached grant.

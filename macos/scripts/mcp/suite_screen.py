@@ -126,6 +126,11 @@ def suite(args):
         report("ocr" not in plain,
                "MCP [MCP-117] a screenshot without ocr answers no ocr key (%r)"
                % (plain.get("ocr"),))
+        lines = client.tool("screenshot", {"window": window, "ocr": True, "picture": False}, timeout=30)
+        report(isinstance((lines.get("structuredContent") or {}).get("ocr"), list)
+               and "image" not in lines["structuredContent"]
+               and all(c.get("type") != "image" for c in lines.get("content") or []),
+               "MCP [MCP-117] picture: false answers the lines without the picture")
         read = client.tool("screenshot", {"window": window, "ocr": True, "grid": True},
                            timeout=30).get("structuredContent") or {}
         report(isinstance(read.get("ocr"), list),

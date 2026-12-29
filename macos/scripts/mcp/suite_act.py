@@ -104,7 +104,7 @@ def suite(args):
         report(live(client, window), "MCP [MCP-81] setup: the act window is live")
 
         # [MCP-80] [MCP-81] A point tap settles and observes by default.
-        answer, _ = act(client, "tap", {"window": window, "x": 0.5, "y": 0.65})
+        answer, _ = act(client, "tap", {"window": window, "x": 0.5, "y": 0.65, "observe": "tree"})
         settle = answer.get("settle") or {}
         report("ok" not in answer, "[MCP-80] MCP tap answers the envelope with no ok key")
         report((answer.get("did") or {}).get("action") == "tap"
@@ -125,7 +125,17 @@ def suite(args):
         # [MCP-87] The next point tap names the fake phone's Continue button,
         # read from the tree the first tap observed.
         button = next((n for n in nodes if n.get("text") == "Continue"), {})
-        first_snapshot = (answer.get("tree") or {}).get("snapshot")
+
+        # [MCP-82] [MCP-132] The default is the text view with its refs, and the
+        # same screen read again after a settle says it did not change.
+        answer, _ = act(client, "tap", {"window": window, "x": 0.5, "y": 0.65})
+        report("tree" not in answer
+               and "Continue [%s Button" % button.get("ref") in (answer.get("text") or ""),
+               "[MCP-82] MCP tap answers the screen as text by default")
+        report(answer.get("treeChanged") is False,
+               "[MCP-132] MCP a tap that changed nothing says treeChanged: false (%s)" % answer.get("treeChanged"))
+        first_snapshot = (answer.get("on") or {}).get("snapshot")
+        first_snapshot = first_snapshot + 1 if isinstance(first_snapshot, int) else None
 
         # [MCP-81] A screen that never stops answers still_changing at 2 s.
         mode(args, "never-settle")
@@ -142,7 +152,7 @@ def suite(args):
 
         # [MCP-103] [MCP-107] A spinner: still_changing for loading, and the tree says loading.
         mode(args, "settle-loading")
-        answer, _ = act(client, "tap", {"window": window, "x": 0.5, "y": 0.65})
+        answer, _ = act(client, "tap", {"window": window, "x": 0.5, "y": 0.65, "observe": "tree"})
         settle = answer.get("settle") or {}
         tree = answer.get("tree") or {}
         report(settle.get("state") == "still_changing" and settle.get("reason") == "loading",
@@ -160,11 +170,23 @@ def suite(args):
                % (json.dumps(settle), elapsed))
         mode(args)
 
+        # [MCP-135] Two steps in one call, and one that stops the run.
+        answer, _ = act(client, "run_steps", {"window": window, "steps": [
+            {"tool": "tap", "x": 0.5, "y": 0.65}, {"tool": "press_key", "key": "down"}]})
+        report(answer.get("finished") == 2 and "stopped" not in answer and bool(answer.get("text")),
+               "[MCP-135] MCP two steps run in one call and answer the screen once (%s)" % answer.get("finished"))
+        answer, _ = act(client, "run_steps", {"window": window, "observe": "none", "steps": [
+            {"tool": "tap", "target": {"text": "no such element"}}, {"tool": "press_key", "key": "down"}]})
+        stopped = answer.get("stopped") or {}
+        report(answer.get("finished") == 0 and stopped.get("step") == 1 and stopped.get("reason") == "failed"
+               and (stopped.get("error") or {}).get("code") == "not_found",
+               "[MCP-135] MCP a step that fails stops the run (%s)" % json.dumps(stopped.get("reason")))
+
         # [MCP-81] wait none, observe none: nothing waited, nothing read.
         answer, elapsed = act(client, "swipe", {"window": window, "x1": 0.5, "y1": 0.7,
                                                 "x2": 0.5, "y2": 0.3, "ms": 100,
                                                 "wait": "none", "observe": "none"})
-        report((answer.get("settle") or {}).get("state") == "not_waited" and "tree" not in answer,
+        report((answer.get("settle") or {}).get("state") == "not_waited" and "tree" not in answer and "text" not in answer,
                "[MCP-81] MCP wait none answers not_waited and no tree (%s)" % answer.get("settle"))
 
         # [MCP-64] A screenshot that waits says how the settle went.
@@ -193,7 +215,7 @@ def suite(args):
         report(not reply.get("isError") and answer.get("state") == "closed"
                and (answer.get("closed") or {}).get("reason") == "app_exited"
                and (answer.get("settle") or {}).get("state") == "window_closed"
-               and "tree" not in answer,
+               and "tree" not in answer and "text" not in answer,
                "[MCP-83] MCP press_key back that ends the app answers closed: %s"
                % json.dumps({k: answer.get(k) for k in ("state", "closed", "settle")}))
         mode(args)

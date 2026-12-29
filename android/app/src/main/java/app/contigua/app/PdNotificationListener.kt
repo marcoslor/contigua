@@ -118,7 +118,7 @@ class PdNotificationListener : NotificationListenerService() {
         PdNotificationBridge.dismissSink = { id -> deliverDismiss(id) }
         // A repeated notify.enable after a rejoin asks for the active set
         // (NOTIFY-1/PATH-6); the shell answers every enable while forwarding.
-        PdNotificationBridge.resyncSink = { mediaHandler.post { sendSnapshot() } }
+        PdNotificationBridge.resyncSink = { mac -> mediaHandler.post { catchUp(mac) } }
         // The gate can open long after the stack was read (the Mac opts in on
         // its own schedule), and everything pushed before it is dropped.
         DeckState.addListener(gateObserver)
@@ -419,13 +419,26 @@ class PdNotificationListener : NotificationListenerService() {
     }
 
     /**
+     * [mac] turned its switch on, or came back: it has nothing yet. Now Playing
+     * goes out again whole, its list and artwork too (MEDIA-23), then the active set.
+     */
+    private fun catchUp(mac: String?) {
+        lastSessions = null
+        lastArtHash.clear()
+        lastArtMetadata = null
+        scheduleMediaPush()
+        sendSnapshot(mac)
+    }
+
+    /**
      * NOTIFY-1/PATH-6 (ISS-5): the Mac's opt-in arrived — a fresh session or,
      * after an outage, a same-session rejoin. One quiet post per notification
      * still active (the same shape a post has, never alerting), then
      * `notify.snapshot` naming the ids that actually went out, so the Mac
-     * updates in place and drops what the phone no longer holds.
+     * updates in place and drops what the phone no longer holds. [mac] is the
+     * one Mac that asked: the others have had each of these (NOTIFY-32).
      */
-    private fun sendSnapshot() {
+    private fun sendSnapshot(mac: String?) {
         if (!bridge.gate()) return
         val active = runCatching { activeNotifications }.getOrNull()
         if (active == null) {
@@ -434,13 +447,13 @@ class PdNotificationListener : NotificationListenerService() {
         }
         val ids = ArrayList<String>(active.size)
         for (sbn in active) {
-            val id = postNotification(sbn, snapshot = true)
+            val id = postNotification(sbn, snapshot = true, to = mac)
             if (id != null && id !in ids) ids += id
         }
         // The posts' deliveries are queued on this handler; the marker must
         // follow them, so it is queued too.
         mediaHandler.post {
-            bridge.post(NotifyEvents.snapshotEvent(ids))
+            bridge.post(NotifyEvents.snapshotEvent(ids), mac)
             Log.i(TAG, "notify snapshot ids=${ids.size}")
         }
     }
@@ -451,7 +464,7 @@ class PdNotificationListener : NotificationListenerService() {
      * Mac's. A snapshot post carries `alert:false`: the Mac is reconciling an
      * active set, never showing a notification for the first time (NOTIFY-1).
      */
-    private fun postNotification(sbn: StatusBarNotification, snapshot: Boolean): String? {
+    private fun postNotification(sbn: StatusBarNotification, snapshot: Boolean, to: String? = null): String? {
         val notification = sbn.notification ?: return null
         val extras = notification.extras ?: return null
         val debugPoster = NotifyEvents.debugPoster(
@@ -610,7 +623,7 @@ class PdNotificationListener : NotificationListenerService() {
         // NOTIFY-30: every post has its picture. The repeated set has the
         // people's only: the Mac window lists them with their faces.
         val pictured = !snapshot || extras.containsKey(Notification.EXTRA_MESSAGES)
-        deliver(id, event, live, if (pictured) notification else null, coalesce = !snapshot)
+        deliver(id, event, live, if (pictured) notification else null, coalesce = !snapshot, to)
         return id
     }
 
@@ -747,9 +760,11 @@ class PdNotificationListener : NotificationListenerService() {
         live: Map<String, Any?>?,
         picture: Notification?,
         coalesce: Boolean = true,
+        to: String? = null,
     ) {
         mediaHandler.post {
-            if (live != null) {
+            // One Mac's catching up says nothing about what the others were sent.
+            if (live != null && to == null) {
                 val now = SystemClock.uptimeMillis()
                 // A snapshot's row is the current state, not a tick behind: it
                 // bypasses the one-per-second window and opens a new one.
@@ -761,13 +776,13 @@ class PdNotificationListener : NotificationListenerService() {
                 }
                 pendingLive.remove(id)
             }
-            bridge.post(event)
+            bridge.post(event, to)
             if (picture == null) return@post
             // Every post carries its picture again, an update with the same one
             // too: the Mac replaces the whole banner, so a skipped picture
             // would leave the updated banner without it.
             val image = NotifyImageRules.encode(NotifyPictures.sourceFor(this, picture)) ?: return@post
-            bridge.post(image.wire(id, NotifyPictures::base64))
+            bridge.post(image.wire(id, NotifyPictures::base64), to)
             Log.i(
                 TAG,
                 "notify.image id=$id mime=${image.mime} w=${image.width} h=${image.height}"

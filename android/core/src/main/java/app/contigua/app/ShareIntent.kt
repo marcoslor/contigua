@@ -89,24 +89,30 @@ object ShareIntent {
     /** Exactly one web URL in the text (alone or among other words). */
     fun isLink(text: String): Boolean = webUrl.findAll(text).take(2).count() == 1
 
-    /** The toast for a share result. */
-    fun message(status: Int, item: ShareItem<*>): String = when (status) {
+    /** The toast for a share result. [mac] is the Mac's name while several are connected (SHARE-39). */
+    fun message(status: Int, item: ShareItem<*>, mac: String? = null): String = when (status) {
         ShareStatus.OK -> when (item) {
-            is ShareItem.Text -> if (item.isLink) "Opening on your Mac" else "Copied to your Mac"
+            is ShareItem.Text -> if (item.isLink) "Opening on ${whose(mac)}" else "Copied to ${whose(mac)}"
             is ShareItem.Files<*> -> when {
-                item.streams.size <= 1 -> "Sent to your Mac"
-                item.allImages -> "Sent ${item.streams.size} images to your Mac"
-                else -> "Sent ${item.streams.size} files to your Mac"
+                item.streams.size <= 1 -> "Sent to ${whose(mac)}"
+                item.allImages -> "Sent ${item.streams.size} images to ${whose(mac)}"
+                else -> "Sent ${item.streams.size} files to ${whose(mac)}"
             }
             is ShareItem.Unsupported -> UNSUPPORTED
         }
-        ShareStatus.NO_SESSION -> "No Mac connected"
+        ShareStatus.NO_SESSION -> if (mac == null) NO_MAC else notConnected(mac)
         // No shell bound is this phone's own missing Shizuku, not a Mac that
         // went away: the toast names the one fix on this phone (misses.md M4).
         ShareStatus.NO_SHELL -> "Start Shizuku to send to your Mac."
         ShareStatus.TOO_LARGE -> "Too large to send (max 50 MB)"
-        else -> "Couldn't send to your Mac"
+        else -> "Couldn't send to ${whose(mac)}"
     }
+
+    private fun whose(mac: String?): String = mac ?: "your Mac"
+
+    /** A share for a Mac that has left (SHARE-39): it goes to no other. */
+    fun notConnected(mac: String): String = "$mac isn't connected"
+
     /**
      * SHARE-15: the toast shown the moment a file share (an image or any other
      * file, SHARE-22) starts, or null. The activity finishes before the send
@@ -114,12 +120,12 @@ object ShareIntent {
      * (or with no size) say they are on their way at once; a share already over
      * the 50 MB limit says nothing here.
      */
-    fun sendingToast(item: ShareItem<*>, sizes: List<Long?>): String? {
+    fun sendingToast(item: ShareItem<*>, sizes: List<Long?>, mac: String? = null): String? {
         if (item !is ShareItem.Files<*> || sizes.isEmpty()) return null
         if (sizes.any { (it ?: 0) > ShareSender.MAX_FILE_BYTES }) return null
         val unknown = sizes.any { it == null }
         val total = sizes.sumOf { it ?: 0L }
-        return if (unknown || total >= LARGE_FILE_BYTES) SENDING else null
+        return if (unknown || total >= LARGE_FILE_BYTES) "Sending to ${whose(mac)}…" else null
     }
 
     /**
@@ -129,7 +135,7 @@ object ShareIntent {
      */
     fun notifiesFailure(status: Int): Boolean = status != ShareStatus.OK
 
-    const val SENDING = "Sending to your Mac…"
+    const val NO_MAC = "No Mac connected"
     const val FAILED_TITLE = "Couldn't send to your Mac"
 
     /** From this size up a file share says "Sending to your Mac…" at once. */

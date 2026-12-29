@@ -390,7 +390,7 @@ final class PhoneWindowController: StreamWindowController {
         personSession().nav(stream: stream, action: "recents")
     }
 
-    override func sendOpen() {
+    override func sendOpen(take _: Bool) {
         let pixels = displayPixels()
         session.openPhone(stream: stream, width: Int(pixels.width), height: Int(pixels.height), dpi: dpi())
         // Opening, re-opening or reconnecting wakes display 0; the keyguard

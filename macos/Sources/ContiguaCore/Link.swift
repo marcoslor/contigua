@@ -22,7 +22,8 @@ public struct PhoneRef: Equatable, Hashable {
 
 public enum Cause: Equatable {
     case unreachable
-    case busy
+    /// The phone serves as many Macs as it can, this many (`full`, PAIR-43).
+    case full(Int)
     case versionMismatch
     case localNetworkDenied
     /// The phone's master switch is off: every Mac is refused.
@@ -248,7 +249,7 @@ public enum Link: Equatable {
     /// The link is down but the Mac keeps trying on its own.
     public var isRecovering: Bool {
         switch self {
-        case .connecting, .reconnecting, .offline(_, .unreachable), .offline(_, .busy),
+        case .connecting, .reconnecting, .offline(_, .unreachable), .offline(_, .full),
              .offline(_, .pairingsOff), .offline(_, .notFound): return true
         case .offline(_, .connectionsOff): return true
         // A hint or Try now dials again: the phone may listen elsewhere by now.
@@ -277,7 +278,7 @@ extension Cause {
     public var token: String {
         switch self {
         case .unreachable: return "unreachable"
-        case .busy: return "busy"
+        case .full: return "full"
         case .versionMismatch: return "versionMismatch"
         case .localNetworkDenied: return "localNetworkDenied"
         case .connectionsOff: return "connectionsOff"
@@ -413,8 +414,8 @@ extension Link {
         case .offline(let p, .unreachable):
             return Banner(text: "Can't reach \(naming(p)). Check that it's on the same Wi-Fi.", action: .tryNow,
                           lastSeen: lastSeen)
-        case .offline(let p, .busy):
-            return Banner(text: "Another Mac is connected to \(naming(p)).", action: .tryNow,
+        case .offline(let p, .full(let max)):
+            return Banner(text: ConnectionFailure.full(max, phoneName: naming(p)), action: .tryNow,
                           lastSeen: lastSeen)
         case .offline(let p, .connectionsOff):
             return Banner(text: "Connections are turned off on \(naming(p)).", action: nil,
@@ -883,14 +884,22 @@ public struct LinkMachine {
     }
 
     private mutating func failed(_ reason: String, at now: Date) -> [LinkAction] {
+        let max = ConnectionFailure.fullMax(reason)
         if case .pairing(let phone, _) = link {
+            if max != nil {
+                // Every place is taken: nothing was asked on the phone, or the
+                // places filled while it was (PAIR-45).
+                link = .pairing(phone, .refused(reason))
+                return []
+            }
             switch reason {
             case "pair_denied":
                 link = .pairing(phone, .denied(until: now.addingTimeInterval(Self.cooldownWindow)))
             case "pair_cooldown":
                 link = .pairing(phone, .coolingDown(until: now.addingTimeInterval(Self.cooldownWindow)))
             case "pair_timeout": link = .pairing(phone, .timedOut)
-            case "connections_off", "pairing_off", "pair_exporter":
+            case "connections_off", "pairing_off", "pair_exporter", "busy":
+                // `busy` to a Mac that asked to pair: another one is pairing now.
                 link = .pairing(phone, .refused(reason))
             default: link = .pairing(phone, .unreachable)
             }
@@ -903,6 +912,12 @@ public struct LinkMachine {
         if case .settingUp = link {
             link = .connecting(phone)
             outageStart = now
+        }
+        if let max {
+            // A place comes free when a Mac leaves: the normal backoff finds it.
+            failures += 1
+            link = .offline(phone, .full(max))
+            return [.attempt(after: ReconnectPolicy.delay(afterFailures: failures))]
         }
         switch reason {
         case "pair_cooldown":
@@ -985,10 +1000,6 @@ public struct LinkMachine {
             return [.stopAttempts]
         case "pair_denied":
             return []
-        case "busy":
-            failures += 1
-            link = .offline(phone, .busy)
-            return [.attempt(after: max(ReconnectPolicy.delay(afterFailures: failures), 15))]
         case "connections_off":
             // The phone's switch may come back: one attempt per 30 s (plus one
             // on a new advertisement, in `.reachability`), never a loop.
@@ -1000,12 +1011,14 @@ public struct LinkMachine {
             link = .offline(phone, .pairingsOff)
             return [.attempt(after: ReconnectPolicy.delay(afterFailures: failures))]
         default:
+            // `busy` to a paired Mac is here too: its own older session is
+            // still ending, and the next attempt gets in (PAIR-13, PAIR-21).
             failures += 1
             switch link {
             case .online:
                 link = .reconnecting(phone)
                 outageStart = now
-            case .offline(_, .busy):
+            case .offline(_, .full):
                 link = .offline(phone, .unreachable)
             default:
                 break

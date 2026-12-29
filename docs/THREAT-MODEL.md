@@ -14,8 +14,8 @@ Sources: [PROTOCOL](PROTOCOL.md), [ARCHITECTURE](ARCHITECTURE.md),
 
 - A Mac app. A phone app. A phone server that runs as shell UID 2000 inside
   Shizuku and holds the TCP session (ARCHITECTURE, "The phone side").
-- One LAN session per phone: mutual TLS 1.3, both certificates pinned
-  (PROTOCOL, "Transport").
+- One LAN session for each connected Mac, at most three on a phone: mutual TLS
+  1.3, both certificates pinned (PROTOCOL, "Transport").
 - Optional pieces on the Mac: a local MCP socket (mcp, "Transport"), a File
   Provider extension, a Share extension for links (links), and one for files with
   its own local socket, which answers only the extension sealed in the app's
@@ -64,7 +64,11 @@ Can do:
   ephemeral port (code: `Server.kt`, `bind(InetSocketAddress(0))`).
 - Make the phone show a pairing prompt, if "Allow new pairings" is on. After a
   Deny or a 120 s timeout the phone refuses new requests from an unpaired Mac
-  for 30 s (PROTOCOL, "Code flow" step 7).
+  for 30 s (PROTOCOL, "Code flow" step 7). A request holds no place a paired Mac
+  needs, so it can delay another pairing but keep no paired Mac out
+  (specs/pairing PAIR-45).
+- Learn that a phone already serves three Macs, never which (specs/pairing
+  PAIR-46).
 - Try a man-in-the-middle at pairing. Each attempt needs a fresh handshake on
   both legs and shows a prompt on the phone. The chance per attempt is stated
   as 1 in 10^6 (e2ee §4).
@@ -107,8 +111,12 @@ See Open questions 3 and 4.
 ### An AI agent connected over MCP
 
 Gate: off by default. While off, the socket does not exist. While on, the menu
-bar shows an indicator and a "Disconnect agent" action. Up to four clients
-(mcp, "Gate and visibility", "Protocol").
+bar shows an indicator and a "Disconnect agent" action from an agent's first
+tool call. Up to 16 clients (mcp, "Gate and visibility", "Protocol"). After
+"Disconnect agent" that session's shim refuses to link again until its MCP
+server is restarted (mcp, "Transport"). That rule lives in the shim: it stops an
+agent that uses it, not another program running as the same user, which can open
+the socket while the setting is on. Turning the setting off stops both.
 
 Can do (mcp, "Threat model"):
 
@@ -118,13 +126,17 @@ Can do (mcp, "Threat model"):
 - Tap, swipe, long-press, type and press keys in any window.
 - Send an http, https, geo, tel or mailto link.
 - Send one regular file that the Mac user can read, up to the drop cap.
+- Read the notifications shared with the Mac, and the text on the phone's
+  clipboard, each only while its own switch is on (off by default; MCP-137,
+  MCP-138).
 
 The doc says this equals a person at the Mac with the same windows open, plus
 the ability to read a screenshot.
 
 Cannot do (mcp, "Threat model"):
 
-- Read notifications, media sessions or clipboard contents.
+- Reply to or dismiss notifications, read media sessions, or change either
+  clipboard.
 - Open arbitrary file URLs on the phone.
 - Read or change pairings, identity keys or defaults.
 - Write files on the Mac, run shell commands or launch Mac apps.
@@ -159,6 +171,12 @@ See Open question 7.
 
 ## Known limits, stated plainly
 
+- Macs paired with one phone trust each other through it. While connected, each
+  learns the others' names and how many windows they have, can move an app out of
+  another's window, and with clipboard sharing on at both gets what the other
+  copies. The phone's one "Share open webpage" switch covers all of them
+  (specs/pairing PAIR-46; specs/app-windows WIN-92; specs/share-clipboard
+  SHARE-38). Pair only Macs whose users may use the phone.
 - Pairing is only as strong as the person comparing two six-digit codes and
   tapping Allow (PROTOCOL, "Pairing").
 - The phone's identity key is software-held, passed over AIDL, and held in
@@ -210,7 +228,7 @@ See Open question 7.
    "Not enforced by the relay")?
 8. **Agents and personal data on screen.** A screenshot over MCP can contain any
    personal data a window shows. The docs say input and screenshots are like a
-   person at the Mac, and that notifications and the clipboard are excluded.
+   person at the Mac, and that notifications and the clipboard each need a switch of their own.
    They do not say whether a window showing a notification shade, a message
    thread or a password field is in or out. The "Never trade away" list says
    anything that reads personal data is off until switched on. Does the MCP

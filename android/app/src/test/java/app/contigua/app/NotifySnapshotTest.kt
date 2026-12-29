@@ -42,7 +42,7 @@ class NotifySnapshotTest {
         DeckState.notifyForward = true
         pushed.clear()
         NotifyIntents.clear()
-        PdNotificationBridge.recordForTest = { event -> pushed += event }
+        PdNotificationBridge.recordForTest = { event, _ -> pushed += event }
     }
 
     @After
@@ -87,7 +87,7 @@ class NotifySnapshotTest {
 
     /** What the shell does on every answered enable while forwarding. */
     private fun enableAnswered() {
-        PdNotificationBridge.resyncSink?.invoke()
+        PdNotificationBridge.resyncSink?.invoke("c1")
     }
 
     @Test

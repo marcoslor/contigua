@@ -45,7 +45,7 @@ class MediaSessionScanTest {
     fun setUp() {
         DeckState.notifyForward = false
         pushed.clear()
-        PdNotificationBridge.recordForTest = { event -> pushed += event }
+        PdNotificationBridge.recordForTest = { event, _ -> pushed += event }
         manager = shadowOf(ctx.getSystemService(MediaSessionManager::class.java))
         manager.clearControllers()
     }

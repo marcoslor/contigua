@@ -196,6 +196,18 @@ struct AutomationSettings: View {
             }
             if controller.mcp.enabled {
                 Section {
+                    Toggle("Let agents read notifications", isOn: Binding(
+                        get: { controller.mcp.readsNotifications },
+                        set: { controller.mcp.setReadsNotifications($0) },
+                    ))
+                    .help("The notifications your phone shares with this Mac, codes and messages included.")
+                    Toggle("Let agents read the phone's clipboard", isOn: Binding(
+                        get: { controller.mcp.readsClipboard },
+                        set: { controller.mcp.setReadsClipboard($0) },
+                    ))
+                    .help("Text you copied on the phone. What an app marks private stays there.")
+                }
+                Section {
                     LabeledContent("Agents connected") {
                         HStack(spacing: 8) {
                             Text("\(controller.mcp.clientCount)")

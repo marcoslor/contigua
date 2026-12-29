@@ -284,10 +284,10 @@ class UiStateTest {
             PairedMacUi("a", "Alpha", 10),
             PairedMacUi("b", "Beta", 20),
         )
-        val live = pairedRows(rows, "b")
+        val live = pairedRows(rows, listOf("b"))
         assertEquals(listOf("b", "a"), live.map { it.clientId })
         assertEquals(listOf(true, false), live.map { it.connected })
-        assertEquals(rows.map { false }, pairedRows(rows, null).map { it.connected })
+        assertEquals(rows.map { false }, pairedRows(rows, emptyList()).map { it.connected })
     }
 
     @Test

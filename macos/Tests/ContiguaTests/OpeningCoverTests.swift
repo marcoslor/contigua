@@ -137,6 +137,112 @@ final class OpeningCoverTests: XCTestCase {
         XCTAssertNil(OpeningCover.display(nil, name: "Chrome", phone: "Pixel 9", phoneMode: false))
     }
 
+    // MARK: The parked states (WIN-32, WIN-93)
+
+    private static let line = "Pixel 9 runs 4 app windows at once. Close one here."
+    private static let parked: [OpeningCover.State] = [.noRoom(line: line), .moved(mac: "Studio")]
+
+    /// [WIN-32, WIN-93] Every state that has, or waits for, a stream can lose
+    /// it; a window the person closed cannot.
+    func testEveryOpenStateCanBeParked() {
+        for state in [OpeningCover.State.opening, .slow, .failed(reason: nil), .live] {
+            XCTAssertEqual(transition(state, .noRoom(line: Self.line)).0, .noRoom(line: Self.line), "\(state)")
+            XCTAssertEqual(transition(state, .moved(mac: "Studio")).0, .moved(mac: "Studio"), "\(state)")
+            XCTAssertEqual(transition(state, .moved(mac: "Studio")).1, [], "\(state)")
+            XCTAssertEqual(transition(state, .askAgain).0, state, "only a parked window asks again")
+            XCTAssertEqual(transition(state, .askAgain).1, [])
+        }
+        XCTAssertEqual(transition(.closed, .moved(mac: "Studio")).0, .closed)
+        XCTAssertEqual(transition(.closed, .noRoom(line: Self.line)).0, .closed)
+        XCTAssertEqual(transition(.closed, .askAgain).1, [])
+    }
+
+    /// [WIN-32, WIN-93] The clock, a late frame, a second refusal and Cancel
+    /// change nothing: only the person moves a parked window.
+    func testAParkedWindowWaitsForThePerson() {
+        for state in Self.parked {
+            for event in [OpeningCover.Event.tick(500), .firstFrame, .refused("no_stream"), .cancel,
+                          .noRoom(line: "other"), .moved(mac: "Other")] {
+                let (next, actions) = transition(state, event)
+                XCTAssertEqual(next, state, "\(event)")
+                XCTAssertEqual(actions, [], "\(event)")
+            }
+            XCTAssertEqual(transition(state, .askAgain).0, .opening)
+            XCTAssertEqual(transition(state, .askAgain).1, [.reopen])
+        }
+    }
+
+    /// [WIN-32] No room, asked again, refused again, asked again, then room:
+    /// each opening has its own 5 s and 20 s.
+    func testNoRoomThenTryAgainThenRoom() {
+        var cover = OpeningCover(startedAt: 0)
+        cover.handle(.noRoom(line: Self.line), at: 1)
+        XCTAssertTrue(cover.isParked)
+        XCTAssertTrue(cover.isUp)
+        XCTAssertNil(cover.movedTo)
+        XCTAssertEqual(cover.phase(at: 300), .noRoom(line: Self.line), "it never fails by the clock")
+        XCTAssertEqual(cover.handle(.askAgain, at: 300), [.reopen])
+        XCTAssertEqual(cover.phase(at: 304), .opening)
+        XCTAssertEqual(cover.phase(at: 305), .slow)
+        cover.handle(.noRoom(line: Self.line), at: 306)
+        XCTAssertEqual(cover.phase(at: 306), .noRoom(line: Self.line))
+        XCTAssertEqual(cover.handle(.askAgain, at: 400), [.reopen])
+        XCTAssertEqual(cover.handle(.firstFrame, at: 401), [])
+        XCTAssertNil(cover.phase(at: 401))
+        XCTAssertFalse(cover.isParked)
+    }
+
+    /// [WIN-32, WIN-93] The words, the one button, and what VoiceOver hears.
+    func testTheParkedWords() {
+        let room = OpeningCover.display(.noRoom(line: Self.line), name: "Chat", phone: "Pixel 9", phoneMode: false)
+        XCTAssertEqual(room?.title, "No room for Chat yet")
+        XCTAssertEqual(room?.secondary, Self.line)
+        XCTAssertEqual(room?.askAgain, "Try Again")
+        XCTAssertEqual(OpeningCover.announcement(.noRoom(line: Self.line), name: "Chat"),
+                       "No room for Chat yet. Pixel 9 runs 4 app windows at once. Close one here.")
+        let moved = OpeningCover.display(.moved(mac: "Studio Mac"), name: "Chat", phone: "Pixel 9", phoneMode: false)
+        XCTAssertEqual(moved?.title, "Moved to Studio Mac")
+        XCTAssertEqual(moved?.spokenTitle, "Chat moved to Studio Mac")
+        XCTAssertNil(moved?.secondary)
+        XCTAssertEqual(moved?.askAgain, "Bring It Here")
+        XCTAssertEqual(OpeningCover.announcement(.moved(mac: "Studio Mac"), name: "Chat"), "Chat moved to Studio Mac.")
+        XCTAssertEqual(OpeningCover.display(.moved(mac: ""), name: "Chat", phone: "", phoneMode: false)?.title,
+                       "Moved to another Mac")
+        for phase in [OpeningCover.Phase.opening, .slow, .failed(reason: nil)] {
+            XCTAssertNil(OpeningCover.announcement(phase, name: "Chat"))
+            XCTAssertNil(OpeningCover.display(phase, name: "Chat", phone: "", phoneMode: false)?.askAgain)
+        }
+    }
+
+    /// [WIN-32, WIN-93] No room wears the colour of what needs you; what moved
+    /// lies over the last picture. The button waits for the phone.
+    @MainActor
+    func testTheParkedCoversLookAndTheirButton() {
+        let view = OpeningCoverView(frame: NSRect(x: 0, y: 0, width: 420, height: 640))
+        var asked = 0
+        view.onAskAgain = { asked += 1 }
+        view.show(OpeningCover.display(.noRoom(line: Self.line), name: "Chat", phone: "Pixel 9", phoneMode: false),
+                  icon: nil)
+        view.layout()
+        XCTAssertEqual(view.backdrop, .look(.needsYou))
+        XCTAssertEqual(view.displayedTitle, "No room for Chat yet")
+        XCTAssertEqual(view.displayedSecondary, Self.line)
+        XCTAssertEqual(view.buttonLabel, "Try Again")
+        XCTAssertTrue(view.press("Try Again"))
+        XCTAssertEqual(asked, 1)
+        let moved = OpeningCover.display(.moved(mac: "Studio"), name: "Chat", phone: "Pixel 9", phoneMode: false)
+        view.show(moved, icon: nil, offline: true)
+        XCTAssertNotEqual(view.backdrop, .look(.needsYou))
+        XCTAssertEqual(view.buttonLabel, "Bring It Here")
+        XCTAssertFalse(view.buttonIsEnabled)
+        XCTAssertEqual(view.buttonHelp, "Connect your phone to use this.")
+        _ = view.press("Bring It Here")
+        XCTAssertEqual(asked, 1, "a dimmed button sends nothing")
+        view.show(moved, icon: nil)
+        XCTAssertTrue(view.buttonIsEnabled)
+        XCTAssertNil(view.buttonHelp)
+    }
+
     /// The failure's sentence is whole at the phone window's width, and Close
     /// alone is centred; the slow phase shows one Cancel and no Close.
     @MainActor

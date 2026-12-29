@@ -154,7 +154,9 @@ class DeckViewModel(
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
         val port = DeckState.port
-        val connected = DeckState.connectedMac
+        // The chip's word: the Mac's name, or how many there are (PHONE-9).
+        val macs = DeckState.connected
+        val connected = if (macs.size > 1) ctx.getString(R.string.macs_connected, macs.size) else macs.singleOrNull()?.name
         // Forget All empties the list before the background rotation lands, so
         // the row goes the moment the person confirms (PAIR-20).
         val paired = if (forgettingAll) {
@@ -187,10 +189,10 @@ class DeckViewModel(
             shizukuGranted = granted,
             port = port,
             connectedMac = connected,
-            windows = DeckState.windows,
+            windows = macs.sumOf { it.windows },
             paired = pairedRows(
                 paired.map { PairedMacUi(it.clientId, it.name, it.lastConnected) },
-                DeckState.connectedClientId,
+                macs.map { it.clientId },
             ),
             pending = DeckState.pending?.let {
                 PendingPairingUi(

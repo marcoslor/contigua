@@ -56,9 +56,10 @@ internal class UiAutomationTree(private val log: (String) -> Unit) : UiTreeSourc
      * never across a settle's quiet or timeout wait, so a settle on one
      * display never blocks a read of another (MCP-115). Internal so the JVM
      * tests can hold it: the person's typing waits on it for [FOCUS_WAIT_MS]
-     * only (WIN-80).
+     * only (WIN-80). Fair: agents on several Macs are served in the order they
+     * asked (MCP-140).
      */
-    internal val readLock = ReentrantLock()
+    internal val readLock = ReentrantLock(true)
 
     @Volatile private var looperThread: Thread? = null
     @Volatile private var handler: Handler? = null

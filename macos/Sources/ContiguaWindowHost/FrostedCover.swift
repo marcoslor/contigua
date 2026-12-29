@@ -257,6 +257,8 @@ struct FrostedCoverContent {
     var title: String
     var line: String?
     var button: String?
+    /// Why the button cannot act now: it dims and says so. nil: it acts.
+    var buttonHelp: String?
     var icon: NSImage?
     var showsIcon = false
     var iconIsDimmed = false
@@ -498,6 +500,7 @@ public class FrostedCoverView: NSView {
             iconView.isHidden = true
         }
         applyButton(content.button, look: content.look)
+        enableButton(help: content.buttonHelp)
         applyMotion(content)
         needsLayout = true
     }
@@ -590,6 +593,16 @@ public class FrostedCoverView: NSView {
         button.setAccessibilityRole(.button)
         addSubview(button, positioned: .above, relativeTo: buttonGlass)
         self.button = button
+    }
+
+    /// A button that cannot act is dimmed and carries its reason, as the bar's
+    /// controls do (WIN-22, CONV-PD-09).
+    private func enableButton(help: String?) {
+        let alpha: CGFloat = help == nil ? 1 : 0.45
+        button?.isEnabled = help == nil
+        button?.toolTip = help
+        button?.setAccessibilityHelp(help)
+        for drawn in [button, buttonBacking, buttonGlass] as [NSView?] { drawn?.alphaValue = alpha }
     }
 
     private func rebuildBackdrop(look: CoLook?) {
@@ -744,6 +757,8 @@ public class FrostedCoverView: NSView {
         return button.frame
     }
     var buttonLabel: String? { button?.title }
+    var buttonIsEnabled: Bool { button?.isEnabled ?? false }
+    var buttonHelp: String? { button?.toolTip }
     var iconPicture: NSImage? { iconView.image }
     var hasIcon: Bool { !iconView.isHidden }
     var showsWaitingShape: Bool { !shapeLayer.isHidden }

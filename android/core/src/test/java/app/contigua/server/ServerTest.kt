@@ -36,6 +36,7 @@ class ServerTest {
         }
     }
 
+    /** [PAIR-45] neither peer is pinned here: one pairing place, so the second hears `busy`. */
     @Test
     fun secondSessionIsRejectedWithBusy() {
         val platform = FakePlatform()
@@ -376,7 +377,8 @@ class ServerTest {
     /**
      * PAIR-21: a Mac whose own session is still live (a network drop the phone
      * has not noticed) is adopted at once instead of hearing `busy` until the
-     * kernel gives up on the vanished peer. A different Mac still gets `busy`.
+     * kernel gives up on the vanished peer. A peer the phone does not pin
+     * replaces nothing: it gets the pairing place (PAIR-45).
      */
     @Test
     fun theSamePinnedMacSupersedesItsOwnLiveSession() {
@@ -399,16 +401,17 @@ class ServerTest {
                 first.getOutputStream().flush()
                 assertEquals("welcome", readJson(firstReader)["t"])
 
-                // A different Mac is not the same person coming back.
+                // A stranger with the same client id is not the same person coming back.
                 client(port, macB, phoneIdentity).use { other ->
                     val reader = FrameReader(other.getInputStream())
                     other.getOutputStream().write(
                         Frames.encodeJson(0, Json.encode(mapOf("t" to "hello", "v" to 4, "path" to "a1b2c3d4", "clientId" to "c1", "name" to "MacBook"))),
                     )
                     other.getOutputStream().flush()
-                    val error = readJson(reader)
-                    assertEquals("error", error["t"])
-                    assertEquals("busy", error["code"])
+                    // The rig's session takes any peer for the pinned one; what counts
+                    // here is that the live session was not touched.
+                    readJson(reader)
+                    assertTrue("a stranger replaced the live session", logs.none { it == "session superseded" })
                 }
 
                 var elapsedMs = 0L
@@ -761,6 +764,137 @@ class ServerTest {
             assertEquals(false, marked)
         } finally {
             server.stop()
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // PAIR-43: several Macs on one listener
+    // ------------------------------------------------------------------
+
+    /** One TLS Mac: says hello, reads one answer. */
+    private inner class TlsMac(port: Int, identity: TestTls.Identity, phone: TestTls.Identity) : AutoCloseable {
+        private val socket = client(port, identity, phone)
+        private val reader = FrameReader(socket.getInputStream())
+
+        fun hello(id: String, path: String = "a1b2c3d4", join: String? = null): Map<String, Any?> {
+            val hello = linkedMapOf<String, Any?>("t" to "hello", "v" to 4, "path" to path, "clientId" to id, "name" to id)
+            if (join != null) hello["join"] = join
+            socket.getOutputStream().write(Frames.encodeJson(0, Json.encode(hello)))
+            socket.getOutputStream().flush()
+            return readJson(reader)
+        }
+
+        /** True once the phone has closed this connection; what came before it is read past. */
+        fun ends(): Boolean {
+            while (true) runCatching { readPathFrame(reader) }.getOrNull() ?: return true
+        }
+
+        fun code(): Any? {
+            while (true) {
+                val m = readJson(reader)
+                if (m["t"] == "error") return m["code"]
+            }
+        }
+
+        override fun close() = socket.close()
+    }
+
+    /** A server over [macs]' pins, every session with its own Mac's fingerprint. */
+    private fun severalMacs(
+        phone: TestTls.Identity,
+        macs: Map<String, TestTls.Identity>,
+        test: (server: Server, connect: (String) -> TlsMac) -> Unit,
+    ) {
+        val platform = FakePlatform()
+        for ((id, identity) in macs) platform.clients.add(PairedClient(id, id, fingerprintHex(identity)))
+        lateinit var server: Server
+        server = Server(
+            { socket, plain, hello ->
+                val tls = Session.TlsView.from(socket) { TlsV2Fixture.exporterBytes }
+                Session(
+                    socket = socket, plainSocket = plain, display = platform, catalog = platform, launcher = platform,
+                    injector = platform, power = platform, device = platform, store = platform, callback = platform,
+                    now = { 1_000 }, log = {}, handshakeTimeoutMs = 3_000, preReadHello = hello,
+                    gateProvider = { GateSettings(true, true) },
+                    selfCertProvider = { phone.certPem },
+                    tlsView = tls,
+                    claimSlot = { server.claimSlot(it, tls.peerFingerprint()) },
+                )
+            },
+            log = {}, { phone.certPem }, { phone.keyP8 }, { GateSettings(true, true) },
+            { platform.clients.map { it.macFpHex } },
+        )
+        val port = server.start()
+        val open = mutableListOf<TlsMac>()
+        try {
+            test(server) { id -> TlsMac(port, macs.getValue(id), phone).also { open.add(it) } }
+        } finally {
+            open.forEach { runCatching { it.close() } }
+            server.stop()
+        }
+    }
+
+    private fun identities(vararg ids: String) = ids.associateWith { TestTls.generate("Contigua Mac ($it)") }
+
+    /** [PAIR-43] three pinned Macs are served together and the fourth hears `full` with the number. */
+    @Test
+    fun threeMacsAreServedAndTheFourthIsFull() {
+        severalMacs(TestTls.generate("Contigua Phone (several)"), identities("a", "b", "c", "d")) { server, connect ->
+            for (id in listOf("a", "b", "c")) assertEquals(id, "welcome", connect(id).hello(id)["t"])
+            val refused = connect("d").hello("d")
+            assertEquals("full", refused["code"])
+            assertEquals(3L, refused["max"])
+            assertEquals("a fourth Mac ended one of the three", 3, server.liveSessions().size)
+        }
+    }
+
+    /** [PAIR-21], [PAIR-44] a Mac that comes back replaces its own session and no other. */
+    @Test
+    fun aHandOverLeavesTheOtherMacsSessionAlone() {
+        severalMacs(TestTls.generate("Contigua Phone (hand-over)"), identities("a", "b")) { server, connect ->
+            connect("b").hello("b")
+            val other = server.liveSessions().single()
+            connect("a").hello("a")
+            val started = System.nanoTime()
+            assertEquals("welcome", connect("a").hello("a")["t"])
+            assertTrue((System.nanoTime() - started) / 1_000_000 < SessionDropper.HANDOFF_WAIT_MS + 1_000)
+            assertEquals(2, server.liveSessions().size)
+            assertTrue("the other Mac's session went", other in server.liveSessions() && !other.isClosed)
+        }
+    }
+
+    /** [PAIR-30] one Mac forgotten: it hears `forgotten` and ends, the other's session goes on. */
+    @Test
+    fun forgettingOneMacEndsOnlyItsSession() {
+        severalMacs(TestTls.generate("Contigua Phone (forget one)"), identities("a", "b")) { server, connect ->
+            val a = connect("a")
+            a.hello("a")
+            connect("b").hello("b")
+            val pins = server.liveSessions().associateBy { it.macClientId }
+            assertEquals(1, server.notifyForgotten(setOf("a")))
+            assertEquals("forgotten", a.code())
+            assertTrue(a.ends())
+            assertTrue("the other Mac's session went", !pins.getValue("b")!!.isClosed)
+        }
+    }
+
+    /** [PATH-11], [PAIR-43] another Mac's session id gets `no_session`, not that session. */
+    @Test
+    fun aJoinWithAnotherMacsSessionIdIsNoSession() {
+        severalMacs(TestTls.generate("Contigua Phone (join)"), identities("a", "b")) { _, connect ->
+            val session = connect("a").hello("a")["session"] as String
+            connect("b").hello("b")
+            assertEquals("no_session", connect("b").hello("b", path = "b1b2c3d4", join = session)["code"])
+        }
+    }
+
+    /** [PATH-55], [PAIR-43] three Macs with three paths each arrive at once, and every handshake has a worker. */
+    @Test
+    fun nineHandshakesAtOnceAreAllServed() {
+        severalMacs(TestTls.generate("Contigua Phone (nine)"), identities("a", "b", "c")) { _, connect ->
+            val silent = List(6) { connect("a") } // TLS only: each holds a worker until it says hello
+            for (id in listOf("a", "b", "c")) assertEquals(id, "welcome", connect(id).hello(id)["t"])
+            silent.forEach { it.close() }
         }
     }
 

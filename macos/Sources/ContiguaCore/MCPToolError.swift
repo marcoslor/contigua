@@ -23,12 +23,22 @@ public enum MCPErrorCode: String, CaseIterable {
     case notFound = "not_found"
     case ambiguous
     case tooManyWindows = "too_many_windows"
+    /// MCP-139: another Mac has the app, and an agent never takes it.
+    case inUse = "in_use"
     case badURL = "bad_url"
     case badFile = "bad_file"
     case noFrame = "no_frame"
     case notSupported = "not_supported"
+    /// MCP-137, MCP-138: a switch the person has not turned on.
+    case switchedOff = "switched_off"
     case timeout
     case failed
+    /// MCP-128: the shim's own codes, for a call that got no answer from the app.
+    case automationOff = "automation_off"
+    case appNotRunning = "app_not_running"
+    case tooManyClients = "too_many_clients"
+    case disconnected
+    case connectionLost = "connection_lost"
 }
 
 /// MCP-123: where a call was when its bound (MCP-8) passed, on every
@@ -94,6 +104,7 @@ extension MCPToolError {
         switch closed.reason {
         case "app_exited": return "the app exited"
         case "moved_to_phone": return "the app moved to the phone's own screen"
+        case "moved_to_computer": return "the app went to another Mac"
         case "phone_closed": return "the phone closed it"
         case "open_failed": return "the phone could not open it"
         case "phone_switched": return "the phone in use changed"
@@ -104,6 +115,15 @@ extension MCPToolError {
             default: return "the person closed it"
             }
         }
+    }
+
+    /// MCP-139: `app` is open on the Mac called `mac`; nothing was moved.
+    /// `window` names the window that lost it, nil when none is left behind.
+    public static func inUse(app: String, mac: String, window: Int? = nil) -> MCPToolError {
+        var extra: [String: Any] = ["name": mac]
+        if let window { extra["window"] = window }
+        return MCPToolError(.inUse, "\(app) is open on \(mac.isEmpty ? "another Mac" : mac). Ask the person to bring it here.",
+                            extra)
     }
 
     public static func phoneOffline(_ phone: String?) -> MCPToolError {
@@ -179,6 +199,12 @@ extension MCPToolError {
         MCPToolError(.personHasIt,
                      "Window \(id) is the person's until they press Done, so nothing was read, pressed, typed or closed there. Call ask_person on it to wait for them.",
                      ["window": id])
+    }
+
+    /// The switch, by the words on it: only the person turns it on.
+    public static func switchedOff(_ name: String, in place: String) -> MCPToolError {
+        MCPToolError(.switchedOff,
+                     "\"\(name)\" is off in \(place), so nothing was read. Only the person can turn it on: ask them if you need it.")
     }
 
     public static func failed(_ sentence: String, window: Int? = nil) -> MCPToolError {

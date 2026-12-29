@@ -198,6 +198,8 @@ class ClipImageReceiver(
 class ClipImageLand(
     private val host: ClipImageHost?,
     private val log: (String) -> Unit = {},
+    /** The app put this image on the clipboard. */
+    private val landed: (id: Int, image: ClipImage) -> Unit = { _, _ -> },
 ) : ClipImageReceiver.Sink {
 
     override fun offer(id: Int, image: ClipImage, done: (Boolean) -> Unit) {
@@ -206,6 +208,9 @@ class ClipImageLand(
             log("clip image: no app writer")
             return done(false)
         }
-        host.offer(id, image.mime, image.bytes, done)
+        host.offer(id, image.mime, image.bytes) { ok ->
+            if (ok) landed(id, image)
+            done(ok)
+        }
     }
 }

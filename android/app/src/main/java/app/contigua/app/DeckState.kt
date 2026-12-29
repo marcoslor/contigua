@@ -33,10 +33,8 @@ object DeckState {
     /** The app's screen is in front of the person. */
     @Volatile var onScreen: Boolean = false
 
-    @Volatile var connectedMac: String? = null
-    /** The paired client id of [connectedMac]; null when nothing is connected. */
-    @Volatile var connectedClientId: String? = null
-    @Volatile var windows: Int = 0
+    /** The connected Macs, in the order they connected (PAIR-43). */
+    @Volatile var connected: List<ConnectedMac> = emptyList()
     @Volatile var paired: List<Prefs.PairedMac> = emptyList()
     @Volatile var pending: PendingPairing? = null
 

@@ -452,6 +452,7 @@ Live rows change in the PR that ships the behaviour and its test
 | WIN-33 | pictures held in `Contigua.app` | held in the shim; `WindowMemoryTests` gains a shim-side variant | 4B |
 | WIN-88 | `CloseFocusHold` for every window | native in a shim plus A2's windowless-until-resign-active; the hold only for host-owned windows | 4–5 |
 | WIN-90 | marker in the in-process bar | carried by `window.attach{agent}` and `window.agentHold` | 4B |
+| WIN-32, WIN-93 | a window without room, or whose app moved to another Mac, waits under its cover | until then the host closes a shim's window in both cases; the shim gets the two states over the wire and keeps the window | 4B |
 | MENU-1, MENU-7, MENU-12, MENU-13 | one bar named Contigua | a section for a shim's bar: app menu "<App> (Phone)", local vs forwarded items | 4A |
 | MENU-17 | one model, 250 ms | the same model built in the shim from `session.state` + local facts | 4A |
 | MCP-124, MCP-125 | agent windows in process | a visible agent window in its app's shim (`agent: true`, launched without activating); closed on the connection's end the same way | 4B |

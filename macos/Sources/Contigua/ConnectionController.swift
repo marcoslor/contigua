@@ -297,6 +297,8 @@ final class ConnectionController {
     @ObservationIgnored private(set) var hotspotMonitor: NWPathMonitor?
     @ObservationIgnored lazy var hotspotJoiner: HotspotJoining = HotspotJoiners.joiner(for: profile)
     @ObservationIgnored private var clipPullWaiters: [(String) -> Void] = []
+    /// The agent's read that is out (MCP-138).
+    @ObservationIgnored private var clipReader: CheckedContinuation<ClipPullMachine.ReadOutcome, Never>?
     /// Shares from the phone (docs/design/sharein.md).
     @ObservationIgnored private lazy var shareActions: SystemShareActions = {
         SystemShareActions(log: options.shareLog.map { URL(fileURLWithPath: $0) }) { [weak self] text in
@@ -882,7 +884,7 @@ final class ConnectionController {
     /// Start device audio when online with ≥1 window; stop otherwise.
     /// Mac-side gain only — the phone is silenced by its submix routing.
     func syncAudio() {
-        guard link.isOnline, !windows.openStreams.isEmpty else {
+        guard link.isOnline, windows.hasLiveStream else {
             if audioStarted {
                 audioStarted = false
                 session?.stopAudio()
@@ -1081,7 +1083,7 @@ final class ConnectionController {
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
         dockApps.quitUnboundLaunches()
-        mcp.stop()
+        mcp.stop(.quitting)
         windows.beginShutdown()
         for record in book.all {
             record.attemptTask?.cancel()
@@ -1130,7 +1132,7 @@ final class ConnectionController {
             case .connecting: state = "connecting"
             case .online: state = "online"
             case .reconnecting: state = "reconnecting"
-            case .offline(_, let cause): state = "offline:\(cause)"
+            case .offline(_, let cause): state = "offline:\(cause.token)"
             case .needsPairing: state = "needsPairing"
             case .pairing(_, let pairing): state = "pairing:\(pairing.token)"
             case .settingUp(_, let needs): state = "settingUp:\(needs.rawValue)"
@@ -1939,6 +1941,11 @@ final class ConnectionController {
 
     func uiTreeExpect(client: MCPClientID?, stream: UInt32, k: Int) -> String? {
         uiTreeBroker.expect(client: client, stream: stream, k: k)
+    }
+
+    /// MCP-136: this client was given that screen; the one it had before.
+    func uiTreeShown(_ screen: UITreeShown, client: MCPClientID, stream: UInt32) -> UITreeShown? {
+        uiTreeBroker.show(screen, client: client, stream: stream)
     }
 
     func uiTreeLatestSnapshot(stream: UInt32) -> Int? {
@@ -4366,10 +4373,13 @@ final class ConnectionController {
             windows.powerLocked()
         case .audioState:
             break
-        case .windowClosed(let stream, let reason):
+        case .windowClosed(let stream, let reason, _):
             // MCP-52, MCP-83: the ledger keeps why it closed; a call acting
-            // on the window answers it.
-            windows.recordClose(stream, cause: .phone(reason))
+            // on the window answers it. A window whose app moved to another
+            // Mac is still open, without a stream (WIN-93).
+            if reason != WindowManager.movedToComputer || !windows.staysWhenMoved(stream) {
+                windows.recordClose(stream, cause: .phone(reason))
+            }
             uiTypeBroker.windowClosed(stream: stream)
             linkNavigateBroker.windowClosed(stream: stream)
             windowActs.closed(window: stream, reason: MCPCloseReason.token(phone: reason), by: "phone")
@@ -4381,7 +4391,7 @@ final class ConnectionController {
         case .identityMismatch(let expected, let actual):
             Log.session.notice("dropping cached address for \(expected, privacy: .public) (answers as \(actual, privacy: .public))")
             cache.forget(deviceId: expected)
-        case .phoneError(let code, _, let stream):
+        case .phoneError(let code, _, let stream, _):
             if code == "not_available", stream == 0 {
                 // `task.front` on a phone that cannot read its task list:
                 // the row stays off; the Phone menu keeps its fallback.
@@ -4469,6 +4479,20 @@ final class ConnectionController {
         clipPullEvent(.request(online: link.isOnline && session != nil))
     }
 
+    /// An agent's one read of the phone's clipboard text (MCP-138), after any
+    /// pull that is out; nil when that one is still out at `until`. This Mac's
+    /// pasteboard is not touched.
+    func readPhoneClipboard(until: ContinuousClock.Instant) async -> ClipPullMachine.ReadOutcome? {
+        while clipPull.isBusy {
+            guard .now < until else { return nil }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return await withCheckedContinuation { cont in
+            clipReader = cont
+            clipPullEvent(.read(online: link.isOnline && session != nil))
+        }
+    }
+
     /// Whether the pull is assembling the image with this id.
     private func clipPullReceives(_ id: UInt32) -> Bool {
         if case .receiving(_, let pullId) = clipPull.state { return pullId == id }
@@ -4489,6 +4513,11 @@ final class ConnectionController {
         switch action {
         case .send(let seq):
             session?.clipPull(seq: seq)
+        case .sendTextOnly(let seq):
+            session?.clipPull(seq: seq, image: false)
+        case .deliver(let outcome):
+            clipReader?.resume(returning: outcome)
+            clipReader = nil
         case .armTimer(let token, let seconds):
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(seconds))
@@ -5436,9 +5465,11 @@ final class ConnectionController {
             do { try text.write(toFile: path, atomically: true, encoding: .utf8) } catch { return "cannot write \(path)" }
             return nil
         case "coverclick":
-            // A click on the opening cover's own button (Cancel or Close), at
-            // its place in the window, through the window's event handling.
-            guard let title = arguments.first else { return "coverclick needs a button title" }
+            // A click on the opening cover's own button (Cancel, Close, Try
+            // Again or Bring It Here), at its place in the window, through the
+            // window's event handling.
+            guard !arguments.isEmpty else { return "coverclick needs a button title" }
+            let title = arguments.joined(separator: " ")
             let controllers = NSApp.windows.compactMap { $0.windowController as? StreamWindowController }
             guard let target = controllers.first(where: { $0.opening.isUp }) else {
                 return "no cover is up"
@@ -5973,7 +6004,7 @@ final class ConnectionController {
         case "connecting": deck(.connecting(ref))
         case "reconnecting": deck(.reconnecting(ref))
         case "offline": deck(.offline(ref, .unreachable))
-        case "busy": deck(.offline(ref, .busy))
+        case "full": deck(.offline(ref, .full(ConnectionFailure.defaultMaxMacs)))
         case "needspairing": deck(.needsPairing(ref))
         case "setup": deck(.settingUp(ref, .shizukuStopped))
         case "add-phone":

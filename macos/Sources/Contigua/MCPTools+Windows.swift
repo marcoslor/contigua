@@ -47,7 +47,7 @@ extension MCPToolHost {
     /// A window the person opened closes only with `force`, so an agent never
     /// takes away a window it did not ask for by mistake.
     func closeWindow(_ id: Int, force: Bool) throws -> [String: Any] {
-        let window = try requireWindow(id)
+        let window = try openWindow(id)
         if !force, controller.windows.ledger.openedBy(UInt32(id), asker: client) == "person" {
             throw MCPToolError.failed("Window \(id) was opened by the person. Pass force: true to close it anyway.",
                                       window: id)

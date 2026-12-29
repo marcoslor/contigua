@@ -50,7 +50,7 @@ extension Link {
             switch cause {
             case .connectionsOff: .paused
             case .localNetworkDenied, .versionMismatch, .pairingsOff: .needsYou
-            case .unreachable, .busy, .notFound: .offline
+            case .unreachable, .full, .notFound: .offline
             }
         }
     }

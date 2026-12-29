@@ -3,6 +3,45 @@
 All notable changes are listed here, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The version follows [SemVer](https://semver.org/), 0.x, and lives in `VERSION`.
 
+## 0.3.1 (2026-12-29)
+
+A new first run on the phone, haptics throughout, and a Waiting for you list you can open and clear. Update the phone and the Mac together.
+
+### A new first run
+
+- The phone app opens with a short animation of the logo coming together, and stickers for what Contigua does. Throw them around, or pull the O out of the logo and let it snap back.
+- The next page shows what to do on the Mac: open Contigua from the Dock and let it find your phone.
+- Everything you press or drag in the phone app can be felt: buttons click in and out, switches tell on from off, and the opening has its own. The strength follows your phone's touch vibration setting.
+
+### Waiting for you
+
+- Click a row that stands for several notifications and it opens in place.
+- Clear a row with two fingers sideways, or the ✕ that shows under the pointer. **Clear all** is there once the whole list is open. Clearing also clears it on the phone.
+- Messages show the sender's picture when their app has one.
+
+### New
+
+- **Send from Phone…** on a photo in Just taken sends it to an app or a chat straight from the phone. The app opens in a window with the photo attached.
+- When an app opens another app's screen on top of itself, like a file picker, its window's title says which one.
+- A guide to [starting Shizuku](docs/SHIZUKU.md), with what to try when it won't start.
+- Click the logo on the menu bar card to open Contigua.
+- The panel for sharing to your phone shows almost twice as many apps at once.
+
+### Fixed
+
+- Some Samsung phones kept reconnecting because of an app with a live icon, like Calendar.
+- A copy made in an app window reaches the Mac while the phone is locked.
+- An old copy put back on the phone after a paste no longer goes to the Mac as a new one.
+- Contigua's service on the phone ends when nothing uses it any more, instead of staying after Shizuku restarts.
+- When you pause connections just as a Mac connects, the phone sends nothing after it refuses.
+- Forwarded notifications keep their buttons after a file arrives from the phone.
+- App windows no longer show a "Sending" message left from an earlier drop.
+- **Allow** on the phone always leads somewhere: when Android or Shizuku no longer asks, it opens the right settings.
+- Notification access you turn off on the phone stays off until you allow it again.
+- In the Mac window, Tab goes through Waiting for you and then the photos. Space on a photo is Quick Look, and Return opens it.
+- The logo no longer flies across the window while the Mac looks for a phone.
+- The small text in the Settings sidebar is easier to read.
+
 ## 0.3.0 (2026-12-28)
 
 Both apps have a new look, and the Mac window now opens on what your phone needs from you. Update the phone and the Mac together.

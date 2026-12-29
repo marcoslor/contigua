@@ -121,6 +121,19 @@ mediaPlayback foreground service is background-muted by the platform and
 feeds nothing while backgrounded, and shared-UID apps ride one rule (rules
 match UIDs, not windows).
 
+### Several Macs
+
+The phone serves up to three Macs (PAIR-43); one Mac alone hears what it always did. Each session has its own capture, and `AudioSeats` cuts what that capture follows to its share
+before it sees it (`SoundShare`, a pure rule):
+
+- Each Mac hears the apps in its own windows, through an audio policy of its own.
+- An app with windows on two Macs, and the whole phone's sound (a mirror, or a window we cannot attribute), go to the
+  Mac used last. The whole-phone capture and a per-app policy never run together.
+- A phone that refuses a second policy gives the Mac used last all the sound its windows call for, and the others none.
+
+The Mac that loses something lets go before the one that gains it starts. "Used" is a click, a key, a scroll or an opened window.
+The Android 16 emulator runs two policies side by side (`tools/emulator/twomacs.sh`); a real phone has not been tried yet (#585).
+
 ## Protocol changes (docs/PROTOCOL.md v1 + audio)
 
 - New types: `0x04 AUDIO_CONFIG`, `0x05 AUDIO_FRAME`, and `0x06 VIDEO_CHUNK`

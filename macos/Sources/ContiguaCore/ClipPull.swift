@@ -71,6 +71,17 @@ public struct ClipPullMachine: Equatable, Sendable {
         case awaiting(seq: Int)
         /// An image result arrived; its bytes are being assembled under `id`.
         case receiving(seq: Int, id: UInt32)
+        /// An agent's read (`read_clipboard`, MCP-138) is out: text only, and
+        /// its answer goes to the agent, never to this Mac's pasteboard.
+        case reading(seq: Int)
+    }
+
+    /// How an agent's read ended.
+    public enum ReadOutcome: Equatable, Sendable {
+        case text(String)
+        case refused(ClipPullKind)
+        case timedOut
+        case disconnected
     }
 
     /// One `clip.pull.result`, parsed. Never logged with its text.
@@ -105,6 +116,8 @@ public struct ClipPullMachine: Equatable, Sendable {
     public enum Event: Equatable, Sendable {
         /// Phone ▸ Paste from Phone, ⌥⌘V or the shortcut.
         case request(online: Bool)
+        /// An agent's read; the caller waits until the machine is not busy.
+        case read(online: Bool)
         case result(seq: Int, Reply)
         /// The pull's image finished: its verified bytes, or nil when the
         /// checksum failed, the buffer refused it or the phone aborted.
@@ -115,6 +128,9 @@ public struct ClipPullMachine: Equatable, Sendable {
 
     public enum Action: Equatable, Sendable {
         case send(seq: Int)
+        /// `clip.pull` for text alone.
+        case sendTextOnly(seq: Int)
+        case deliver(ReadOutcome)
         /// Fire `.timeout(token:)` after `seconds`.
         case armTimer(token: Int, seconds: Double)
         /// Start assembling the pulled image (the `clip.image.*` buffer).
@@ -131,6 +147,8 @@ public struct ClipPullMachine: Equatable, Sendable {
     public private(set) var lastSeq = 0
     /// The live timer's token; an older one's timeout is ignored.
     public private(set) var timerToken = 0
+    /// The person asked to paste during an agent's read: their pull is next.
+    public private(set) var pasteNext = false
 
     public init() {}
 
@@ -142,6 +160,7 @@ public struct ClipPullMachine: Equatable, Sendable {
         case .idle: return "idle"
         case .awaiting(let seq): return "awaiting(\(seq))"
         case .receiving(let seq, let id): return "receiving(\(seq),\(id))"
+        case .reading(let seq): return "reading(\(seq))"
         }
     }
 
@@ -153,6 +172,32 @@ public struct ClipPullMachine: Equatable, Sendable {
             state = .awaiting(seq: lastSeq)
             return [.send(seq: lastSeq), arm(Self.resultTimeout)]
         case (.awaiting, .request), (.receiving, .request):
+            return []
+        case (.reading, .request):
+            pasteNext = true
+            return []
+
+        case (.idle, .read(let online)):
+            guard online else { return [.deliver(.disconnected)] }
+            lastSeq += 1
+            state = .reading(seq: lastSeq)
+            return [.sendTextOnly(seq: lastSeq), arm(Self.resultTimeout)]
+        case (.awaiting, .read), (.receiving, .read), (.reading, .read):
+            return []
+        case (.reading(let seq), .result(let replySeq, let reply)) where replySeq == seq:
+            switch reply {
+            case .text(let text): return endRead(.text(text))
+            case .refused(let kind): return endRead(.refused(kind))
+            case .image: return endRead(.refused(.none))  // not asked for
+            }
+        case (.reading, .timeout(let token)) where token == timerToken:
+            return endRead(.timedOut)
+        case (.reading, .sessionEnded):
+            state = .idle
+            let paste = pasteNext
+            pasteNext = false
+            return [.deliver(.disconnected)] + (paste ? [.show(.disconnected)] : [])
+        case (.reading, .result), (.reading, .timeout), (.reading, .imageEnded):
             return []
 
         case (.awaiting(let seq), .result(let replySeq, let reply)) where replySeq == seq:
@@ -195,6 +240,14 @@ public struct ClipPullMachine: Equatable, Sendable {
         case (.idle, .sessionEnded):
             return []
         }
+    }
+
+    /// The agent has its answer; a paste the person asked for meanwhile goes out.
+    private mutating func endRead(_ outcome: ReadOutcome) -> [Action] {
+        state = .idle
+        let paste = pasteNext
+        pasteNext = false
+        return [.deliver(outcome)] + (paste ? handle(.request(online: true)) : [])
     }
 
     private mutating func arm(_ seconds: Double) -> Action {

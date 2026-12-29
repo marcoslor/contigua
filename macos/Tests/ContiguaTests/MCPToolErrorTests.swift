@@ -15,12 +15,15 @@ final class MCPToolErrorTests: XCTestCase {
     // [MCP-6]
     func testEveryFailureMapsToOneClosedCode() {
         // MCP-119 and MCP-120 added `locked` and `secure` (#411, #410);
-        // MCP-126 `person_has_it` (#459).
-        XCTAssertEqual(MCPErrorCode.allCases.count, 20)
+        // MCP-126 `person_has_it` (#459); MCP-139 `in_use` (#558).
+        XCTAssertEqual(MCPErrorCode.allCases.count, 27)
         XCTAssertEqual(Set(MCPErrorCode.allCases.map(\.rawValue)), [
             "no_phone", "phone_offline", "no_window", "not_ready", "stale_ref", "off_screen",
             "covered", "no_field", "locked", "secure", "person_has_it", "not_found", "ambiguous", "too_many_windows",
-            "bad_url", "bad_file", "no_frame", "not_supported", "timeout", "failed",
+            "in_use",
+            "bad_url", "bad_file", "no_frame", "not_supported", "switched_off", "timeout", "failed",
+            // The shim's own, for a call the app never answered (MCP-128).
+            "automation_off", "app_not_running", "too_many_clients", "disconnected", "connection_lost",
         ])
         struct Other: Error {}
         let table: [(Error, MCPErrorCode)] = [

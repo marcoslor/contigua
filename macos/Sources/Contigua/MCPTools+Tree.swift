@@ -74,7 +74,7 @@ extension MCPToolHost {
                                              queue: nil, deadline: Self.actDeadline(), env: env)
         switch outcome {
         case .answer(let answer): return answer.settle
-        case .fail: return MCPActMachine.Settle(state: "unavailable")
+        case .fail, .refused: return MCPActMachine.Settle(state: "unavailable")
         }
     }
 
@@ -82,6 +82,18 @@ extension MCPToolHost {
         let (tree, answer) = try await readTree(id, until: until, offscreen: false)
         controller.uiTreeAnswered(tree, client: client)  // MCP-86: this client's expects
         return answer
+    }
+
+    /// MCP-133: the ref of the one on-screen element `target` names, or the
+    /// refusal. Only the labels it is answered become its `expect` (MCP-86):
+    /// that element's, or each listed match's, whose ref it may press next.
+    func resolve(_ target: MCPTarget, window id: Int, until: ContinuousClock.Instant) async throws -> String {
+        let (tree, _) = try await readTree(id, until: until, offscreen: false)
+        let found = UITreeTarget.resolve(target, in: tree.nodes)
+        controller.uiTreeAnswered(tree, client: client, only: Set(found.answered.compactMap(\.k)))
+        if let refusal = UITreeTarget.refusal(found, target: target, window: id) { throw refusal }
+        guard case .one(let node) = found else { throw MCPToolError.failed("No element to press.", window: id) }
+        return node.ref
     }
 
     /// One `ui.tree` read and its encoded answer; a failed read throws.

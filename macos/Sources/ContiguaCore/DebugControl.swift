@@ -69,8 +69,8 @@
 //                    write-then-apply path
 //   keywindow PATH   the key window's identifier and title, one per line
 //                    (which window a raise actually put in front)
-//   coverclick TITLE a click on the opening cover's Cancel or Close, at the
-//                    button's place in the window
+//   coverclick TITLE a click on the opening cover's button (Cancel, Close, Try
+//                    Again, Bring It Here), at its place in the window
 //   quit             a real quit through NSApp.terminate (⌘Q's path), for a
 //                    check that relaunches the app
 //   livedump PATH    the menu bar's LIVE section as JSON, at a moment no

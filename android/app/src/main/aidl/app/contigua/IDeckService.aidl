@@ -61,17 +61,18 @@ interface IDeckService {
     void setLockedState(boolean locked) = 8;
 
     /**
-     * Share text with the connected Mac (`share.text`). Blocks until queued;
-     * returns a ShareStatus code (0 ok, 1 no session, 2 too large, 3 failed).
+     * Share text with the Mac `mac` (its paired client id) and no other
+     * (`share.text`, SHARE-39); null is for the only one connected. Blocks until
+     * queued; returns a ShareStatus code (0 ok, 1 no session, 2 too large, 3 failed).
      */
-    int shareText(String text) = 9;
+    int shareText(String text, String mac) = 9;
 
     /**
-     * Share a file with the connected Mac (`share.file` + SHARE_DATA + `share.end`),
+     * Share a file with one Mac, named as in shareText (`share.file` + SHARE_DATA + `share.end`),
      * read from `data` until EOF. Blocks until the last byte is queued; returns a
      * ShareStatus code. The service closes its copy of `data`.
      */
-    int shareFile(String name, String mime, in ParcelFileDescriptor data) = 10;
+    int shareFile(String name, String mime, in ParcelFileDescriptor data, String mac) = 10;
 
     /**
      * The phone's notification-listener grant. The Mac's `notify.enable` is the
@@ -86,8 +87,10 @@ interface IDeckService {
      * The notification listener, running in the app process, pushes what it
      * reads. `json` is one {"t":"notify.post"|"notify.remove"|"media.state"}
      * style map as built by NotifyEvents; dropped unless both gates are on.
+     * `mac` is the client id of the one Mac it is for (the active set it asked
+     * for, NOTIFY-32); null sends it to every Mac whose switch is on.
      */
-    void pushDeviceEvent(String json) = 12;
+    void pushDeviceEvent(String json, String mac) = 12;
 
     /**
      * The app's two connection gates (docs/PROTOCOL.md "Error codes"). The
@@ -136,9 +139,12 @@ interface IDeckService {
      * check it (PageUrl) and send it as `share.text`. Refused while the phone is
      * locked or its screen is off; nothing is read while no Mac is connected.
      * Returns a PageShareStatus code (0 ok, 1 no session, 2 no page, 3 locked,
-     * 4 failed). Logs only that code and the time.
+     * 4 failed). With several Macs connected it sends nothing and answers 6
+     * (choose): `page[0]` is then the address for the app to send with
+     * shareText to the Mac the person picks (SHARE-39). Logs only the code and
+     * the time.
      */
-    int shareFrontPage() = 20;
+    int shareFrontPage(out String[] page) = 20;
 
     /**
      * The home's "Share open webpage" switch (SHARE-25, PHONE-31): whether a
@@ -147,4 +153,7 @@ interface IDeckService {
      * every flip). A live session hears `page.state` when the value changes.
      */
     void setPageReading(boolean on) = 21;
+
+    /** The connected Macs' client ids, the one used last first (SHARE-39). */
+    String[] connectedMacs() = 22;
 }
