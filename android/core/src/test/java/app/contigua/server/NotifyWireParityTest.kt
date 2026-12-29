@@ -83,7 +83,7 @@ class NotifyWireParityTest {
                 gateProvider = { GateSettings(true, true) },
                 notifyAccess = { listenerAccess },
                 notifyGrant = { false },
-                notifyState = { _, _ -> },
+                notifyState = { _, _, _ -> },
                 notifyOpen = { _, _ -> },
             )
             session = sess

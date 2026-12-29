@@ -77,21 +77,22 @@ class AppLinkTest {
                      t.actions)
     }
 
+    /** [PAIR-30] forgetting one Mac ends that Mac's session; the others notice nothing. */
     @Test
-    fun `a removed Mac is told it was forgotten before the drop`() {
+    fun `PAIR-30 a removed Mac is told it was forgotten and only it is dropped`() {
         val t = AppLink.transition(linked(pairs = listOf(macA, macB)), push(pairs = listOf(macA)))
 
         assertEquals(linked(pairs = listOf(macA)), t.state)
-        assertEquals(listOf(Action.NOTIFY_FORGOTTEN(setOf("b2")), Action.DROP_SESSIONS,
-                            Action.FORGET_CACHE), t.actions)
+        assertEquals(listOf(Action.NOTIFY_FORGOTTEN(setOf("b2")), Action.DROP_MACS(setOf(macB.macFpHex))), t.actions)
     }
 
+    /** [PAIR-45] a new pairing ends nobody's session. */
     @Test
-    fun `an added Mac is a different paired set but nobody was forgotten`() {
+    fun `PAIR-45 an added Mac changes no session`() {
         val t = AppLink.transition(linked(pairs = listOf(macA)), push(pairs = listOf(macA, macB)))
 
         assertEquals(linked(pairs = listOf(macA, macB)), t.state)
-        assertEquals(listOf(Action.DROP_SESSIONS, Action.FORGET_CACHE), t.actions)
+        assertEquals(emptyList<Action>(), t.actions)
     }
 
     @Test
@@ -100,8 +101,7 @@ class AppLinkTest {
         val t = AppLink.transition(linked(), push(pairs = listOf(rotated)))
 
         assertEquals(linked(pairs = listOf(rotated)), t.state)
-        assertEquals(listOf(Action.NOTIFY_FORGOTTEN(setOf("a1")), Action.DROP_SESSIONS,
-                            Action.FORGET_CACHE), t.actions)
+        assertEquals(listOf(Action.NOTIFY_FORGOTTEN(setOf("a1")), Action.DROP_MACS(setOf(macA.macFpHex))), t.actions)
     }
 
     @Test

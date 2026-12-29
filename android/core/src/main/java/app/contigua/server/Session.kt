@@ -127,8 +127,8 @@ class Session(
     private val mediaCommand: ((String) -> Unit)? = null,
     /** `media.choose`: which phone session Now Playing follows. */
     private val mediaChoose: ((String) -> Unit)? = null,
-    /** The gate's answer for the app: forwarding, and `no_access` when asked but ungranted. */
-    private val notifyState: ((Boolean, String?) -> Unit)? = null,
+    /** This session's gate for the app; the asker is set when this Mac wants the active set (NOTIFY-1). */
+    private val notifyState: ((session: Any, gate: NotifyGate, asker: String?) -> Unit)? = null,
     /** Asks the app for the forwarded notification's action; it answers over AIDL. */
     private val notifyOpen: ((String, Int) -> Unit)? = null,
     /** `notify.action`: press an advertised action (id, index, reply text). */
@@ -203,7 +203,11 @@ class Session(
      * one: it is the Mac used last (#558). A pointer passing over says nothing.
      */
     private val onUsed: () -> Unit = {},
-) : VideoSink, AudioSink, ServedSession {
+    /** The other Macs' sessions on this phone (#558); null serves this one alone (tests, the C4 harness). */
+    private val macs: MacsTogether? = null,
+    /** PAIR-45: takes a slot for this session once its pairing is allowed; false when none is left. */
+    private val claimSlot: (Session) -> Boolean = { true },
+) : VideoSink, AudioSink, ServedSession, MacMember {
 
     /** What the TLS layer knows about this connection (§1/§4b). */
     class TlsView(
@@ -241,6 +245,9 @@ class Session(
     private class StreamState(val stream: Int, val displayId: Int, var size: IntSize, val openedAtMs: Long = 0L) {
         /** Read by contigua-watch; written by the reader thread. */
         @Volatile var paused = false
+
+        /** Another Mac is taking the app (WIN-92): an empty display is not its exit. */
+        @Volatile var leaving = false
 
         /** The display's top task id (`window.opened`, `window.close`); 0 when unknown. */
         @Volatile var taskId = 0
@@ -408,15 +415,16 @@ class Session(
     private val clipImageSync = ClipImageSync()
     private val clipImageSender = ClipImageSender(queue::enqueueBulk, log)
     private val clipImageReceiver = ClipImageReceiver(
-        ClipImageLand(clipImageHost, log), log,
+        ClipImageLand(clipImageHost, log, landed = ::imageLanded), log,
         done = { id, ok -> sendJson(mapOf("t" to "clip.image.done", "id" to id, "ok" to ok)) },
     )
     private var clipImagePoll: Thread? = null
     /** One Paste from Phone read at a time (SHARE-21); a second answers `unavailable`. */
     private val clipPullBusy = AtomicBoolean(false)
 
-    private var clientId = ""
-    private var clientName = "Mac"
+    // The reader's; the other Macs' threads read who this is.
+    @Volatile private var clientId = ""
+    @Volatile private var clientName = "Mac"
 
     // ---- paths (docs/design/paths.md §3) ------------------------------
     private val hub = PathHub(
@@ -533,10 +541,11 @@ class Session(
         post = { readerWork.addLast(ReaderWork.Pair(it)) },
         paired = { client ->
             currentMacName = client.name
-            welcome()
+            // The pin stays: this Mac connects by itself when a slot is free.
+            if (claimSlot(this)) welcome() else finishFull()
         },
     )
-    private var currentMacName: String? = null
+    @Volatile private var currentMacName: String? = null
 
     /**
      * Pre-welcome work another thread recorded for the reader: the reader is
@@ -634,6 +643,12 @@ class Session(
         message["panel"] = if (power.panelHeldOff) "off" else "on"
         // WIN-32: the most app windows this phone runs at once.
         message["maxWindows"] = WindowCap.MAX_WINDOWS
+        // PAIR-46: absent while this Mac is the only one.
+        val others = macs?.others(this).orEmpty()
+        othersSent = others
+        if (others.isNotEmpty()) {
+            message["others"] = others.map { mapOf("name" to it.name, "windows" to it.windows) }
+        }
         sendJson(message)
     }
 
@@ -671,6 +686,46 @@ class Session(
             System.currentTimeMillis() < deadline) {
             Thread.sleep(10)
         }
+    }
+
+    // ---- the other Macs (docs/specs/pairing.md "What the Macs share")
+
+    /** The last `state.others` that went out. */
+    @Volatile private var othersSent: List<OtherMac> = emptyList()
+
+    override fun appWindows(): List<MacWindow<MacMember>> = synchronized(streams) {
+        streams.values.filter { WindowCap.counted(it.content) }
+            .map { MacWindow(this, it.stream, it.displayId, hostPkgOf(it), it.taskId) }
+    }
+
+    override fun othersChanged() {
+        if (!isReady || macs?.others(this).orEmpty() == othersSent) return
+        sendState(stateTracker.current ?: device.state())
+    }
+
+    override fun leaving(stream: Int, on: Boolean) {
+        synchronized(streams) { streams[stream] }?.leaving = on
+    }
+
+    override fun movedToMac(stream: Int, mac: String) = closePhoneClosed(stream, "moved_to_computer", mac)
+
+    override fun imageCopied(image: ClipImage) {
+        if (!isReady || clipGateState == ClipGate.OFF) return
+        if (clipImageSync.shouldSend(image)) clipImageSender.send(image)
+    }
+
+    /** This Mac as the phone names it, told apart from another of the same name (PAIR-46). */
+    private fun macName(): String = macs?.nameOf(this)?.ifEmpty { null } ?: currentMacName ?: clientName
+
+    /** The app and the other Macs hear how many windows this one has now. */
+    private fun windowsChanged() {
+        runCatching { callback.onSessionChanged(true, clientId, macName(), windowCount()) }
+        macs?.changed(this)
+    }
+
+    private fun used() {
+        macs?.used(this)
+        onUsed()
     }
 
     override fun shareText(text: String): Int = if (isReady) share.text(text) else ShareStatus.NO_SESSION
@@ -1180,7 +1235,7 @@ class Session(
             log("notify gate: ${notifyGateState.name.lowercase()} -> off")
             notifyGateState = NotifyGate.OFF
             notifyForwarding = false
-            runCatching { notifyState?.invoke(false, null) }
+            runCatching { notifyState?.invoke(this, NotifyGate.OFF, null) }
         }
         val abandoned = synchronized(pairLock) {
             val open = pairing.abandon()
@@ -1226,6 +1281,7 @@ class Session(
             arrival.on(TaskArrivalEvent.StreamClosed(s.stream))
             runCatching { display.close(s.stream) }
         }
+        macs?.leave(this)
         runCatching { power.setActiveStreams(emptyList()) }
         runCatching { power.onSessionEnded() }
         runCatching { power.onPanelChanged = null }
@@ -1438,7 +1494,8 @@ class Session(
             HelloVerdict.Pair -> phase = Phase.PAIR
             is HelloVerdict.Known -> {
                 currentMacName = verdict.client.name
-                welcome()
+                // Pinned in the moment between its connection and its hello: no session without a slot.
+                if (claimSlot(this)) welcome() else finishFull()
             }
         }
     }
@@ -1483,6 +1540,15 @@ class Session(
     // NB: `tlsFacts` forces the injected view; without one the production
     // default reads the SSLSocket.
 
+    /** `full` (PAIR-43): the reader's own, before `welcome`, right after `pair.ok`. */
+    private fun finishFull() {
+        log("refused: paired, but ${Admission.MAX_MACS} Macs are connected mac=${macIdHash(clientId)}")
+        sendJson(mapOf("t" to "error", "code" to "full", "max" to Admission.MAX_MACS,
+            "message" to "already connected to ${Admission.MAX_MACS} Macs"))
+        queue.close()
+        apply(SessionTeardown.Event.Stop)
+    }
+
     /** Sends [code], lets it flush, then ends the session. */
     private fun finishWithError(code: String, message: String) {
         if (phase != Phase.READY && Thread.currentThread() !== readerThread) {
@@ -1517,11 +1583,12 @@ class Session(
         runCatching { socket.soTimeout = 0 }
         pathMachine.startLive(firstPathId)
         log("session ${sessionId.take(8)}: welcome (protocol ${app.contigua.proto.PathVersion.CURRENT})")
-        runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
+        windowsChanged()
         // SHARE-25: the phone's stored switch goes first, so a Mac that comes
         // back after the person turned it off here can never turn it on again
         // by itself.
         performPageGate(pageReading.apply(PageGateEvent.Welcome))
+        macs?.join(this)
         startStateWatch()
         startClipboardSync()
         startClipImagePoll()
@@ -1819,7 +1886,7 @@ class Session(
             sendError("cannot_adopt", "this phone can't move tasks", stream)
             return
         }
-        if (!WindowCap.allows(openAppStreams(excluding = stream))) {
+        if (!(macs?.fits(this, stream) ?: WindowCap.allows(openAppStreams(excluding = stream)))) {
             sendError("cannot_adopt", "the phone runs at most ${WindowCap.MAX_WINDOWS} app windows", stream)
             return
         }
@@ -1854,7 +1921,7 @@ class Session(
         }
         openArrival(state)
         updatePower()
-        runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
+        windowsChanged()
         startStreamWatch()
         notifyAudioWindowsChanged()
         log("adopt: stream=$stream task=$taskId display=$displayId")
@@ -1971,7 +2038,7 @@ class Session(
             sendJson(fields)
         }
         updatePower()
-        runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
+        windowsChanged()
         startStreamWatch()
     }
 
@@ -2816,7 +2883,7 @@ class Session(
         }
     }
 
-    /** Creates the display for a `window.open` / `link.open` and starts its content. */
+    /** A `window.open` / `link.open`: which window it becomes, among every Mac's, then the window. */
     private fun openStream(obj: Map<String, Any?>, stream: Int, content: WindowContent, newInstance: Boolean) {
         val w = Json.int(obj["w"]) ?: 0
         val h = Json.int(obj["h"]) ?: 0
@@ -2825,12 +2892,79 @@ class Session(
             sendError("bad_size", "${obj["t"]} needs w,h", stream)
             return
         }
-        // WIN-32: the cap is read before a display exists, so a refusal costs the
-        // phone nothing; the mirror is never counted (its own encoder).
-        if (WindowCap.counted(content) && !WindowCap.allows(openAppStreams(excluding = stream))) {
-            sendError("too_many_windows", "the phone runs at most ${WindowCap.MAX_WINDOWS} app windows", stream)
+        if (!WindowCap.counted(content)) {
+            createStream(stream, w, h, dpi, content, OpenPlan.Open(newInstance))
             return
         }
+        val pkg = when (content) {
+            is WindowContent.App -> content.pkg
+            is WindowContent.Link -> runCatching { launcher.viewTarget(content.url) }.getOrNull()
+            WindowContent.Phone -> null
+        }
+        val ask = OpenAsk<MacMember>(
+            mac = this,
+            stream = stream,
+            pkg = pkg,
+            // Only another Mac's window of the same app asks for a second instance.
+            multi = pkg != null && macs != null && launchableApps().any { it.pkg == pkg && it.multi },
+            newInstance = newInstance,
+            take = Json.bool(obj["take"]) ?: true,
+        )
+        val macs = macs
+        if (macs == null) {
+            open(ask, WindowOwners.plan(appWindows(), ask), w, h, dpi, content)
+        } else {
+            macs.whileOpening(pkg) {
+                try {
+                    open(ask, macs.plan(ask), w, h, dpi, content)
+                } finally {
+                    macs.opened(this, stream)
+                }
+            }
+        }
+    }
+
+    /** Carries out what the phone decided for an app or link window (WIN-32, WIN-92, WIN-94). */
+    private fun open(ask: OpenAsk<MacMember>, plan: OpenPlan<MacMember>, w: Int, h: Int, dpi: Int, content: WindowContent) {
+        val stream = ask.stream
+        when (plan) {
+            // Before a display exists, so a refusal costs the phone nothing.
+            OpenPlan.TooMany ->
+                sendError("too_many_windows", "the phone runs at most ${WindowCap.MAX_WINDOWS} app windows", stream)
+            is OpenPlan.InUse -> {
+                log("open: stream=$stream refused, another Mac has the app")
+                sendJson(mapOf("t" to "error", "code" to "in_use", "message" to "another Mac has this app",
+                    "stream" to stream, "name" to macs?.nameOf(plan.by.mac).orEmpty()))
+            }
+            is OpenPlan.Open, is OpenPlan.Take -> createStream(stream, w, h, dpi, content, plan)
+        }
+    }
+
+    /**
+     * WIN-92: [from]'s app comes to [displayId]. Its one task is moved as it is;
+     * a phone that refuses starts the app there, which moves the task too. True when
+     * the task was moved and nothing is left to start.
+     */
+    private fun takeTask(from: MacWindow<MacMember>, displayId: Int, content: WindowContent): Boolean {
+        // A link has to be opened in the app; that brings the app with it.
+        if (content !is WindowContent.App || from.taskId <= 0) return false
+        val mover = taskMove ?: return false
+        arrival.on(TaskArrivalEvent.OwnMove(from.taskId, displayId))
+        return runCatching { mover.adopt(from.taskId, displayId) }.getOrDefault(false) ||
+            runCatching { mover.move(from.taskId, displayId) }.getOrDefault(false)
+    }
+
+    /** The other Mac's window says where its app went, unless the app is in it still. */
+    private fun settleTaken(from: MacWindow<MacMember>, moved: Boolean) {
+        val gone = moved || runCatching { taskPresence?.hasTask(from.displayId) }.getOrNull() == false
+        log("open: app taken from another Mac moved=$moved gone=$gone")
+        if (gone) from.mac.movedToMac(from.stream, macName()) else from.mac.leaving(from.stream, false)
+    }
+
+    /** Creates the stream's display and starts [content] on it, or takes its app from another Mac. */
+    private fun createStream(stream: Int, w: Int, h: Int, dpi: Int, content: WindowContent, plan: OpenPlan<MacMember>) {
+        val newInstance = (plan as? OpenPlan.Open)?.newInstance ?: false
+        val from = (plan as? OpenPlan.Take)?.from
         if (synchronized(streams) { streams.containsKey(stream) }) {
             display.close(stream)
             gate.forget(stream)
@@ -2862,17 +2996,20 @@ class Session(
             // The launch creates a task of the phone's own making: its listener
             // callback must never become a `window.task` (WIN-48).
             val ownPkg = (content as? WindowContent.App)?.pkg
+            from?.mac?.leaving(from.stream, true)
+            val moved = from != null && takeTask(from, displayId, content)
             if (ownPkg != null) arrival.on(TaskArrivalEvent.OwnLaunchStarted(ownPkg))
-            val launched = when (content) {
+            val launched = moved || when (content) {
                 is WindowContent.App -> launchOn(displayId, content.pkg, content.activity, newInstance)
-                is WindowContent.Link -> viewOn(displayId, content.url)
+                is WindowContent.Link -> viewOn(displayId, content.url, newInstance)
                 WindowContent.Phone -> true
             }
-            val taskId = awaitTaskId(stream, displayId)
+            val taskId = if (moved && from != null) from.taskId else awaitTaskId(stream, displayId)
             state.taskId = taskId
             if (ownPkg != null) arrival.on(TaskArrivalEvent.OwnLaunchFinished(ownPkg, taskId))
             openArrival(state)
             gate.announce(stream) { sendJson(openedFields(stream, displayId, w, h, taskId)) }
+            if (from != null) settleTaken(from, moved)
             if (!launched) {
                 when (content) {
                     is WindowContent.App -> sendError("launch_failed", "could not launch ${content.pkg}", stream)
@@ -2885,9 +3022,9 @@ class Session(
         // launch; only the mirror decides after its reply (it never wakes).
         if (content == WindowContent.Phone) updatePower()
         refreshStall(stream)
-        runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
+        windowsChanged()
         startStreamWatch()
-        onUsed()
+        used()
         notifyAudioWindowsChanged()
     }
 
@@ -3023,7 +3160,7 @@ class Session(
         sendJson(mapOf("t" to "window.closed", "stream" to stream, "reason" to "requested"))
         stopAudioIfIdle()
         notifyAudioWindowsChanged()
-        runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
+        windowsChanged()
         // WIN-31: the display is gone; a task that outlived it is ended off this
         // thread, after the Mac has the close (never the app: the other windows
         // and the session keep running).
@@ -3046,9 +3183,10 @@ class Session(
         }
         val running = runCatching { mover.tasks() }.getOrNull()?.map { it.taskId }?.toSet()
         val recents = runCatching { mover.recentTaskIds() }.getOrNull()
+        // Every Mac's windows: closing this one never ends an app another shows (WIN-95).
         val otherTasks = synchronized(streams) {
             streams.values.mapNotNull { it.taskId.takeIf { id -> id > 0 } }.toSet()
-        }
+        } + macs?.openTasks().orEmpty()
         val decision = CloseTask.judge(
             CloseTask.Facts(
                 counted = WindowCap.counted(state.content),
@@ -3238,7 +3376,7 @@ class Session(
         val forward = gate == NotifyGate.FORWARDING
         notifyForwarding = forward
         if (gateChanged || needsNotificationAccessAttention(gate) || (announce && forward)) {
-            runCatching { notifyState?.invoke(forward, if (gate == NotifyGate.NO_ACCESS) "no_access" else null) }
+            runCatching { notifyState?.invoke(this, gate, clientId.takeIf { forward && it.isNotEmpty() }) }
         }
         sendJson(notifyStateMessage(gate))
     }
@@ -3408,7 +3546,7 @@ class Session(
             return
         }
         val seconds = ((Json.long(obj["seconds"]) ?: 30L).toInt()).coerceIn(1, 30)
-        ringer.start(seconds)
+        ringer.start(seconds, macName())
         sendJson(mapOf("t" to "ring.state", "ringing" to true))
     }
 
@@ -4144,6 +4282,7 @@ class Session(
         val paste = obj["paste"] == true
         if (clipGateState == ClipGate.OFF && !paste) return
         val id = (obj["id"] as? Number)?.toInt() ?: return
+        pastedImage = id.takeIf { paste }
         val size = (obj["size"] as? Number)?.toLong() ?: -1L
         clipImageReceiver.begin(id, Json.str(obj["mime"]), size)
     }
@@ -4156,6 +4295,14 @@ class Session(
 
     private fun onClipImageAbort(obj: Map<String, Any?>) {
         ((obj["id"] as? Number)?.toInt())?.let(clipImageReceiver::abort)
+    }
+
+    /** The last image that is on the clipboard only to be pasted here (SHARE-16): nobody copied it. */
+    @Volatile private var pastedImage: Int? = null
+
+    /** A copy from this Mac is a new copy for the others (SHARE-38). */
+    private fun imageLanded(id: Int, image: ClipImage) {
+        if (id != pastedImage) macs?.imageCopied(this, image)
     }
 
     /**
@@ -4266,7 +4413,7 @@ class Session(
                 val downTime = if (p.action == Frames.TOUCH_DOWN) t else state.gestureDownTime
                 if (p.action == Frames.TOUCH_DOWN) {
                     state.gestureDownTime = t
-                    onUsed()
+                    used()
                 }
                 injector.touch(state.displayId, p.action, p.pointerId, p.nx, p.ny, size, downTime, t)
                 if (state.content != WindowContent.Phone) power.onInput(state.displayId)
@@ -4274,7 +4421,7 @@ class Session(
             Frames.TYPE_SCROLL -> {
                 val p = Frames.decodeScroll(frame.payload)
                 val state = requireState(frame.stream) ?: return
-                onUsed()
+                used()
                 injector.scroll(state.displayId, p.nx, p.ny, p.hscroll, p.vscroll, display.size(state.stream))
                 if (state.content != WindowContent.Phone) power.onInput(state.displayId)
             }
@@ -4302,7 +4449,7 @@ class Session(
                 val downTime = if (p.action == Frames.ACTION_DOWN) t else state.keyDownTime
                 if (p.action == Frames.ACTION_DOWN) {
                     state.keyDownTime = t
-                    onUsed()
+                    used()
                 }
                 // ISS-51: the Mac's paste key is what makes an app start its
                 // share screen; the arrival it causes is this window's.
@@ -4953,7 +5100,7 @@ class Session(
         val current = HashMap<Int, Boolean>()
         for (s in candidates) {
             // The phone mirror shows display 0 and never auto-closes.
-            if (s.content == null || s.content == WindowContent.Phone) continue
+            if (s.content == null || s.content == WindowContent.Phone || s.leaving) continue
             val hasTask = runCatching { presence.hasTask(s.displayId) }.getOrNull() ?: continue
             previous[s.stream] = s.hadTask
             current[s.stream] = hasTask
@@ -4964,7 +5111,20 @@ class Session(
         }
     }
 
-    private fun closeAppExited(stream: Int) = closePhoneClosed(stream, "app_exited")
+    /** The window's app is gone, or on another Mac's window by some way of its own (WIN-92). */
+    private fun closeAppExited(stream: Int) {
+        val mac = synchronized(streams) { streams[stream] }?.let(::otherMacOf)
+        if (mac != null) movedToMac(stream, mac) else closePhoneClosed(stream, "app_exited")
+    }
+
+    /** The other Mac whose window [state]'s task is in now, by name. */
+    private fun otherMacOf(state: StreamState): String? {
+        val macs = macs ?: return null
+        if (state.taskId <= 0) return null
+        val task = runCatching { taskMove?.tasks() }.getOrNull()?.firstOrNull { it.taskId == state.taskId }
+        val displayId = task?.displayId?.takeIf { it > PHONE_DISPLAY } ?: return null
+        return macs.macOnDisplay(displayId, except = this)
+    }
 
     private fun closeMovedToPhone(stream: Int) = closePhoneClosed(stream, "moved_to_phone")
 
@@ -4973,7 +5133,7 @@ class Session(
      * `moved_to_phone` for the person opening it on the phone's screen (WIN-49).
      * The task is never removed here: the person's phone task must survive.
      */
-    private fun closePhoneClosed(stream: Int, reason: String) {
+    private fun closePhoneClosed(stream: Int, reason: String, mac: String? = null) {
         val state = synchronized(streams) { streams.remove(stream) } ?: return
         forgetShareTrigger(stream)
         pageWatch(PageWatchEvent.StreamClosed(stream))
@@ -4982,11 +5142,13 @@ class Session(
         gate.forget(stream)
         forgetStreamMeters(stream)
         arrival.on(TaskArrivalEvent.StreamClosed(stream))
-        sendJson(mapOf("t" to "window.closed", "stream" to stream, "reason" to reason))
+        val message = linkedMapOf<String, Any?>("t" to "window.closed", "stream" to stream, "reason" to reason)
+        if (mac != null) message["name"] = mac
+        sendJson(message)
         updatePower()
         stopAudioIfIdle()
         notifyAudioWindowsChanged()
-        runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
+        windowsChanged()
         log("closed stream $stream: $reason (display ${state.displayId})")
     }
 
@@ -5467,6 +5629,7 @@ class Session(
             }
             is TaskArrivalAction.ProbeDisplay -> {
                 val presence = taskPresence
+                if (synchronized(streams) { streams[action.stream] }?.leaving == true) return
                 val still = runCatching { presence?.hasTask(action.displayId) }.getOrNull()
                 if (still == false) {
                     // The only task is gone: an exit, or a move when the
@@ -5580,9 +5743,11 @@ class Session(
         return ok
     }
 
-    private fun viewOn(displayId: Int, url: String): Boolean {
+    private fun viewOn(displayId: Int, url: String, newInstance: Boolean): Boolean {
         if (displayId < 0) return false
-        val ok = runCatching { launcher.view(displayId, url) }.getOrDefault(false)
+        val ok = runCatching {
+            if (newInstance) launcher.viewAnew(displayId, url) else launcher.view(displayId, url)
+        }.getOrDefault(false)
         if (!ok) log("view link failed on display $displayId")
         return ok
     }

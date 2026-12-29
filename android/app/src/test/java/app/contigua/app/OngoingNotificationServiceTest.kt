@@ -41,9 +41,7 @@ class OngoingNotificationServiceTest {
         Prefs.setAllowConnections(ctx, true)
         Prefs.setAllowPairings(ctx, true)
         DeckState.port = -1
-        DeckState.connectedMac = null
-        DeckState.connectedClientId = null
-        DeckState.windows = 0
+        DeckState.connected = emptyList()
         DeckState.shellFailure = null
         DeckState.shizukuRunning = false
         DeckState.shizukuGranted = false
@@ -57,9 +55,7 @@ class OngoingNotificationServiceTest {
         Prefs.setEnabled(ctx, false)
         Prefs.setAllowConnections(ctx, true)
         DeckState.port = -1
-        DeckState.connectedMac = null
-        DeckState.connectedClientId = null
-        DeckState.windows = 0
+        DeckState.connected = emptyList()
         DeckState.shellFailure = null
         DeckState.shizukuRunning = false
         DeckState.shizukuGranted = false
@@ -215,6 +211,18 @@ class OngoingNotificationServiceTest {
         assertEquals("Connected to Studio Mac · 1 window", text())
     }
 
+    /** [PHONE-6] several Macs are counted, and so are all their windows. */
+    @Test
+    fun `PHONE-6 two connected Macs are counted with every window`() {
+        ready()
+        service.handleSessionChanged(true, "1a2b3c4d", "Studio Mac", 1)
+        service.handleSessionChanged(true, "5e6f7a8b", "MacBook", 2)
+        assertEquals("Connected to 2 Macs · 3 windows", text())
+
+        service.handleSessionChanged(false, "5e6f7a8b", null, 0)
+        assertEquals("Connected to Studio Mac · 1 window", text())
+    }
+
     /** A Mac that leaves returns the line to Ready without a second update call. */
     @Test
     fun `a session ending returns the notification to ready`() {
@@ -237,16 +245,17 @@ class OngoingNotificationServiceTest {
         override fun status(): String = "{}"
         override fun setBatteryState(percent: Int, charging: Boolean) = Unit
         override fun setLockedState(locked: Boolean) = Unit
-        override fun shareText(text: String?): Int = 1
-        override fun shareFile(name: String?, mime: String?, data: android.os.ParcelFileDescriptor?): Int = 1
+        override fun shareText(text: String?, mac: String?): Int = 1
+        override fun shareFile(name: String?, mime: String?, data: android.os.ParcelFileDescriptor?, mac: String?): Int = 1
         override fun listenerAccess(granted: Boolean) = Unit
-        override fun pushDeviceEvent(json: String?) = Unit
+        override fun pushDeviceEvent(json: String?, mac: String?) = Unit
         override fun setGates(allowConnections: Boolean, allowPairings: Boolean) = Unit
         override fun openNotification(id: String?, displayId: Int, intent: android.app.PendingIntent?) = Unit
         override fun openStaged(name: String?): android.os.ParcelFileDescriptor? = null
         override fun clipImageDone(id: String?, ok: Boolean) = Unit
         override fun routeShell(nonce: String?): Int = 0
-        override fun shareFrontPage(): Int = 1
+        override fun shareFrontPage(page: Array<out String?>?): Int = 1
+        override fun connectedMacs(): Array<String> = emptyArray()
         override fun setPageReading(on: Boolean) = Unit
     }
 }

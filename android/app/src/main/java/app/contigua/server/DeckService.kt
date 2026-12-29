@@ -197,6 +197,9 @@ class DeckService internal constructor(
     /** The window streams and their virtual device, while the server runs. */
     private var display: AndroidWindowDisplays? = null
 
+    /** The connected Macs together: their windows, their names, who was used last. */
+    @Volatile private var macs: MacsTogether? = null
+
     /** The state watchers of the live sessions, one each. */
     private val stateWatchers = CopyOnWriteArrayList<AndroidDeviceState>()
 
@@ -348,11 +351,27 @@ class DeckService internal constructor(
         // One quiet window per server process, shared by every session: a
         // reconnect must not reset it (review M-1).
         val pairCooldown = PairCooldown()
+        val macs = MacsTogether(::servedClients, ::log)
+        this.macs = macs
+        // The app has one listener for every Mac's switch (NOTIFY-32).
+        val notifySeats = NotifySeats { forward, reason, asker ->
+            sendToApp { it.onNotifyState(forward, reason, asker) }
+        }
         // One probe per session serves both seams: `state.secure` and the
         // ui.* refusal of a secure display (MCP-120) read the same window manager.
         val factory = SessionFactory { socket, plain, hello ->
             val secureProbe = AndroidSecureProbe(base, ::log)
             val sound = audio.seat()
+            val tls = Session.TlsView.from(socket, AndroidTlsExporter::tryExportKeyingMaterial)
+            // K4/e2e evidence, debug builds only: the platform stack
+            // really backs the v2 pairing (isSupportedSocket gates the
+            // exporter). R5: the exporter's hash never goes to a log,
+            // not even a prefix; only its state does. Release builds
+            // log neither line.
+            if (app.contigua.BuildConfig.DEBUG) {
+                if (socket is SSLSocket) log("v2 ssl socket supported: ${SSLSockets.isSupportedSocket(socket)}")
+                log(if (tls.exporter() == null) "v2 exporter unavailable" else "v2 exporter ready")
+            }
             Session(
                 socket = socket,
                 plainSocket = plain,
@@ -398,9 +417,7 @@ class DeckService internal constructor(
                 notifyGrant = { runListenerGrant() },
                 // The gate's answer for the app: the bridge's push gate and the
                 // home's attention item both read it (DeckState relay).
-                notifyState = { forward, reason ->
-                    sendToApp { it.onNotifyState(forward, reason) }
-                },
+                notifyState = notifySeats::set,
                 mediaCommand = { command -> sendToApp { it.onMediaCommand(command) } },
                 mediaChoose = { key -> sendToApp { it.onMediaChoose(key) } },
                 notifyOpen = { id, displayId -> sendToApp { it.onNotifyOpen(id, displayId) } },
@@ -409,7 +426,7 @@ class DeckService internal constructor(
                 // phone.ring: the app process shows the alarm over the lock
                 // screen (the shell service has no UI and no audio device).
                 ringer = object : Ringer {
-                    override fun start(seconds: Int) = sendToApp { it.onRing(seconds) }
+                    override fun start(seconds: Int, mac: String) = sendToApp { it.onRing(seconds, mac) }
                     override fun stop() = sendToApp { it.onRingStop() }
                 },
                 zen = zenControl,
@@ -431,17 +448,9 @@ class DeckService internal constructor(
                 // DECK-35: the phone's own package changes push a fresh `apps`.
                 packageEvents = AndroidPackageEvents(shell, ::log),
                 preReadHello = hello,
-                tlsView = Session.TlsView.from(socket, AndroidTlsExporter::tryExportKeyingMaterial).also { view ->
-                    // K4/e2e evidence, debug builds only: the platform stack
-                    // really backs the v2 pairing (isSupportedSocket gates the
-                    // exporter). R5: the exporter's hash never goes to a log,
-                    // not even a prefix; only its state does. Release builds
-                    // log neither line.
-                    if (app.contigua.BuildConfig.DEBUG) {
-                        if (socket is SSLSocket) log("v2 ssl socket supported: ${SSLSockets.isSupportedSocket(socket)}")
-                        log(if (view.exporter() == null) "v2 exporter unavailable" else "v2 exporter ready")
-                    }
-                },
+                macs = macs,
+                claimSlot = { session -> server?.claimSlot(session, tls.peerFingerprint()) == true },
+                tlsView = tls,
             )
         }
         val srv = Server(factory, ::log, ::servedCertPem, ::servedKeyP8, { gates },
@@ -459,6 +468,7 @@ class DeckService internal constructor(
         hotspot = null
         server?.stop()
         server = null
+        macs = null
         display?.shutdown()
         display = null
         staging.clear()
@@ -554,6 +564,7 @@ class DeckService internal constructor(
         transition.actions.forEach { action ->
             when (action) {
                 is AppLink.Action.NOTIFY_FORGOTTEN -> server?.notifyForgotten(action.macClientIds)
+                is AppLink.Action.DROP_MACS -> server?.dropMacs(action.macFps)
                 AppLink.Action.DROP_SESSIONS -> server?.dropSessions()
                 AppLink.Action.FORGET_CACHE -> server?.forgetCachedIdentity()
             }
@@ -578,15 +589,18 @@ class DeckService internal constructor(
             "link=${AppLink.describe(link)} ctx=${appContext != null}"
     }
 
-    override fun shareText(text: String?): Int =
-        server?.shareText(text ?: "") ?: ShareStatus.NO_SESSION
+    override fun shareText(text: String?, mac: String?): Int =
+        server?.shareText(text ?: "", mac) ?: ShareStatus.NO_SESSION
+
+    override fun connectedMacs(): Array<String> =
+        macs?.byLastUse().orEmpty().mapNotNull { it.macClientId }.toTypedArray()
 
     /**
      * SHARE-24: the tile's send. The root shim never reaches here (its
      * [onTransact] refuses every serving call), so the app reads that refusal
      * as "no shell". Logs only the status code and the time ([PageShare]).
      */
-    override fun shareFrontPage(): Int {
+    override fun shareFrontPage(page: Array<String?>?): Int {
         val srv = server ?: return PageShareStatus.NO_SESSION
         return PageShare(
             locked = ::lockedOrDark,
@@ -594,16 +608,17 @@ class DeckService internal constructor(
             tasks = { taskMove?.tasks() },
             probe = pageProbe,
             sendText = { srv.shareText(it) },
+            choose = { url -> (connectedMacs().size > 1 && !page.isNullOrEmpty()).also { if (it) page!![0] = url } },
             now = { SystemClock.uptimeMillis() },
             log = ::log,
         ).share()
     }
 
-    override fun shareFile(name: String?, mime: String?, data: ParcelFileDescriptor?): Int {
+    override fun shareFile(name: String?, mime: String?, data: ParcelFileDescriptor?, mac: String?): Int {
         val pfd = data ?: return ShareStatus.FAILED
         val srv = server ?: return ShareStatus.NO_SESSION
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).use {
-            srv.shareFile(name ?: "image", mime ?: "application/octet-stream", it)
+            srv.shareFile(name ?: "image", mime ?: "application/octet-stream", it, mac)
         }
     }
 
@@ -653,11 +668,11 @@ class DeckService internal constructor(
      * The app listener's event push (notifications + the media session). Text is
      * never logged; the session validates and forwards.
      */
-    override fun pushDeviceEvent(json: String?) {
+    override fun pushDeviceEvent(json: String?, mac: String?) {
         if (json.isNullOrEmpty()) return
         val obj = runCatching { Json.parseObject(json) }.getOrNull() ?: return
         val t = Json.str(obj["t"]) ?: return
-        server?.onDeviceEvent(t, obj)
+        server?.onDeviceEvent(t, obj, mac)
     }
 
     /**

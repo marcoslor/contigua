@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.contigua.R
+import app.contigua.app.ConnectedMac
 import app.contigua.ui.theme.ContiguaTheme
 import com.dropbox.differ.SimpleImageComparator
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -123,6 +124,29 @@ class ScreenshotTest {
         compose.onNodeWithText("Pause").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         captureScreenRoboImage("src/test/screenshots/home_pause_sheet_light.png", roborazziOptions = VERIFY_OPTIONS)
+    }
+
+    /** [SHARE-39] which Mac, over the app shared from. The look is the same in the dark (PHONE-15). */
+    @Test
+    fun sendToLight() = shootSendTo("send_to_light", dark = false)
+
+    @Test
+    fun sendToDark() = shootSendTo("send_to_dark", dark = true)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun shootSendTo(name: String, dark: Boolean) {
+        compose.setContent {
+            ContiguaTheme(darkTheme = dark, dynamicColor = false) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    SendToSheet(
+                        listOf(ConnectedMac("c1", "Studio Mac"), ConnectedMac("c2", "MacBook"), ConnectedMac("c3", "Mac mini")),
+                        ready = true, onPick = {}, onNobody = {}, onGone = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        captureScreenRoboImage("src/test/screenshots/$name.png", roborazziOptions = VERIFY_OPTIONS)
     }
 
     @Test
@@ -246,7 +270,7 @@ class ScreenshotTest {
                     PairedMacUi("1a2b3c4d", "Studio Mac", 1_700_000_000_000L),
                     PairedMacUi("5e6f7a8b", "Mac Studio", 1_699_000_000_000L),
                 ),
-                liveClientId,
+                listOfNotNull(liveClientId),
             ),
             wifiName = "Home Wi-Fi",
             shizuku = shizukuUiState(true, shizukuRunning, shizukuRunning),

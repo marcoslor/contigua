@@ -32,8 +32,8 @@ fun interface SessionFactory {
 }
 
 /**
- * The TCP acceptor. Binds 0.0.0.0 on an ephemeral port and serves one session at
- * a time (a second connection is answered with `busy` and closed).
+ * The TCP acceptor. Binds 0.0.0.0 on an ephemeral port and serves a session for
+ * each of a few paired Macs at a time ([Admission], docs/specs/pairing.md PAIR-43).
  */
 class Server(
     private val factory: SessionFactory,
@@ -49,7 +49,7 @@ class Server(
      */
     private val pinnedPeerFpsProvider: () -> List<String> = { emptyList() },
     /**
-     * The live session and the daemon that ends it: a drop hands the close over
+     * The live sessions and the daemon that ends them: a drop hands the close over
      * instead of running it on the caller's thread (PAIR-20). Injected so a
      * test can hold a session whose close blocks.
      */
@@ -83,9 +83,9 @@ class Server(
     @Volatile private var acceptThread: Thread? = null
     /**
      * Bounded handshake pool (review H-1): the accept loop hands every socket to
-     * one of two workers and immediately accepts again, so a peer that never
-     * sends its ClientHello can never block later connections. A third socket
-     * while both slots are busy is closed at once (no queue).
+     * one of [MAX_HANDSHAKES] workers and immediately accepts again, so a peer that
+     * never sends its ClientHello can never block later connections. One more
+     * socket while all are busy is closed at once (no queue).
      */
     private val handshakes = ThreadPoolExecutor(
         MAX_HANDSHAKES, MAX_HANDSHAKES, 30L, TimeUnit.SECONDS, SynchronousQueue(),
@@ -146,12 +146,13 @@ class Server(
     }
 
     fun respondPairing(requestId: String, allow: Boolean) {
-        sessions.current()?.respondPairing(requestId, allow)
+        // The one session whose request this is takes it; the others know no such id.
+        for (session in sessions.live()) session.respondPairing(requestId, allow)
     }
 
     /**
      * The app's vouching changed or ended (docs/design/e2ee.md §10): end the
-     * live session now, not at the Mac's next reconnect. The listener keeps
+     * live sessions now, not at each Mac's next reconnect. The listener keeps
      * its port; without a linked identity every later handshake is refused
      * before TLS completes.
      *
@@ -160,12 +161,21 @@ class Server(
      * for the reply (PAIR-20).
      */
     fun dropSessions() {
-        if (sessions.drop()) log("app link changed: live session dropped")
+        if (sessions.drop()) log("app link changed: live sessions dropped")
     }
+
+    /** PAIR-30: these Macs were forgotten; every other Mac's session goes on. */
+    fun dropMacs(macFps: Set<String>) {
+        if (sessions.drop(macFps)) log("app link changed: a forgotten Mac's session dropped")
+    }
+
+    /** PAIR-45: [session]'s pairing was allowed; false when every slot is taken. */
+    fun claimSlot(session: LiveSession, macFp: ByteArray): Boolean =
+        sessions.claimSlot(session, Crypto.toHex(macFp))
 
     /**
      * PAIR-30: the app's push took away these Macs' pins (null = every Mac,
-     * an identity rotation). The live Mac, if it is one of them, hears
+     * an identity rotation). Each of them that is connected hears
      * `forgotten` on its authenticated session before its own end.
      */
     fun notifyForgotten(macClientIds: Set<String>?): Int =
@@ -179,35 +189,48 @@ class Server(
         }
     }
 
-    /** The session that owns this listener now, if one does. */
-    internal fun liveSession(): LiveSession? = sessions.current()
+    /** The sessions on this listener now. */
+    internal fun liveSessions(): List<LiveSession> = sessions.live()
 
-    /** The one session serves shares; with none ready the share is refused, never queued. */
-    fun shareText(text: String): Int =
-        sessions.current()?.takeIf { it.isReady }?.shareText(text) ?: ShareStatus.NO_SESSION
+    /** The authenticated, open sessions. */
+    private fun ready(): List<LiveSession> = sessions.live().filter { it.isReady }
+
+    /**
+     * The session a share goes to: [mac]'s, by client id, and no other (SHARE-39).
+     * Null means nobody chose, which is only right while one Mac is connected.
+     */
+    private fun shareTarget(mac: String?): LiveSession? =
+        ready().let { all -> if (mac == null) all.singleOrNull() else all.firstOrNull { it.macClientId == mac } }
+
+    /** With no such session ready the share is refused, never queued. */
+    fun shareText(text: String, mac: String? = null): Int =
+        shareTarget(mac)?.shareText(text) ?: ShareStatus.NO_SESSION
 
     /** A session is authenticated and open: a share could go out now (SHARE-24 reads nothing otherwise). */
-    val sessionReady: Boolean get() = sessions.current()?.isReady == true
+    val sessionReady: Boolean get() = ready().isNotEmpty()
 
-    fun shareFile(name: String, mime: String, input: java.io.InputStream): Int =
-        sessions.current()?.takeIf { it.isReady }?.shareFile(name, mime, input) ?: ShareStatus.NO_SESSION
+    fun shareFile(name: String, mime: String, input: java.io.InputStream, mac: String? = null): Int =
+        shareTarget(mac)?.shareFile(name, mime, input) ?: ShareStatus.NO_SESSION
 
     /** The phone's notification-listener grant changed: sessions re-answer the gate. */
     fun listenerAccess(granted: Boolean) {
-        sessions.current()?.takeIf { it.isReady }?.listenerAccessChanged(granted)
+        for (session in ready()) session.listenerAccessChanged(granted)
     }
 
     /**
-     * SHARE-25: the phone's webpage switch changed in the app; the live Mac
+     * SHARE-25: the phone's webpage switch changed in the app; every live Mac
      * hears `page.state`. With no ready session the next `welcome` carries it.
      */
     fun pageReadingChanged(on: Boolean) {
-        sessions.current()?.takeIf { it.isReady }?.pageReadingChanged(on)
+        for (session in ready()) session.pageReadingChanged(on)
     }
 
-    /** One listener event push (app process → shell service → session). */
-    fun onDeviceEvent(t: String, obj: Map<String, Any?>) {
-        sessions.current()?.takeIf { it.isReady }?.onDeviceEvent(t, obj)
+    /**
+     * One listener event push (app process → shell service → sessions). [mac] names
+     * the one Mac that asked for it, by client id (NOTIFY-32); null is news for all.
+     */
+    fun onDeviceEvent(t: String, obj: Map<String, Any?>, mac: String? = null) {
+        for (session in ready()) if (mac == null || session.macClientId == mac) session.onDeviceEvent(t, obj)
     }
 
     private fun acceptLoop() {
@@ -225,7 +248,7 @@ class Server(
             try {
                 handshakes.execute { serve(rawSocket) }
             } catch (_: RejectedExecutionException) {
-                // Both handshake slots are busy: refuse at once (never queue
+                // Every handshake worker is busy: refuse at once (never queue
                 // behind a silent peer). One line per saturation burst.
                 if (handshakeBusyLogged.compareAndSet(false, true)) {
                     log("handshake slots busy: closing extra connections")
@@ -236,8 +259,8 @@ class Server(
     }
 
     /**
-     * A handshake worker: TLS first, then the master gate, then the single
-     * session. Runs on the bounded pool, never on the accept thread.
+     * A handshake worker: TLS first, then the master gate, then the Mac's
+     * place. Runs on the bounded pool, never on the accept thread.
      */
     private fun serve(rawSocket: Socket) {
         try {
@@ -280,7 +303,7 @@ class Server(
             val peerMac = peerMacHex(socket)
             val pinned = isPinned(peerMac)
             // The hello decides a join (PATH-3): TLS is the only authentication,
-            // and the slot is the only record of who owns the phone. The frame
+            // and the slots are the only record of who is connected. The frame
             // reader reads exactly one frame, so the session's reader sees the
             // next byte untouched. The accept timeout bounds a silent peer.
             runCatching { socket.soTimeout = ACCEPT_TIMEOUT_MS }
@@ -340,11 +363,13 @@ class Server(
                     }
                 }
             }
-            val session = sessions.adopt(peerMac, pinned) { factory.create(socket, rawSocket, hello) }
-            if (session == null) {
-                rejectBusy(socket)
-                return
-            }
+            val session = sessions.adopt(peerMac, pinned, refused = { why ->
+                when (why) {
+                    AdoptRefusal.BUSY -> rejectBusy(socket)
+                    AdoptRefusal.FULL -> reject(socket, "full", "already connected to ${Admission.MAX_MACS} Macs",
+                        mapOf("max" to Admission.MAX_MACS))
+                }
+            }) { factory.create(socket, rawSocket, hello) } ?: return
             Thread({
                 try {
                     session.run()
@@ -417,8 +442,8 @@ class Server(
         /** The pre-handshake read timeout (review H-1): 10 s covers a LAN trip. */
         const val ACCEPT_TIMEOUT_MS = 10_000
 
-        /** Handshake workers; a third concurrent socket is closed at once. */
-        const val MAX_HANDSHAKES = 2
+        /** Handshake workers: every Mac's every path at the same moment (PATH-55). */
+        const val MAX_HANDSHAKES = Admission.MAX_MACS * PathHub.MAX_PATHS
 
         /** A socket option found no descriptor: it was not applied at all. */
         const val NO_DESCRIPTOR = -1
@@ -441,11 +466,11 @@ class Server(
 
     /** Live gate change: the app switched a gate while a session is up. */
     fun applyGates() {
-        sessions.current()?.takeIf { !it.isClosed }?.applyGates()
+        for (session in sessions.live()) session.applyGates()
     }
 
     private fun rejectBusy(socket: Socket) =
-        reject(socket, "busy", "one session at a time")
+        reject(socket, "busy", "the phone is busy with another connection")
 
     /** The peer's TLS fingerprint hex, or null when the socket reports none (PAIR-21). */
     private fun peerMacHex(socket: Socket): String? {

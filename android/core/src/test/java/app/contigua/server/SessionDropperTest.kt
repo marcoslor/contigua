@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * The one-session slot and its drop hand-off (docs/specs/pairing.md PAIR-20):
+ * The Macs' slots and their drop hand-off (docs/specs/pairing.md PAIR-20):
  * the caller — a binder thread serving the app's push, the app's UI thread for
  * Forget All — must never wait for a session's close.
  */
@@ -91,8 +91,9 @@ class SessionDropperTest {
         session.close()
     }
 
+    /** [PAIR-45] one pairing at a time: neither peer is pinned. */
     @Test
-    fun aSecondMacIsRefusedWhileASessionIsLive() {
+    fun aSecondPairingIsRefusedWhileOneRuns() {
         val first = FakeLiveSession()
         val second = FakeLiveSession()
         val dropper = SessionDropper(log = {}, closer = DIRECT)
@@ -144,20 +145,21 @@ class SessionDropperTest {
         assertSame(next, dropper.current())
     }
 
+    /** [PAIR-21], [PAIR-45] a peer the phone does not pin gets the pairing place and touches no session. */
     @Test
     fun anUnpinnedPeerNeverSupersedes() {
         val old = FakeLiveSession()
+        val asks = FakeLiveSession()
         val dropper = SessionDropper(log = {}, closer = DIRECT)
         dropper.adopt(macA, pinned = true) { old }
-        assertNull(
-            "an unpinned connection replaced the live session",
-            dropper.adopt(macA, pinned = false) { FakeLiveSession() },
-        )
-        assertSame(old, dropper.current())
+        assertSame(asks, dropper.adopt(macA, pinned = false) { asks })
+        assertFalse("an unpinned connection ended the live session", old.closed)
+        assertEquals(setOf(old, asks), dropper.live().toSet())
     }
 
+    /** [PAIR-21], [PAIR-44] one Mac's hand-over is no other Mac's business. */
     @Test
-    fun aDifferentMacIsBusyWhileTheHandoverRuns() {
+    fun aDifferentMacConnectsWhileTheHandoverRuns() {
         val gate = CountDownLatch(1)
         val old = FakeLiveSession(gate)
         val dropper = SessionDropper(log = {}, closer = behind(), handoffWaitMs = 2_000)
@@ -166,10 +168,9 @@ class SessionDropperTest {
         val handed = java.util.concurrent.atomic.AtomicReference<LiveSession?>()
         val worker = thread { handed.set(dropper.adopt(macA, pinned = true) { FakeLiveSession() }) }
         assertTrue("the old close never started", old.closeStarted.await(1, TimeUnit.SECONDS))
-        assertNull(
-            "a different Mac joined a running hand-over",
-            dropper.adopt(macB, pinned = true) { FakeLiveSession() },
-        )
+        val other = FakeLiveSession()
+        assertSame("a different Mac waited for a hand-over that is not its own",
+            other, dropper.adopt(macB, pinned = true) { other })
         assertNull(
             "the same Mac joined a running hand-over twice",
             dropper.adopt(macA, pinned = true) { FakeLiveSession() },
@@ -180,6 +181,117 @@ class SessionDropperTest {
         dropper.finished(old)
         worker.join(3_000)
         assertNotNull("the waiting Mac was never adopted", handed.get())
+    }
+
+    // ------------------------------------------------------------------
+    // PAIR-43, PAIR-45: several Macs
+    // ------------------------------------------------------------------
+
+    private val macC = "cc".repeat(32)
+    private val macD = "dd".repeat(32)
+
+    /** Three live Macs; returns their sessions. */
+    private fun SessionDropper.fill(gate: CountDownLatch = CountDownLatch(0)): List<FakeLiveSession> =
+        listOf(macA, macB, macC).map { mac ->
+            FakeLiveSession(gate, macClientId = mac.take(2)).also { assertSame(it, adopt(mac, pinned = true) { it }) }
+        }
+
+    /** [PAIR-43] three Macs have a slot each; the fourth hears `full` and ends nobody. */
+    @Test
+    fun aFourthMacIsFullAndEndsNobody() {
+        val dropper = SessionDropper(log = {}, closer = DIRECT)
+        val three = dropper.fill()
+        val refusals = mutableListOf<AdoptRefusal>()
+        assertNull(dropper.adopt(macD, pinned = true, refused = refusals::add) { FakeLiveSession() })
+        assertNull("a stranger", dropper.adopt(macD, pinned = false, refused = refusals::add) { FakeLiveSession() })
+        assertEquals(listOf(AdoptRefusal.FULL, AdoptRefusal.FULL), refusals)
+        assertEquals(three, dropper.live())
+
+        dropper.finished(three[1])
+        val next = FakeLiveSession()
+        assertSame("a slot that emptied was not given", next, dropper.adopt(macD, pinned = true) { next })
+        assertEquals("the last to connect is last", listOf(three[0], three[2], next), dropper.live())
+    }
+
+    /** [PAIR-43] a session that is over but not torn down: the fourth Mac waits for it. */
+    @Test
+    fun aFourthMacWaitsForAnEndingSlot() {
+        val dropper = SessionDropper(log = {}, closer = behind())
+        val three = dropper.fill()
+        three[0].close()
+        val next = FakeLiveSession()
+        thread {
+            Thread.sleep(150) // real-time: the teardown is another thread's
+            dropper.finished(three[0])
+        }
+        assertSame(next, dropper.adopt(macD, pinned = true) { next })
+    }
+
+    /** [PAIR-43] at the bound it is `full`, and the ending slot is still the ending Mac's. */
+    @Test
+    fun anEndingSlotThatNeverEmptiesIsFull() {
+        val dropper = SessionDropper(log = {}, closer = behind(), handoffWaitMs = 100)
+        val three = dropper.fill()
+        three[0].close()
+        var why: AdoptRefusal? = null
+        assertNull(dropper.adopt(macD, pinned = true, refused = { why = it }) { FakeLiveSession() })
+        assertEquals(AdoptRefusal.FULL, why)
+    }
+
+    /** [PAIR-30], [PAIR-44] dropping one Mac leaves the others' sessions alone. */
+    @Test
+    fun droppingOneMacLeavesTheOthers() {
+        val dropper = SessionDropper(log = {}, closer = DIRECT)
+        val (a, b, c) = dropper.fill()
+        assertTrue(dropper.notifyForgotten(setOf("bb")))
+        assertTrue(dropper.drop(setOf(macB)))
+        assertEquals(listOf("forgotten", "close"), b.events)
+        assertEquals(listOf<LiveSession>(a, c), dropper.live())
+        assertEquals(0, a.forgottenCount + c.forgottenCount)
+        assertFalse("nothing is left of it to drop", dropper.drop(setOf(macB)))
+    }
+
+    /** [PAIR-45] an allowed pairing moves to a slot and leaves its place to the next one. */
+    @Test
+    fun anAllowedPairingTakesASlot() {
+        val dropper = SessionDropper(log = {}, closer = DIRECT)
+        val asks = FakeLiveSession()
+        dropper.adopt(macA, pinned = false) { asks }
+        assertTrue(dropper.claimSlot(asks, macA.uppercase()))
+        assertTrue("asked again, it keeps the slot", dropper.claimSlot(asks, macA))
+        val next = FakeLiveSession()
+        assertSame(next, dropper.adopt(macB, pinned = false) { next })
+        dropper.finished(asks)
+        assertEquals(listOf<LiveSession>(next), dropper.live())
+    }
+
+    /** [PAIR-45] the slots filled while the prompt waited. */
+    @Test
+    fun anAllowedPairingWithNoSlotLeftGetsNone() {
+        val dropper = SessionDropper(log = {}, closer = DIRECT)
+        val asks = FakeLiveSession()
+        dropper.adopt(macD, pinned = false) { asks }
+        dropper.fill()
+        assertFalse(dropper.claimSlot(asks, macD))
+        assertFalse("a session of no place at all", dropper.claimSlot(FakeLiveSession(), macD))
+    }
+
+    /** [PATH-11] another Mac's session id is no key to its session. */
+    @Test
+    fun aJoinReachesOnlyTheMacsOwnSession() {
+        val dropper = SessionDropper(log = {}, closer = DIRECT)
+        val a = FakeLiveSession(sessionId = "aaaa").apply { attachResult = AttachResult.ATTACHED }
+        val b = FakeLiveSession(sessionId = "bbbb").apply { attachResult = AttachResult.ATTACHED }
+        dropper.adopt(macA, pinned = true) { a }
+        dropper.adopt(macB, pinned = true) { b }
+        fun join(mac: String, pinned: Boolean, id: String) =
+            java.net.Socket().use { dropper.attach(mac, pinned, id, "p", it, it) }
+
+        assertEquals(AttachResult.ATTACHED, join(macB, true, "bbbb"))
+        assertEquals("B with A's id", AttachResult.NO_SESSION, join(macB, true, "aaaa"))
+        assertEquals("a pinned Mac without a session", AttachResult.NO_SESSION, join(macC, true, "aaaa"))
+        assertEquals("a stranger learns nothing", AttachResult.BUSY, join(macA, false, "aaaa"))
+        assertNull(a.attachedPlain)
     }
 
     @Test

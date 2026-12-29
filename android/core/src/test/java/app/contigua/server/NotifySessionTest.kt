@@ -75,7 +75,10 @@ class NotifySessionTest {
                 },
                 mediaCommand = { command -> mediaCommands.add(command) },
                 mediaChoose = { key -> mediaChooses.add(key) },
-                notifyState = { forward, reason -> forwards.add(forward); notifyReasons.add(reason) },
+                notifyState = { _, gate, _ ->
+                    forwards.add(gate == NotifyGate.FORWARDING)
+                    notifyReasons.add(if (gate == NotifyGate.NO_ACCESS) "no_access" else null)
+                },
                 notifyOpen = { id, displayId -> notifyOpens.add(id to displayId) },
             )
             session = sess

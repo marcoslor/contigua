@@ -113,20 +113,21 @@ class ServiceStartIdentityTest {
         override fun status(): String = "fake"
         override fun setBatteryState(percent: Int, charging: Boolean) {}
         override fun setLockedState(locked: Boolean) {}
-        override fun shareText(text: String?): Int = 0
-        override fun shareFile(name: String?, mime: String?, data: ParcelFileDescriptor?): Int {
+        override fun shareText(text: String?, mac: String?): Int = 0
+        override fun shareFile(name: String?, mime: String?, data: ParcelFileDescriptor?, mac: String?): Int {
             runCatching { data?.close() }
             return 0
         }
 
         override fun listenerAccess(granted: Boolean) {}
-        override fun pushDeviceEvent(json: String?) {}
+        override fun pushDeviceEvent(json: String?, mac: String?) {}
         override fun setGates(allowConnections: Boolean, allowPairings: Boolean) {}
         override fun openNotification(id: String?, displayId: Int, intent: PendingIntent?) {}
         override fun openStaged(name: String?): ParcelFileDescriptor? = null
         override fun clipImageDone(id: String?, ok: Boolean) {}
         override fun routeShell(nonce: String?): Int = app.contigua.server.RouteResult.SELF
-        override fun shareFrontPage(): Int = 1
+        override fun shareFrontPage(page: Array<out String?>?): Int = 1
+        override fun connectedMacs(): Array<String> = emptyArray()
         override fun setPageReading(on: Boolean) = Unit
     }
 }
