@@ -328,6 +328,7 @@ final class HonestSettingsTests: XCTestCase {
         XCTAssertTrue(page.contains("if let hint = setting.hint"), "an away phone's Browser switch says why")
         XCTAssertTrue(page.contains("Private tabs are never read."))
         XCTAssertTrue(page.contains("Text(\"Keep the phone screen off\")"))
+        XCTAssertTrue(page.contains("com.apple.Focus-Settings.extension"), "[SET-DEV-33] the filter lives in System Settings")
     }
 
     /// [SET-WIN-10] [SPOT-2] When CoreSpotlight refuses this launch's index,

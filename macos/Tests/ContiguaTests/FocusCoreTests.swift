@@ -103,4 +103,40 @@ final class FocusCoreTests: XCTestCase {
         store.clear()
         XCTAssertEqual(store.load(), FocusFilterValues())
     }
+
+    // MARK: Sharing
+
+    /// [CTRL-37] [NOTIFY-36] On for a phone nobody asked about, per phone.
+    func testDndIsSharedUntilThePersonSaysOtherwise() {
+        let defaults = makeIsolatedDefaults("dnd-share")
+        XCTAssertTrue(DndSharing.isOn(deviceId: "p1", defaults: defaults), "[CTRL-37]")
+        defaults.set(false, forKey: DndSharing.key(deviceId: "p1"))
+        XCTAssertFalse(DndSharing.isOn(deviceId: "p1", defaults: defaults), "[CTRL-37]")
+        XCTAssertTrue(DndSharing.isOn(deviceId: "p2", defaults: defaults), "[CTRL-37]")
+    }
+
+    /// [NOTIFY-36] Every case of alert, held and shared.
+    func testOnlyAHeldPostOfASharedPhoneLosesItsBanner() {
+        for (alert, held, shared, banner) in [
+            (true, false, false, true), (true, false, true, true), (true, true, false, true), (true, true, true, false),
+            (false, false, false, false), (false, false, true, false), (false, true, false, false), (false, true, true, false),
+        ] {
+            XCTAssertEqual(DndSharing.alerts(alert: alert, held: held, shared: shared), banner,
+                           "[NOTIFY-36] \(alert) \(held) \(shared)")
+        }
+    }
+
+    /// [CTRL-37] A Focus reaches a shared phone only, and the switch moves the
+    /// phone only while a Focus is silencing.
+    func testAFocusReachesASharedPhoneOnly() {
+        let on = FocusFilterValues(enabled: true, silence: true, allow: .alarms)
+        let leaves = FocusFilterValues(enabled: true, silence: false, allow: .alarms)
+        XCTAssertEqual(DndSharing.wanted(on, shared: true), .alarms, "[CTRL-37]")
+        XCTAssertEqual(DndSharing.wanted(on, shared: false), .off, "[CTRL-37]")
+        XCTAssertEqual(DndSharing.wanted(leaves, shared: true), .off, "[CTRL-37]")
+        XCTAssertEqual(DndSharing.onSwitch(on, shared: false), .off, "[CTRL-37] lets go")
+        XCTAssertEqual(DndSharing.onSwitch(on, shared: true), .alarms, "[CTRL-37] takes up")
+        XCTAssertNil(DndSharing.onSwitch(leaves, shared: false), "[CTRL-37]")
+        XCTAssertNil(DndSharing.onSwitch(FocusFilterValues(), shared: true), "[CTRL-37]")
+    }
 }

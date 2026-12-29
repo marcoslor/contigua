@@ -1362,7 +1362,7 @@ Phone → Mac:
 | t | fields |
 |---|---|
 | `notify.state` | `on` — forwarding is live; `reason` — `no_access` when the Mac asked but the phone's listener grant is missing |
-| `notify.post` | `id`, `pkg`, `app`?, `when`, `title`?, `text`?, `alert`, `group`?, `kind`?, `quiet`?, `chat`?, `channel`?, `channelName`?, `priority`?, `ongoing`?, `actions`?, `live`? — the shell server re-validates each field and forwards every one of them |
+| `notify.post` | `id`, `pkg`, `app`?, `when`, `title`?, `text`?, `alert`, `group`?, `kind`?, `quiet`?, `chat`?, `channel`?, `channelName`?, `priority`?, `held`?, `ongoing`?, `actions`?, `live`? — the shell server re-validates each field and forwards every one of them |
 | `notify.image` | `id`, `mime`, `w`, `h`, `data` (base64) — re-validated by the shell server and forwarded unchanged |
 | `notify.remove` | `id` |
 | `notify.snapshot` | `ids`: the active set — up to 200 opaque ids the phone still holds, sent once after the quiet `notify.post` for each |
@@ -1452,6 +1452,10 @@ conversation is never sent, because its name is a person's. Neither is ever logg
 
 `priority` (**wire addition**, NOTIFY-35) is `true` while the person has marked the post's conversation as a priority
 one in Android, and absent otherwise; such a post is never `quiet`.
+
+`held` (**wire addition**, NOTIFY-36) is `true` when the phone's Do Not Disturb kept the post from alerting there, and
+absent otherwise; `alert` still says what Android would do without it. The shell server drops it while the Do Not
+Disturb is one a Mac turned on ("Focus and Do Not Disturb", 3), so it always means the person's own.
 
 `actions` is an array of up to 3 `{"i": <index in the phone's Notification.actions>, "title": "≤ 64 chars", "reply": true?}`; `reply` marks an action with a free-form RemoteInput.
 A Mac that does not know the field ignores it. `notify.action` names only an id the phone
@@ -2202,6 +2206,8 @@ mode (docs/design/focus.md):
 4. Every `state` carries `dnd` while the phone supports it; a person's change on the phone
    arrives as the next `state`. A phone that predates this field omits it, and the Mac reads
    that as "not supported".
+5. The other way there is no message: a post the person's own Do Not Disturb silenced says `held`
+   (`notify.post`), and the Mac shows it without a banner while the two share Do Not Disturb.
 
 ## Error codes
 

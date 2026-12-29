@@ -108,7 +108,9 @@ and finds the phone again. Run on a real Mac and phone.
 - **Focus sync** — a Mac Focus with the Contigua filter turns the phone's Do
   Not Disturb on (priority, alarms only or nothing) and back when it ends. A DND
   you set yourself is never turned off. The menu bar toggles the phone's DND by
-  hand, and a Shortcut can too.
+  hand, and a Shortcut can too. The other way, Do Not Disturb turned on at the
+  phone keeps its banners off the Mac; they wait in the Mac window, with a moon.
+  One switch per phone, **Share Do Not Disturb**, covers both and is on by default.
 - **Phone files in Finder** — the phone's shared storage appears as a
   **Contigua** location in Finder: browse, Quick Look, copy out, and copy in,
   edit, rename, move, make folders and delete. A delete is immediate (the phone

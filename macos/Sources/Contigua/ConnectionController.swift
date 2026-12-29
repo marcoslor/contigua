@@ -668,7 +668,7 @@ final class ConnectionController {
         var click: NotifyClickTarget = .mac
         var kinds: [String: Set<NotifyChannel>] = [:]
         var seenKinds: [String: Set<NotifyChannel>] = [:]
-        var followsDnd = true
+        var sharesDnd = true
     }
     private(set) var previewNotify: [String: PreviewNotify] = [:]
     /// Per-attempt limits for user-driven sessions; tests shorten them.
@@ -1361,7 +1361,7 @@ final class ConnectionController {
         shareChatsForgotten(phone.ref)
         // Their names go with the phone (NOTIFY-33).
         NotifyMute.forgetKinds(deviceId: phone.id, defaults: profile.defaults)
-        profile.defaults.removeObject(forKey: NotifyDnd.key(deviceId: phone.id))
+        profile.defaults.removeObject(forKey: DndSharing.key(deviceId: phone.id))
         DeckRecents.forget(deviceId: phone.id, in: profile.defaults)
         dockApps.forget(deviceId: phone.id)
         shortcutGeneration[phone.id, default: 0] += 1
@@ -1434,14 +1434,8 @@ final class ConnectionController {
 
     /// [DECK-40] What the catch-up page lists, from the phone in use.
     var waitingContent: WaitingContent {
-        _ = muteRevision
         let id = activePhone?.id ?? ""
-        let muted = mutedPackages(deviceId: id)
-        let kinds = mutedKinds(deviceId: id)
-        let heard = waiting.filter { item in
-            item.phoneId == id && (item.live != nil || !muted.contains(item.pkg)
-                && !(item.channel.map { kinds[item.pkg]?.contains($0) == true } ?? false))
-        }
+        let heard = heardItems(deviceId: id)
         let iconless = packagesWithoutLauncher(heard)
         let shown = WaitingBoard.withoutShownScreenshots(heard, iconless: iconless, photos: newPhotos.photos)
         return .of(online: link.isOnline,
@@ -1451,11 +1445,22 @@ final class ConnectionController {
                    iconless: iconless)
     }
 
-    /// Whether the phone's Do Not Disturb keeps its banners away now: the window
-    /// says so, or they would seem lost (NOTIFY-36).
+    private func heardItems(deviceId id: String) -> [WaitingItem] {
+        _ = muteRevision
+        let muted = mutedPackages(deviceId: id)
+        let kinds = mutedKinds(deviceId: id)
+        return waiting.filter { item in
+            item.phoneId == id && (item.live != nil || !muted.contains(item.pkg)
+                && !(item.channel.map { kinds[item.pkg]?.contains($0) == true } ?? false))
+        }
+    }
+
+    /// Whether something listed showed no banner because the person's phone is on
+    /// Do Not Disturb: the window says so, or it would seem lost (NOTIFY-36).
     var bannersHeld: Bool {
         guard let id = activePhone?.id, link.isOnline else { return false }
-        return phoneDnd?.isOn == true && notificationsEnabled(deviceId: id) && followsPhoneDnd(deviceId: id)
+        return phoneDnd?.isOn == true && notificationsEnabled(deviceId: id) && sharesDnd(deviceId: id)
+            && heardItems(deviceId: id).contains(where: \.held)
     }
 
     /// The posts' packages the phone's launcher does not list; none while the
@@ -3016,8 +3021,10 @@ final class ConnectionController {
     /// [reconcileFocus], and only when it differs from what that phone had.
     func setFocusFilter(_ values: FocusFilterValues) {
         storeFocusValues(values)
-        let wanted = focusValues.wanted ?? .off
-        let sent = applyDnd(wanted, edge: .intentChanged(wanted.rawValue))
+        let shared = controlDeviceId.map { sharesDnd(deviceId: $0) } ?? true
+        let wanted = DndSharing.wanted(focusValues, shared: shared)
+        // Not shared: the Focus is none of this phone's business (CTRL-37).
+        let sent = shared && applyDnd(wanted, edge: .intentChanged(wanted.rawValue))
         FocusDebugLog.write(focus: "filter", ok: true,
                             fields: ["enabled": values.enabled, "silence": values.silence,
                                      "allow": values.allow.rawValue,
@@ -3102,7 +3109,7 @@ final class ConnectionController {
 
     private func reconcileFocus(onConnectWith dnd: PhoneDndMode?) {
         guard dnd != nil, link.isOnline, let id = controlDeviceId, let session else { return }
-        let wanted = focusValues.wanted ?? .off
+        let wanted = DndSharing.wanted(focusValues, shared: sharesDnd(deviceId: id))
         for action in dndIntent.record(.connected(wanted.rawValue), deviceId: id) {
             guard case .send(let value) = action, let mode = PhoneDndMode(rawValue: value) else { continue }
             session.setDnd(mode)
@@ -4296,10 +4303,10 @@ final class ConnectionController {
             notifyCenter.post(
                 PhoneNotification(id: id, pkg: pkg, when: when, title: title, text: text,
                                   ongoing: ongoing, actions: actions, live: live,
-                                  alert: NotifyDnd.alerts(alert: alert, held: held,
-                                                          follows: followsPhoneDnd(deviceId: phone.id)),
+                                  alert: DndSharing.alerts(alert: alert, held: held,
+                                                           shared: sharesDnd(deviceId: phone.id)),
                                   group: group, kind: kind, quiet: quiet, chat: chat,
-                                  channel: channel, priority: priority),
+                                  channel: channel, priority: priority, held: held),
                 phoneId: phone.id,
                 phoneName: displayName(for: phone, fallback: "your phone"),
                 // NOTIFY-4: the name suffixes a banner title only with 2+
@@ -4809,20 +4816,26 @@ final class ConnectionController {
         return notifyKinds[deviceId] ?? [:]
     }
 
-    /// Whether the phone's Do Not Disturb keeps banners off this Mac (NOTIFY-36).
-    func followsPhoneDnd(deviceId: String) -> Bool {
-        if let preview = previewNotify[deviceId] { return preview.followsDnd }
+    /// Whether this phone and this Mac share Do Not Disturb (CTRL-37, NOTIFY-36).
+    func sharesDnd(deviceId: String) -> Bool {
+        if let preview = previewNotify[deviceId] { return preview.sharesDnd }
         _ = muteRevision
-        return NotifyDnd.follows(deviceId: deviceId, defaults: profile.defaults)
+        return DndSharing.isOn(deviceId: deviceId, defaults: profile.defaults)
     }
 
-    func setFollowsPhoneDnd(_ on: Bool, deviceId: String) {
+    func setSharesDnd(_ on: Bool, deviceId: String) {
         if isPreview, previewNotify[deviceId] != nil {
-            previewNotify[deviceId]?.followsDnd = on
+            previewNotify[deviceId]?.sharesDnd = on
             return
         }
-        profile.defaults.set(on, forKey: NotifyDnd.key(deviceId: deviceId))
+        guard on != sharesDnd(deviceId: deviceId) else { return }
+        profile.defaults.set(on, forKey: DndSharing.key(deviceId: deviceId))
         muteRevision += 1
+        // A Focus that is on now takes the phone up, or lets go of it; a phone
+        // that is away gets it when it connects.
+        if deviceId == controlDeviceId, let mode = DndSharing.onSwitch(focusValues, shared: on) {
+            applyDnd(mode, edge: .intentChanged(mode.rawValue))
+        }
     }
 
     /// `notify.snooze`; the phone answers by taking it away (NOTIFY-34).

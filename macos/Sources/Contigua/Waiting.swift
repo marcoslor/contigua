@@ -66,12 +66,14 @@ struct WaitingItem: Identifiable, Equatable {
     let channel: NotifyChannel?
     /// The person marked its conversation as a priority one on the phone (NOTIFY-35).
     let priority: Bool
+    /// The phone's own Do Not Disturb kept it silent (NOTIFY-36).
+    let held: Bool
     /// When the phone posted it, on the phone's clock.
     let when: Date?
 
     init(id: String, pkg: String, phoneId: String, label: String?, title: String?, text: String?,
          action: WaitingAction?, code: String?, live: NotifyLiveItem?, kind: NotifyKind? = nil, quiet: Bool = false, chat: String? = nil, clears: Bool = true, face: NSImage? = nil,
-         channel: NotifyChannel? = nil, priority: Bool = false, when: Date? = nil) {
+         channel: NotifyChannel? = nil, priority: Bool = false, held: Bool = false, when: Date? = nil) {
         let app = label ?? pkg
         let heading = title.flatMap { $0.isEmpty ? nil : $0 } ?? app
         self.id = id
@@ -89,6 +91,7 @@ struct WaitingItem: Identifiable, Equatable {
         self.face = face
         self.channel = channel
         self.priority = priority
+        self.held = held
         self.when = when
     }
 

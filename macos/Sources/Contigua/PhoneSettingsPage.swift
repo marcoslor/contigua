@@ -319,12 +319,6 @@ struct PhoneSettingsPage: View {
         }
         .disabled(!shareOn)
         .help("What a click on this phone's notification does.")
-        Toggle(DevicesTabModel.labels.followDnd, isOn: Binding(
-            get: { controller.followsPhoneDnd(deviceId: phone.id) },
-            set: { controller.setFollowsPhoneDnd($0, deviceId: phone.id) },
-        ))
-        .disabled(!shareOn)
-        .help("While it is on, what the phone keeps silent waits in the Mac window and shows no banner.")
         Button {
             mutedOpen.toggle()
             if mutedOpen { loadMutedApps() }
@@ -347,6 +341,18 @@ struct PhoneSettingsPage: View {
         if mutedOpen, shareOn {
             mutedList(phone)
         }
+        Toggle(DevicesTabModel.labels.shareDnd, isOn: Binding(
+            get: { controller.sharesDnd(deviceId: phone.id) },
+            set: { controller.setSharesDnd($0, deviceId: phone.id) },
+        ))
+        .help("Do Not Disturb on the phone keeps its banners off this Mac, and a Focus on this Mac can silence the phone.")
+        Button(DevicesTabModel.labels.focusSettings) {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.Focus-Settings.extension") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        .disabled(!controller.sharesDnd(deviceId: phone.id))
+        .help("In System Settings, open a Focus and add the Contigua filter: it can silence the phone, let priority or alarms through, or leave the phone alone.")
     }
 
     private func mutedList(_ phone: RememberedPhone) -> some View {
@@ -558,7 +564,7 @@ struct PhoneSettingsPage: View {
         lines.append("notificationsHint=\(denied ?? "")")
         lines.append("click=\(clickLabel(controller.notifyClickTarget(deviceId: phone.id)))")
         lines.append("mutedCount=\(DevicesTabModel.mutedCountText(mutedCount(phone)))")
-        lines.append("followDnd=\(controller.followsPhoneDnd(deviceId: phone.id) ? 1 : 0)")
+        lines.append("shareDnd=\(controller.sharesDnd(deviceId: phone.id) ? 1 : 0)")
         lines.append("mutedOpen=\(mutedOpen ? 1 : 0)")
         lines.append("query=\(query)")
         lines.append("focused=\(searchFocused ? "search" : "none")")

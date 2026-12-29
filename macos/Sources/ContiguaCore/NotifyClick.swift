@@ -150,15 +150,3 @@ public struct NotifyChannel: Hashable, Sendable, Identifiable {
     public static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
-
-/// Whether what the phone's Do Not Disturb holds back stays quiet here too
-/// (NOTIFY-36): per phone, on until the person says otherwise.
-public enum NotifyDnd {
-    public static func key(deviceId: String) -> String { "notify.followDnd.\(deviceId)" }
-
-    public static func follows(deviceId: String, defaults: UserDefaults) -> Bool {
-        defaults.object(forKey: key(deviceId: deviceId)) as? Bool ?? true
-    }
-
-    public static func alerts(alert: Bool, held: Bool, follows: Bool) -> Bool { alert && !(held && follows) }
-}

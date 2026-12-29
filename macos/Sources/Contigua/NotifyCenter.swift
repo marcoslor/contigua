@@ -389,6 +389,8 @@ struct PhoneNotification: Equatable {
     /// and whether its conversation is a priority one there (NOTIFY-35).
     var channel: NotifyChannel? = nil
     var priority: Bool = false
+    /// The phone's own Do Not Disturb kept it silent (NOTIFY-36).
+    var held: Bool = false
 }
 
 /// One row of the menu bar's "Live on <phone>" section, updated in place.
@@ -874,6 +876,7 @@ final class NotifyCenter {
         var when: Date?
         var channel: NotifyChannel?
         var priority = false
+        var held = false
     }
 
     /// A post that has not reached Notification Center yet: the `hold` window
@@ -1461,7 +1464,7 @@ final class NotifyCenter {
         known[key] = Known(click: click, label: label, title: n.title, text: n.text,
                           actions: n.actions, code: code, link: link, ongoing: n.ongoing,
                           live: n.live, kind: n.kind, quiet: n.quiet, chat: n.chat, requestId: requestId,
-                          when: n.when, channel: n.channel, priority: n.priority)
+                          when: n.when, channel: n.channel, priority: n.priority, held: n.held)
         knownOrder.removeAll { $0 == key }
         knownOrder.append(key)
         while knownOrder.count > Self.maxKnown {
@@ -1489,7 +1492,7 @@ final class NotifyCenter {
                                                hasLink: known.link != nil),
                                code: known.code, live: live, kind: known.kind, quiet: known.quiet, chat: known.chat,
                                clears: !known.ongoing, face: faces[key],
-                               channel: known.channel, priority: known.priority, when: known.when)
+                               channel: known.channel, priority: known.priority, held: known.held, when: known.when)
         }
     }
 

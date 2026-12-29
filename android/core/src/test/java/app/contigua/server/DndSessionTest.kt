@@ -64,6 +64,8 @@ class DndSessionTest {
         runCatching { serverSocket.close() }
     }
 
+    @Volatile private var session: Session? = null
+
     private fun connect(withZen: Boolean = true) {
         if (withZen) {
             platform.deviceState = platform.deviceState.copy(dnd = zenState.mode)
@@ -90,8 +92,10 @@ class DndSessionTest {
                 autoApprovePairing = true,
                 tlsView = TlsV2Fixture.view,
                 gateProvider = { GateSettings(true, true) },
+                notifyAccess = { true },
                 zen = if (withZen) zen else null,
             )
+            this.session = session
             session.run()
         }
         accept.isDaemon = true
@@ -176,6 +180,32 @@ class DndSessionTest {
         assertEquals("bad_request", error["code"])
         assertFalse(zenState.writes.isNotEmpty())
         assertEquals(DndMode.OFF, zenState.mode)
+    }
+
+    /** The post a phone on Do Not Disturb pushes, as the Mac gets it. */
+    private fun heldPost(id: String): Map<String, Any?> {
+        session!!.onDeviceEvent(
+            "notify.post",
+            mapOf("t" to "notify.post", "id" to id, "pkg" to "com.chat", "title" to "a", "alert" to true, "held" to true),
+        )
+        return readUntil("notify.post")
+    }
+
+    @Test
+    fun `NOTIFY-36 only the person's own Do Not Disturb marks a post held`() {
+        connect()
+        authenticate()
+        send(mapOf("t" to "notify.enable", "on" to true))
+        assertEquals(true, readUntil("notify.state")["on"])
+        zenState.personSets(DndMode.PRIORITY)
+        assertEquals(true, heldPost("k-person")["held"])
+        zenState.personSets(DndMode.OFF)
+        send(mapOf("t" to "phone.dnd", "mode" to "priority"))
+        while (zen!!.setByMac == null) readUntil("state")
+        assertFalse("a Focus's silence is that Mac's own", heldPost("k-mac").containsKey("held"))
+        // The person moves it to another level: theirs from now on.
+        zenState.personSets(DndMode.NONE)
+        assertEquals(true, heldPost("k-again")["held"])
     }
 
     @Test

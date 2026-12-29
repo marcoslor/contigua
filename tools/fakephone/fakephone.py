@@ -220,6 +220,8 @@ NOTIFY_SHAPES = [
      "text": "pd-notify-text-6 code 482913"},
     {"id": "pd-a5", "pkg": "com.slack", "app": "Slack", "title": "pd-notify-title-7", "text": "pd-notify-text-7",
      "channel": "00112233445566aa", "channelName": "pd-notify-kind"},
+    {"id": "pd-a6", "pkg": "com.slack", "app": "Slack", "title": "pd-notify-title-8", "text": "pd-notify-text-8",
+     "held": True},
 ]
 # The fake reply the e2e sends; only its length is ever recorded.
 NOTIFY_REPLY_INDEX = 1

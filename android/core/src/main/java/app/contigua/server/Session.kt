@@ -3795,7 +3795,9 @@ class Session(
             message["channelName"] = channelName
         }
         if (Json.bool(obj["priority"]) == true) message["priority"] = true
-        if (Json.bool(obj["held"]) == true) message["held"] = true
+        // NOTIFY-36: only the person's own Do Not Disturb counts. One a Mac's Focus
+        // or menu turned on is that Mac's, and must not quiet another.
+        if (Json.bool(obj["held"]) == true && zen?.setByMac == null) message["held"] = true
         if (actions.isNotEmpty()) message["actions"] = actions
         sendJson(message)
     }

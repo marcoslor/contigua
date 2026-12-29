@@ -150,3 +150,27 @@ public enum FocusDebugLog {
         FileHandle.standardError.write(Data((text + "\n").utf8))
     }
 }
+
+/// One switch per phone, on until the person says otherwise: a Do Not Disturb
+/// they turn on at either device holds on the other (CTRL-37, NOTIFY-36).
+public enum DndSharing {
+    public static func key(deviceId: String) -> String { "dnd.share.\(deviceId)" }
+
+    public static func isOn(deviceId: String, defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: key(deviceId: deviceId)) as? Bool ?? true
+    }
+
+    /// Phone to Mac: a post the phone's own Do Not Disturb held shows no banner.
+    public static func alerts(alert: Bool, held: Bool, shared: Bool) -> Bool { alert && !(held && shared) }
+
+    /// Mac to phone: what this Mac's Focus wants of one phone.
+    public static func wanted(_ values: FocusFilterValues, shared: Bool) -> PhoneDndMode {
+        shared ? values.wanted ?? .off : .off
+    }
+
+    /// What the switch itself sends: only a Focus that is silencing right now
+    /// has anything to give back or to take up.
+    public static func onSwitch(_ values: FocusFilterValues, shared: Bool) -> PhoneDndMode? {
+        values.wanted == nil ? nil : wanted(values, shared: shared)
+    }
+}

@@ -2245,7 +2245,7 @@ def cmd_notify(client, args):
             actions = msg.get("actions") or []
             live = msg.get("live")
             print("+%.0fs notify.post id=%s pkg=%s titleLen=%d textLen=%d actions=%d ongoing=%s live=%s"
-                  " alert=%s channel=%s channelNameLen=%d priority=%s"
+                  " alert=%s channel=%s channelNameLen=%d priority=%s held=%s"
                   % (time.time() - started, msg.get("id"), msg.get("pkg"), len(title), len(text), len(actions),
                      "true" if msg.get("ongoing") else "false",
                      "-" if not isinstance(live, dict) else
@@ -2254,7 +2254,8 @@ def cmd_notify(client, args):
                         "true" if live.get("chrono") else "false"),
                      "true" if msg.get("alert") else "false", msg.get("channel") or "-",
                      len(msg.get("channelName") or ""),
-                     "true" if msg.get("priority") else "false"), flush=True)
+                     "true" if msg.get("priority") else "false",
+                     "true" if msg.get("held") else "false"), flush=True)
             if args.snooze_pkg and msg.get("pkg") == args.snooze_pkg:
                 client.send_json({"t": "notify.snooze", "id": msg.get("id"), "ms": args.ms})
                 print("+%.0fs sent notify.snooze" % (time.time() - started), flush=True)

@@ -179,7 +179,7 @@
     "notify.dismiss":   {"direction": "mac_to_phone", "required": ["id"], "optional": []},
     "notify.snooze":    {"direction": "mac_to_phone", "required": ["id", "ms"], "optional": []},
     "notify.state":     {"direction": "phone_to_mac", "required": ["on"], "optional": ["reason"]},
-    "notify.post":      {"direction": "phone_to_mac", "required": ["id", "pkg", "when", "alert"], "optional": ["app", "title", "text", "group", "kind", "quiet", "chat", "channel", "channelName", "priority", "ongoing", "actions", "live"]},
+    "notify.post":      {"direction": "phone_to_mac", "required": ["id", "pkg", "when", "alert"], "optional": ["app", "title", "text", "group", "kind", "quiet", "chat", "channel", "channelName", "priority", "held", "ongoing", "actions", "live"]},
     "notify.image":     {"direction": "phone_to_mac", "required": ["id", "mime", "w", "h", "data"], "optional": []},
     "notify.remove":    {"direction": "phone_to_mac", "required": ["id"], "optional": []},
     "notify.snapshot":  {"direction": "phone_to_mac", "required": ["ids"], "optional": []},
