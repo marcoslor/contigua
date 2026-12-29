@@ -85,6 +85,10 @@ final class MCPPersonalTests: XCTestCase {
 
         fixture.profile.defaults.set(true, forKey: NotifyToggle.key(deviceId: phone))
         controller.notifyCenter.hold = 0
+        // Written to a file, not handed to the system: a test has no app bundle.
+        let posted = FileManager.default.temporaryDirectory.appendingPathComponent("personal-\(UUID().uuidString).log")
+        controller.notifyCenter.log = posted
+        defer { try? FileManager.default.removeItem(at: posted) }
         controller.notifyCenter.post(
             PhoneNotification(id: "1", pkg: "a.bank", when: Date(), title: "Code", text: "synthetic 42", kind: .message),
             phoneId: phone, phoneName: "Phone", phonesPaired: 1, labelFor: { _ in "Bank" })
