@@ -326,6 +326,7 @@ private struct WaitingSection: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: content)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: showsMore)
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: controller.deckOpenStacks)
     }
 
     private var caughtUp: some View {
@@ -337,34 +338,48 @@ private struct WaitingSection: View {
     @ViewBuilder
     private func list(_ board: WaitingBoard) -> some View {
         let open = showsMore && !board.more.isEmpty
+        let shown = open ? board.first + board.more : board.first
+        // A stack that opened may need the room of the whole page.
+        let scrolls = open || shown.contains { $0.isStack && controller.deckOpenStacks.contains($0.id) }
+        let clearable = (board.first + board.more).flatMap(\.clearable)
         // The four fit the window; only what the person asked for scrolls.
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
-                rows(board.first)
-                if open { rows(board.more) }
+                rows(shown)
             }
             .padding(.horizontal, 8)
         }
-        .scrollDisabled(!open)
+        .scrollDisabled(!scrolls)
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
         .softEdges()
         .padding(.horizontal, -8)
-        .frame(maxHeight: board.first.isEmpty && !open ? 0 : .infinity, alignment: .top)
-        .fixedSize(horizontal: false, vertical: !open)
+        .frame(maxHeight: board.first.isEmpty && !scrolls ? 0 : .infinity, alignment: .top)
+        .fixedSize(horizontal: false, vertical: !scrolls)
         if !board.more.isEmpty {
-            Button { controller.deckShowsMore.toggle() } label: {
-                Text(open ? "Less" : "\(board.moreCount) more").contentTransition(.numericText())
+            HStack(spacing: 8) {
+                Button { controller.deckShowsMore.toggle() } label: {
+                    Text(open ? "Less" : "\(board.moreCount) more").contentTransition(.numericText())
+                }
+                .buttonStyle(LookButtonStyle(look: look, small: true, outlined: true))
+                .stepsBack(controller.deckFileDragging)
+                .accessibilityHint(open ? "Shows only what needs you" : "Shows every other notification")
+                // Only where everything it takes is in the list.
+                if open, !clearable.isEmpty {
+                    Button("Clear all") { controller.clearWaiting(clearable) }
+                        .buttonStyle(LookButtonStyle(look: look, small: true, outlined: true))
+                        .stepsBack(controller.deckFileDragging)
+                        .transition(.opacity)
+                }
             }
-            .buttonStyle(LookButtonStyle(look: look, small: true, outlined: true))
-            .stepsBack(controller.deckFileDragging)
-            .accessibilityHint(open ? "Shows only what needs you" : "Shows every other notification")
         }
     }
 
     private func rows(_ items: [WaitingRowItem]) -> some View {
-        ForEach(items) { row in
+        // An open stack's rows come right under it.
+        ForEach(items.flatMap { [$0] + (controller.deckOpenStacks.contains($0.id) ? $0.stack : []) }) { row in
             WaitingRow(row: row, navigator: navigator)
+                .padding(.leading, row.inStack ? 56 : 0)
                 .modifier(PersonDrop(row: row, look: look))
                 .softens(within: SoftEdge.clippedSpan)
                 .transition(DeckMotion.arrival(reduce: reduce))
@@ -384,8 +399,12 @@ private struct WaitingRow: View {
     /// What the button just did, said in its place for a moment.
     @State private var done: String?
     @FocusState private var replyFocused: Bool
+    @State private var swipe = RowSwipe()
+    @State private var hovering = false
 
-    static let height: CGFloat = 54
+    private var height: CGFloat { row.isMessage ? 42 : 54 }
+    private var isOpen: Bool { row.isStack && controller.deckOpenStacks.contains(row.id) }
+    private var clears: Bool { !row.clearable.isEmpty }
 
     private var item: WaitingItem { row.item }
     private var reduce: Bool { Motion.reduce(system: systemReduceMotion) }
@@ -396,21 +415,39 @@ private struct WaitingRow: View {
                 WaitingBadge(row: row, icon: controller.deckIcons[item.pkg])
                 field(index).transition(.opacity)
             } else {
-                Button { controller.openWaiting(item) } label: {
+                Button(action: press) {
                     HStack(spacing: 12) {
-                        WaitingBadge(row: row, icon: controller.deckIcons[item.pkg])
+                        if !row.inStack { WaitingBadge(row: row, icon: controller.deckIcons[item.pkg]) }
                         words
                         Spacer(minLength: 0)
                     }
-                    .frame(height: Self.height)
+                    .frame(height: height)
                     .contentShape(.rect)
                 }
                 .buttonStyle(RowPressStyle())
                 .accessibilityElement(children: .combine)
+                .accessibilityValue(row.isStack ? (isOpen ? "Open" : "Closed") : "")
+                .accessibilityActions { if clears { Button("Clear", action: clear) } }
                 button.transition(.opacity)
             }
         }
-        .frame(height: Self.height)
+        .frame(height: height)
+        .overlay(alignment: .topLeading) { clearButton }
+        .onHover { hovering = $0 }
+        .contextMenu {
+            if clears { Button(row.clearable.count > 1 ? "Clear \(row.clearable.count)" : "Clear", systemImage: "xmark", action: clear) }
+        }
+        .offset(x: reduce && swipe.isGone ? 0 : swipe.offset)
+        .opacity(swipe.isGone ? 0 : 1 - min(0.6, abs(swipe.offset) / 320))
+        .background { RowSwipeCatcher(active: !replying, onEvent: swiped).accessibilityHidden(true) }
+        .animation(swipe.takes ? nil : Motion.animation(DeckMotion.move, system: systemReduceMotion), value: swipe)
+        .onChange(of: clears, initial: true) { _, now in swipe.clears = now }
+        .onChange(of: row.items) { _ = swipe.handle(.kept) }
+        .task(id: swipe.isGone) {
+            // The phone takes the row away; one it keeps comes back.
+            guard swipe.isGone, (try? await Task.sleep(for: .seconds(2.5))) != nil else { return }
+            _ = swipe.handle(.kept)
+        }
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: replying)
         .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: done)
         .onChange(of: replyFocused) { _, focused in navigator.isTypingElsewhere = focused }
@@ -420,6 +457,47 @@ private struct WaitingRow: View {
             guard done != nil else { return }
             try? await Task.sleep(for: .seconds(1.6))
             if !Task.isCancelled { done = nil }
+        }
+    }
+
+    /// A stack opens in place; one notification opens on the phone's app.
+    private func press() {
+        guard row.isStack else { return controller.openWaiting(item) }
+        controller.deckOpenStacks.formSymmetricDifference([row.id])
+    }
+
+    private func clear() {
+        swipe.clear()
+        controller.clearWaiting(row.clearable)
+    }
+
+    private func swiped(_ event: RowSwipe.Event) -> Bool {
+        let was = swipe.willClear
+        if swipe.handle(event) { controller.clearWaiting(row.clearable) }
+        if swipe.willClear != was, swipe.takes {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
+        return swipe.takes
+    }
+
+    /// As on a Mac notification: at the corner, and only under the pointer.
+    @ViewBuilder
+    private var clearButton: some View {
+        if hovering, clears, !replying, !swipe.isGone {
+            Button(action: clear) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .black))
+                    .foregroundStyle(look.inkColor)
+                    .frame(width: 20, height: 20)
+                    .background(look.groundColor, in: .circle)
+                    .overlay { Circle().strokeBorder(look.inkColor, lineWidth: 1.6) }
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .help("Clear")
+            .accessibilityHidden(true)
+            .offset(x: row.inStack ? -26 : -6, y: row.inStack ? 17 : 0)
+            .transition(reduce ? .opacity : .opacity.combined(with: .scale(scale: 0.6)))
         }
     }
 
@@ -442,9 +520,10 @@ private struct WaitingRow: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text(row.title).font(.system(size: 14.5, weight: .bold)).lineLimit(1)
+                Text(row.title).font(row.isMessage ? .system(size: 13, weight: .medium) : .system(size: 14.5, weight: .bold))
+                    .lineLimit(row.isMessage ? 2 : 1)
                     .monospacedDigit()
-                if row.count > 1 {
+                if row.isStack {
                     Text("\(row.count)")
                         .font(.system(size: 11, weight: .heavy)).monospacedDigit()
                         .contentTransition(.numericText())
@@ -467,7 +546,7 @@ private struct WaitingRow: View {
                         .font(.system(size: 13, weight: .medium)).monospacedDigit().lineLimit(1)
                         .fixedSize()
                 }
-            } else if !row.detail.isEmpty {
+            } else if !row.detail.isEmpty, !isOpen {
                 Text(row.detail).font(.system(size: 13, weight: .medium)).lineLimit(1)
             }
         }
@@ -539,18 +618,19 @@ private struct WaitingBadge: View {
         Group {
             if row.isApp, let icon {
                 Image(nsImage: icon).resizable().interpolation(.high)
+            } else if !row.isApp, let face = row.item.face {
+                Image(nsImage: face).resizable().interpolation(.high).scaledToFill()
+                    .frame(width: 44, height: 44)
+                    .clipShape(LookShape(shape: row.item.shape, swell: !arrived ? 0 : pressed ? 0.25 : 1))
+                    .overlay(alignment: .bottomTrailing) { appMark }
+                    .transition(.opacity)
             } else {
                 Text(row.initial)
                     .font(.system(size: 17, weight: .heavy))
                     .foregroundStyle(look.groundColor)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(look.inkColor, in: LookShape(shape: row.item.shape, swell: !arrived ? 0 : pressed ? 0.25 : 1))
-                    .overlay(alignment: .bottomTrailing) {
-                        if let icon {
-                            Image(nsImage: icon).resizable().interpolation(.high)
-                                .frame(width: 20, height: 20).offset(x: 3, y: 3)
-                        }
-                    }
+                    .overlay(alignment: .bottomTrailing) { appMark }
             }
         }
         .frame(width: 44, height: 44)
@@ -558,6 +638,78 @@ private struct WaitingBadge: View {
         .animation(Motion.animation(.smooth(duration: 0.5), system: systemReduceMotion), value: arrived)
         .onAppear { arrived = true }
         .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var appMark: some View {
+        if let icon {
+            Image(nsImage: icon).resizable().interpolation(.high)
+                .frame(width: 20, height: 20).offset(x: 3, y: 3)
+        }
+    }
+}
+
+/// The trackpad over one row (DECK-46): two fingers sideways are the row's,
+/// up and down stay the list's.
+private struct RowSwipeCatcher: NSViewRepresentable {
+    let active: Bool
+    let onEvent: (RowSwipe.Event) -> Bool
+
+    func makeNSView(context: Context) -> RowSwipeView { RowSwipeView() }
+    func updateNSView(_ view: RowSwipeView, context: Context) {
+        view.active = active
+        view.onEvent = onEvent
+    }
+    static func dismantleNSView(_ view: RowSwipeView, coordinator: ()) { view.stop() }
+}
+
+final class RowSwipeView: NSView {
+    var active = true
+    var onEvent: ((RowSwipe.Event) -> Bool)?
+    private var monitor: Any?
+    /// The fingers came down on this row.
+    private var mine = false
+    /// The rest of a swipe's own momentum.
+    private var swallows = false
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        stop()
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            MainActor.assumeIsolated { self?.passes(event) ?? true } ? event : nil
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    /// Whether the list gets the event too.
+    private func passes(_ event: NSEvent) -> Bool {
+        guard event.window === window, event.hasPreciseScrollingDeltas else { return true }
+        if !event.momentumPhase.isEmpty { return !swallows }
+        switch event.phase {
+        case .began:
+            swallows = false
+            mine = active && visibleRect.contains(convert(event.locationInWindow, from: nil))
+            if mine { _ = onEvent?(.began) }
+            return true
+        case .changed:
+            guard mine else { return true }
+            swallows = onEvent?(.moved(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY)) ?? false
+            return !swallows
+        case .ended, .cancelled:
+            // The list hears the end of what it heard begin.
+            if mine { _ = onEvent?(event.phase == .ended ? .ended : .cancelled) }
+            mine = false
+            return true
+        default:
+            return true
+        }
     }
 }
 

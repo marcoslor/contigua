@@ -54,6 +54,7 @@ struct DeviceGlyph: View {
 /// A dot and the state's own words (CONV-MAC-23).
 struct DeviceStatusLabel: View {
     let presence: DevicePresence
+    var quiet = AnyShapeStyle(.secondary)
 
     var body: some View {
         HStack(spacing: 5) {
@@ -61,7 +62,7 @@ struct DeviceStatusLabel: View {
                 .fill(tint)
                 .frame(width: 7, height: 7)
             Text(presence.text)
-                .foregroundStyle(presence.isLive ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .foregroundStyle(presence.isLive ? AnyShapeStyle(.primary) : quiet)
         }
         .font(.subheadline)
         .accessibilityElement(children: .combine)

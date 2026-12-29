@@ -562,6 +562,8 @@ final class ConnectionController {
     var deckPlace = DeckPlace.catchUp
     /// Whether the first page lists what does not need the person too.
     var deckShowsMore = false
+    /// The stacks of Waiting for you that are open, by row (DECK-45).
+    var deckOpenStacks: Set<String> = []
     /// Bumped when an app was opened from the list, which then steps back.
     private(set) var deckLeaveAppsRequest = 0
     private var deckRecentsRevision = 0
@@ -1417,6 +1419,11 @@ final class ConnectionController {
     /// A row's click is its banner's click (NOTIFY-15).
     func openWaiting(_ item: WaitingItem) {
         notifyCenter.performOpen(id: item.id, phoneId: item.phoneId)
+    }
+
+    /// Takes them off the phone, as clearing their banners does (NOTIFY-6).
+    func clearWaiting(_ items: [WaitingItem]) {
+        for item in items where item.clears { notifyCenter.performDismiss(id: item.id, phoneId: item.phoneId) }
     }
 
     /// A row's button, through the handlers its banner's buttons use.

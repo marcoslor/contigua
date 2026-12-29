@@ -606,8 +606,10 @@ class PdNotificationListener : NotificationListenerService() {
                 noClear = notification.flags and Notification.FLAG_NO_CLEAR != 0,
             ),
         )
-        deliver(id, event, live, if (live == null || snapshot) null else notification,
-                coalesce = !snapshot)
+        // NOTIFY-30: every post has its picture. The repeated set has the
+        // people's only: the Mac window lists them with their faces.
+        val pictured = !snapshot || extras.containsKey(Notification.EXTRA_MESSAGES)
+        deliver(id, event, live, if (pictured) notification else null, coalesce = !snapshot)
         return id
     }
 

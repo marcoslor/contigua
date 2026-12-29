@@ -2,6 +2,7 @@
 // window. A row lives exactly as long as the notification does on the phone:
 // this is never a history. Pure, so every rule is pinned without a window.
 
+import AppKit
 import ContiguaCore
 import ContiguaWindowHost
 import Foundation
@@ -57,9 +58,13 @@ struct WaitingItem: Identifiable, Equatable {
     let quiet: Bool
     /// The conversation it belongs to, as `share.ways` names it (NOTIFY-28).
     let chat: String?
+    /// Whether the person may take it off the phone; what runs there stays.
+    let clears: Bool
+    /// The picture its app gave it, in memory only (NOTIFY-30).
+    let face: NSImage?
 
     init(id: String, pkg: String, phoneId: String, label: String?, title: String?, text: String?,
-         action: WaitingAction?, code: String?, live: NotifyLiveItem?, kind: NotifyKind? = nil, quiet: Bool = false, chat: String? = nil) {
+         action: WaitingAction?, code: String?, live: NotifyLiveItem?, kind: NotifyKind? = nil, quiet: Bool = false, chat: String? = nil, clears: Bool = true, face: NSImage? = nil) {
         let app = label ?? pkg
         let heading = title.flatMap { $0.isEmpty ? nil : $0 } ?? app
         self.id = id
@@ -73,6 +78,8 @@ struct WaitingItem: Identifiable, Equatable {
         self.kind = kind
         self.quiet = quiet
         self.chat = chat
+        self.clears = clears && live == nil
+        self.face = face
     }
 
     /// Whether a person would reach for the phone over it. The rest is one
@@ -108,17 +115,35 @@ struct WaitingRowItem: Identifiable, Equatable {
     let id: String
     /// The newest of them.
     let item: WaitingItem
-    let count: Int
+    /// All of them, newest first.
+    let items: [WaitingItem]
     /// The rest of one app, named by the app.
     let isApp: Bool
 
-    var title: String { isApp ? item.app : item.title }
-    var detail: String { isApp && item.title != item.app ? item.title : item.detail }
-    var action: WaitingAction? { isApp ? nil : item.action }
+    /// One of an open stack, under its first row (DECK-45).
+    var inStack = false
+    /// One of a person's: their name and Reply are on the row above.
+    var isMessage = false
+
+    var count: Int { items.count }
+    var isStack: Bool { count > 1 }
+    /// What clearing the row takes off the phone.
+    var clearable: [WaitingItem] { items.filter(\.clears) }
+
+    var title: String { isApp ? item.app : isMessage ? item.detail : item.title }
+    var detail: String { isMessage ? "" : isApp && item.title != item.app ? item.title : item.detail }
+
+    /// The stack's own notifications, each a row, for when it is open.
+    var stack: [WaitingRowItem] {
+        guard isStack else { return [] }
+        return items.map { WaitingRowItem(id: "\(id)#\($0.id)", item: $0, items: [$0], isApp: false, inStack: true,
+                                          isMessage: !isApp && item.kind != .call) }
+    }
+    var action: WaitingAction? { isApp || isMessage ? nil : item.action }
     /// The chat a file dropped here goes to (SHARE-33); a code, a live activity
     /// or a missed call is no place for one.
     var chat: String? {
-        guard !isApp, item.live == nil, item.action != .copyCode, item.kind != .call else { return nil }
+        guard !isApp, !inStack, item.live == nil, item.action != .copyCode, item.kind != .call else { return nil }
         return item.chat
     }
     var initial: String {
@@ -164,7 +189,7 @@ struct WaitingBoard: Equatable {
         }
         return order.compactMap { key in
             groups[key].flatMap { group in
-                group.first.map { WaitingRowItem(id: (isApp ? "app/" : "") + key, item: $0, count: group.count, isApp: isApp) }
+                group.first.map { WaitingRowItem(id: (isApp ? "app/" : "") + key, item: $0, items: group, isApp: isApp) }
             }
         }
     }
@@ -199,4 +224,77 @@ enum DeckPlace: String, Equatable {
     static func shown(_ place: DeckPlace, query: String) -> DeckPlace {
         query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? place : .apps
     }
+}
+
+/// Two fingers across a row take it off the list, as in both systems' own
+/// notification lists (DECK-46). Pure, so every step is a test.
+struct RowSwipe: Equatable {
+    enum Phase: Equatable {
+        case rest
+        /// The fingers are down and nothing says yet which way they mean.
+        case deciding(dx: CGFloat, dy: CGFloat)
+        case following(CGFloat)
+        /// Up and down: the list's own scroll.
+        case scrolling
+        case gone(right: Bool)
+    }
+
+    enum Event: Equatable {
+        case began
+        case moved(dx: CGFloat, dy: CGFloat)
+        case ended
+        case cancelled
+        /// The phone kept it: the row comes back.
+        case kept
+    }
+
+    static let decides: CGFloat = 4
+    /// How far lets go of the row.
+    static let clearsAt: CGFloat = 96
+
+    private(set) var phase = Phase.rest
+    var clears = true
+
+    var offset: CGFloat {
+        switch phase {
+        case .rest, .deciding, .scrolling: 0
+        // A row that stays gives a little and no more.
+        case .following(let x): clears ? x : x / (1 + abs(x) / 24)
+        case .gone(let right): right ? 900 : -900
+        }
+    }
+    /// Past the point where letting go clears it.
+    var willClear: Bool { if case .following(let x) = phase { clears && abs(x) >= Self.clearsAt } else { false } }
+    /// Whether the fingers move this row and not the list.
+    var takes: Bool { if case .following = phase { true } else { false } }
+    var isGone: Bool { if case .gone = phase { true } else { false } }
+
+    /// True when the row is to be cleared.
+    mutating func handle(_ event: Event) -> Bool {
+        switch (phase, event) {
+        case (.gone, .kept): phase = .rest
+        case (.gone, _), (_, .kept): break
+        case (_, .began): phase = .deciding(dx: 0, dy: 0)
+        case (.deciding(let x, let y), .moved(let dx, let dy)):
+            let now = CGSize(width: x + dx, height: y + dy)
+            if max(abs(now.width), abs(now.height)) < Self.decides {
+                phase = .deciding(dx: now.width, dy: now.height)
+            } else {
+                phase = abs(now.width) > abs(now.height) * 1.5 ? .following(now.width) : .scrolling
+            }
+        case (.following(let x), .moved(let dx, _)): phase = .following(x + dx)
+        case (.following(let x), .ended):
+            if willClear {
+                phase = .gone(right: x > 0)
+                return true
+            }
+            phase = .rest
+        case (.deciding, .ended), (.scrolling, .ended), (_, .cancelled): phase = .rest
+        case (.rest, .moved), (.rest, .ended), (.scrolling, .moved): break
+        }
+        return false
+    }
+
+    /// The hover button and the menu: gone without fingers.
+    mutating func clear() { phase = .gone(right: true) }
 }

@@ -901,6 +901,10 @@ final class NotifyCenter {
     var debugAuthorization: NotificationAuthorization?
 
     private static let maxKnown = 200
+    /// The rows' pictures, in memory only, and gone with their notification.
+    private var faces: [NotifyBannerKey: NSImage] = [:]
+    /// A row's 44 pt at 3x.
+    private static let faceSide = 132
 
     /// Where a profile's attachment temp files live: caches, not Documents.
     private static var profileAttachmentDirectory: URL? {
@@ -1093,6 +1097,12 @@ final class NotifyCenter {
             return
         }
         let keys = bannerKeys(id: id, phoneId: phoneId)
+        // The window's row takes it whenever it comes (DECK-40).
+        if let key = keys.first(where: { pending[$0] != nil || known[$0] != nil }),
+           let face = NotifyAttachmentComposer.thumbnail(data, side: Self.faceSide) {
+            faces[key] = NSImage(cgImage: face, size: .zero)
+            publishWaiting()
+        }
         if let key = keys.first(where: { pending[$0] != nil }) {
             let info = NotifyImageInfo(mime: mime.lowercased(), width: width, height: height,
                                        size: data.count)
@@ -1466,11 +1476,15 @@ final class NotifyCenter {
                                title: known.title, text: known.text,
                                action: .choose(actions: known.actions, hasCode: known.code != nil,
                                                hasLink: known.link != nil),
-                               code: known.code, live: live, kind: known.kind, quiet: known.quiet, chat: known.chat)
+                               code: known.code, live: live, kind: known.kind, quiet: known.quiet, chat: known.chat,
+                               clears: !known.ongoing, face: faces[key])
         }
     }
 
-    private func publishWaiting() { onWaitingChange?(waitingItems) }
+    private func publishWaiting() {
+        if !faces.isEmpty { faces = faces.filter { known[$0.key] != nil || pending[$0.key] != nil } }
+        onWaitingChange?(waitingItems)
+    }
 
     /// The system's permission, read without posting anything: the phone
     /// page's line and its Check Again (NOTIFY-4/17, CONV-MAC-24).

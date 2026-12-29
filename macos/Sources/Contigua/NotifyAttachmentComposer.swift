@@ -85,6 +85,15 @@ enum NotifyAttachmentComposer {
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
+    /// The picture no larger than `side`, for a row of the window.
+    static func thumbnail(_ data: Data, side: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: side,
+        ] as CFDictionary)
+    }
+
     /// The attachment for one post: the picture as a circle with the app's
     /// badge, the icon alone in a rounded square, or `nil` with the reason.
     static func compose(picture: CGImage?, icon: Icon?) -> Outcome {

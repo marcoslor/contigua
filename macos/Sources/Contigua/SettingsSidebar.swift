@@ -39,6 +39,9 @@ struct SettingsSidebarGroup: Equatable, Identifiable {
 /// The sidebar's pure half: the order of the groups, what a row says, and the
 /// window title of a page.
 enum SettingsSidebarModel {
+    /// The small lines and titles. The system's own greys are 2 to 3 to 1 on
+    /// the sidebar in dark mode, too faint for small text (SET-WIN-14).
+    static let quiet = Color.primary.opacity(0.78)
 
     static let addPhoneTitle = "Add Phone…"
     static let emptyPhonesText = "No phones yet."
@@ -209,7 +212,7 @@ struct SettingsSidebarView: View {
                         addPhoneRow
                     }
                 } header: {
-                    if let title = group.title { Text(title) }
+                    if let title = group.title { Text(title).foregroundStyle(SettingsSidebarModel.quiet) }
                 }
             }
         }
@@ -237,13 +240,13 @@ struct SettingsSidebarView: View {
                     Text(item.title)
                         .lineLimit(1)
                     HStack(spacing: 4) {
-                        DeviceStatusLabel(presence: presence)
+                        DeviceStatusLabel(presence: presence, quiet: selected ? AnyShapeStyle(.primary) : AnyShapeStyle(SettingsSidebarModel.quiet))
                             .font(.caption)
                             .layoutPriority(1)
                         if let subtitle = item.subtitle {
                             Text("· \(subtitle)")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(selected ? AnyShapeStyle(.primary) : AnyShapeStyle(SettingsSidebarModel.quiet))
                                 .lineLimit(1)
                         }
                     }

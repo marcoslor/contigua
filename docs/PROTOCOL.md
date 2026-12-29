@@ -1383,7 +1383,7 @@ phone describes: an unknown key changes nothing and logs it. Older phones ignore
 The **active set** answers `notify.enable {on:true}`: at session start and again when the
 Mac repeats the opt-in after a same-session rejoin that followed an outage (NOTIFY-1/PATH-6).
 The phone re-posts every notification it still holds with `alert:false` (the same shape as
-the original post, no picture), then sends one `notify.snapshot {ids}` naming exactly the ids
+the original post; a conversation's with its picture), then sends one `notify.snapshot {ids}` naming exactly the ids
 that went out. The Mac updates a known row/banner in place, presents nothing, and drops every
 row, banner and waiting post the set does not name — so a notification the phone ended
 during the outage leaves the Mac. `ids` is bounded (at most 200, each ≤ 64 characters of

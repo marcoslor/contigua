@@ -355,6 +355,8 @@ struct PhoneControlsActions {
     var openLive: (String) -> Void = { _ in }
     var openPhoneScreen: () -> Void = {}
     var findApps: () -> Void = {}
+    /// The Mac window, as it stands (PANEL-33).
+    var openWindow: () -> Void = {}
     /// The Mac window with the browser's pages open (DECK-43).
     var openPages: () -> Void = {}
     var continueOnMac: () -> Void = {}
@@ -384,6 +386,7 @@ struct PhoneControlsActions {
             openDeck()
             controller?.requestSearchFocus()
         }
+        openWindow = openDeck
         openPages = { [weak controller] in
             openDeck()
             controller?.openDeckPages()
@@ -923,8 +926,7 @@ struct PhonePanelView: View {
     /// VoiceOver element, so the name and the gear stay controls of their own.
     private var headerIdentity: some View {
         HStack(spacing: 12) {
-            LiveMark(state: look.mark, height: PhonePanelMetrics.markHeight, looks: look == .looking)
-                .foregroundStyle(look.inkColor)
+            mark
             VStack(alignment: .leading, spacing: 3) {
                 Text(state.headline)
                     .font(.title3.weight(look.headline).width(.expanded))
@@ -942,6 +944,23 @@ struct PhonePanelView: View {
                 }
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    /// In the menu bar's card the mark is the app's own icon: a click opens its
+    /// window. The window's own controls have nothing to open.
+    @ViewBuilder
+    private var mark: some View {
+        let mark = LiveMark(state: look.mark, height: PhonePanelMetrics.markHeight, looks: look == .looking)
+            .foregroundStyle(look.inkColor)
+        if onGear == nil {
+            mark
+        } else {
+            Button { actions.openWindow() } label: { mark.contentShape(.rect) }
+                .buttonStyle(MarkPressStyle())
+                .focusable(false)
+                .help("Open Contigua")
+                .accessibilityLabel("Open Contigua")
         }
     }
 
@@ -1753,6 +1772,27 @@ struct HotspotMenuItems: View {
                     .disabled(!row.enabled)
                     .help(row.reason ?? "")
             }
+        }
+    }
+}
+
+/// The mark gives under a press and grows a little under the pointer.
+private struct MarkPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Pressed(configuration: configuration) }
+
+    private struct Pressed: View {
+        let configuration: Configuration
+        @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+        @State private var hovering = false
+
+        var body: some View {
+            let still = Motion.reduce(system: systemReduceMotion)
+            configuration.label
+                .scaleEffect(still ? 1 : configuration.isPressed ? 0.92 : hovering ? 1.06 : 1)
+                .opacity(still && configuration.isPressed ? 0.7 : 1)
+                .onHover { hovering = $0 }
+                .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: configuration.isPressed)
+                .animation(Motion.animation(DeckMotion.touch, system: systemReduceMotion), value: hovering)
         }
     }
 }

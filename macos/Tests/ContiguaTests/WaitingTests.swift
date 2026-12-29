@@ -183,6 +183,79 @@ final class WaitingTests: XCTestCase {
         }
     }
 
+    /// [DECK-45] A stack opens into its own notifications, each with its button.
+    func testAStackOpensIntoItsRows() throws {
+        let board = WaitingBoard.of([note("1", pkg: "shop", title: "A"), note("2", pkg: "shop", title: "B", action: .openLink),
+                                     note("3", kind: .message, chat: "a1")])
+        let shop = try XCTUnwrap(board.more.first)
+        XCTAssertTrue(shop.isStack)
+        XCTAssertEqual(shop.stack.map(\.title), ["A", "B"])
+        XCTAssertEqual(shop.stack.map(\.action), [nil, .openLink])
+        XCTAssertEqual(Set(shop.stack.map(\.id) + [shop.id]).count, 3)
+        XCTAssertTrue(shop.stack.allSatisfy { !$0.isStack && $0.chat == nil })
+        XCTAssertEqual(board.first.first?.stack, [], "one notification is no stack")
+        let ana = try XCTUnwrap(WaitingBoard.of([note("1", title: "Ana", action: .reply(index: 0), kind: .message),
+                                                 note("2", title: "Ana", action: .reply(index: 0), kind: .message)]).first.first)
+        XCTAssertEqual(ana.action, .reply(index: 0))
+        XCTAssertEqual(ana.stack.map(\.title), ["x", "x"], "their name is on the row above")
+        XCTAssertEqual(ana.stack.map(\.action), [nil, nil])
+    }
+
+    /// [DECK-46] What runs on the phone is not the row's to clear.
+    func testWhatARowClears() throws {
+        let stays = WaitingItem(id: "2", pkg: "shop", phoneId: "p", label: nil, title: "B", text: "x", action: nil,
+                                code: nil, live: nil, clears: false)
+        let board = WaitingBoard.of([note("1", pkg: "shop"), stays, note("3", live: true)])
+        XCTAssertEqual(board.more.first?.clearable.map(\.id), ["1"])
+        XCTAssertEqual(board.first.first?.clearable, [])
+    }
+
+    /// [DECK-46] Every step of two fingers over a row.
+    func testASwipeAcrossClearsAndOneUpOrDownScrolls() {
+        var row = RowSwipe()
+        func move(_ dx: CGFloat, _ dy: CGFloat) -> Bool { row.handle(.moved(dx: dx, dy: dy)) }
+        XCTAssertFalse(move(50, 0), "no fingers came down")
+        XCTAssertEqual(row.phase, .rest)
+        _ = row.handle(.began)
+        XCTAssertFalse(move(2, 1))
+        XCTAssertFalse(row.takes)
+        XCTAssertFalse(move(20, 1))
+        XCTAssertTrue(row.takes)
+        XCTAssertFalse(row.willClear)
+        XCTAssertFalse(row.handle(.ended), "too short: back in its place")
+        XCTAssertEqual(row.offset, 0)
+
+        for way: CGFloat in [1, -1] {
+            _ = row.handle(.began)
+            _ = move(way * 120, 0)
+            XCTAssertTrue(row.willClear)
+            XCTAssertTrue(row.handle(.ended))
+            XCTAssertTrue(row.isGone)
+            XCTAssertFalse(row.handle(.began), "a row that left takes nothing")
+            XCTAssertTrue(row.isGone)
+            _ = row.handle(.kept)
+            XCTAssertEqual(row.phase, .rest, "the phone kept it")
+        }
+
+        _ = row.handle(.began)
+        _ = move(6, 10)
+        XCTAssertEqual(row.phase, .scrolling)
+        _ = move(200, 0)
+        XCTAssertFalse(row.takes, "the list keeps the gesture it has")
+        XCTAssertFalse(row.handle(.ended))
+
+        _ = row.handle(.began)
+        _ = move(150, 0)
+        XCTAssertFalse(row.handle(.cancelled))
+        XCTAssertEqual(row.phase, .rest)
+
+        row.clears = false
+        _ = row.handle(.began)
+        _ = move(400, 0)
+        XCTAssertLessThan(row.offset, 24, "a row that stays only gives")
+        XCTAssertFalse(row.handle(.ended))
+    }
+
     private func item(title: String?, text: String?, action: WaitingAction? = nil, code: String? = nil) -> WaitingItem {
         WaitingItem(id: "1", pkg: "a.bank", phoneId: "p", label: "Bank", title: title, text: text,
                     action: action, code: code, live: nil)
