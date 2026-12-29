@@ -46,7 +46,9 @@
   },
   "messagesAbout": "Every JSON `t`. `direction` is mac_to_phone, phone_to_mac or both; a `t` whose two directions differ carries a `mac_to_phone` and a `phone_to_mac` shape instead of one `required`/`optional` pair. `codes` names the field that carries a closed code and the errorCodes set it comes from. A receiver ignores unknown fields; a vector carries none.",
   "messages": {
-    "hello":            {"direction": "mac_to_phone", "required": ["v", "clientId", "name", "id", "path"], "optional": ["codecs", "videoChunks", "pair", "join"]},
+    "hello":            {"direction": "mac_to_phone", "required": ["v", "clientId", "name", "id", "path"], "optional": ["codecs", "videoChunks", "pair", "join", "client", "temporary"]},
+    "web.auth":         {"direction": "both", "mac_to_phone": {"required": ["point", "sig"], "optional": []}, "phone_to_mac": {"required": ["point", "sig"], "optional": ["note", "phone"]}},
+    "web.forget":       {"direction": "mac_to_phone", "required": [], "optional": []},
     "welcome":          {"direction": "phone_to_mac", "required": ["session", "device"], "optional": []},
     "setup":            {"direction": "phone_to_mac", "required": ["device", "needs"], "optional": []},
     "pair.request":     {"direction": "mac_to_phone", "required": [], "optional": []},
@@ -228,7 +230,7 @@
     "sessionError": [
       "busy", "full", "no_session", "too_many_paths", "bad_pin", "not_paired", "pair_denied", "pair_cooldown",
       "pair_commit", "pair_exporter", "pair_timeout", "version", "protocol", "forgotten",
-      "connections_off", "pairing_off",
+      "connections_off", "pairing_off", "pair_not_local",
       "no_stream", "launch_failed", "windows_unsupported", "mirror_unavailable", "cannot_adopt",
       "cannot_return", "too_many_windows", "in_use", "bad_url", "bad_size", "not_available", "nothing_to_continue",
       "bad_request", "dnd_on", "hotspot_failed", "hotspot_no_internet", "unavailable", "unsupported", "internal",
@@ -238,7 +240,7 @@
     "closesSession": [
       "busy", "full", "no_session", "too_many_paths", "bad_pin", "not_paired", "pair_denied", "pair_cooldown",
       "pair_commit", "pair_exporter", "pair_timeout", "version", "protocol", "forgotten",
-      "connections_off", "pairing_off"
+      "connections_off", "pairing_off", "pair_not_local"
     ],
     "uiTree": ["no_window", "not_available", "busy", "no_display", "no_a11y", "locked", "secure", "failed"],
     "uiSettle": ["no_window", "no_display", "not_available", "busy", "failed"],

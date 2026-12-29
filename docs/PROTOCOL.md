@@ -28,10 +28,9 @@ implementations.
   turning the switch back on advertises the same port again. A Mac remembers
   the last address where a session reached `welcome`, so it can still reach a
   phone whose advertisement it cannot see.
-- **A browser (planned, design/web-client-spec.md; nothing on the wire yet).** It cannot open a TCP
-  connection or present a pinned certificate. It will reach the phone over WebRTC data
-  channels: DTLS 1.2 or later with one-time certificates, and each end's pinned key proved
-  inside it before `hello`. The next rule is every other connection's.
+- **A browser** cannot open a TCP connection or present a pinned certificate. It reaches the phone over WebRTC
+  data channels: DTLS 1.2 or later with one-time certificates, and each end's pinned key proved inside it before
+  `hello` ("Browsers"). The next rule is every other connection's.
 - **TLS 1.3, mutual, pinned — no plaintext, no v1.** The phone wraps every
   accepted connection in a platform `SSLSocket` (Conscrypt) and the Mac dials
   with NIOSSL/BoringSSL (docs/design/e2ee.md §1/§2). Both ends: TLS 1.3 only,
@@ -681,6 +680,76 @@ same way, ranked like any other. The phone publishes the Wi-Fi Aware service
   32 bytes) and for the service-specific info the phone publishes:
   `HMAC-SHA256(key, "pd-nan-v1" ‖ u64_be(window))[0..8]` for a 10-minute window,
   which is all the air carries — no device id, name, model or fingerprint.
+
+## Browsers
+
+> The browser's half exists (`web/core`); the phone's is #563.
+
+A browser is one more paired computer: from `hello` on it speaks this protocol to the same server, and every rule here for a
+Mac is a rule for it. It cannot open a TLS socket or listen, so it meets the phone through a server ([MEET.md](MEET.md)) and
+carries the session over WebRTC data channels, straight to the phone. The reasons and the review are in
+[design/web-client-spec.md](design/web-client-spec.md); `protocol/vectors/web.json` holds exact bytes for all of this section.
+
+### Notes
+
+The browser sends one offer note and the phone one answer note. The server sees sealed bytes alone:
+
+```
+sealed = nonce (12 random bytes) ‖ AES-256-GCM(key, nonce, plain, aad)      // the 16-byte tag at the end
+key    = HKDF-SHA-256(note key, no salt, "contigua-web-note-v1 " + direction, 32 bytes)
+aad    = direction + " " + address                                          // direction: "offer" or "answer"
+```
+
+The first time, the note key is the QR's 16 bytes and the address the word `invitation`. Later the note key is the 32 bytes and the
+address the `phone` id of the phone's `web.auth`. The plain text is UTF-8 JSON of at most 4096 bytes with these fields and no other:
+
+| Field | Value |
+|---|---|
+| `v` | 1 |
+| `ufrag`, `pwd` | the ICE name (4 to 256 characters of `A-Z a-z 0-9 + /`) and password (22 to 256) |
+| `fp` | the SHA-256 fingerprint of this side's DTLS certificate, 64 lowercase hex |
+| `c` | at most 16 candidates `[address, port, priority]`: UDP on the local network. The address is IPv4, IPv6, or `<uuid>.local` |
+
+A note that does not open or breaks a rule is dropped. Each side writes the other's SDP itself from these fields.
+
+### Channels
+
+The browser makes the offer and the phone is the DTLS client. Both sides open three channels with fixed ids, so nothing is
+announced: `ctl` (0) and `video` (1), ordered and reliable, are byte streams of frames, cut anywhere; `audio` (2), unordered with
+a 60 ms lifetime, carries one frame a message. `VIDEO_CONFIG`, `VIDEO_FRAME` and `VIDEO_CHUNK` go on `video`, `AUDIO_FRAME` on
+`audio`, everything else on `ctl`. A message is at most 64 KiB. Order holds inside a channel only: a `VIDEO_CONFIG` can overtake
+its `window.content` or its `window.opened`. A connection is negotiated once and is one path; its close is the path's end.
+
+### `web.auth`
+
+The first message on `ctl`, each way, a bare `JSON` frame; nothing else is accepted before it:
+
+`{"t":"web.auth","point":"<130 hex>","sig":"<128 hex>"}`
+
+`point` is the sender's identity key, an uncompressed P-256 point; its SHA-256 is the fingerprint the other rules call "the
+certificate's". `sig` is `r ‖ s` of an ECDSA SHA-256 signature over
+
+```
+"contigua-web-auth-v1" ‖ "browser" or "phone" (the sender) ‖ browser's DTLS fingerprint ‖ phone's DTLS fingerprint
+                       ‖ the receiver's identity fingerprint, or 32 zero bytes while the sender does not know it
+```
+
+Each side takes the two DTLS fingerprints from its own connection. Zero bytes are good only on a connection made by an
+invitation. On such a connection the phone's message also has `"note":"<64 hex>"`, a fresh note key, and `"phone":"<22 base64url>"`, its id
+at the server; the browser keeps both with the pin, after `pair.ok`. A proof that fails closes the connection without a word. A
+browser that is not pinned gets `{"t":"error","code":"pair_not_local"}` when the connection is not a direct one on the phone's own
+network.
+
+Then the browser sends `hello` with `"client":"web"`, always with `videoChunks:true`, and the handshake goes on as for a Mac.
+`pair` is `true` when it does not pin the phone. In "Pairing" the `exporter` is replaced by
+
+`SHA-256("contigua-web-bind-v1" ‖ browser's DTLS fingerprint ‖ phone's DTLS fingerprint)`
+
+and `macFP` is the browser's identity fingerprint. A browser that does not pin the phone takes no `welcome` before `pair.ok`. It makes a
+new identity key for each phone.
+
+`"temporary":true` in `hello` asks the phone to forget this browser when the session ends, its grace included ("Forget when I close
+this"). `{"t":"web.forget"}`, after `welcome`, asks it to do so now: the phone forgets the browser and closes the session.
 
 ## Pairing (first contact)
 
@@ -2229,6 +2298,7 @@ own codes: `dnd_on` (a `phone.ringer` while Do Not Disturb is on), `hotspot_fail
 connections are off: the Mac shows "Connections are turned off on
 <phone name>." with the line "Open Contigua on your phone and tap Turn on." and slows to one attempt per 30 s), `pairing_off` (the phone's "Allow new pairings" switch is off and
 this Mac is not paired: "<phone name> isn't accepting new pairings."),
+`pair_not_local` (a browser asked to pair from outside the phone's own network, "Browsers"),
 `not_available` (the phone can't
 report its foreground app, e.g. no task manager access, for `task.continue` or `task.front`), `nothing_to_continue` (the
 foreground is our app, the launcher/home or SystemUI), `fs_not_found`,

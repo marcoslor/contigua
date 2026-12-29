@@ -43,6 +43,9 @@ TEST_GLOBS = (
     "macos/scripts/**/*.sh",
     "tools/**/*.py",
     "tools/**/*.sh",
+    "web/test/*.ts",
+    "web/e2e/*.test.ts",
+    "meet/*_test.go",
 )
 ID_ROW = re.compile(r"^\|\s*(?:`)?([A-Z][A-Z0-9]*-\d+)(?:`)?\s*\|")
 TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*")

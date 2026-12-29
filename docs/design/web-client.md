@@ -1,6 +1,6 @@
 # Web client
 
-> **Status: accepted direction, not built** (2026-12-29, #41). The spike (§11) kept it; what a real Windows or Linux computer must
+> **Status: accepted; the page and the server are built, the phone's half is not** (2026-12-29, #41): [specs/web.md](../specs/web.md). The spike (§11) kept it; what a real Windows or Linux computer must
 > still show is listed there. Several computers at once (§5) is built (#558). Written against `origin/main` at `be67cadfd`. The living contracts stay [docs/specs/](../specs/README.md) and
 > [PROTOCOL.md](../PROTOCOL.md); the commits that build this rewrite their rows.
 
@@ -213,6 +213,9 @@ shell's own runs over the hand-over.
 - **When the carrier closes, another window takes over.** It connects and joins the same session as a new path, which v4
   already allows for 30 s, and the shared worker replays what was not acknowledged. Tried in Chrome 159 with a stand-in
   peer at 9 Mbit/s: 31 ms and no missing message. Real Wi-Fi adds the time WebRTC needs to connect.
+- **The identity key stays in the windows.** Safari's shared workers can neither store a `CryptoKey` nor be handed one. A window
+  makes the key, keeps it once paired, and the window that lends the connection signs for it. Only a key that is to be forgotten
+  lives in the shared worker.
 - When the last window closes, the session ends as if the Mac app had quit.
 - The look is [one-look.md](one-look.md): the same colours, words, shapes and home.
 
@@ -222,8 +225,8 @@ it at home. It is not the relay of [REMOTE.md](../REMOTE.md), which would carry 
 
 ### States
 
-The gate on the phone and the carrier in the browser are two pure machines. Their tables are the spec's:
-[web-client-spec.md, "States and events"](web-client-spec.md#states-and-events).
+Two pure machines, with their tables in the specs: [the carrier](../specs/web.md#states-and-events) in the browser and
+[the gate](web-client-spec.md#states-and-events) on the phone.
 
 ## 7. Protocol
 

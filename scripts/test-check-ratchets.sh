@@ -164,6 +164,15 @@ printf 'class CoreTest { fun a() = "DEMO-5" }\n' > "$CORE_TEST/CoreTest.kt"
 run_check
 exit_is "a row cited only in a core Kotlin test is cited" 0
 
+for test in web/test/demo.test.ts web/e2e/demo.test.ts meet/demo_test.go; do
+    new_repo "speccited-${test//\//-}"
+    printf '| DEMO-6 | THE page SHALL work. | `%s` |\n' "$test" >> docs/specs/demo.md
+    mkdir -p "$(dirname "$test")"
+    printf '// DEMO-6\n' > "$test"
+    run_check
+    exit_is "a row cited only in $test is cited" 0
+done
+
 new_repo specstruck
 printf '| ~~DEMO-4~~ | THE removed row SHALL not count. | — |\n' >> docs/specs/demo.md
 run_check

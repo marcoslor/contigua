@@ -1,0 +1,146 @@
+/* docs/design/one-look.md. One flat colour and one ink per state, the same in light and dark. */
+:root {
+  --spring: linear(0, .27 9%, .78 21%, 1.05 30%, 1.08 37%, 1.04 45%, .99 60%, 1);
+  color-scheme: light dark;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+[data-state=on] { --bg: #2A2BEB; --ink: #FFC4E9; --w: 900 }
+[data-state=look], .look { --bg: #BFE4FF; --ink: #A3190B; --w: 560 }
+[data-state=need], .need { --bg: #FFD83D; --ink: #7B0F3A; --w: 700 }
+[data-state=off] { --bg: #3A1238; --ink: #FFB48F; --w: 250 }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html, body { height: 100% }
+body { margin: 0; display: flex; background: var(--bg); color: var(--ink); overflow: hidden; transition: background .6s, color .6s }
+/* Fine specks over the flat colour, still when away or when motion is reduced. */
+body::before { content: ""; position: fixed; inset: -80px; background-image: var(--grain, none); pointer-events: none; animation: grain .5s steps(4) infinite }
+[data-state=off]::before { animation: none }
+@keyframes grain { 25% { transform: translate(-31px, 17px) } 50% { transform: translate(23px, -41px) } 75% { transform: translate(-12px, -23px) } }
+body > * { position: relative }
+main { flex: 1; min-width: 0; display: flex; flex-direction: column }
+button, input { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px }
+.h { font-size: 1.95rem; line-height: 1.1; letter-spacing: -.02em; font-stretch: expanded; font-weight: var(--w); margin: 0; transition: font-weight .6s; text-wrap: balance }
+h2:not(.h) { font-size: 1rem; margin: 1rem 0 0 }
+p { margin: 0; max-width: 34rem }
+.gap { flex: 1 }
+.b { min-height: 38px; padding: 0 18px; border: 0; border-radius: 19px; background: var(--ink); color: var(--bg); font-weight: 700; white-space: nowrap; transition: border-radius .3s var(--spring), transform .12s }
+.b:hover { border-radius: 11px }
+.b:active { transform: scale(.96) }
+.b.o { background: none; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink) }
+.b.s { min-height: 32px; padding: 0 14px; font-size: .92rem }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center }
+
+.mark { overflow: visible; display: block; flex: none }
+.mark path { fill: none; stroke: currentColor; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round }
+.mark .o { transform-origin: 69px 57px; transition: transform .7s var(--spring) }
+.mark.out .o { transform: translate(29px, -13px) }
+.mark.gone .o { transform: translate(29px, 0) scale(0) }
+.mark.spin .o { animation: hover 1.8s ease-in-out infinite }
+@keyframes hover { 0%, 100% { transform: translate(29px, -13px) } 50% { transform: translate(14px, -6px) rotate(60deg) } }
+
+.middle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; text-align: center; padding: 24px; overflow: auto; animation: in .28s ease-out }
+@keyframes in { from { opacity: 0; transform: translateY(8px) } }
+.qr { width: min(232px, 60vw, 45vh); aspect-ratio: 1; background: #fff; color: #111; border-radius: 22px; overflow: hidden }
+.qr svg { display: block; width: 100%; height: 100%; fill: currentColor; shape-rendering: crispEdges; animation: in .28s ease-out }
+.check { display: flex; gap: 9px; align-items: center; font-weight: 600; cursor: pointer }
+.check input { width: 18px; height: 18px; accent-color: var(--ink) }
+.digits { display: flex; gap: 6px }
+.digits span { display: grid; place-items: center; width: 56px; height: 56px; font-size: 1.7rem; font-weight: 800; background: var(--ink); color: var(--bg); animation: pop .4s var(--spring) backwards }
+@keyframes pop { from { transform: scale(0) } }
+.phones { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center }
+
+.rail { width: 64px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 0; overflow: auto }
+.rail button { border: 0; background: none; border-radius: 13px; padding: 5px; min-width: 46px; min-height: 46px; display: grid; place-items: center; transition: background .2s, transform .2s var(--spring) }
+.rail button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent) }
+.rail button:active { transform: scale(.94) }
+.rail [aria-current] { background: color-mix(in srgb, var(--ink) 30%, transparent) }
+.line { width: 26px; height: 26px }
+.line path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+.icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; font-weight: 800; background: color-mix(in srgb, var(--ink) 25%, transparent) center/cover }
+
+.home, .sheet { flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 20px 28px; min-height: 0; width: 100%; max-width: 1100px; margin: 0 auto; animation: in .28s ease-out }
+.home header, .sheet header { display: flex; align-items: center; gap: 16px; flex: none }
+.search { flex: 1 1 200px; max-width: 420px; height: 38px; border: 0; border-radius: 19px; padding: 0 16px; font-weight: 600; background: color-mix(in srgb, var(--ink) 18%, transparent) }
+.search::placeholder { color: var(--ink); opacity: .85 }
+.results { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; align-content: start; padding: 4px }
+.app { border: 0; background: none; border-radius: 16px; padding: 10px 4px 8px; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: .86rem; position: relative; min-width: 0; content-visibility: auto; contain-intrinsic-size: 92px 96px }
+.app span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.app .icon { width: 48px; height: 48px; border-radius: 14px; transition: transform .2s var(--spring) }
+.app:hover .icon { transform: translateY(-2px) }
+.app:active .icon { transform: scale(.94) }
+.app.marked { background: color-mix(in srgb, var(--ink) 25%, transparent) }
+.app.live::after { content: ""; position: absolute; top: 6px; right: calc(50% - 30px); width: 8px; height: 8px; border-radius: 50%; background: var(--ink) }
+
+.sheet { max-width: 640px; overflow: auto }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 38px }
+.setting small { display: block; opacity: .9; max-width: 26rem }
+[role=switch] { appearance: none; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 14px; box-shadow: inset 0 0 0 2px var(--ink); position: relative; cursor: pointer; transition: background .2s }
+[role=switch]::after { content: ""; position: absolute; left: 6px; top: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); transition: transform .3s var(--spring), background .2s }
+[role=switch]:checked { background: var(--ink) }
+[role=switch]:checked::after { transform: translateX(18px); background: var(--bg) }
+.clip { border: 0; border-radius: 14px; padding: 12px 14px; text-align: start; background: color-mix(in srgb, var(--ink) 16%, transparent); display: flex; justify-content: space-between; gap: 12px; align-items: start; flex: none; animation: in .28s ease-out }
+.clip:hover { background: color-mix(in srgb, var(--ink) 26%, transparent) }
+.clip .text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden }
+.clip img { max-width: 220px; max-height: 140px; border-radius: 8px }
+dialog { margin: auto; border: 0; border-radius: 22px; padding: 24px; background: Canvas; color: CanvasText; max-width: 26rem }
+dialog::backdrop { background: #0006; backdrop-filter: blur(6px) }
+dialog .h { font-size: 1.4rem; margin-bottom: 18px }
+dialog .b { background: #2A2BEB; color: #fff }
+dialog .b.o { background: none; color: CanvasText; box-shadow: inset 0 0 0 2px currentColor }
+
+/* The frame of an app keeps the system's own colours. */
+.stage { flex: 1; display: flex; gap: 8px; padding: 8px 8px 8px 0; min-width: 0; min-height: 0 }
+.rail[hidden] + main .stage { padding: 0 }
+.pane { flex: 1; min-width: 0; border-radius: 12px; overflow: hidden; background: #000; color: CanvasText; display: flex; flex-direction: column; animation: grow .32s var(--spring) }
+.rail[hidden] + main .pane, .pinned .pane { border-radius: 0 }
+@keyframes grow { from { opacity: 0; transform: scale(.96) } }
+.two .focused { box-shadow: 0 0 0 3px var(--ink) }
+.bar { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 6px 0 12px; background: Canvas; flex: none }
+.name { flex: 1; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 40px }
+.tools { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none }
+.tools button { border: 0; background: none; border-radius: 8px; height: 28px; padding: 0 9px; font-size: .86rem; font-weight: 600; white-space: nowrap }
+.tools button:hover { background: color-mix(in srgb, CanvasText 10%, transparent) }
+.tools button:active { background: color-mix(in srgb, CanvasText 18%, transparent) }
+.tools :focus-visible { outline-color: Highlight; outline-offset: -2px }
+.tools svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; display: block }
+.screen { flex: 1; position: relative; overflow: hidden; touch-action: none; user-select: none }
+.screen canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+/* The field that takes what is typed: seen only while an input method is at work. */
+.typing { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; overflow: hidden; pointer-events: none; font: 16px/1.4 system-ui }
+.typing.composing { width: auto; height: auto; opacity: 1; padding: 4px 10px; border-radius: 8px; background: Canvas; color: CanvasText; box-shadow: 0 2px 14px #0006; field-sizing: content; min-width: 60px }
+.cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; text-align: center; background: var(--bg); color: var(--ink); transition: opacity .2s }
+.cover.clear { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity .2s, visibility 0s .2s }
+.cover.held { --bg: transparent; --ink: #fff; background: #0000008c; backdrop-filter: blur(30px) }
+.cover.held .b { color: #111 }
+.alive { display: grid; place-items: center; width: 96px; height: 96px; background: var(--ink); color: var(--bg); animation: shapes 4s ease-in-out infinite }
+.alive .icon { width: 48px; height: 48px }
+@keyframes shapes { 0%, 100% { border-radius: 50%; transform: none } 33% { border-radius: 34% 66% 40% 60% / 60% 40% 66% 34%; transform: rotate(60deg) } 66% { border-radius: 30%; transform: rotate(120deg) } }
+.alive .icon { animation: shapes-back 4s ease-in-out infinite }
+@keyframes shapes-back { 33% { transform: rotate(-60deg) } 66% { transform: rotate(-120deg) } }
+.target .screen::after { content: ""; position: absolute; inset: 0; background: #0006; box-shadow: inset 0 0 0 4px var(--ink); backdrop-filter: blur(8px) }
+
+.say { position: fixed !important; left: 50%; bottom: 20px; translate: -50% 0; z-index: 2; max-width: calc(100vw - 40px) }
+.say > div { display: flex; gap: 14px; align-items: center; padding: 9px 18px; min-height: 44px; border-radius: 22px; background: Canvas; color: CanvasText; font-weight: 600; box-shadow: 0 4px 24px #0005; animation: in .28s ease-out; --ink: #2A2BEB; --bg: #fff }
+progress { width: 120px; accent-color: #2A2BEB }
+
+/* Installed: our colour goes up to the window's own buttons. */
+@media (display-mode: window-controls-overlay) {
+  body { padding-top: env(titlebar-area-height, 0) }
+  body::after { content: ""; position: fixed; left: env(titlebar-area-x, 0); top: 0; width: env(titlebar-area-width, 100%); height: env(titlebar-area-height, 0); app-region: drag }
+}
+@media (max-width: 560px) {
+  .rail { width: 54px }
+  .home, .sheet { padding: 16px }
+  .digits span { width: 44px; height: 44px; font-size: 1.3rem }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important } }
+@media (forced-colors: active) {
+  .b, .rail [aria-current], .app.marked, .pane, [role=switch], .clip { border: 1px solid }
+  .digits span { clip-path: none !important; border: 1px solid }
+  [role=switch]::after, .app.live::after { background: CanvasText }
+  .qr { forced-color-adjust: none }
+  body::before { display: none }
+}
+.link { display: inline-grid; place-items: center; text-decoration: none }

@@ -3,7 +3,7 @@
 Mac-style continuity for Android: run Android apps in native, resizable Mac
 windows (one window per app, several at once) and a "phone" window — **while the
 phone stays locked**. LAN only; a browser's page and introduction, and nothing else, use the internet
-(planned, design/web-client-spec.md). Open source.
+(the page is built, the phone's half planned: design/web-client.md). Open source.
 
 ```
  macOS app (Swift)                             Android phone
@@ -260,13 +260,21 @@ android/                 Gradle project: :core (pure Kotlin/JVM) and :app
                          (AndroidScreenState, AndroidEncoderReport,
                          AndroidTlsExporter, TcpKeepalive, TcpNotSentLowat)
   app/src/test/          Robolectric/device-state unit tests + screenshot tests
-web/                     the web client (planned, design/web-client.md); only its
-                         core exists: TypeScript, no browser and no network
-  core/                  frames, the reliable stream each way, video fragments,
-                         the pairing code, and which window holds the connection
+web/                     the web client (design/web-client.md); the phone's half is
+                         not built (#563), so nothing answers it yet
+  core/                  pure TypeScript: frames, the reliable stream each way, video
+                         fragments, sealed notes, web.auth, the handshake and pairing
+                         code, the session over changing connections, which window
+                         holds the connection (carrier), the open apps, input, sound
+                         timing, clips and files
+  app/                   hub (the shared worker: one session for every window), page and
+                         pane, rtc (the connection a window lends), vault (the identity
+                         keys), decoder (one worker for each pane), speaker, sw
   test/                  Node's own test runner, against protocol/vectors/
+  e2e/                   the built page in real browsers, against a phone that runs in one
+  build.mjs              makes web/dist, the whole site
 meet/                    the server that introduces a browser and a phone (MEET.md):
-                         Go, standard library only; nothing uses it yet
+                         Go, standard library only; it can also serve web/dist
 macos/                   SwiftPM package (macOS 26+) → Contigua.app
   Sources/ContiguaCore/  pure library, Foundation-level imports only (no
                          AppKit, SwiftUI, media frameworks or NIO): Protocol
