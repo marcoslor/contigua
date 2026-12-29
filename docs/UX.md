@@ -247,7 +247,7 @@ without a connection. Errors are one line, inline, never modal.
 Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
 
 1. **The first run** (PHONE-35), one screen that changes colour, mark and headline:
-   1. *Leave it in your pocket* — **Get started**.
+   1. *Continuity for Mac and Android*, and what that is in four short lines (apps in windows, notifications, photos and files, copy and paste) — **Get started**.
    2. *Open Contigua on your Mac* — the mark's O looks for the C until a Mac is
       paired. **Later** moves on without one.
    3. *Three to go* — what this phone still needs, ticked as the phone reports it:

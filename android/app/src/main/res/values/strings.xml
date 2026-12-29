@@ -29,7 +29,11 @@
     <string name="deny">Deny</string>
 
     <!-- the first run (PHONE-35) -->
-    <string name="setup_welcome">Leave it in your pocket</string>
+    <string name="setup_welcome">Continuity for Mac\u00A0and\u00A0Android</string>
+    <string name="setup_gives_apps">Apps in windows</string>
+    <string name="setup_gives_notifications">Notifications</string>
+    <string name="setup_gives_photos">Photos and files</string>
+    <string name="setup_gives_clipboard">Copy and paste</string>
     <string name="setup_get_started">Get started</string>
     <string name="setup_pair">Open Contigua on your Mac</string>
     <string name="setup_later">Later</string>

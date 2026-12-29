@@ -63,7 +63,8 @@ class SetupScreenTest {
     @Test
     fun `pairing leads to the list`() {
         show(DeckUiState())
-        sees("Leave it in your pocket")
+        sees("Continuity for Mac\u00A0and\u00A0Android")
+        listOf("Apps in windows", "Notifications", "Photos and files", "Copy and paste").forEach(::sees)
         tap("Get started")
         sees("Open Contigua on your Mac")
 

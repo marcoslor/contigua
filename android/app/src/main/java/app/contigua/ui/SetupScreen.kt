@@ -11,6 +11,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,6 +76,9 @@ import kotlinx.coroutines.delay
 
 /** How long the last tick is seen before the home takes over. */
 private const val LAST_TICK_MS = 900L
+
+/** Between one line of the first page and the next. */
+private const val GIVEN_STEP_MS = 70L
 
 /**
  * The first run (PHONE-35, docs/design/one-look.md "Setup order"): hello, pair,
@@ -160,6 +165,16 @@ fun SetupScreen(
                     Spacer(Modifier.height(28.dp))
                     StatusWords(title, line = null, look)
                     AnimatedVisibility(
+                        shown == SetupPage.WELCOME,
+                        enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                            shrinkVertically(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    ) {
+                        Column(Modifier.padding(top = 24.dp)) {
+                            Given.entries.forEach { GivenRow(it, look) }
+                        }
+                    }
+                    AnimatedVisibility(
                         shown == SetupPage.CHECKLIST,
                         enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
                             expandVertically(MaterialTheme.motionScheme.defaultEffectsSpec()),
@@ -185,6 +200,45 @@ fun SetupScreen(
                 }
             }
         }
+    }
+}
+
+/** What the two get from each other, on the first page: the headline says it is one thing, these say which. */
+private enum class Given(val title: Int, val icon: Int, val shape: CoShape) {
+    APPS(R.string.setup_gives_apps, R.drawable.ic_window, CoShape.COOKIE),
+    NOTIFICATIONS(R.string.setup_gives_notifications, R.drawable.ic_bell, CoShape.CLOVER),
+    PHOTOS(R.string.setup_gives_photos, R.drawable.ic_photo, CoShape.PUFF),
+    CLIPBOARD(R.string.setup_gives_clipboard, R.drawable.ic_copy, CoShape.FLOWER),
+}
+
+/** Each grows out of a circle, one after the other. */
+@Composable
+private fun GivenRow(given: Given, look: CoLook) {
+    val motion = MaterialTheme.motionScheme
+    val life = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(GIVEN_STEP_MS * (given.ordinal + 1))
+        life.animateTo(1f, motion.slowSpatialSpec())
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .graphicsLayer {
+                    scaleX = 0.7f + 0.3f * life.value
+                    scaleY = scaleX
+                }
+                .clip(given.shape.at(life.value.coerceIn(0f, 1.5f)))
+                .background(look.ink),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(given.icon), contentDescription = null, tint = look.ground, modifier = Modifier.size(22.dp))
+        }
+        Text(stringResource(given.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
     }
 }
 
