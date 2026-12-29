@@ -259,6 +259,11 @@ android/                 Gradle project: :core (pure Kotlin/JVM) and :app
                          (AndroidScreenState, AndroidEncoderReport,
                          AndroidTlsExporter, TcpKeepalive, TcpNotSentLowat)
   app/src/test/          Robolectric/device-state unit tests + screenshot tests
+web/                     the web client (planned, design/web-client.md); only its
+                         core exists: TypeScript, no browser and no network
+  core/                  frames, the reliable stream each way, video fragments,
+                         the pairing code, and which window holds the connection
+  test/                  Node's own test runner, against protocol/vectors/
 macos/                   SwiftPM package (macOS 26+) → Contigua.app
   Sources/ContiguaCore/  pure library, Foundation-level imports only (no
                          AppKit, SwiftUI, media frameworks or NIO): Protocol
