@@ -219,10 +219,10 @@ class Phone {
     };
     const say = (m: Message): void => raw(encode(json(m)));
 
-    const proof = await next();
+    // At once, as the phone's app does: it does not wait for the browser's.
     const key = random(32);
-    const browser = await check(proof, "browser", ends, this.me.fingerprint, known?.fingerprint ?? null);
-    say({ ...(await prove(this.me, "phone", ends, known ? browser : null)), ...(!known && { note: hex(key), phone: this.meetId }) });
+    say({ ...(await prove(this.me, "phone", ends, known?.fingerprint ?? null)), ...(!known && { note: hex(key), phone: this.meetId }) });
+    const browser = await check(await next(), "browser", ends, this.me.fingerprint, known?.fingerprint ?? null);
     const hello = this.hello = await next();
     if (this.refuse) return say(this.refuse);
     if (!known) {
