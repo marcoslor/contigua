@@ -311,7 +311,7 @@ class SeveralMacsTest {
         await("b's window closed") { b.got("window.closed").isNotEmpty() }
         await("a hears that b has none") { a.others() == listOf("MacBook" to 0L) }
         assertTrue("a's window closed too", a.got("window.closed").isEmpty())
-        assertEquals(listOf("Studio" to 1L), b.others())
+        await("b still counts a's window") { b.others() == listOf("Studio" to 1L) }
     }
 
     /** [MEDIA-23] what plays goes to each Mac with its switch on, and to no other. */

@@ -2,7 +2,8 @@
 
 Mac-style continuity for Android: run Android apps in native, resizable Mac
 windows (one window per app, several at once) and a "phone" window — **while the
-phone stays locked**. LAN only. Open source.
+phone stays locked**. LAN only; a browser's page and introduction, and nothing else, use the internet
+(planned, design/web-client-spec.md). Open source.
 
 ```
  macOS app (Swift)                             Android phone
@@ -335,6 +336,9 @@ docs/                    ARCHITECTURE, PROTOCOL, ROADMAP, TRY-IT, UX, design/
   the session. Neither exists in the public build, and the settings name the
   battery cost in one sentence (docs/design/direct-link.md §4.3, `DIRECT-1`,
   `DIRECT-7`, `DIRECT-16`).
+- **A third, planned** (design/web-client-spec.md WEB-10, not built): while a browser is paired and
+  connections are on, the app holds one idle connection to the server that introduces the
+  two. With no browser paired there is none.
 - A session outlives its connection: from protocol 4 one session has one to
   three **paths** (each one TLS connection), and a path that dies is replaced
   without a new session — up to the 30 s grace, then the session ends as above

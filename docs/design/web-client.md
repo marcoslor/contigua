@@ -189,7 +189,8 @@ This also lets two Macs share a phone, so it is its own issue, ahead of the brow
 **On the phone, WebRTC runs in the app process, not the shell service.** The library is C++ that parses
 bytes from the network. In the app's sandbox a flaw reaches what an ordinary app reaches; at UID 2000 it
 would reach the phone's screen, input and shell. The app already vouches for peers and keys to the shell
-(PAIR-19), so it hands over a socket pair plus the browser's checked fingerprint.
+(PAIR-19), so it hands over a socket pair plus the browser's checked fingerprint. Pairing needs no second copy in the app: the
+shell's own runs over the hand-over.
 
 - The browser's connection reaches the session as one more `java.net.Socket`: `PathSocket`, over a small `PathIo` (read with a
   timeout, write, close). The session, its paths and its teardown are untouched, and `Server.handOver` gives it the gate, places and
@@ -221,35 +222,8 @@ someone can host all of it at home.
 
 ### States
 
-Each is a pure `(state, event) -> (state, actions)` with every transition tested.
-
-**`WebGate`, per connection, on the phone**
-
-| State | Event | Next |
-|---|---|---|
-| Waiting | a note that opens with a paired browser's key, or the open invitation's | Connecting |
-| Waiting | any other note | Waiting; dropped before WebRTC sees it |
-| Connecting | channels open | Proving |
-| Proving | valid proof, browser is pinned | Handed over (socket pair to the shell) |
-| Proving | valid proof, open invitation, direct path | Pairing |
-| Proving | valid proof, open invitation, relayed path | Closed, `pair_not_local` |
-| Proving | invalid proof, or not pinned and no invitation | Closed |
-| Pairing | allowed and checked (PAIR-42) | Handed over |
-| Pairing | denied, 120 s, or the browser leaves | Closed |
-| any | connections off, or this browser forgotten | Closed |
-| Connecting, Proving | 15 s | Closed |
-
-**The carrier, per browser, in the shared worker**
-
-| State | Event | Next |
-|---|---|---|
-| None | a window opens | Dialling, with that window |
-| Dialling | connected | Carried |
-| Dialling | failed, or that window closes | Dialling with another window, on the normal backoff; None if there is none |
-| Carried | the carrier closes or its connection fails | Dialling with another window, joining the same session |
-| Carried | another window opens | Carried |
-| Dialling | 30 s since the last connection | Dialling, for a new session: the open apps are opened again |
-| any | the last window closes, or the phone forgets this browser | None |
+The gate on the phone and the carrier in the browser are two pure machines. Their tables are the spec's:
+[web-client-spec.md, "States and events"](web-client-spec.md#states-and-events).
 
 ## 7. Protocol
 
@@ -313,8 +287,7 @@ and drawn, timed from the phone drawing it to the browser drawing it. No picture
 | `window.closed` gains `reason: "moved_to_computer"` with `name` | "On Studio Mac" |
 | `error busy` means the phone is full, never "someone else is here" | §5 |
 | `too_many_windows` also when other computers hold the windows | §5 |
-| new `web.auth`, both ways, before `hello` | proves each identity key on this connection |
-| `pair.ok` gains `signalKey` on this transport | seals later notes |
+| new `web.auth`, both ways, before `hello` | proves each identity key on this connection; the phone's also carries the key for later notes when it is about to pair |
 | new `error pair_not_local` | §8 |
 
 Everything lands in PROTOCOL.md, `schema.json`, the vectors and the fake phone in the same change.
@@ -328,14 +301,14 @@ Everything lands in PROTOCOL.md, `schema.json`, the vectors and the fake phone i
 3. Both sides exchange WebRTC descriptions through the server, sealed with `k`. **The browser makes the offer**, so the phone
    takes the DTLS client role: Chrome's first message as a client is split over several packets, and Mbed TLS 3.6.4
    as the server refuses that.
-4. DTLS comes up with certificates made for this connection only. Each side sends `web.auth`: its identity
-   public key and a signature over `"contigua-web-auth-v1" || role || browser DTLS fingerprint || phone DTLS
-   fingerprint`.
-5. A new browser runs **today's code flow unchanged** (`PairingRoom`), with one input swapped. Browsers do not
-   expose the TLS exporter, so its 32 bytes become `SHA-256("contigua-web-bind-v1" || browser DTLS fingerprint
-   || phone DTLS fingerprint)`. Someone in the middle has different fingerprints on each side, so the six
-   digits differ.
-6. The phone pins the browser and sends `signalKey`. From then on the page reconnects with no QR and no prompt.
+4. DTLS comes up with certificates made for this connection only. Each side sends `web.auth`: its identity public key and a
+   signature that covers both DTLS fingerprints, its role and who it is for (WEB-6).
+5. The app hands the proved connection to the shell service (PATH-56), and a new browser runs **today's code flow unchanged** there,
+   with one input swapped: browsers do not expose the TLS exporter, so a hash of the two DTLS fingerprints takes its place (WEB-8).
+6. The phone pins the browser. Later notes are sealed with a key it sent in its own `web.auth`, never the QR's (WEB-9), so the
+   page reconnects with no QR and no prompt.
+
+The exact values, and the review of what each one protects against, are in [web-client-spec.md](web-client-spec.md#security-review-of-the-exchange).
 
 ## 8. Security
 
@@ -361,12 +334,12 @@ Each layer has one job, so a failure in one does not open another:
 The phone stays locked, and nothing here wakes or unlocks it. Logs keep to ids, counts, sizes, states,
 durations and codes; an invitation, a key, an address or a browser's name is never logged.
 
-**Rules this would change, for the maintainer to accept or refuse:**
+**Rules this changes,** proposed word for word with the spec (#560), for the maintainer to accept or refuse:
 
 - AGENTS "Mutual TLS with pinned keys" and PROTOCOL "TLS 1.3 only": the browser's path is **DTLS at the version the
   browser negotiates**, with pinned keys proved inside it. The Mac's path does not change.
 - ARCHITECTURE "LAN only": introductions need the internet, even with both on one Wi-Fi.
-- PAIR-21: several paired computers may be connected together (§5).
+- ARCHITECTURE "No session, no work": one idle connection to our server while a browser is paired.
 
 **Where the page lives.** `web.contigua.app` for the page and `meet.contigua.app` for the server, apart from any future
 site on `contigua.app`, so a flaw there cannot reach a phone. Cloudflare Pages hosts the page, since the domain's DNS is
@@ -402,7 +375,7 @@ there is a decision on who pays.
 
 ## 11. Order of work
 
-Each row is one issue and at least one pull request. The spec, `docs/specs/web.md` (`WEB`), goes through
+Each row is one issue and at least one pull request. The requirements, [web-client-spec.md](web-client-spec.md) (`WEB`), go through
 the spec review before any product code.
 
 | # | Piece | Size | Done when |

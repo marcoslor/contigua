@@ -7,7 +7,7 @@ Run Android apps in native Mac windows while the phone stays locked. `docs/PROTO
 - Never remove, disable or clear anything on the phone: it is someone's own phone, not a test device.
 - Anything that reads or sends personal data is off until a person switches it on.
 - Logs carry ids, counts, sizes, states, durations and error codes only: never text, names, paths, contents or key material.
-- Mutual TLS with pinned keys; nothing leaves the LAN unencrypted.
+- Mutual TLS with pinned keys, or for a browser DTLS with the pinned keys proved inside it (docs/design/web-client-spec.md); nothing leaves the LAN unencrypted.
 
 ## Practices
 - Behaviour lives in `docs/specs/<surface>.md` rows with stable IDs. A behaviour change updates its row in the same commit, and its test names the ID. A missing requirement is marked `[NEEDS CLARIFICATION]` and asked, not invented.
