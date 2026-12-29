@@ -3,6 +3,31 @@
 All notable changes are listed here, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The version follows [SemVer](https://semver.org/), 0.x, and lives in `VERSION`.
 
+## 0.4.0 (2026-12-29)
+
+Quieter notifications, and up to three Macs on one phone. Update the phone and every Mac together.
+
+### Waiting for you, without the noise
+
+- Notifications from the phone's own tools, such as Downloads, show the app's name and icon.
+- Silent notifications and the phone's own tools share one last row, **Other**.
+- Secondary-click a row to mute its app on this Mac, or only one kind of its notifications, such as an app's "Trending". **Undo** is right there, and your phone keeps everything.
+- **Remind Me** puts a notification away for 15 minutes, an hour or until the morning. It leaves both devices and comes back on both, even if your Mac is asleep.
+- People you marked as priority on the phone come first.
+- A screenshot already in **Just taken** is no longer listed again as a notification.
+
+### Several Macs
+
+- Up to three paired Macs stay connected to one phone at once.
+- An app comes to the Mac you open it on. The other Mac's window says where it went and offers **Bring It Here**.
+- A copy on one Mac reaches the others, where clipboard sharing is on. When you send something from the phone, it asks which Mac.
+- The phone still runs four app windows at a time, counted over all its Macs. A fifth says which to close.
+
+### AI agents
+
+- Agents can read the phone's notifications and its clipboard text, each behind its own switch in Settings. Both are off until you turn them on.
+- Agents do several steps in one call, get back only what changed on screen, and keep their connection when Contigua restarts.
+
 ## 0.3.1 (2026-12-29)
 
 A new first run on the phone, haptics throughout, and a Waiting for you list you can open and clear. Update the phone and the Mac together.
