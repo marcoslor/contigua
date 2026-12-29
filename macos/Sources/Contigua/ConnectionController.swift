@@ -5402,9 +5402,11 @@ final class ConnectionController {
             do { try text.write(toFile: path, atomically: true, encoding: .utf8) } catch { return "cannot write \(path)" }
             return nil
         case "coverclick":
-            // A click on the opening cover's own button (Cancel or Close), at
-            // its place in the window, through the window's event handling.
-            guard let title = arguments.first else { return "coverclick needs a button title" }
+            // A click on the opening cover's own button (Cancel, Close, Try
+            // Again or Bring It Here), at its place in the window, through the
+            // window's event handling.
+            guard !arguments.isEmpty else { return "coverclick needs a button title" }
+            let title = arguments.joined(separator: " ")
             let controllers = NSApp.windows.compactMap { $0.windowController as? StreamWindowController }
             guard let target = controllers.first(where: { $0.opening.isUp }) else {
                 return "no cover is up"

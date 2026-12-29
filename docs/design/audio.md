@@ -123,8 +123,7 @@ match UIDs, not windows).
 
 ### Several Macs
 
-The server still serves one Mac at a time (PAIR-21), and one Mac hears what it always did. The parts below are
-in place for more (#558). Each session has its own capture, and `AudioSeats` cuts what that capture follows to its share
+The phone serves up to three Macs (PAIR-43); one Mac alone hears what it always did. Each session has its own capture, and `AudioSeats` cuts what that capture follows to its share
 before it sees it (`SoundShare`, a pure rule):
 
 - Each Mac hears the apps in its own windows, through an audio policy of its own.

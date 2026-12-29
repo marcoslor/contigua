@@ -145,7 +145,7 @@ backgrounds), window background default.
   | Cause | Text | Button |
   |---|---|---|
   | offline (≥ 15 s) | "Can't reach *name*. Check that it's on the same Wi-Fi." | Try now |
-  | busy | "Another Mac is connected to *name*." | Try now |
+  | full (PAIR-13, PAIR-43) | "*name* is already connected to 3 Macs." | Try now |
   | needsPairing | "*name* no longer trusts this Mac." | **Pair again** (`.glassProminent`) |
   | versionMismatch | "*name* runs an incompatible version of Contigua." | — |
   | Local Network denied | as §3.2 | Open Settings |
@@ -393,7 +393,8 @@ enum Pairing: Equatable { case contacting, comparing(code: String), verifying, d
 | `.connecting` / `.reconnecting` / `.offline` | `welcome` | `.online` | chip green, grid enabled, banner cleared |
 | `.online` | socket closed / ping timeout / receive error | `.reconnecting` | chip orange, grid dimmed, window pills after 1 s |
 | `.connecting` / `.reconnecting` | 15 s without live session | `.offline(.unreachable)` | chip "Offline" (help tag "Last seen …"), banner "Can't reach…" and the last-seen line |
-| any non-pairing | `error{busy}` | `.offline(.busy)` after 15 s total, banner immediately | banner "Another Mac is connected…" |
+| any non-pairing | `error{full}` | `.offline(.full(max))` after 15 s total, banner immediately | banner "… is already connected to 3 Macs." |
+| any non-pairing | `error{busy}` (this Mac's own last session is still ending) | unchanged | none; the next attempt follows |
 | any non-pairing | `error{auth_failed}` (key rejected) | `.needsPairing` | banner + **Pair again**; reconnect loop stops |
 | any non-pairing | `error{version}` | `.offline(.versionMismatch)` | banner, loop stops |
 | `.needsPairing` | **Pair again** | `.pairing(p, .contacting)` | Code sheet |

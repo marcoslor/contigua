@@ -6,8 +6,8 @@ the fake says something about the phone. No video, no ffmpeg.
     python3.11 tools/fakephone/test_several_macs.py
 """
 
+import itertools
 import os
-import queue
 import shutil
 import sys
 import tempfile
@@ -21,59 +21,10 @@ sys.path.insert(0, HERE)
 
 import deckctl  # noqa: E402
 import fakephone  # noqa: E402
-import proto  # noqa: E402
+from othermac import OtherMac  # noqa: E402
 
 CHAT = "com.whatsapp"
 TWICE = "com.android.chrome"
-
-
-class Mac(object):
-    """One Mac: a deckctl client, and every JSON message it has heard."""
-
-    def __init__(self, work, port, name):
-        self.state = deckctl.ClientState(os.path.join(work, name.replace(" ", "-") + str(id(self))))
-        self.state.name = name
-        self.port = port
-        self.heard = []
-        self.client = None
-        # The client is one thread's: what a test sends goes out from there.
-        self.outbox = queue.Queue()
-
-    def connect(self):
-        self.client = deckctl.open_session("127.0.0.1", self.port, self.state, lambda code: None)
-        threading.Thread(target=self._listen, args=(self.client,), daemon=True).start()
-        return self
-
-    def _listen(self, client):
-        while True:
-            try:
-                while not self.outbox.empty():
-                    client.send_json(self.outbox.get())
-                frame = client.recv(timeout=0.02)
-            except OSError:
-                return
-            if frame is None:
-                return
-            if frame is not deckctl.TIMEOUT and frame.type == proto.TYPE_JSON:
-                self.heard.append(proto.unpack_json(frame))
-
-    def send(self, **message):
-        self.outbox.put(message)
-
-    def open(self, stream, pkg, **extra):
-        self.send(t="window.open", stream=stream, w=640, h=480, dpi=160, pkg=pkg, **extra)
-
-    def got(self, kind, **fields):
-        return [m for m in list(self.heard) if m.get("t") == kind
-                and all(m.get(k) == v for k, v in fields.items())]
-
-    def others(self):
-        states = self.got("state")
-        return [(o["name"], o["windows"]) for o in states[-1].get("others", [])] if states else None
-
-    def close(self):
-        if self.client is not None:
-            self.client.close()
 
 
 class SeveralMacsTests(unittest.TestCase):
@@ -92,6 +43,7 @@ class SeveralMacsTests(unittest.TestCase):
         self.wait("the phone listens", lambda: self.phone._srv is not None)
         self.port = self.phone._srv.getsockname()[1]
         self.macs = []
+        self.ids = itertools.count()
 
     def tearDown(self):
         for mac in self.macs:
@@ -108,8 +60,11 @@ class SeveralMacsTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail("never: %s; heard %r" % (what, [m.heard for m in getattr(self, "macs", [])]))
 
+    def other(self, name):
+        return OtherMac(self.port, os.path.join(self.work, "mac%d" % next(self.ids)), name)
+
     def mac(self, name):
-        mac = Mac(self.work, self.port, name)
+        mac = self.other(name)
         self.macs.append(mac)
         return mac.connect()
 
@@ -132,7 +87,7 @@ class SeveralMacsTests(unittest.TestCase):
     def test_the_fourth_mac_hears_full_PAIR_43(self):
         for name in ("a", "b", "c"):
             self.mac(name)
-        late = Mac(self.work, self.port, "d")
+        late = self.other("d")
         with self.assertRaises(deckctl.DeckError) as refused:
             late.connect()
         self.assertIn("full", str(refused.exception))

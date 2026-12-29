@@ -373,7 +373,8 @@ there is no estimate and capture→receive/capture→enqueue are `-`.
    - a Mac that asks to pair holds none of the 3 places until `pair.ok`. One
      pairing runs at a time: another gets `busy`. With 3 served it gets `full`
      before any code; if they fill while the prompt waits, an Allow still pins
-     the Mac, and it gets `pair.ok`, then `full` (PAIR-45).
+     the Mac, and it gets `pair.ok`, then `full` (PAIR-45). That Mac has had no
+     `welcome`, so it keeps no pin and pairs again.
    A session has at most 3 paths; a join past that answers
    `{"t":"error","code":"too_many_paths"}` and closes.
 5. Every accepted path socket carries TCP keepalive (`SO_KEEPALIVE`,

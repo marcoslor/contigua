@@ -280,7 +280,37 @@ class SeveralMacsTest {
         await("b still syncs") { b.got("clip.set").any { it["text"] == "after a left" } }
     }
 
-    /** [NOTIFY-32], [MEDIA-23] each Mac with its switch on, and only those. */
+    /** [WIN-95] both Macs number their windows from 1: a close acts on the sender's own. */
+    @Test
+    fun `WIN-95 stream 1 of one Mac is not stream 1 of the other`() {
+        val a = Rig("a", "Studio", 1)
+        val b = Rig("b", "MacBook", 2)
+        a.opens(1, "com.a")
+        b.opens(1, "com.b")
+        b.send("t" to "window.close", "stream" to 1)
+        await("b's window closed") { b.got("window.closed").isNotEmpty() }
+        await("a hears that b has none") { a.others() == listOf("MacBook" to 0L) }
+        assertTrue("a's window closed too", a.got("window.closed").isEmpty())
+        assertEquals(listOf("Studio" to 1L), b.others())
+    }
+
+    /** [MEDIA-23] what plays goes to each Mac with its switch on, and to no other. */
+    @Test
+    fun `MEDIA-23 what plays reaches the Macs whose switch is on`() {
+        val a = Rig("a", "Studio", 1)
+        val b = Rig("b", "MacBook", 2)
+        val c = Rig("c", "Mini", 3)
+        for (mac in listOf(a, b)) mac.send("t" to "notify.enable", "on" to true)
+        await("both forward") { listOf(a, b).all { it.got("notify.state").isNotEmpty() } }
+
+        val playing = mapOf("t" to "media.state", "playing" to true, "pkg" to "com.music", "title" to "Song", "rate" to 1.0)
+        for (mac in listOf(a, b, c)) mac.session.onDeviceEvent("media.state", playing)
+        await("a and b heard") { listOf(a, b).all { it.got("media.state").isNotEmpty() } }
+        settled()
+        assertTrue(c.got("media.state").isEmpty())
+    }
+
+    /** [NOTIFY-32] each Mac with its switch on, and only those. */
     @Test
     fun `NOTIFY-32 a notification reaches the Macs whose switch is on`() {
         val a = Rig("a", "Studio", 1)

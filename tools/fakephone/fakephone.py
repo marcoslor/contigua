@@ -7005,6 +7005,16 @@ class FakePhone(object):
                 except ValueError:
                     pass
             return
+        if command == "end" and len(parts) >= 2:
+            # One Mac's whole session ends, as when its 30 s without a path are
+            # over; it then comes back with a new one (WIN-94).
+            name = " ".join(parts[1:])
+            with self._slot_lock:
+                named = list(self._sessions)
+            for mac in named:
+                if self.mac_name(mac) == name:
+                    mac.close()
+            return
         session = self._session
         if session is None or session.hub is None:
             return
@@ -7329,6 +7339,7 @@ def build_parser():
                    help="change a live path at run time: `pong ID on|off|delay [MS]`, "
                         "`slow ID MS`, `drop ID` (ID = path id, join index, or 'all'), "
                         "`battery LEVEL [charging]` (NOTIFY-26), "
+                        "`end NAME` (that Mac's session is over, #558), "
                         "or `forget` (PAIR-30: tell the live Mac it was forgotten, then close)")
     p.add_argument("--name", default="FakePhone", help="device name advertised over mDNS")
     p.add_argument("--no-mdns", action="store_true", help="do not advertise over mDNS")
