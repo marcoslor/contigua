@@ -27,6 +27,10 @@ three implementations.
   turning the switch back on advertises the same port again. A Mac remembers
   the last address where a session reached `welcome`, so it can still reach a
   phone whose advertisement it cannot see.
+- **A browser (planned, design/web-client-spec.md; nothing on the wire yet).** It cannot open a TCP
+  connection or present a pinned certificate. It will reach the phone over WebRTC data
+  channels: DTLS 1.2 or later with one-time certificates, and each end's pinned key proved
+  inside it before `hello`. The next rule is every other connection's.
 - **TLS 1.3, mutual, pinned — no plaintext, no v1.** The phone wraps every
   accepted connection in a platform `SSLSocket` (Conscrypt) and the Mac dials
   with NIOSSL/BoringSSL (docs/design/e2ee.md §1/§2). Both ends: TLS 1.3 only,
