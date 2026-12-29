@@ -250,8 +250,8 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    1. The opening, about two seconds: a blue drop floods the pink screen, the O
       pops out of it and drops into the C with a click, and stickers burst out,
       one for each thing Contigua carries. Then *Contigua*, *Continuity for Mac
-      and Android* — **Get started**. The stickers can be thrown about and say
-      their names; the O pulls out of the C and snaps back. A tap skips ahead.
+      and Android* — **Get started**. The stickers can be thrown about, the O
+      pulls out of the C and snaps back, and all of it is felt. A tap skips ahead.
    2. *Open Contigua on your Mac* — the blue screen shrinks into Contigua's icon
       in a Mac's Dock, and a pointer opens it and finds the phone, until a Mac is
       paired. **Later** moves on without one.

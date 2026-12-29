@@ -1,9 +1,9 @@
 package app.contigua.ui
 
 import androidx.compose.ui.geometry.Offset
+import app.contigua.ui.theme.Feel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,11 +14,13 @@ class SetupToysTest {
     private val toys = Toys(plan)
     private val felt = mutableListOf<Toys.Felt>()
 
-    private fun Toys.run(seconds: Float) = repeat((seconds * 60).toInt()) { step(1 / 60f)?.let { felt += it } }
+    private fun Toys.run(seconds: Float) = repeat((seconds * 60).toInt()) { felt += step(1 / 60f) }
 
     private fun Toys.sticker(carries: Carries) = stickers.first { it.carries == carries }
 
     private fun home(carries: Carries) = Offset(carries.x, carries.y)
+
+    private fun clicks() = felt.map { it.feel }.filter { it == Feel.FREED || it == Feel.SNAP }
 
     private fun settled() = toys.apply {
         burst()
@@ -33,7 +35,7 @@ class SetupToysTest {
     @Test
     fun `the stickers burst out of the O and find their places`() {
         assertFalse(toys.down(home(Carries.APPS)))
-        assertNull(toys.step(1f))
+        assertEquals(emptyList<Toys.Felt>(), toys.step(1f))
         toys.burst()
         assertEquals(1, toys.rings.size)
         assertTrue(toys.stickers.all { it.at == plan.o })
@@ -45,17 +47,16 @@ class SetupToysTest {
     }
 
     @Test
-    fun `a sticker follows the finger, says its name and goes home`() {
+    fun `a sticker follows the finger, runs over ribs and goes home`() {
         settled()
         assertTrue(toys.down(home(Carries.FILES)))
         assertEquals(Carries.FILES, toys.stickers.last().carries)
         toys.move(Offset(200f, 600f))
         toys.run(0.5f)
         assertTrue((toys.sticker(Carries.FILES).at - Offset(200f, 600f)).getDistance() < 14)
-        assertTrue(toys.sticker(Carries.FILES).named > 0)
+        assertTrue(felt.count { it.feel == Feel.RIB } > 3)
         toys.up()
         toys.run(6f)
-        assertEquals(0f, toys.sticker(Carries.FILES).named)
         assertHome(toys)
     }
 
@@ -75,20 +76,29 @@ class SetupToysTest {
                 assertTrue("${sticker.carries}", sticker.at.x in r..FILM_WIDTH - r && sticker.at.y in r..FILM_LEAST_HEIGHT - r)
             }
         }
-        assertTrue(Toys.Felt.KNOCK in felt)
+        val bumps = felt.filter { it.feel == Feel.BUMP }
+        assertTrue(bumps.size > 1)
+        assertTrue(bumps.maxOf { it.strength } > 2 * bumps.minOf { it.strength })
+        assertTrue(bumps.all { it.strength in 0f..1f })
     }
 
     @Test
     fun `the O comes out of the C and clicks back in`() {
         settled()
         assertTrue(toys.down(plan.o))
-        toys.move(plan.o + Offset(20f, -160f))
-        toys.run(0.4f)
-        assertEquals(listOf(Toys.Felt.FREED), felt.filter { it != Toys.Felt.KNOCK })
+        for (y in 1..32) {
+            toys.move(plan.o + Offset(20f, y * -5f))
+            toys.run(1 / 60f + 0.001f)
+        }
+        toys.run(0.2f)
+        assertEquals(listOf(Feel.FREED), clicks())
+        // It strains harder and harder until it comes.
+        val strain = felt.takeWhile { it.feel != Feel.FREED }.filter { it.feel == Feel.RIB }.map { it.strength }
+        assertTrue(strain.size > 2 && strain == strain.sorted())
         assertTrue((toys.o - Offset(20f, -160f)).getDistance() < 2)
         toys.up()
         toys.run(0.4f)
-        assertEquals(listOf(Toys.Felt.FREED, Toys.Felt.CLICK), felt.filter { it != Toys.Felt.KNOCK })
+        assertEquals(listOf(Feel.FREED, Feel.SNAP), clicks())
         toys.run(6f)
         assertEquals(0f, toys.o.getDistance(), 0.5f)
         assertHome(toys)
@@ -102,7 +112,7 @@ class SetupToysTest {
         toys.run(0.3f)
         toys.up()
         toys.run(1f)
-        assertTrue(felt.none { it != Toys.Felt.KNOCK })
+        assertEquals(emptyList<Feel>(), clicks())
         assertEquals(0f, toys.o.getDistance(), 0.5f)
     }
 
@@ -114,7 +124,10 @@ class SetupToysTest {
         toys.run(0.8f)
         assertEquals(30f, toys.mark.x, 3f)
         toys.up()
+        felt.clear()
         toys.run(2f)
+        val swings = felt.filter { it.feel == Feel.WOBBLE }.map { it.strength }
+        assertTrue(swings.size > 1 && swings == swings.sortedDescending())
         assertEquals(0f, toys.mark.getDistance(), 0.5f)
     }
 
@@ -140,6 +153,27 @@ class SetupToysTest {
         assertEquals(205f, wide.left, 0.01f)
         val there = Toys(wide).apply { settle() }
         assertTrue(there.down(home(Carries.APPS) + Offset(wide.left, wide.top)))
+    }
+
+    /** [PHONE-34] each thing in a film is felt once, however the frames fall, and the Mac's only the first time round. */
+    @Test
+    fun `the films are felt as they play`() {
+        for (frame in listOf(1 / 120f, 1 / 24f)) {
+            val opening = mutableListOf<Feel>()
+            var t = 0f
+            while (t < OpeningFilm.DONE) {
+                opening += OpeningFilm.SCORE.between(t, t + frame)
+                t += frame
+            }
+            assertEquals(OpeningFilm.SCORE.map { it.second }, opening)
+            val mac = mutableListOf<Feel>()
+            var go = 0f
+            repeat((40 / frame).toInt()) {
+                mac += MacFilm.SCORE.between(go, go + frame)
+                go = MacFilm.wrap(go + frame)
+            }
+            assertEquals(MacFilm.SCORE.map { it.second }, mac)
+        }
     }
 
     @Test

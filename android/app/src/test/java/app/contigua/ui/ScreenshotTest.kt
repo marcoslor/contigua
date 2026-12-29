@@ -52,7 +52,7 @@ class ScreenshotTest {
     @Test
     fun setupWelcomeLight() = shootSetup("setup_1_welcome_light", dark = false, after = 3_200)
 
-    /** A sticker in the hand says its name, over whatever it is dragged across. */
+    /** A sticker in the hand becomes another shape, and the others make way. */
     @Test
     fun setupStickerHeldLight() = shootSetup("setup_1_sticker_held_light", dark = false, after = 3_200) {
         compose.onNodeWithTag("opening").performTouchInput {

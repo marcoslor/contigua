@@ -59,10 +59,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
@@ -303,7 +301,7 @@ fun CoMark(
         0f
     }
 
-    val haptics = LocalHapticFeedback.current
+    val feeling = LocalHand.current
     val scope = rememberCoroutineScope()
     val springs = MaterialTheme.motionScheme.fastSpatialSpec<Offset>()
     val hand = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
@@ -325,24 +323,32 @@ fun CoMark(
             var way = Offset.Zero
             var done = false
             finger = Offset.Zero
-            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            feeling.feels(Feel.PRESS)
+            val ribs = Ribs(3f)
             try {
                 drag(down.id) { change ->
-                    way += change.positionChange() / unit
+                    val by = change.positionChange() / unit
+                    way += by
                     change.consume()
                     if (done) return@drag
                     val joined = current == CoMarkState.JOINED
                     finger = if (joined) way * HOLD else way
+                    // Held in the C it strains, more the further it is pulled.
+                    if (ribs.passes(by.getDistance())) {
+                        feeling.feels(Feel.RIB, if (joined) (way.getDistance() * HOLD / SNAP).coerceIn(0.2f, 1f) else 0.4f)
+                    }
                     if (joined && pulledOff != null && way.getDistance() * HOLD > SNAP) {
                         done = true
-                        haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                        feeling.feels(Feel.FREED)
                         pulledOff?.invoke()
                     }
                 }
                 val home = Offset(APART_X, APART_Y)
                 if (!done && current == CoMarkState.APART && putBack != null && (home + way).getDistance() < SNAP) {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    feeling.feels(Feel.SNAP)
                     putBack?.invoke()
+                } else if (!done) {
+                    feeling.feels(Feel.RELEASE)
                 }
             } finally {
                 val from = finger ?: Offset.Zero

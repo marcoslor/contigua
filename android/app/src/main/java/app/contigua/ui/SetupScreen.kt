@@ -49,8 +49,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -64,7 +62,10 @@ import app.contigua.ui.theme.CoLook
 import app.contigua.ui.theme.CoMark
 import app.contigua.ui.theme.CoMarkState
 import app.contigua.ui.theme.CoShape
+import app.contigua.ui.theme.Feel
+import app.contigua.ui.theme.LocalHand
 import app.contigua.ui.theme.coGround
+import app.contigua.ui.theme.feels
 import app.contigua.ui.theme.flicksAway
 import app.contigua.ui.theme.recedes
 import app.contigua.ui.theme.rememberSpin
@@ -235,7 +236,7 @@ private fun StepRow(item: SetupItem, done: Boolean, current: Boolean, look: CoLo
 /** A tick in a cookie when done, a shape that will not sit still when it is next, a faint circle before that. */
 @Composable
 private fun StepShape(done: Boolean, current: Boolean, look: CoLook) {
-    val haptics = LocalHapticFeedback.current
+    val hand = LocalHand.current
     val motion = MaterialTheme.motionScheme
     val life by animateFloatAsState(if (done || current) 1f else 0f, motion.defaultSpatialSpec(), label = "stepLife")
     val tick by animateFloatAsState(if (done) 1f else 0f, motion.fastSpatialSpec(), label = "stepTick")
@@ -245,7 +246,7 @@ private fun StepShape(done: Boolean, current: Boolean, look: CoLook) {
         val news = done && !was
         was = done
         if (!news) return@LaunchedEffect
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        hand.feels(Feel.DONE)
         pop.snapTo(1f)
         pop.animateTo(0f, motion.defaultSpatialSpec())
     }

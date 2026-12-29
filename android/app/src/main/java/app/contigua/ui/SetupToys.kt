@@ -5,6 +5,9 @@ import androidx.compose.ui.geometry.Offset
 import app.contigua.R
 import app.contigua.ui.theme.CoLook
 import app.contigua.ui.theme.CoShape
+import app.contigua.ui.theme.Feel
+import app.contigua.ui.theme.Ribs
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -62,9 +65,6 @@ internal class Sticker(val carries: Carries, start: Offset) {
     var press = 0f
     var pressing = 0f
 
-    /** Seconds its name stays up. */
-    var named = 0f
-
     /** Neighbours turn opposite ways. */
     val idleTurn get() = if (carries.ordinal % 2 == 0) -IDLE_TURN else IDLE_TURN
 
@@ -81,7 +81,8 @@ internal class Sticker(val carries: Carries, start: Offset) {
  * things follow the finger and go home, and nothing moves by itself.
  */
 internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = false) {
-    enum class Felt { KNOCK, FREED, CLICK }
+    /** What the hand should feel, and how hard, 0 to 1. */
+    data class Felt(val feel: Feel, val strength: Float = 1f)
 
     private sealed interface Held {
         data class ASticker(val sticker: Sticker, val grip: Offset) : Held
@@ -117,13 +118,15 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
     private var held: Held? = null
     private var finger = Offset.Zero
     private var touched = false
-    private var lastKnock = 0f
-    private var felt: Felt? = null
+    private var outward = false
+    private val ribs = Ribs(11f)
+    private val strain = Ribs(5f)
+    private val felt = mutableListOf<Felt>()
 
     val isHeld get() = held != null
 
     /** Whether a frame from now would look different, on a phone where nothing moves by itself. */
-    val busy get() = isHeld || oSpeed.getDistance() > 1 || stickers.any { it.named > 0 || it.speed.getDistance() > 1 }
+    val busy get() = isHeld || oSpeed.getDistance() > 1 || stickers.any { it.speed.getDistance() > 1 || it.press > 0.01f }
 
     /** The O has just dropped in: a ring, and the stickers burst out of it. */
     fun burst() {
@@ -181,13 +184,13 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
         held = null
     }
 
-    /** Moves everything on by [seconds]; the strongest thing the hand should feel of it, if any. */
-    fun step(seconds: Float): Felt? {
-        if (age < 0 || seconds <= 0) return null
-        felt = null
+    /** Moves everything on by [seconds]; what the hand should feel of it, the weightiest first. */
+    fun step(seconds: Float): List<Felt> {
+        if (age < 0 || seconds <= 0) return emptyList()
+        felt.clear()
         val steps = ceil(seconds / LONGEST_STEP).toInt()
         repeat(steps) { tick(seconds / steps) }
-        return felt
+        return felt.sortedByDescending { it.feel.holds }
     }
 
     private fun tick(h: Float) {
@@ -213,7 +216,10 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
             oSpeed = (o - before) / h
             if (!oIsOut && o.getDistance() > O_COMES_OUT) {
                 oIsOut = true
-                feel(Felt.FREED)
+                feel(Feel.FREED)
+            } else if (strain.passes((o - before).getDistance())) {
+                // Held in the C it strains, more the further it is pulled; out of it, it only runs.
+                feel(Feel.RIB, if (oIsOut) 0.4f else 0.2f + 0.8f * o.getDistance() / O_COMES_OUT)
             }
         } else {
             oSpeed += (o * -260f - oSpeed * (if (oIsOut && !calm) 9f else 20f)) * h
@@ -225,7 +231,7 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
                 oSpeed = Offset.Zero
                 squeezing += SQUEEZE_KICK
                 if (!calm) shock()
-                feel(Felt.CLICK)
+                feel(Feel.SNAP)
             }
         }
         squeezing += (((if (by != null) 1 else 0) - squeeze) * 420 - 22 * squeezing) * h
@@ -237,7 +243,17 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
         val by = held as? Held.TheC
         val to = if (by != null) (finger - by.from) * 0.3f else Offset.Zero
         markSpeed += ((to - mark) * 300f - markSpeed * 15f) * h
+        val before = mark.getDistance()
         mark += markSpeed * h
+        val far = mark.getDistance()
+        if (by != null) {
+            if (strain.passes(abs(far - before) * 2)) feel(Feel.RIB, 0.2f + far / 60)
+        } else {
+            // Let go, it is felt at the end of each swing, softer and softer.
+            val leaves = far > before
+            if (outward && !leaves && far > 1 && touched) feel(Feel.WOBBLE, 0.3f + far / 25)
+            outward = leaves
+        }
     }
 
     private fun move(sticker: Sticker, h: Float) = with(sticker) {
@@ -247,7 +263,7 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
             at += (finger - by.grip - at) * (1 - exp(-45 * h))
             speed += ((at - before) / h - speed) * min(1f, h * 30)
             turning += (3 - turning) * h * 6
-            named = NAMED_FOR
+            if (ribs.passes((at - before).getDistance())) feel(Feel.RIB, 0.25f + speed.getDistance() / 1500)
         } else {
             // First they burst into place, then they float about it.
             val loose = age > LOOSE && !calm
@@ -258,7 +274,6 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
                 at += speed * h
             }
             turning += ((if (calm) 0f else idleTurn) - turning) * h * 0.9f
-            named = maxOf(0f, named - h)
             if (age > LOOSE) staysIn(this)
         }
         turn += turning * h
@@ -339,15 +354,13 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
         markSpeed += Offset(-SHOCK * 0.16f, 0f)
     }
 
-    /** Felt only once a finger has set things going, and not as a buzz. */
+    /** Felt only once a finger has set things going, and as hard as they meet. */
     private fun knock(speed: Float) {
-        if (!touched || kotlin.math.abs(speed) < KNOCK_FELT || age - lastKnock < KNOCKS_APART) return
-        lastKnock = age
-        feel(Felt.KNOCK)
+        if (touched && abs(speed) > KNOCK_FELT) feel(Feel.BUMP, 0.25f + abs(speed) / 1200)
     }
 
-    private fun feel(what: Felt) {
-        felt = maxOf(felt ?: what, what)
+    private fun feel(feel: Feel, strength: Float = 1f) {
+        felt += Felt(feel, strength.coerceAtMost(1f))
     }
 
     private fun Offset.along(way: Offset) = x * way.x + y * way.y
@@ -360,7 +373,6 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
         const val LOOSE = 1f
 
         private const val LONGEST_STEP = 0.008f
-        private const val NAMED_FOR = 1.3f
         private const val FASTEST_THROW = 2600f
         private const val O_RADIUS = 19 * OpeningPlan.MARK_UNIT
         private const val C_RADIUS = 26 * OpeningPlan.MARK_UNIT
@@ -370,7 +382,6 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
         private const val SHOCK = 520f
         private const val EDGE_GIVES = 0.72f
         private const val BOUNCE = 1.75f
-        private const val KNOCK_FELT = 260f
-        private const val KNOCKS_APART = 0.08f
+        private const val KNOCK_FELT = 70f
     }
 }

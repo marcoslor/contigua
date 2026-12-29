@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.contigua.ui.theme.CoLook
 import app.contigua.ui.theme.CoShape
+import app.contigua.ui.theme.Feel
 import app.contigua.ui.theme.WideFamily
 import app.contigua.ui.theme.drawCo
 import kotlin.math.PI
@@ -48,6 +49,10 @@ private fun mix(a: Float, b: Float, p: Float): Float = a + (b - a) * p
 private fun spring(t: Float, turns: Float, dies: Float): Float =
     if (t <= 0) 0f else 1 - exp(-dies * t) * cos(TAU * turns * t)
 
+/** What the hand feels as a film goes from [from] to [to]. */
+internal fun List<Pair<Float, Feel>>.between(from: Float, to: Float): List<Feel> =
+    filter { (at, _) -> from < at && to >= at }.map { it.second }
+
 /**
  * The opening's times, in seconds. A drop lands and floods the screen blue, the
  * O pops out of it, the C is drawn, the O drops in, and the words come. From
@@ -60,6 +65,15 @@ internal object OpeningFilm {
     const val WORDS = JOIN + 0.04f
     const val BUTTON = JOIN + 0.5f
     const val DONE = BUTTON + 0.45f
+
+    val SCORE = listOf(
+        0.02f to Feel.FALLS,
+        0.24f to Feel.LANDS,
+        MARK to Feel.POPS,
+        MARK + 0.34f to Feel.DRAWS,
+        JOIN to Feel.JOINS,
+        BUTTON + 0.1f to Feel.ARRIVES,
+    )
 
     /** Pink until the blue has most of the screen. */
     fun groundIsLight(t: Float): Boolean = t < LANDS + 0.08f
@@ -89,11 +103,21 @@ internal object MacFilm {
     const val FOUND = 3.15f
     const val SHUTS = LOOP - 0.75f
 
+    /** The first time round only: a phone left on a desk must not go on buzzing. */
+    val SCORE = listOf(
+        0.001f to Feel.SWALLOWS,
+        LANDS to Feel.SNAP,
+        START + CLICK to Feel.PRESS,
+        START + CLICK + 0.34f to Feel.OPENS,
+        START + FINDS to Feel.PRESS,
+        START + FOUND + 1.15f to Feel.DONE,
+    )
+
     /** The same picture, one loop earlier, and never the first loop again: the pointer only fades in once. */
     fun wrap(go: Float): Float = if (go >= START + 2 * LOOP) go - LOOP else go
 }
 
-internal class FilmWords(val carries: Map<Carries, String>, val find: String, val found: String)
+internal class FilmWords(val find: String, val found: String)
 
 private fun icon(data: String) = PathParser().parsePathString(data).toPath().apply { fillType = PathFillType.EvenOdd }
 
@@ -190,11 +214,10 @@ internal class Film(
         )
     }
 
-    /** The stickers and the names of those touched; [gone] is how far they are back into the O. */
+    /** [gone] is how far they are back into the O. */
     fun stickers(toys: Toys, gone: Float) {
         if (toys.age <= 0 || gone >= 1) return
         for (sticker in toys.stickers) sticker(sticker, toys, gone)
-        if (gone <= 0) for (sticker in toys.stickers) name(sticker)
     }
 
     private fun sticker(sticker: Sticker, toys: Toys, gone: Float) = with(on) {
@@ -207,18 +230,6 @@ internal class Film(
             scale(radius / 22, radius / 22, Offset.Zero)
             translate(-12f, -12f)
         }) { drawPath(stickerIcons.getValue(sticker.carries), look.ink) }
-    }
-
-    /** Under its sticker, or over it at the foot of the screen, and always whole. */
-    private fun name(sticker: Sticker) {
-        val there = easeOut((sticker.named * 5).coerceAtMost(1f))
-        if (there <= 0) return
-        val radius = sticker.carries.radius
-        val over = sticker.at.y + radius + 44 > height * 0.75f
-        pill(
-            words.carries.getValue(sticker.carries), sticker.at.x, sticker.at.y + (if (over) -1 else 1) * (radius * 1.14f + 22),
-            sticker.carries.look, there, STICKER_NAME, inset = 13f, half = 16f,
-        )
     }
 
     // The Mac, drawn in the page's ink with the look's own colours in it.
@@ -363,21 +374,15 @@ internal class Film(
 
     private fun laid(text: String, style: TextStyle) = measurer.measure(text, style, maxLines = 1, softWrap = false)
 
-    /** A word in the ink's own pill around [x], [y], which stays inside the screen. */
-    private fun pill(
-        text: String, x: Float, y: Float, look: CoLook, scale: Float,
-        style: TextStyle = PILL, inset: Float = 14f, half: Float = 14f,
-    ) = with(on) {
-        val laid = laid(text, style)
+    private fun pill(text: String, x: Float, y: Float, look: CoLook, scale: Float) = with(on) {
+        val laid = laid(text, TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.sp))
         val k = 1 / density / fontScale
         val w = laid.size.width * k
         val h = laid.size.height * k
-        val reach = minOf(w / 2 + inset + 8, width / 2)
-        val at = Offset(x.coerceIn(reach, width - reach), y)
-        scale(scale, at) {
-            round(look.ink, Rect(Offset(at.x - w / 2 - inset, at.y - half), Size(w + 2 * inset, 2 * half)), half)
+        scale(scale, Offset(x, y)) {
+            round(look.ink, Rect(Offset(x - w / 2 - 14, y - 14), Size(w + 28, 28f)), 14f)
             withTransform({
-                translate(at.x - w / 2, at.y - h / 2)
+                translate(x - w / 2, y - h / 2)
                 scale(k, k, Offset.Zero)
             }) { drawText(laid, look.ground) }
         }
@@ -404,8 +409,6 @@ internal class Film(
         const val ICON = 34f
         const val DROP = 30f
 
-        val PILL = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-        val STICKER_NAME = TextStyle(fontFamily = WideFamily, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
 
         /** The middle of the joined mark, in its own units. */
         const val HALF_X = 39f

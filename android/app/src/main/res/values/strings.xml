@@ -30,7 +30,7 @@
 
     <!-- the first run (PHONE-35) -->
     <string name="setup_welcome">Continuity for Mac\u00A0and\u00A0Android</string>
-    <!-- the opening's stickers, each named when touched -->
+    <!-- the opening's stickers, for a screen reader -->
     <string name="setup_carries_apps">Apps</string>
     <string name="setup_carries_notifications">Notifications</string>
     <string name="setup_carries_photos">Photos</string>

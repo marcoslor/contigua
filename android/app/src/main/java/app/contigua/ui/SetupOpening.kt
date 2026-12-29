@@ -37,13 +37,11 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -61,8 +59,11 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.contigua.R
 import app.contigua.ui.theme.CoLook
+import app.contigua.ui.theme.Feel
+import app.contigua.ui.theme.LocalHand
 import app.contigua.ui.theme.WideFamily
 import app.contigua.ui.theme.coGrain
+import app.contigua.ui.theme.feels
 
 /** A frame that took longer moves the film no further: coming back to the app skips nothing. */
 private const val LONGEST_FRAME = 0.05f
@@ -101,22 +102,21 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
     var frame by remember { mutableIntStateOf(0) }
     // Touches, for a phone whose animations are off: nothing runs there between them.
     var touches by remember { mutableIntStateOf(0) }
-    val haptics = LocalHapticFeedback.current
+    val hand = LocalHand.current
 
     fun play(seconds: Float) {
         val next = (t + seconds).coerceAtMost(OpeningFilm.DONE)
-        if (OpeningFilm.joins(t, next)) {
-            toys.burst()
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        }
+        OpeningFilm.SCORE.between(t, next).forEach(hand::feels)
+        if (OpeningFilm.joins(t, next)) toys.burst()
         t = next
-        when (toys.step(seconds)) {
-            Toys.Felt.KNOCK -> haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
-            Toys.Felt.FREED -> haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-            Toys.Felt.CLICK -> haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            null -> Unit
-        }
+        toys.step(seconds).forEach { hand.feels(it.feel, it.strength) }
         frame++
+    }
+
+    fun goes(seconds: Float) {
+        val next = go + seconds
+        MacFilm.SCORE.between(go, next).forEach(hand::feels)
+        go = MacFilm.wrap(next)
     }
 
     LaunchedEffect(toys, pairing, if (still) touches else 0) {
@@ -141,12 +141,12 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
         var last = withFrameNanos { it }
         while (go < MacFilm.SETTLED) {
             val now = withFrameNanos { it }
-            go += ((now - last) / 1e9f).coerceAtMost(LONGEST_FRAME)
+            goes(((now - last) / 1e9f).coerceAtMost(LONGEST_FRAME))
             last = now
         }
         while (true) {
             withInfiniteAnimationFrameNanos { now ->
-                go = MacFilm.wrap(go + ((now - last) / 1e9f).coerceAtMost(LONGEST_FRAME))
+                goes(((now - last) / 1e9f).coerceAtMost(LONGEST_FRAME))
                 last = now
             }
         }
@@ -156,8 +156,8 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
     SystemBarIcons(dark = lightGround)
 
     val measurer = rememberTextMeasurer()
-    val carries = Carries.entries.associateWith { stringResource(it.word) }
-    val words = FilmWords(carries, stringResource(R.string.setup_mac_find), stringResource(R.string.setup_mac_found))
+    val carries = Carries.entries.map { stringResource(it.word) }.joinToString()
+    val words = FilmWords(stringResource(R.string.setup_mac_find), stringResource(R.string.setup_mac_found))
     // Get started keeps its touches, whatever floats over it.
     var button by remember { mutableStateOf(Rect.Zero) }
     val plays = Modifier.pointerInput(toys, pairing) {
@@ -175,7 +175,7 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
             if (t >= OpeningFilm.BUTTON && down.position in button || !toys.down(down.position / scale)) return@awaitEachGesture
             down.consume()
             touches++
-            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            hand.feels(Feel.PRESS)
             try {
                 while (true) {
                     val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
@@ -185,6 +185,7 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
                 }
             } finally {
                 toys.up()
+                hand.feels(Feel.RELEASE)
             }
         }
     }
@@ -197,7 +198,7 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
             Modifier.matchParentSize().semantics {
                 // Read after the words and the button; the stickers are only for the eye and the finger.
                 if (!pairing) {
-                    contentDescription = carries.values.joinToString()
+                    contentDescription = carries
                     traversalIndex = 1f
                 }
             },

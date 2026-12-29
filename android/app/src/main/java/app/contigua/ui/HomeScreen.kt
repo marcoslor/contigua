@@ -38,8 +38,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -86,10 +86,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -115,10 +113,14 @@ import app.contigua.ui.theme.CoMark
 import app.contigua.ui.theme.CoMarkState
 import app.contigua.ui.theme.CoShape
 import app.contigua.ui.theme.Drawer
+import app.contigua.ui.theme.Feel
+import app.contigua.ui.theme.LocalHand
 import app.contigua.ui.theme.ScallopedPill
 import app.contigua.ui.theme.WideFamily
+import app.contigua.ui.theme.clicks
 import app.contigua.ui.theme.coGround
 import app.contigua.ui.theme.dims
+import app.contigua.ui.theme.feels
 import app.contigua.ui.theme.flicksAway
 import app.contigua.ui.theme.recedes
 import app.contigua.ui.theme.rememberRise
@@ -404,7 +406,7 @@ private fun HomePage(
                         onClick = onOpenBatterySettings,
                         shapes = ButtonDefaults.shapes(),
                         colors = ButtonDefaults.textButtonColors(contentColor = look.ink),
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                        modifier = Modifier.align(Alignment.CenterHorizontally).clicks(),
                     ) {
                         Text(stringResource(R.string.home_battery_limits))
                     }
@@ -474,6 +476,7 @@ private fun MacsChip(connected: String?, look: CoLook, onOpen: () -> Unit, modif
         Row(
             modifier = Modifier
                 .clip(MaterialTheme.shapes.extraLarge)
+                .clicks()
                 .clickable(touch, ripple(color = look.ink), onClickLabel = page, role = Role.Button, onClick = onOpen)
                 .semantics { contentDescription = if (connected == null) page else "$page, $connected" }
                 .testTag("homeMacs")
@@ -493,7 +496,7 @@ private fun MacsChip(connected: String?, look: CoLook, onOpen: () -> Unit, modif
 private fun Overflow(look: CoLook, offersPause: Boolean, onPause: () -> Unit, onExportDiagnostics: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.testTag("home_overflow")) {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("home_overflow").clicks()) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.home_more_actions))
         }
         CoMenu(open, look, onLeave = { open = false }) {
@@ -528,16 +531,13 @@ private fun CoMenu(open: Boolean, look: CoLook, onLeave: () -> Unit, items: @Com
 
 @Composable
 private fun CoMenuItem(text: String, icon: Int, look: CoLook, onClick: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
     DropdownMenuItem(
         text = { Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
         leadingIcon = { Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp)) },
         colors = MenuDefaults.itemColors(textColor = look.ground, leadingIconColor = look.ground),
         contentPadding = PaddingValues(start = 20.dp, end = 28.dp),
-        onClick = {
-            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-            onClick()
-        },
+        onClick = onClick,
+        modifier = Modifier.clicks(),
     )
 }
 
@@ -616,10 +616,11 @@ private fun SwitchTile(
 ) {
     val value = stringResource(if (checked) R.string.switch_on else R.string.switch_off)
     val touch = remember { MutableInteractionSource() }
-    val haptics = LocalHapticFeedback.current
+    val hand = LocalHand.current
     Column(
         modifier = modifier
             .clip(MaterialTheme.shapes.extraLarge)
+            .clicks(enabled, out = false)
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -627,7 +628,7 @@ private fun SwitchTile(
                 interactionSource = touch,
                 indication = ripple(color = look.ink),
                 onValueChange = {
-                    haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                    hand.feels(if (it) Feel.ON else Feel.OFF)
                     onToggle(it)
                 },
             )
@@ -699,16 +700,11 @@ internal fun CoButton(
     val back = if (onInk) look.ink else look.ground
     val touch = remember { MutableInteractionSource() }
     val press by rememberPress(touch)
-    val haptics = LocalHapticFeedback.current
-    val size = modifier.fillMaxWidth().heightIn(min = 56.dp).graphicsLayer {
+    val size = modifier.clicks().fillMaxWidth().heightIn(min = 56.dp).graphicsLayer {
         scaleX = 1 - 0.03f * press
         scaleY = 1 - 0.05f * press
     }
     val shape = ScallopedPill(press)
-    val click = {
-        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-        onClick()
-    }
     val label = @Composable {
         if (icon != null) {
             Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -718,7 +714,7 @@ internal fun CoButton(
     }
     if (outlined) {
         OutlinedButton(
-            onClick = click,
+            onClick = onClick,
             shape = shape,
             modifier = size,
             border = BorderStroke(2.dp, front),
@@ -727,7 +723,7 @@ internal fun CoButton(
         ) { label() }
     } else {
         Button(
-            onClick = click,
+            onClick = onClick,
             shape = shape,
             modifier = size,
             colors = ButtonDefaults.buttonColors(containerColor = front, contentColor = back),
@@ -803,7 +799,7 @@ private fun MacsPage(
         ) {
             Column {
                 Box(Modifier.height(64.dp).padding(horizontal = inset - 12.dp), contentAlignment = Alignment.CenterStart) {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.clicks()) {
                         Icon(painterResource(R.drawable.ic_back), stringResource(R.string.home_back))
                     }
                 }
@@ -1008,7 +1004,7 @@ private fun PairedMacRow(
                 }
             }
             Box {
-                IconButton(onClick = { menuOpen = true }) {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.clicks()) {
                     Icon(painterResource(R.drawable.ic_more_vert), contentDescription = moreOptionsLabel, tint = LocalContentColor.current)
                 }
                 CoMenu(menuOpen, look, onLeave = { menuOpen = false }) {

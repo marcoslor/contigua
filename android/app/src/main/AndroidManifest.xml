@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- The phone's own fingerprint or PIN check when a new Mac pairs (PAIR-42). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- What a finger does is felt (PHONE-34). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- phone.ring's full-screen intent: the system may launch the ring over a
          secure keyguard (Android 14+ asks the person to allow full-screen
          notifications once; without it the ring still sounds and the

@@ -7,6 +7,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
 /**
@@ -22,6 +24,7 @@ fun ContiguaTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val hand = remember(context) { Motor(context.applicationContext) }
     val colorScheme = when {
         dynamicColor ->
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -33,6 +36,5 @@ fun ContiguaTheme(
         motionScheme = ContiguaMotionScheme,
         shapes = Shapes(),
         typography = Typography(),
-        content = content,
-    )
+    ) { CompositionLocalProvider(LocalHand provides hand, content = content) }
 }
