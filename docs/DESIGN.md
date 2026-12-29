@@ -297,7 +297,7 @@ using the phone with fingers.
 ### Pairing prompt
 - Notification channel "pairing", `IMPORTANCE_HIGH`, `NotificationCompat.CATEGORY_STATUS`, title "Pair with *Mac name*?", text "Code 482 913", actions **Allow** / **Deny**, `setTimeoutAfter(120_000)`, `setOnlyAlertOnce(true)`.
 - Foreground: a card in "in touch"'s ink with its blue for words and shapes, 32 dp corners, 24 dp inside: "Pair with *Mac name*?" 28 sp wide bold; the six digits three and three, each opening from a circle into its shape 60 ms after the last; "Same code? Tap Allow." `titleMedium`; **Deny** outlined and **Allow** filled, side by side (`CoButton`).
-- Under the hint: "Expires in *m:ss*" `bodyMedium` with tabular figures, ticking at 1 Hz (PHONE-8). The code carries `contentDescription = "Pairing code 4 8 2 9 1 3"` and `liveRegion = Polite`; with notifications off a `bodySmall` line says "Notifications are off, so this request shows only while Contigua is open."
+- Under the hint: "Expires in *m:ss*" `bodyMedium` with tabular figures, ticking at 1 Hz (PHONE-8). The code carries `contentDescription = "Pairing code 4 8 2 9 1 3"` and `liveRegion = Polite`.
 
 ## 3. The mark and the app icon
 

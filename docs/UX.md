@@ -326,9 +326,7 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    navigation bar, rounded on all corners, not a bottom sheet under the gesture
    handle. Under the hint an "Expires in *m:ss*" line in monospaced digits counts
    down once a second; TalkBack reads the code digit by digit ("Pairing code 4 8
-   2 9 1 3") and announces it politely. With this phone's notifications off the
-   card adds "Notifications are off, so this request shows only while Contigua
-   is open."
+   2 9 1 3") and announces it politely.
    It disappears by itself when the Mac cancels or the request expires.
 4. **Send to Mac** (the share target, docs/specs/share-clipboard.md SHARE-4/5/15/22): no
    screen of its own. It takes a link, text, or one to ten files of any type. Toasts:

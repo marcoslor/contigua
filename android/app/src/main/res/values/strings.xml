@@ -30,7 +30,6 @@
     <string name="pairing_hint">Same code? Tap Allow.</string>
     <string name="pairing_expires_in">Expires in %1$s</string>
     <string name="pairing_code_a11y">Pairing code %1$s</string>
-    <string name="pairing_notify_off_hint">Notifications are off, so this request shows only while Contigua is open.</string>
     <string name="allow">Allow</string>
     <string name="deny">Deny</string>
 

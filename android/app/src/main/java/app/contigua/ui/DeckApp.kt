@@ -113,7 +113,6 @@ fun DeckApp(deck: DeckViewModel) {
             pending = pending,
             onAnswer = deck::answerPairing,
             // PAIR-6: with notifications off this card is the only prompt.
-            notificationsOff = !state.notificationsGranted,
         )
     }
 }
