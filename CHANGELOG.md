@@ -35,6 +35,10 @@ A new first run on the phone, haptics throughout, and a Waiting for you list you
 - When you pause connections just as a Mac connects, the phone sends nothing after it refuses.
 - Forwarded notifications keep their buttons after a file arrives from the phone.
 - App windows no longer show a "Sending" message left from an earlier drop.
+- **Allow** on the phone always leads somewhere: when Android or Shizuku no longer asks, it opens the right settings.
+- Notification access you turn off on the phone stays off until you allow it again.
+- In the Mac window, Tab goes through Waiting for you and then the photos. Space on a photo is Quick Look, and Return opens it.
+- The logo no longer flies across the window while the Mac looks for a phone.
 - The small text in the Settings sidebar is easier to read.
 
 ## 0.3.0 (2026-12-28)
