@@ -26,6 +26,34 @@ class NotifyEventsTest {
     }
 
     @Test
+    fun `NOTIFY-33 a kind is the app's channel, never a chat's own`() {
+        fun of(name: String?, id: String? = "42/ana", own: Boolean = false, chat: Boolean = false, title: String? = "Ana") =
+            NotifyEvents.channel("com.a", id, name, own, chat, listOf(title, null))
+        val trending = of("Trending")!!
+        assertEquals("Trending", trending.name)
+        assertTrue("one way", trending.id.length == 16 && "ana" !in trending.id)
+        assertEquals("a chat's post keeps its kind", "Messages", of("Messages", chat = true)?.name)
+        assertNull("a channel named after the chat", of("ana", chat = true))
+        assertNull("the title says more", of("Family", chat = true, title = "Family (3 messages)"))
+        assertNull("Android's own channel for a chat", of("Messages", own = true))
+        assertNull(of(" \u0000 "))
+        assertNull(of("Trending", id = null))
+        assertEquals("a promo may be named after its channel", "Offers", of("Offers", title = "Offers")?.name)
+
+        val post = NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true, channel = trending)!!
+        assertEquals(trending.id, post["channel"])
+        assertEquals("Trending", post["channelName"])
+    }
+
+    @Test
+    fun `NOTIFY-35 priority is said only when it is so`() {
+        val plain = NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true)!!
+        assertTrue(listOf("priority", "channel", "channelName").none(plain::containsKey))
+        val marked = NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true, priority = true)!!
+        assertEquals(true, marked["priority"])
+    }
+
+    @Test
     fun `NOTIFY-28 a conversation travels as its one-way id only`() {
         val number = "551191234567@s.example"
         val post = NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true, shortcut = number)!!

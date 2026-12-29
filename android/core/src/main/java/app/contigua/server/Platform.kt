@@ -458,6 +458,13 @@ interface AppCatalog {
     fun list(): List<AppEntry>
 
     /**
+     * An installed app's own name, whether or not [list] has it: Downloads and
+     * the screenshot tool post notifications but have no launcher icon
+     * (NOTIFY-31). Null when the phone cannot say.
+     */
+    fun label(pkg: String): String? = null
+
+    /**
      * The flat icon as base64 PNG. `px` is the optional 108 dp size the Mac asked
      * for (`apps.icon`): null keeps the historical 96 px flat icon, otherwise the
      * flat icon is rendered at px·2/3.

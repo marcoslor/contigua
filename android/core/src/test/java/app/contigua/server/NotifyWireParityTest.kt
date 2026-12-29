@@ -39,6 +39,11 @@ class NotifyWireParityTest {
     @Volatile private var session: Session? = null
     private var clock = 1_000L
 
+    /** What the phone calls its apps, launcher icon or not (NOTIFY-31). */
+    private val names = HashMap<String, String>()
+
+    private val snoozed = java.util.concurrent.LinkedBlockingQueue<Pair<String, Long>>()
+
     val logs = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /**
@@ -66,7 +71,9 @@ class NotifyWireParityTest {
             val sess = Session(
                 socket = s,
                 display = platform,
-                catalog = platform,
+                catalog = object : AppCatalog by platform {
+                    override fun label(pkg: String): String? = names[pkg]
+                },
                 launcher = platform,
                 injector = platform,
                 power = platform,
@@ -85,6 +92,7 @@ class NotifyWireParityTest {
                 notifyGrant = { false },
                 notifyState = { _, _, _ -> },
                 notifyOpen = { _, _ -> },
+                notifySnooze = { id, ms -> snoozed.add(id to ms) },
             )
             session = sess
             sess.run()
@@ -248,6 +256,23 @@ class NotifyWireParityTest {
     }
 
     @Test
+    fun `NOTIFY-31 the shell names the app, never from the app process and never in a log`() {
+        names["com.chat"] = " Bate\u0000papo "
+        forwarding()
+        push(post("k-app", alert = true) + mapOf("app" to "Forged"))
+        assertEquals("Bate papo", readUntil("notify.post")["app"])
+        assertFalse(logs.any { "Bate" in it })
+        names["com.chat"] = "x".repeat(200)
+        push(post("k-long", alert = true))
+        assertEquals("x".repeat(NotifyEvents.MAX_APP_NAME), readUntil("notify.post")["app"])
+        for (nothing in listOf(null, "  ", "com.chat")) {
+            if (nothing == null) names.remove("com.chat") else names["com.chat"] = nothing
+            push(post("k-none", alert = true) + mapOf("app" to "Forged"))
+            assertFalse("'$nothing' is no name", readUntil("notify.post").containsKey("app"))
+        }
+    }
+
+    @Test
     fun `NOTIFY-27 kind and quiet cross, and an unknown kind drops only the kind`() {
         forwarding()
         push(post("k-kind", alert = true) + mapOf("kind" to "call", "quiet" to true))
@@ -259,6 +284,44 @@ class NotifyWireParityTest {
         assertEquals("k-odd", odd["id"])
         assertFalse(odd.containsKey("kind"))
         assertFalse(odd.containsKey("quiet"))
+    }
+
+    @Test
+    fun `NOTIFY-33 a kind crosses whole or not at all, and is never logged`() {
+        forwarding()
+        val kind = NotifyEvents.channel("com.chat", "trend", "Trending", false, false, emptyList())!!
+        val built = post("k-kind", alert = true) + mapOf("channel" to kind.id, "channelName" to kind.name)
+        push(built)
+        assertCarried(built, readUntil("notify.post"))
+        for (bad in listOf(mapOf("channel" to kind.id), mapOf("channelName" to "Trending"),
+                           mapOf("channel" to "Trending", "channelName" to "Trending"),
+                           mapOf("channel" to kind.id, "channelName" to "  "))) {
+            push(post("k-bad", alert = true) + bad)
+            val got = readUntil("notify.post")
+            assertFalse("$bad", got.containsKey("channel") || got.containsKey("channelName"))
+        }
+        assertFalse(logs.any { "Trending" in it })
+    }
+
+    @Test
+    fun `NOTIFY-34 a snooze reaches the app with a sane time only`() {
+        forwarding()
+        for (bad in listOf<Any?>(null, 0, NotifyEvents.MIN_SNOOZE_MS - 1, NotifyEvents.MAX_SNOOZE_MS + 1, "soon")) {
+            send(mapOf("t" to "notify.snooze", "id" to "k-1", "ms" to bad))
+        }
+        send(mapOf("t" to "notify.snooze", "id" to "bad/id", "ms" to 900_000))
+        send(mapOf("t" to "notify.snooze", "id" to "k-1", "ms" to 900_000))
+        assertEquals("k-1" to 900_000L, snoozed.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(snoozed.isEmpty())
+    }
+
+    @Test
+    fun `NOTIFY-35 priority crosses as a boolean only`() {
+        forwarding()
+        push(post("k-marked", alert = true) + mapOf("priority" to true))
+        assertEquals(true, readUntil("notify.post")["priority"])
+        push(post("k-odd", alert = true) + mapOf("priority" to "Ana"))
+        assertFalse(readUntil("notify.post").containsKey("priority"))
     }
 
     @Test

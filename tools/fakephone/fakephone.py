@@ -99,7 +99,7 @@ WRITE_TYPES = frozenset([
     "drop.start", "drop.cancel", "clip.image.start", "clip.image.end",
     "clip.image.abort", "fs.share", "fs.write", "fs.move", "fs.delete", "fs.mkdir",
     "fs.setAttrs", "media.command", "media.choose", "notify.action",
-    "notify.dismiss", "notify.enable", "notify.open", "phone.dnd",
+    "notify.dismiss", "notify.enable", "notify.open", "notify.snooze", "phone.dnd",
     "phone.ringer", "phone.hotspot", "phone.volume", "phone.ring", "phone.ring.stop", "window.launch",
     "task.continue", "task.release", "clip.enable", "page.enable",
 ])
@@ -218,7 +218,8 @@ NOTIFY_SHAPES = [
      "ongoing": True},
     {"id": "pd-a4", "pkg": "com.whatsapp", "title": "pd-notify-title-6",
      "text": "pd-notify-text-6 code 482913"},
-    {"id": "pd-a5", "pkg": "com.slack", "title": "pd-notify-title-7", "text": "pd-notify-text-7"},
+    {"id": "pd-a5", "pkg": "com.slack", "app": "Slack", "title": "pd-notify-title-7", "text": "pd-notify-text-7",
+     "channel": "00112233445566aa", "channelName": "pd-notify-kind"},
 ]
 # The fake reply the e2e sends; only its length is ever recorded.
 NOTIFY_REPLY_INDEX = 1
@@ -3679,6 +3680,7 @@ class Session(object):
             "notify.open": self._on_notify_open,
             "notify.action": self._on_notify_action,
             "notify.dismiss": self._on_notify_dismiss,
+            "notify.snooze": self._on_notify_snooze,
             "notify.fake": self._on_notify_fake,
             "media.command": self._on_media_command,
             "media.choose": self._on_media_choose,
@@ -5156,6 +5158,24 @@ class Session(object):
 
     def _on_notify_dismiss(self, msg):
         self.phone.events.notify("dismiss", id=msg.get("id"))
+
+    def _on_notify_snooze(self, msg):
+        """NOTIFY-34: the phone takes it away at once and posts it again later."""
+        notify_id, ms = msg.get("id"), msg.get("ms")
+        post = next((p for p in NOTIFY_POSTS + NOTIFY_SHAPES if p["id"] == notify_id), None)
+        if post is None or post.get("ongoing") or not isinstance(ms, int) or not 60000 <= ms <= 172800000:
+            self.phone.events.notify("snooze", id=notify_id, refused=1)
+            return
+        self.phone.events.notify("snooze", id=notify_id, ms=ms)
+        self._send({"t": "notify.remove", "id": notify_id})
+
+        def back():
+            if self.sender is not None:
+                self._send(dict(post, t="notify.post", when=int(time.time() * 1000), alert=True))
+
+        timer = threading.Timer(ms / 1000.0, back)
+        timer.daemon = True
+        timer.start()
 
     def _on_notify_fake(self, msg):
         """Test-only hook (deckctl `notify image|live|end`): make the fake phone

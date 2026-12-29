@@ -71,6 +71,9 @@ oneway interface IDeckCallback {
     /** A Mac cleared the forwarded notification `id` (`notify.dismiss`). */
     void onNotifyDismiss(String id);
 
+    /** A Mac put the forwarded notification `id` away for `ms` (`notify.snooze`). */
+    void onNotifySnooze(String id, long ms);
+
     /**
      * A clipboard image from the Mac (SHARE-2/16): `data` is a pipe the app
      * copies into its own cache, sets as A2's URI-only clip and answers with

@@ -190,6 +190,19 @@ final class ConnectionController {
     /// Packages each phone's notifications came from this session (Settings ›
     /// Devices "Muted apps"); package names only, never any text.
     private(set) var notifySeen: [String: Set<String>] = [:]
+    /// The names this session's posts gave their apps, per phone (NOTIFY-31):
+    /// what names an app with no launcher icon. Memory only.
+    private(set) var notifyNames: [String: [String: String]] = [:]
+    /// Moves with every mute, so the window's rows follow it at once (DECK-47).
+    private var muteRevision = 0
+    /// The kinds each phone's apps posted this session, by package (NOTIFY-33).
+    /// In memory only: a name is stored for a kind the person mutes, no other.
+    private(set) var notifyKinds: [String: [String: Set<NotifyChannel>]] = [:]
+    /// **Remind Me** (NOTIFY-34).
+    @ObservationIgnored var remindMachine = RemindMachine()
+    @ObservationIgnored var remindTimer: Task<Void, Never>?
+    /// Packages outside the app list whose icon this connection asked for.
+    private var postIconAsked: Set<String> = []
     /// Phones whose listener access the Mac was told is missing
     /// (`notify.state {on:false, reason:"no_access"}`): the Devices row says how
     /// to fix it, and a later grant clears it (docs/design/notify.md).
@@ -653,6 +666,8 @@ final class ConnectionController {
         var muted: Set<String>
         var seen: Set<String>
         var click: NotifyClickTarget = .mac
+        var kinds: [String: Set<NotifyChannel>] = [:]
+        var seenKinds: [String: Set<NotifyChannel>] = [:]
     }
     private(set) var previewNotify: [String: PreviewNotify] = [:]
     /// Per-attempt limits for user-driven sessions; tests shorten them.
@@ -798,6 +813,9 @@ final class ConnectionController {
         }
         notifyCenter.onLiveClosingChange = { [weak self] items in
             MainActor.assumeIsolated { self?.liveClosing = items }
+        }
+        notifyCenter.onCleared = { [weak self] in
+            MainActor.assumeIsolated { self?.remindStep(.gone) }
         }
         notifyCenter.onWaitingChange = { [weak self] items in
             MainActor.assumeIsolated {
@@ -1340,6 +1358,8 @@ final class ConnectionController {
         lowBatteryForgotten(phone.ref)
         newPhotosForgotten(phone.ref)
         shareChatsForgotten(phone.ref)
+        // Their names go with the phone (NOTIFY-33).
+        NotifyMute.forgetKinds(deviceId: phone.id, defaults: profile.defaults)
         DeckRecents.forget(deviceId: phone.id, in: profile.defaults)
         dockApps.forget(deviceId: phone.id)
         shortcutGeneration[phone.id, default: 0] += 1
@@ -1412,11 +1432,53 @@ final class ConnectionController {
 
     /// [DECK-40] What the catch-up page lists, from the phone in use.
     var waitingContent: WaitingContent {
+        _ = muteRevision
         let id = activePhone?.id ?? ""
+        let muted = mutedPackages(deviceId: id)
+        let kinds = mutedKinds(deviceId: id)
+        let heard = waiting.filter { item in
+            item.phoneId == id && (item.live != nil || !muted.contains(item.pkg)
+                && !(item.channel.map { kinds[item.pkg]?.contains($0) == true } ?? false))
+        }
+        let iconless = packagesWithoutLauncher(heard)
+        let shown = WaitingBoard.withoutShownScreenshots(heard, iconless: iconless, photos: newPhotos.photos)
         return .of(online: link.isOnline,
                    sharing: notificationsEnabled(deviceId: id),
                    accessMissing: notifyAccessMissing(deviceId: id),
-                   items: waiting.filter { $0.phoneId == id })
+                   items: shown,
+                   iconless: iconless)
+    }
+
+    /// The posts' packages the phone's launcher does not list; none while the
+    /// list is not known, so nothing is folded on a guess.
+    private func packagesWithoutLauncher(_ items: [WaitingItem]) -> Set<String> {
+        if isPreview { return PreviewData.withoutLauncher }
+        guard appsLoaded else { return [] }
+        return Set(items.map(\.pkg)).subtracting(apps.map(\.pkg))
+    }
+
+    /// [DECK-47] A row's Mute: the app's rows leave this Mac, the phone keeps
+    /// its notifications, and the banner takes it back.
+    func muteFromRow(_ item: WaitingItem) {
+        notifyMuteChanged(deviceId: item.phoneId, pkg: item.pkg, muted: true)
+        show(Banner(text: "\(item.app) is muted on this Mac",
+                    action: .undoMute(pkg: item.pkg, deviceId: item.phoneId)), seconds: 8)
+    }
+
+    /// The same for one kind of its posts (NOTIFY-33).
+    func muteFromRow(_ item: WaitingItem, kind: NotifyChannel) {
+        notifyMuteChanged(deviceId: item.phoneId, pkg: item.pkg, kind: kind, muted: true)
+        show(Banner(text: "“\(kind.name)” from \(item.app) is muted on this Mac",
+                    action: .undoMute(pkg: item.pkg, deviceId: item.phoneId, kind: kind)), seconds: 8)
+    }
+
+    func undoMute(pkg: String, deviceId: String, kind: NotifyChannel? = nil) {
+        if let kind {
+            notifyMuteChanged(deviceId: deviceId, pkg: pkg, kind: kind, muted: false)
+        } else {
+            notifyMuteChanged(deviceId: deviceId, pkg: pkg, muted: false)
+        }
+        transientBanner = nil
     }
 
     /// A row's click is its banner's click (NOTIFY-15).
@@ -2643,6 +2705,20 @@ final class ConnectionController {
         if dockIconAsked.insert(pkg).inserted {
             dockIconOutstanding.insert(pkg)
             requestIcon(pkg, px: IconSizeClass.dock.layerPx)
+        }
+    }
+
+    /// [NOTIFY-31] An app the launcher does not list has no icon here until its
+    /// first post: from the cache, else asked once per connection.
+    private func askForPostIcon(_ pkg: String, deviceId: String) {
+        guard appsLoaded, icons[pkg] == nil, !WaitingBoard.system.contains(pkg), !missingIcons.contains(pkg),
+              !apps.contains(where: { $0.pkg == pkg }), postIconAsked.insert(pkg).inserted else { return }
+        if let cached = IconCache.shared.load(pkg: pkg, deviceId: deviceId) {
+            icons[pkg] = cached
+            loadCachedLayers(pkg, deviceId: deviceId)
+            refreshDeckIcon(pkg)
+        } else {
+            requestIcon(pkg, px: IconSizeClass.deck.layerPx)
         }
     }
 
@@ -4193,33 +4269,39 @@ final class ConnectionController {
                 notifyCenter.clearAll()
             }
         case .notifyPosted(let id, let pkg, let when, let title, let text, let actions, let ongoing, let live,
-                          let alert, let group, let kind, let quiet, let chat):
+                          let alert, let group, let kind, let quiet, let chat, let app, let channel, let priority):
             let ref = link.phone?.id.isEmpty == false ? link.phone
                 : session?.phone.map { PhoneRef(id: $0.id, name: $0.name, model: $0.model) }
             guard let phone = ref, !phone.id.isEmpty else { break }
+            if let app { notifyNames[phone.id, default: [:]][pkg] = app }
+            if let channel { notifyKinds[phone.id, default: [:]][pkg, default: []].update(with: channel) }
             // Part 2: a muted app's post is dropped here, before it is shown
             // (it still crossed the encrypted link; docs/design/notify.md).
-            if NotifyMute.isMuted(pkg, deviceId: phone.id, defaults: profile.defaults) {
+            let kindMuted = channel.map { mutedKinds(deviceId: phone.id)[pkg]?.contains($0) == true } ?? false
+            if kindMuted || NotifyMute.isMuted(pkg, deviceId: phone.id, defaults: profile.defaults) {
                 notifyCenter.recordMuted(pkg: pkg, phoneId: phone.id)
                 break
             }
             notifySeen[phone.id, default: []].insert(pkg)
+            askForPostIcon(pkg, deviceId: phone.id)
             notifyCenter.post(
                 PhoneNotification(id: id, pkg: pkg, when: when, title: title, text: text,
                                   ongoing: ongoing, actions: actions, live: live,
-                                  alert: alert, group: group, kind: kind, quiet: quiet, chat: chat),
+                                  alert: alert, group: group, kind: kind, quiet: quiet, chat: chat,
+                                  channel: channel, priority: priority),
                 phoneId: phone.id,
                 phoneName: displayName(for: phone, fallback: "your phone"),
                 // NOTIFY-4: the name suffixes a banner title only with 2+
                 // phones paired; with one the app's own words are enough.
                 phonesPaired: rememberedPhones.count,
-                labelFor: { [weak self] in self?.labelFor($0) ?? nil },
+                labelFor: { [weak self] in self?.labelFor($0) ?? app },
             )
         case .notifyImage(let id, let mime, let w, let h, let data):
             notifyCenter.image(id: id, mime: mime, width: w, height: h, data: data,
                                phoneId: currentPhoneId)
         case .notifyRemoved(let id):
             notifyCenter.remove(id: id, phoneId: currentPhoneId)
+            remindStep(.left(id: id))
         case .notifySnapshot(let ids):
             // NOTIFY-1: the active set after a rejoin. The posts before it
             // already added or updated the rows; this drops what it lacks.
@@ -4639,6 +4721,26 @@ final class ConnectionController {
             return
         }
         NotifyMute.setMuted(muted, pkg: pkg, deviceId: deviceId, defaults: profile.defaults)
+        muteStored(muted, deviceId: deviceId)
+    }
+
+    /// One kind of an app's posts (NOTIFY-33).
+    func notifyMuteChanged(deviceId: String, pkg: String, kind: NotifyChannel, muted: Bool) {
+        if isPreview, previewNotify[deviceId] != nil {
+            if muted { previewNotify[deviceId]?.kinds[pkg, default: []].insert(kind) } else { previewNotify[deviceId]?.kinds[pkg]?.remove(kind) }
+            return
+        }
+        NotifyMute.setMuted(muted, kind: kind, pkg: pkg, deviceId: deviceId, defaults: profile.defaults)
+        muteStored(muted, deviceId: deviceId)
+    }
+
+    private func muteStored(_ muted: Bool, deviceId: String) {
+        muteRevision += 1
+        // What the app posted meanwhile was dropped here: the phone's active
+        // set (NOTIFY-1) brings it back, quietly.
+        if !muted, link.isOnline, link.phone?.id == deviceId, notificationsEnabled(deviceId: deviceId) {
+            session?.enableNotifications(true)
+        }
     }
 
     /// Packages to offer in "Muted apps": seen this session plus already muted.
@@ -4683,6 +4785,22 @@ final class ConnectionController {
     func mutedPackages(deviceId: String) -> Set<String> {
         if let preview = previewNotify[deviceId] { return preview.muted }
         return NotifyMute.muted(deviceId: deviceId, defaults: profile.defaults)
+    }
+
+    /// The kinds muted for this phone, by package (NOTIFY-33).
+    func mutedKinds(deviceId: String) -> [String: Set<NotifyChannel>] {
+        if let preview = previewNotify[deviceId] { return preview.kinds }
+        return NotifyMute.kinds(deviceId: deviceId, defaults: profile.defaults)
+    }
+
+    func seenKinds(deviceId: String) -> [String: Set<NotifyChannel>] {
+        if let preview = previewNotify[deviceId] { return preview.seenKinds }
+        return notifyKinds[deviceId] ?? [:]
+    }
+
+    /// `notify.snooze`; the phone answers by taking it away (NOTIFY-34).
+    func snoozeOnPhone(id: String, seconds: TimeInterval) {
+        session?.notifySnooze(id: id, seconds: seconds)
     }
 
     /// Whether this phone's notification sharing is on (Settings ▸ Phones).
@@ -4781,6 +4899,7 @@ final class ConnectionController {
         layerRefresh.reset()
         iconRequests = [:]
         dockIconAsked = []
+        postIconAsked = []
         dockIconOutstanding = []
         let hadWindows = !windows.openStreams.isEmpty
         windows.phone = info
@@ -4939,6 +5058,10 @@ final class ConnectionController {
                 if layerRefresh.allow(pkg: app.pkg) { requestIcon(app.pkg, px: IconSizeClass.deck.layerPx) }
             }
         }
+        // Posts that came before the list could not tell which apps it lacks.
+        if let id = link.phone?.id {
+            for pkg in notifySeen[id] ?? [] { askForPostIcon(pkg, deviceId: id) }
+        }
         if let ref = link.phone {
             dockApps.reconcile(deviceId: ref.id, apps: list, phoneName: displayName(for: ref),
                                keep: dockPkgsOfOpenWindows,
@@ -4979,7 +5102,11 @@ final class ConnectionController {
     }
 
     func showTransient(_ text: String, seconds: TimeInterval = 5) {
-        transientBanner = Banner(text: text, action: nil)
+        show(Banner(text: text, action: nil), seconds: seconds)
+    }
+
+    private func show(_ banner: Banner, seconds: TimeInterval) {
+        transientBanner = banner
         transientTimer?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.transientBanner = nil }
@@ -5840,6 +5967,8 @@ final class ConnectionController {
         static let seen = ["preview.messages", "preview.whatsapp", "preview.camera",
                            "preview.spotify", "com.android.systemui"]
         static let muted = ["preview.whatsapp", "com.android.systemui"]
+        static let kinds = (muted: Set([NotifyChannel(id: "1", name: "Recommendations")]),
+                            seen: Set([NotifyChannel(id: "2", name: "New releases")]))
     }
 
     /// A preview state's remembered phones, written to this profile so the
@@ -5985,7 +6114,9 @@ final class ConnectionController {
             deck(.online(ref))
             stage([phone], active: ref.id)
             previewNotify[ref.id] = PreviewNotify(enabled: true, muted: Set(Self.DevicesFixtures.muted),
-                                                  seen: Set(Self.DevicesFixtures.seen))
+                                                  seen: Set(Self.DevicesFixtures.seen),
+                                                  kinds: ["preview.spotify": Self.DevicesFixtures.kinds.muted],
+                                                  seenKinds: ["preview.spotify": Self.DevicesFixtures.kinds.seen])
             DevicesPreview.openMutedList = true
             settingsSoon()
         case "devices-trust-lost":

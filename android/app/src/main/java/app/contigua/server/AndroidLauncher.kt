@@ -45,6 +45,7 @@ internal class AndroidLauncher(
     private val activityManager: Any? = Hidden.proxy("android.app.IActivityManager", "activity")
     private val activityManagerClass = Hidden.iface("android.app.IActivityManager")
     private val iconCache = HashMap<String, String>()
+    private val labelCache = HashMap<String, String>()
     private val layersCache = HashMap<String, IconLayers?>()
 
     private var loggedBinderPath = false
@@ -151,6 +152,14 @@ internal class AndroidLauncher(
         // #367: a count only, never which apps are browsers.
         log("apps: browsers=${sorted.count { it.browser }}")
         return sorted
+    }
+
+    /** NOTIFY-31. Cached: a chatty app asks for every post. */
+    override fun label(pkg: String): String? {
+        synchronized(labelCache) { labelCache[pkg]?.let { return it } }
+        val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrNull() ?: return null
+        synchronized(labelCache) { labelCache[pkg] = label }
+        return label
     }
 
     override fun iconPng(pkg: String, px: Int?): String? {

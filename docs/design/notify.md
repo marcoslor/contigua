@@ -177,6 +177,9 @@ underneath, and an unknown app shows its package name. Muted means the Mac drops
 the encrypted link. The set is stored per phone in the profile's defaults as
 `notify.mute.<deviceId>`.
 
+One kind of an app's posts, its Android channel, can be muted alone (NOTIFY-33). The phone sends a one-way id and the
+channel's name; the muted ones are stored as `notify.muteKinds.<deviceId>`, `{package: {id: name}}`.
+
 ### Logs
 
 Ids, package names, action indexes, field lengths and category counts only — never titles,

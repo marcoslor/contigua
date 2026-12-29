@@ -135,6 +135,8 @@ class Session(
     private val notifyAction: ((String, Int, String?) -> Unit)? = null,
     /** `notify.dismiss`: clear the forwarded notification on the phone. */
     private val notifyDismiss: ((String) -> Unit)? = null,
+    /** `notify.snooze`: put it away on the phone for so many milliseconds (NOTIFY-34). */
+    private val notifySnooze: ((String, Long) -> Unit)? = null,
     /** `phone.ring` (docs/PROTOCOL.md "Ring"); null refuses it. */
     private val ringer: Ringer? = null,
     /** The phone's DND, shared by the service (docs/design/focus.md); null refuses `phone.dnd`. */
@@ -1710,6 +1712,7 @@ class Session(
                 "notify.open" -> onNotifyOpen(obj, frame)
                 "notify.action" -> onNotifyAction(obj)
                 "notify.dismiss" -> onNotifyDismiss(obj)
+                "notify.snooze" -> onNotifySnooze(obj)
                 "media.command" -> onMediaCommand(obj)
                 "media.choose" -> onMediaChoose(obj)
                 "phone.ring" -> onPhoneRing(obj)
@@ -3482,6 +3485,28 @@ class Session(
         log("notify.dismiss id=$id")
     }
 
+    /** `notify.snooze` (NOTIFY-34): the phone takes it away and brings it back itself. */
+    private fun onNotifySnooze(obj: Map<String, Any?>) {
+        if (!notifyForwarding) {
+            logOnce("notify.snooze dropped (not forwarding)")
+            return
+        }
+        val id = validToken(Json.str(obj["id"]), 64) ?: run {
+            log("notify.snooze dropped: id")
+            return
+        }
+        val ms = Json.long(obj["ms"])?.takeIf { it in NotifyEvents.MIN_SNOOZE_MS..NotifyEvents.MAX_SNOOZE_MS } ?: run {
+            log("notify.snooze dropped: ms")
+            return
+        }
+        val snooze = notifySnooze ?: run {
+            logOnce("notify.snooze dropped (no consumer)")
+            return
+        }
+        snooze(id, ms)
+        log("notify.snooze id=$id ms=$ms")
+    }
+
     /**
      * `media.command` (docs/design/notify.md, "Media part 2"): a transport
      * control, a seek or a volume level, optionally for one session key. The
@@ -3749,6 +3774,9 @@ class Session(
         message["t"] = "notify.post"
         message["id"] = id
         message["pkg"] = pkg
+        // NOTIFY-31: the shell names the app; the app process cannot see one
+        // without a launcher icon. Never logged.
+        catalog.label(pkg)?.let(NotifyEvents::appName)?.takeIf { it != pkg }?.let { message["app"] = it }
         if (title != null) message["title"] = title
         if (text != null) message["text"] = text
         if (whenMs != null) message["when"] = whenMs
@@ -3759,6 +3787,14 @@ class Session(
         Json.str(obj["kind"])?.takeIf { it in NotifyEvents.KINDS }?.let { message["kind"] = it }
         if (Json.bool(obj["quiet"]) == true) message["quiet"] = true
         ChatId.parse(obj["chat"])?.let { message["chat"] = it }
+        // NOTIFY-33: the id and its name go together or not at all. Never logged.
+        val channel = Json.str(obj["channel"])?.takeIf(::isHash)
+        val channelName = Json.str(obj["channelName"])?.let(NotifyEvents::appName)
+        if (channel != null && channelName != null) {
+            message["channel"] = channel
+            message["channelName"] = channelName
+        }
+        if (Json.bool(obj["priority"]) == true) message["priority"] = true
         if (actions.isNotEmpty()) message["actions"] = actions
         sendJson(message)
     }
@@ -3770,12 +3806,15 @@ class Session(
      */
     private fun validGroup(raw: String?): String? {
         if (raw == null) return null
-        if (raw.length != GROUP_HASH_CHARS || raw.any { it !in '0'..'9' && it !in 'a'..'f' }) {
+        if (!isHash(raw)) {
             log("notify.post group dropped")
             return null
         }
         return raw
     }
+
+    private fun isHash(raw: String): Boolean =
+        raw.length == GROUP_HASH_CHARS && raw.all { it in '0'..'9' || it in 'a'..'f' }
 
     /**
      * `live` (docs/design/notify.md "Part 2b"): the shape the listener's

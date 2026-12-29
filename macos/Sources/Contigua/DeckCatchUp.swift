@@ -421,7 +421,7 @@ private struct WaitingRow: View {
             } else {
                 Button(action: press) {
                     HStack(spacing: 12) {
-                        if !row.inStack { WaitingBadge(row: row, icon: controller.deckIcons[item.pkg]) }
+                        if !row.inStack { WaitingBadge(row: row, icon: row.isOther ? nil : controller.deckIcons[item.pkg]) }
                         words
                         Spacer(minLength: 0)
                     }
@@ -431,7 +431,18 @@ private struct WaitingRow: View {
                 .buttonStyle(RowPressStyle())
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(row.isStack ? (isOpen ? "Open" : "Closed") : "")
-                .accessibilityActions { if clears { Button("Clear", action: clear) } }
+                .accessibilityActions {
+                    if clears { Button("Clear", action: clear) }
+                    if !row.snoozable.isEmpty {
+                        ForEach(RemindLater.choices(now: Date())) { choice in
+                            Button("Remind Me \(choice.label)") { remind(choice) }
+                        }
+                    }
+                    ForEach(row.kinds) { kind in
+                        Button("Mute “\(kind.name)” on This Mac") { controller.muteFromRow(item, kind: kind) }
+                    }
+                    if row.mutes { Button("Mute \(item.app) on This Mac") { controller.muteFromRow(item) } }
+                }
                 button.transition(.opacity)
             }
         }
@@ -440,6 +451,20 @@ private struct WaitingRow: View {
         .onHover { hovering = $0 }
         .contextMenu {
             if clears { Button(row.clearable.count > 1 ? "Clear \(row.clearable.count)" : "Clear", systemImage: "xmark", action: clear) }
+            if !row.snoozable.isEmpty {
+                Menu("Remind Me", systemImage: "clock") {
+                    ForEach(RemindLater.choices(now: Date())) { choice in
+                        Button(choice.label) { remind(choice) }
+                    }
+                }
+            }
+            if row.mutes {
+                Divider()
+                ForEach(row.kinds) { kind in
+                    Button("Mute “\(kind.name)” on This Mac", systemImage: "bell.slash") { controller.muteFromRow(item, kind: kind) }
+                }
+                Button("Mute \(item.app) on This Mac", systemImage: "bell.slash") { controller.muteFromRow(item) }
+            }
         }
         .offset(x: reduce && swipe.isGone ? 0 : swipe.offset)
         .opacity(swipe.isGone ? 0 : 1 - min(0.6, abs(swipe.offset) / 320))
@@ -473,6 +498,12 @@ private struct WaitingRow: View {
     private func clear() {
         swipe.clear()
         controller.clearWaiting(row.clearable)
+    }
+
+    /// It leaves as a cleared one does, and comes back if the phone keeps it.
+    private func remind(_ choice: RemindLater) {
+        if row.snoozable.count == row.count { swipe.clear() }
+        controller.remind(row.snoozable, back: choice.back)
     }
 
     private func swiped(_ event: RowSwipe.Event) -> Bool {
@@ -633,7 +664,7 @@ private struct WaitingBadge: View {
                     .font(.system(size: 17, weight: .heavy))
                     .foregroundStyle(look.groundColor)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(look.inkColor, in: LookShape(shape: row.item.shape, swell: !arrived ? 0 : pressed ? 0.25 : 1))
+                    .background(look.inkColor, in: LookShape(shape: row.shape, swell: !arrived ? 0 : pressed ? 0.25 : 1))
                     .overlay(alignment: .bottomTrailing) { appMark }
             }
         }

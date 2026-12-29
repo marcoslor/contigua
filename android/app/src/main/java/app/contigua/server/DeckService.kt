@@ -423,6 +423,7 @@ class DeckService internal constructor(
                 notifyOpen = { id, displayId -> sendToApp { it.onNotifyOpen(id, displayId) } },
                 notifyAction = { id, index, text -> sendToApp { it.onNotifyAction(id, index, text) } },
                 notifyDismiss = { id -> sendToApp { it.onNotifyDismiss(id) } },
+                notifySnooze = { id, ms -> sendToApp { it.onNotifySnooze(id, ms) } },
                 // phone.ring: the app process shows the alarm over the lock
                 // screen (the shell service has no UI and no audio device).
                 ringer = object : Ringer {

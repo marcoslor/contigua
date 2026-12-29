@@ -134,9 +134,27 @@ final class DevicesTabTests: XCTestCase {
 
     func testSeenMarkFollowsTheSession() {
         let apps = [app("com.alpha", "Alpha"), app("com.beta", "Beta")]
+        // [NOTIFY-31] An app with no launcher icon is named as its post named it.
+        let named = DevicesTabModel.mutedRows(apps: [], seen: ["com.phone.downloads"], muted: [],
+                                              names: ["com.phone.downloads": "Downloads"], query: "")
+        XCTAssertEqual(named.map(\.title), ["Downloads"], "[NOTIFY-31]")
         let rows = DevicesTabModel.mutedRows(apps: apps, seen: ["com.alpha"], muted: [], query: "")
         XCTAssertEqual(rows.first { $0.pkg == "com.alpha" }?.seen, true)
         XCTAssertEqual(rows.first { $0.pkg == "com.beta" }?.seen, false)
+    }
+
+    /// [NOTIFY-33] An app's kinds stand under it: the muted ones and those that
+    /// posted this session; an app with a muted kind is with the muted ones.
+    func testAnAppsKindsAreListedUnderIt() {
+        let replies = NotifyChannel(id: "1", name: "Replies"), trending = NotifyChannel(id: "2", name: "Trending")
+        let gone = NotifyChannel(id: "3", name: "Offers")
+        let rows = DevicesTabModel.mutedRows(apps: [], seen: ["com.a", "com.b"], muted: [], names: ["com.a": "A", "com.b": "B"],
+                                             mutedKinds: ["com.b": [trending, gone]], seenKinds: ["com.b": [trending, replies]], query: "")
+        XCTAssertEqual(rows.map(\.pkg), ["com.b", "com.a"], "[NOTIFY-33]")
+        XCTAssertEqual(rows.first?.kinds.map(\.channel.name), ["Offers", "Replies", "Trending"], "[NOTIFY-33]")
+        XCTAssertEqual(rows.first?.kinds.map(\.muted), [true, false, true], "[NOTIFY-33]")
+        XCTAssertEqual(DevicesTabModel.mutedRows(apps: [], seen: ["com.a", "com.b"], muted: [], mutedKinds: ["com.b": [gone]],
+                                                 query: "offer").map(\.pkg), ["com.b"], "[NOTIFY-33] found by its kind")
     }
 
     func testTheMutedColumnHasAHeaderAndEveryRowALabel() {

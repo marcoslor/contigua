@@ -96,6 +96,10 @@ class DeckForegroundService : Service() {
             PdNotificationBridge.actionSink?.invoke(id ?: return, index, text)
         }
 
+        override fun onNotifySnooze(id: String?, ms: Long) {
+            PdNotificationBridge.snoozeSink?.invoke(id ?: return, ms)
+        }
+
         override fun onNotifyDismiss(id: String?) {
             PdNotificationBridge.dismissSink?.invoke(id ?: return)
         }

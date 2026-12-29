@@ -27,6 +27,21 @@ import app.contigua.proto.Json
 @Volatile
 var notifyImportanceForTest: ((String) -> Int?)? = null
 
+/** The same for the whole ranking (NOTIFY-33, NOTIFY-35). */
+@Volatile
+internal var notifyRankingForTest: ((String) -> PostRanking?)? = null
+
+/** What the system's ranking says about one post; never logged but for the number. */
+internal data class PostRanking(
+    val importance: Int?,
+    val channelId: String? = null,
+    val channelName: String? = null,
+    /** The channel is one conversation's own. */
+    val conversationChannel: Boolean = false,
+    /** The person marked the conversation as a priority one. */
+    val priority: Boolean = false,
+)
+
 /**
  * Reads notifications and the media session for a connected Mac (docs/design/
  * notify.md). Runs in the app process with the notification-listener grant the
@@ -116,6 +131,7 @@ class PdNotificationListener : NotificationListenerService() {
         PdNotificationBridge.chooseSink = { key -> deliverChoose(key) }
         PdNotificationBridge.actionSink = { id, index, text -> deliverAction(id, index, text) }
         PdNotificationBridge.dismissSink = { id -> deliverDismiss(id) }
+        PdNotificationBridge.snoozeSink = { id, ms -> deliverSnooze(id, ms) }
         // A repeated notify.enable after a rejoin asks for the active set
         // (NOTIFY-1/PATH-6); the shell answers every enable while forwarding.
         PdNotificationBridge.resyncSink = { mac -> mediaHandler.post { catchUp(mac) } }
@@ -130,6 +146,7 @@ class PdNotificationListener : NotificationListenerService() {
         PdNotificationBridge.chooseSink = null
         PdNotificationBridge.actionSink = null
         PdNotificationBridge.dismissSink = null
+        PdNotificationBridge.snoozeSink = null
         PdNotificationBridge.resyncSink = null
         NotifyIntents.clear()
         // The live state belongs to the worker thread; quitSafely still runs this.
@@ -515,7 +532,10 @@ class PdNotificationListener : NotificationListenerService() {
             extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0
         // Rows 5/20: the channel's importance can only make a post quieter. A
         // snapshot's post is quiet by definition, so it reads no ranking.
-        val ranked = importanceOf(sbn)
+        val ranking = rankingOf(sbn)
+        // The person's own mark on the phone beats a silenced channel (NOTIFY-35).
+        val priority = ranking?.priority == true
+        val ranked = ranking?.importance.takeUnless { priority }
         val importance = if (snapshot) null else ranked
         if (!snapshot) {
             // A number, or the closed token; never a channel name (privacy).
@@ -537,6 +557,8 @@ class PdNotificationListener : NotificationListenerService() {
             ),
         ) && !NotifyEvents.quietByImportance(importance)
         val groupKey = sbn.groupKey?.takeIf { it.isNotEmpty() }
+        val messaging = extras.containsKey(Notification.EXTRA_MESSAGES)
+        val conversationTitle = textExtra(extras, Notification.EXTRA_CONVERSATION_TITLE)
         val summary = notification.flags and NotifyEvents.FLAG_GROUP_SUMMARY != 0
         var event = NotifyEvents.notificationEvent(
             id = id,
@@ -550,9 +572,18 @@ class PdNotificationListener : NotificationListenerService() {
             debugPoster = debugPoster,
             live = live,
             group = groupKey?.let { NotifyEvents.groupHash(sbn.packageName, it) },
-            kind = NotifyEvents.kind(notification.category, extras.containsKey(Notification.EXTRA_MESSAGES)),
+            kind = NotifyEvents.kind(notification.category, messaging),
             quiet = NotifyEvents.quietByImportance(ranked),
             shortcut = notification.shortcutId,
+            channel = NotifyEvents.channel(
+                pkg = sbn.packageName,
+                channelId = ranking?.channelId,
+                name = ranking?.channelName,
+                ofConversation = ranking?.conversationChannel == true,
+                chat = messaging || notification.shortcutId != null || notification.category == Notification.CATEGORY_MESSAGE,
+                names = listOf(title, conversationTitle, lastMessage(extras)?.second),
+            ),
+            priority = priority,
         ) ?: return null
         // NOTIFY-20: a group summary never lands on top of its children.
         if (groupKey != null) {
@@ -655,16 +686,25 @@ class PdNotificationListener : NotificationListenerService() {
     }
 
     /**
-     * The channel's importance for this notification (rows 5/20), from the
-     * system's ranking of its key. Null when the system does not answer for it;
-     * today's alert rules then apply.
+     * The system's ranking of this notification (rows 5/20): its channel and
+     * what the person chose for it. Null when the system does not answer for
+     * it; today's alert rules then apply.
      */
-    private fun importanceOf(sbn: StatusBarNotification): Int? {
-        notifyImportanceForTest?.let { return it(sbn.key ?: "") }
+    private fun rankingOf(sbn: StatusBarNotification): PostRanking? {
+        notifyRankingForTest?.let { return it(sbn.key ?: "") }
+        notifyImportanceForTest?.let { return PostRanking(it(sbn.key ?: "")) }
         return runCatching {
             val map = getCurrentRanking() ?: return@runCatching null
             val ranking = Ranking()
-            if (map.getRanking(sbn.key, ranking)) ranking.importance else null
+            if (!map.getRanking(sbn.key, ranking)) return@runCatching null
+            val channel = ranking.channel
+            PostRanking(
+                importance = ranking.importance,
+                channelId = channel?.id,
+                channelName = channel?.name?.toString(),
+                conversationChannel = channel?.conversationId != null,
+                priority = channel?.isImportantConversation == true,
+            )
         }.getOrNull()
     }
 
@@ -914,6 +954,24 @@ class PdNotificationListener : NotificationListenerService() {
             runCatching { cancelNotification(record.key) }
                 .onFailure { Log.w(TAG, "notify.dismiss failed: ${it.javaClass.simpleName}") }
             Log.i(TAG, "notify.dismiss sent")
+        }
+    }
+
+    /** `notify.snooze`: Android takes it away and posts it again by itself (NOTIFY-34). */
+    private fun deliverSnooze(id: String, ms: Long) {
+        mediaHandler.post {
+            val record = NotifyIntents.get(id)
+            if (record == null) {
+                Log.i(TAG, "notify.snooze unknown id")
+                return@post
+            }
+            if (!NotifyEvents.canDismiss(record.ongoing, record.noClear)) {
+                Log.i(TAG, "notify.snooze skipped: ongoing")
+                return@post
+            }
+            runCatching { snoozeNotification(record.key, ms) }
+                .onFailure { Log.w(TAG, "notify.snooze failed") }
+                .onSuccess { Log.i(TAG, "notify.snooze sent ms=$ms") }
         }
     }
 

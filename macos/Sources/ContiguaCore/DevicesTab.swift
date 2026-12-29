@@ -68,6 +68,14 @@ public struct MutedAppRow: Equatable, Identifiable {
     /// Sent at least one notification this session.
     public let seen: Bool
     public let muted: Bool
+    /// Its kinds the person muted, or that posted this session (NOTIFY-33).
+    public var kinds: [Kind] = []
+
+    public struct Kind: Equatable, Identifiable {
+        public let channel: NotifyChannel
+        public let muted: Bool
+        public var id: String { channel.id }
+    }
 
     public var id: String { pkg }
 }
@@ -80,6 +88,7 @@ public enum DevicesTabModel {
         public let inUse = "In use"
         public let addPhone = "Add Phone…"
         public func mute(_ name: String) -> String { "Mute \(name)" }
+        public func mute(kind: String, of name: String) -> String { "Mute \(kind) from \(name)" }
         public func details(_ name: String) -> String { "Settings for \(name)" }
         public func sent(_ name: String) -> String { "\(name) sent a notification this session" }
     }
@@ -122,29 +131,41 @@ public enum DevicesTabModel {
     /// Every app the Mac knows for this phone plus the muted and seen packages,
     /// muted first, then by the name the row shows, filtered by the search text.
     public static func mutedRows(apps: [AppInfo], seen: Set<String>, muted: Set<String>,
-                          query: String) -> [MutedAppRow] {
-        var labels: [String: String] = [:]
+                          names: [String: String] = [:], mutedKinds: [String: Set<NotifyChannel>] = [:],
+                          seenKinds: [String: Set<NotifyChannel>] = [:], query: String) -> [MutedAppRow] {
+        // The launcher's own name first; the rest as their posts named them (NOTIFY-31).
+        var labels = names
         for app in apps { labels[app.pkg] = app.label }
         var packages = Set(apps.map(\.pkg))
         packages.formUnion(seen)
         packages.formUnion(muted)
+        packages.formUnion(mutedKinds.keys)
         let rows = packages.map { pkg -> MutedAppRow in
             let name = appName(pkg: pkg, label: labels[pkg])
             return MutedAppRow(pkg: pkg, title: name.title, packageBelow: name.packageBelow,
-                               seen: seen.contains(pkg), muted: muted.contains(pkg))
+                               seen: seen.contains(pkg), muted: muted.contains(pkg),
+                               kinds: kinds(muted: mutedKinds[pkg] ?? [], seen: seenKinds[pkg] ?? []))
         }
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         let matching = rows.filter { row in
             trimmed.isEmpty
                 || row.title.localizedCaseInsensitiveContains(trimmed)
                 || row.pkg.localizedCaseInsensitiveContains(trimmed)
+                || row.kinds.contains { $0.channel.name.localizedCaseInsensitiveContains(trimmed) }
         }
         return matching.sorted { a, b in
-            if a.muted != b.muted { return a.muted }
+            let mutes = (a.muted || a.kinds.contains(where: \.muted), b.muted || b.kinds.contains(where: \.muted))
+            if mutes.0 != mutes.1 { return mutes.0 }
             let order = a.title.localizedStandardCompare(b.title)
             if order != .orderedSame { return order == .orderedAscending }
             return a.pkg < b.pkg
         }
+    }
+
+    private static func kinds(muted: Set<NotifyChannel>, seen: Set<NotifyChannel>) -> [MutedAppRow.Kind] {
+        // The name as last posted, before the one stored when it was muted.
+        seen.union(muted).map { MutedAppRow.Kind(channel: $0, muted: muted.contains($0)) }
+            .sorted { $0.channel.name.localizedStandardCompare($1.channel.name) == .orderedAscending }
     }
 
     /// The Mac's row says why nothing is forwarded even though sharing is on.

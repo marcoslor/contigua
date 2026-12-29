@@ -326,7 +326,7 @@ struct PhoneSettingsPage: View {
             HStack(spacing: 6) {
                 Text("Muted apps")
                 Spacer()
-                Text(DevicesTabModel.mutedCountText(muted.count))
+                Text(DevicesTabModel.mutedCountText(mutedCount(phone)))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                 Image(systemName: mutedOpen ? "chevron.down" : "chevron.right")
@@ -345,7 +345,7 @@ struct PhoneSettingsPage: View {
 
     private func mutedList(_ phone: RememberedPhone) -> some View {
         let seen = controller.seenPackages(deviceId: phone.id)
-        let rows = DevicesTabModel.mutedRows(apps: apps, seen: seen, muted: muted, query: query)
+        let rows = mutedRows(phone, seen: seen)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 0) {
                 Text("App")
@@ -389,6 +389,25 @@ struct PhoneSettingsPage: View {
                         .frame(width: mutedColumnWidth, alignment: .trailing)
                         .accessibilityLabel(DevicesTabModel.labels.mute(row.title))
                 }
+                ForEach(row.kinds) { kind in
+                    HStack(spacing: 8) {
+                        Text(kind.channel.name).lineLimit(1)
+                        Spacer(minLength: 6)
+                        Toggle(DevicesTabModel.labels.mutedColumn, isOn: Binding(
+                            get: { row.muted || kind.muted },
+                            set: { controller.notifyMuteChanged(deviceId: phone.id, pkg: row.pkg, kind: kind.channel, muted: $0) },
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
+                        .controlSize(.small)
+                        .frame(width: mutedColumnWidth, alignment: .trailing)
+                        .accessibilityLabel(DevicesTabModel.labels.mute(kind: kind.channel.name, of: row.title))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 34)
+                    // The whole app is muted: its kinds have nothing to add.
+                    .disabled(row.muted)
+                }
             }
             if rows.isEmpty {
                 Text(query.isEmpty
@@ -397,6 +416,17 @@ struct PhoneSettingsPage: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func mutedRows(_ phone: RememberedPhone, seen: Set<String>) -> [MutedAppRow] {
+        DevicesTabModel.mutedRows(apps: apps, seen: seen, muted: muted, names: controller.notifyNames[phone.id] ?? [:],
+                                  mutedKinds: controller.mutedKinds(deviceId: phone.id),
+                                  seenKinds: controller.seenKinds(deviceId: phone.id), query: query)
+    }
+
+    /// Apps, and kinds of the apps that are not muted whole.
+    private func mutedCount(_ phone: RememberedPhone) -> Int {
+        muted.count + controller.mutedKinds(deviceId: phone.id).filter { !muted.contains($0.key) }.values.reduce(0) { $0 + $1.count }
     }
 
     // MARK: keyboard
@@ -521,7 +551,7 @@ struct PhoneSettingsPage: View {
         lines.append("notificationsDenied=\(denied == nil ? 0 : 1)")
         lines.append("notificationsHint=\(denied ?? "")")
         lines.append("click=\(clickLabel(controller.notifyClickTarget(deviceId: phone.id)))")
-        lines.append("mutedCount=\(DevicesTabModel.mutedCountText(muted.count))")
+        lines.append("mutedCount=\(DevicesTabModel.mutedCountText(mutedCount(phone)))")
         lines.append("mutedOpen=\(mutedOpen ? 1 : 0)")
         lines.append("query=\(query)")
         lines.append("focused=\(searchFocused ? "search" : "none")")
@@ -530,7 +560,7 @@ struct PhoneSettingsPage: View {
         if let sheet = controller.sheet { lines.append("sheet=\(SettingsReport.sheetName(sheet))") }
         if mutedOpen {
             let seen = controller.seenPackages(deviceId: phone.id)
-            for row in DevicesTabModel.mutedRows(apps: apps, seen: seen, muted: muted, query: query) {
+            for row in mutedRows(phone, seen: seen) {
                 lines.append(["muted", row.title, row.packageBelow ?? "", row.seen ? "1" : "0",
                               row.muted ? "1" : "0"].joined(separator: "|"))
             }

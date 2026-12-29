@@ -201,7 +201,8 @@ enum SessionEvent {
     case notifyState(on: Bool, reason: String?)
     case notifyPosted(id: String, pkg: String, when: Date?, title: String?, text: String?,
                       actions: [NotifyActionInfo], ongoing: Bool, live: NotifyLive? = nil,
-                      alert: Bool, group: String? = nil, kind: NotifyKind? = nil, quiet: Bool = false, chat: String? = nil)
+                      alert: Bool, group: String? = nil, kind: NotifyKind? = nil, quiet: Bool = false, chat: String? = nil,
+                      app: String? = nil, channel: NotifyChannel? = nil, priority: Bool = false)
     /// The picture that follows a `notify.post` (docs/design/notify.md, 2b).
     case notifyImage(id: String, mime: String, width: Int, height: Int, data: Data)
     case notifyRemoved(id: String)
@@ -1992,7 +1993,10 @@ final class Session {
                                live: live, alert: alert, group: message.string("group"),
                                kind: message.string("kind").flatMap(NotifyKind.init(rawValue:)),
                                quiet: message.bool("quiet") ?? false,
-                               chat: message.string("chat").flatMap(ShareChat.id)))
+                               chat: message.string("chat").flatMap(ShareChat.id),
+                               app: message.string("app").flatMap { $0.isEmpty ? nil : String($0.prefix(64)) },
+                               channel: NotifyChannel(id: message.string("channel"), name: message.string("channelName")),
+                               priority: message.bool("priority") ?? false))
         case "notify.image":
             guard let encoded = message.string("data"),
                   let data = Data(base64Encoded: encoded),
@@ -2602,6 +2606,11 @@ final class Session {
     /// `notify.dismiss`: clear that forwarded notification on the phone.
     func notifyDismiss(id: String) {
         sendJSON(["t": "notify.dismiss", "id": id])
+    }
+
+    /// `notify.snooze` (NOTIFY-34): the phone puts it away and posts it again.
+    func notifySnooze(id: String, seconds: TimeInterval) {
+        sendJSON(["t": "notify.snooze", "id": id, "ms": Int(seconds * 1000)])
     }
 
     /// `media.command` (docs/design/notify.md "Media part 2"): transport, a

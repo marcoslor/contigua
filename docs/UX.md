@@ -84,7 +84,7 @@ work is disabled, never hidden.
      The window opens on its **catch-up page**: the mark and the state in words (**In touch**, with the battery), which
      open the phone's controls; **Waiting for you**, at most four rows of what a person would pick the phone up for (codes,
      live activities, missed calls, messages, reminders), each with one button (Copy, Reply, Open link or the phone's own),
-     and **N more** for everything else, one row per app; beside it, with **New photos** on, **Just taken**, the four newest
+     and **N more** for everything else, one row per app and one, **Other**, for silent posts and the phone's own tools (a row's menu has **Remind Me**, and mutes its app or one kind of its posts on this Mac, with **Undo**); beside it, with **New photos** on, **Just taken**, the four newest
      photos and screenshots (a click opens the original, a drag gives it to another Mac app or shares it with an app of the phone, a secondary click has the Finder's verbs; Tab reaches them after the whole list beside them, Space is Quick Look and Return opens); and one line of icons, the pinned apps (up to
      eight, from an app's context menu **Pin** / **Unpin**) then the last ones opened from this Mac, with **Pick up <App>**
      at its end and, before it, a globe for the phone's browser: the page open there now and the ones before it, each a
@@ -215,7 +215,7 @@ work is disabled, never hidden.
    a header with its icon, name, state and **In Use** or **Use This Phone** (**Pair Again…** when it no longer
    trusts this Mac, also beside **In Use**), then the plain sections **Phone** (**Model**, **Rename…**, **Warn when the battery is low**, on by default, **New photos** and **Chats when sharing**, both off by default), **Notifications** (**Share notifications
    and Now Playing**, **When I click a notification** with **Open on this Mac** / **Open on the phone** / **Do
-   nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column), **Browser**
+   nothing**, and **Muted apps** with its count, a search field and a **Muted** checkbox column, the kinds of an app under it), **Browser**
    (**Read the page open in the phone's browser**, off by default: the phone's own switch, mirrored — the phone's Home
    shows the same one — so it changes only while that phone is connected and otherwise says "Connect this phone to
    change this setting."), **Applications**
