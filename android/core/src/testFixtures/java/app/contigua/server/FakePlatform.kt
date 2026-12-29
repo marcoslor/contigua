@@ -337,6 +337,8 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
 
     override fun state(): DeviceState = deviceState
 
+    /** One at a time with [pushState]: a state read before a push must not arrive after it (#571). */
+    @Synchronized
     override fun subscribeState(onChange: (DeviceState) -> Unit): AutoCloseable? {
         stateSubscribers.add(onChange)
         onChange(deviceState)
@@ -344,6 +346,7 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
     }
 
     /** Pushes a state to the session like the platform watcher would. */
+    @Synchronized
     fun pushState(state: DeviceState) {
         deviceState = state
         for (subscriber in stateSubscribers) subscriber(state)
