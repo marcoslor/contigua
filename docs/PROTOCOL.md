@@ -7,10 +7,11 @@ exactly this. Change it here first, then in code.
 input actions, every JSON `t` with its direction and fields, and every closed
 code. `protocol/vectors/` is the shared golden corpus: exact frame bytes,
 frames a receiver must refuse, and canonical messages. K1
-(`ProtocolVectorsTest`), K2 (`ProtocolVectorsTests`) and the fake phone
-(`tools/fakephone/test_protocol_vectors.py`) check their code against both, so a
-wire change updates this document, then the schema and the vectors, then the
-three implementations.
+(`ProtocolVectorsTest`), K2 (`ProtocolVectorsTests`), the fake phone
+(`tools/fakephone/test_protocol_vectors.py`) and the web client's core
+(`web/test/vectors.test.ts`) check their code against both, so a wire change
+updates this document, then the schema and the vectors, then the four
+implementations.
 
 ## Transport
 
