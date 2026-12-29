@@ -103,17 +103,23 @@ public final class AppWindowController: StreamWindowController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }  // unrecoverable: built in code only, never decoded from an archive
 
-    public override func sendOpen() {
-        sendOpen(newInstance: false)
+    /// Whether this window asked for another task of its app: asked again
+    /// (WIN-32's Try Again), it asks for the same.
+    private var opensNewInstance = false
+
+    public override func sendOpen(take: Bool) {
+        sendOpen(newInstance: opensNewInstance, take: take)
     }
 
     /// One `window.open`: `newInstance` asks for another task of the app on
-    /// this display (WIN-25, WIN-34).
-    public func sendOpen(newInstance: Bool) {
+    /// this display (WIN-25, WIN-34); `take` false leaves the app with the Mac
+    /// that has it (WIN-94).
+    public func sendOpen(newInstance: Bool, take: Bool = true) {
+        opensNewInstance = newInstance
         let pixels = displayPixels()
         session.openApp(stream: stream, pkg: pkg, activity: activity,
                         width: Int(pixels.width), height: Int(pixels.height), dpi: dpi(),
-                        newInstance: newInstance)
+                        newInstance: newInstance, take: take)
     }
 
     /// WIN-46: one `window.adopt` for the task the app started, at this

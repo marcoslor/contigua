@@ -718,7 +718,7 @@ public enum MCPOutputSchemas {
         required: ["seq", "ageMs"])
     /// MCP-21's closed state token.
     private static let stateToken: [String: Any] = [
-        "type": "string", "enum": ["opening", "live", "paused", "stalled", "offline", "closed"]]
+        "type": "string", "enum": ["opening", "live", "paused", "stalled", "offline", "moved", "closed"]]
 
     /// MCP-75's closed token: which way an off-screen row is.
     private static let whereToken: [String: Any] = [

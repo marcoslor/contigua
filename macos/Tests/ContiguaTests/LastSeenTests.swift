@@ -48,7 +48,7 @@ final class LastSeenTests: XCTestCase {
 
     /// Every offline banner carries the stamp; the other states do not.
     func testEveryOfflineBannerCarriesTheLastSeenStamp() {
-        let causes: [Cause] = [.unreachable, .busy, .versionMismatch, .localNetworkDenied,
+        let causes: [Cause] = [.unreachable, .full(3), .versionMismatch, .localNetworkDenied,
                                .connectionsOff, .pairingsOff, .notFound]
         for cause in causes {
             let banner = Link.offline(phone, cause).banner(lastSeen: at(-60))

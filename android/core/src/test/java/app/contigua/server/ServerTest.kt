@@ -888,7 +888,7 @@ class ServerTest {
         }
     }
 
-    /** [PAIR-43] three Macs with three paths each arrive at once, and every handshake has a worker. */
+    /** [PATH-55], [PAIR-43] three Macs with three paths each arrive at once, and every handshake has a worker. */
     @Test
     fun nineHandshakesAtOnceAreAllServed() {
         severalMacs(TestTls.generate("Contigua Phone (nine)"), identities("a", "b", "c")) { _, connect ->

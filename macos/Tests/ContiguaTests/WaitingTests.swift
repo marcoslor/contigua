@@ -169,7 +169,7 @@ final class WaitingTests: XCTestCase {
             (.settingUp(phone, .starting), "Starting…", .looking, .apart),
             (.settingUp(phone, .shizukuStopped), "Needs setup", .needsYou, .apart),
             (.offline(phone, .unreachable), "Out of reach", .offline, .gone),
-            (.offline(phone, .busy), "Out of reach", .offline, .gone),
+            (.offline(phone, .full(3)), "Out of reach", .offline, .gone),
             (.offline(phone, .notFound), "Out of reach", .offline, .gone),
             (.offline(phone, .connectionsOff), "On a break", .paused, .apart),
             (.offline(phone, .localNetworkDenied), "Allow Local Network", .needsYou, .apart),

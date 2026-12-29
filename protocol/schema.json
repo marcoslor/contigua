@@ -54,7 +54,7 @@
     "pair.nonce":       {"direction": "mac_to_phone", "required": ["n"], "optional": []},
     "pair.reveal":      {"direction": "phone_to_mac", "required": ["n"], "optional": []},
     "pair.ok":          {"direction": "phone_to_mac", "required": ["phoneFP", "macFP"], "optional": []},
-    "error":            {"direction": "both", "required": ["code"], "optional": ["message", "stream", "v", "id"], "codes": {"field": "code", "set": "sessionError"}},
+    "error":            {"direction": "both", "required": ["code"], "optional": ["message", "stream", "v", "id", "max", "name"], "codes": {"field": "code", "set": "sessionError"}},
 
     "path.ping":        {"direction": "both", "required": ["path", "ts"], "optional": []},
     "path.pong":        {"direction": "both", "required": ["path", "ts"], "optional": []},
@@ -67,7 +67,7 @@
 
     "ping":             {"direction": "mac_to_phone", "required": ["ts"], "optional": ["monoUs"]},
     "pong":             {"direction": "phone_to_mac", "required": ["ts"], "optional": ["now"]},
-    "state":            {"direction": "phone_to_mac", "required": ["locked", "battery", "charging"], "optional": ["dnd", "ringer", "volume", "volumeMax", "screen", "secure", "panel", "maxWindows", "lockSource", "hotspot", "hotspotShare", "hotspotShares", "hotspotMobile"]},
+    "state":            {"direction": "phone_to_mac", "required": ["locked", "battery", "charging"], "optional": ["dnd", "ringer", "volume", "volumeMax", "screen", "secure", "panel", "maxWindows", "lockSource", "hotspot", "hotspotShare", "hotspotShares", "hotspotMobile", "others"]},
     "stream.stats":     {"direction": "both",
                          "mac_to_phone": {"required": ["on"], "optional": []},
                          "phone_to_mac": {"required": ["stream"], "optional": ["windowMs", "codec", "frames", "kf", "keyIdr", "keyNotIdr", "kfReq", "bytes", "drop", "dropEp", "dropGapMs", "skip", "susp", "suspMs", "refine", "targetBps", "encP50", "encP95", "queueP50", "queueP95", "qpP50", "qpP95", "qpAvg", "retrans", "rto", "lost_retrans", "noFrame"]}},
@@ -77,7 +77,7 @@
     "apps.icon":        {"direction": "mac_to_phone", "required": ["pkg"], "optional": ["px"]},
     "icon":             {"direction": "phone_to_mac", "required": ["pkg", "png"], "optional": ["fg", "bg", "mono"]},
 
-    "window.open":      {"direction": "mac_to_phone", "required": ["stream", "w", "h", "dpi"], "optional": ["pkg", "activity", "mode", "newInstance"]},
+    "window.open":      {"direction": "mac_to_phone", "required": ["stream", "w", "h", "dpi"], "optional": ["pkg", "activity", "mode", "newInstance", "take"]},
     "window.adopt":     {"direction": "mac_to_phone", "required": ["stream", "taskId", "w", "h", "dpi"], "optional": []},
     "window.resize":    {"direction": "mac_to_phone", "required": ["stream", "w", "h", "dpi"], "optional": []},
     "window.close":     {"direction": "mac_to_phone", "required": ["stream"], "optional": []},
@@ -86,7 +86,7 @@
     "window.keyframe":  {"direction": "mac_to_phone", "required": ["stream"], "optional": []},
     "window.quality":   {"direction": "mac_to_phone", "required": ["stream"], "optional": ["bitrate", "maxFps"]},
     "window.launch":    {"direction": "mac_to_phone", "required": ["stream", "pkg"], "optional": ["activity"]},
-    "link.open":        {"direction": "mac_to_phone", "required": ["stream", "w", "h", "dpi", "url"], "optional": []},
+    "link.open":        {"direction": "mac_to_phone", "required": ["stream", "w", "h", "dpi", "url"], "optional": ["take"]},
     "link.navigate":    {"direction": "both",
                          "mac_to_phone": {"required": ["stream", "seq", "url"], "optional": []},
                          "phone_to_mac": {"required": ["stream", "seq", "ok"], "optional": ["code", "message"]},
@@ -114,7 +114,7 @@
     "window.opened":    {"direction": "phone_to_mac", "required": ["stream", "displayId", "w", "h", "taskId"], "optional": ["started"]},
     "window.content":   {"direction": "phone_to_mac", "required": ["stream", "x", "y", "w", "h"], "optional": []},
     "window.task":      {"direction": "phone_to_mac", "required": ["stream", "taskId", "pkg", "label"], "optional": []},
-    "window.closed":    {"direction": "phone_to_mac", "required": ["stream", "reason"], "optional": [], "codes": {"field": "reason", "set": "windowClosed"}},
+    "window.closed":    {"direction": "phone_to_mac", "required": ["stream", "reason"], "optional": ["name"], "codes": {"field": "reason", "set": "windowClosed"}},
     "window.resize.ack":{"direction": "phone_to_mac", "required": ["stream", "w", "h", "dpi", "outcome"], "optional": [], "codes": {"field": "outcome", "set": "windowResizeAck"}},
     "window.still":     {"direction": "phone_to_mac", "required": ["stream"], "optional": []},
     "window.title":     {"direction": "phone_to_mac", "required": ["stream", "label", "pkg"], "optional": ["title", "browser", "over"]},
@@ -226,17 +226,17 @@
   "errorCodes": {
     "clipPull": ["text", "image", "sensitive", "none", "too_large", "unavailable"],
     "sessionError": [
-      "busy", "no_session", "too_many_paths", "bad_pin", "not_paired", "pair_denied", "pair_cooldown",
+      "busy", "full", "no_session", "too_many_paths", "bad_pin", "not_paired", "pair_denied", "pair_cooldown",
       "pair_commit", "pair_exporter", "pair_timeout", "version", "protocol", "forgotten",
       "connections_off", "pairing_off",
       "no_stream", "launch_failed", "windows_unsupported", "mirror_unavailable", "cannot_adopt",
-      "cannot_return", "too_many_windows", "bad_url", "bad_size", "not_available", "nothing_to_continue",
+      "cannot_return", "too_many_windows", "in_use", "bad_url", "bad_size", "not_available", "nothing_to_continue",
       "bad_request", "dnd_on", "hotspot_failed", "hotspot_no_internet", "unavailable", "unsupported", "internal",
       "fs_not_found", "fs_denied", "fs_not_a_dir", "fs_stale", "fs_no_thumb", "fs_busy",
       "fs_exists", "fs_too_large", "fs_unknown", "chat_gone", "no_window", "failed"
     ],
     "closesSession": [
-      "busy", "no_session", "too_many_paths", "bad_pin", "not_paired", "pair_denied", "pair_cooldown",
+      "busy", "full", "no_session", "too_many_paths", "bad_pin", "not_paired", "pair_denied", "pair_cooldown",
       "pair_commit", "pair_exporter", "pair_timeout", "version", "protocol", "forgotten",
       "connections_off", "pairing_off"
     ],
@@ -249,7 +249,7 @@
     "uiScroll": ["gone", "not_supported", "no_window", "busy", "locked", "secure", "failed"],
     "apkResult": ["bad_request", "too_large", "busy", "checksum", "cancelled", "failed"],
     "dropResult": ["bad_request", "too_large", "busy", "checksum", "cancelled", "failed", "chat_gone"],
-    "windowClosed": ["requested", "app_exited", "moved_to_phone", "error"],
+    "windowClosed": ["requested", "app_exited", "moved_to_phone", "moved_to_computer", "error"],
     "windowResizeAck": ["resized", "density", "same", "kept", "refused"]
   },
   "errorCodePrefixes": {

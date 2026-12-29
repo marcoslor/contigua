@@ -228,7 +228,7 @@ extension MCPToolHost {
         guard controller.link.isOnline else { return .phoneOffline }
         switch window.mcpLifecycle {
         case .opening, .stalled: return .notReady
-        case .closed: return .gone
+        case .closed, .moved: return .gone
         case .linkDown, .reconnecting, .offline: return .phoneOffline
         case .live, .paused: return .live
         }

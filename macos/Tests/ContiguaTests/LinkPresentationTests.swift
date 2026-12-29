@@ -15,7 +15,7 @@ final class LinkPresentationTests: XCTestCase {
 
     private var everyLink: [Link] {
         var links: [Link] = [.idle, .connecting(phone), .online(phone), .reconnecting(phone)]
-        let causes: [Cause] = [.unreachable, .busy, .versionMismatch, .localNetworkDenied,
+        let causes: [Cause] = [.unreachable, .full(3), .versionMismatch, .localNetworkDenied,
                                .connectionsOff, .pairingsOff, .notFound]
         for cause in causes { links.append(.offline(phone, cause)) }
         links.append(.needsPairing(phone))

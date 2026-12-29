@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Which Mac hears what (#558): the shares, and the order the captures move to them. */
+/** [MEDIA-22] Which Mac hears what (#558): the shares, and the order the captures move to them. */
 class AudioSeatsTest {
 
     private val uids = mapOf("music" to 1, "video" to 2, "chat" to 3)

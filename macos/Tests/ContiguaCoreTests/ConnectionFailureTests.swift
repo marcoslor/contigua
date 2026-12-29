@@ -12,7 +12,8 @@ final class ConnectionFailureTests: XCTestCase {
                        "This phone's identity changed. Pair again.")
         XCTAssertEqual(ConnectionFailure.message(for: "pin-mismatch"),
                        "This phone's identity changed. Pair again.")
-        XCTAssertEqual(ConnectionFailure.message(for: "busy"), "Another Mac is connected")
+        XCTAssertEqual(ConnectionFailure.message(for: "busy", phoneName: "Pixel 9"),
+                       "Pixel 9 is pairing with another Mac.")
         XCTAssertEqual(ConnectionFailure.message(for: "pair_denied"), "Pairing was denied")
         XCTAssertEqual(ConnectionFailure.message(for: "version"),
                        "This phone runs an incompatible version of Contigua")
@@ -23,7 +24,7 @@ final class ConnectionFailureTests: XCTestCase {
     }
 
     func testEveryPhoneErrorCodeInTheProtocolHasAMessage() {
-        for code in ["busy", "bad_pin", "pair_denied", "pair_timeout", "pair_exporter", "version",
+        for code in ["busy", "full", "bad_pin", "pair_denied", "pair_timeout", "pair_exporter", "version",
                      "protocol", "no_stream", "launch_failed", "connections_off", "pairing_off"] {
             XCTAssertNotNil(ConnectionFailure.message(for: code), code)
         }
@@ -34,6 +35,20 @@ final class ConnectionFailureTests: XCTestCase {
                        "Connections are turned off on Pixel 9.")
         XCTAssertEqual(ConnectionFailure.message(for: "pairing_off", phoneName: "Pixel 9"),
                        "Pixel 9 isn't accepting new pairings.")
+    }
+
+    /// [PAIR-13] `full` reads the phone's own `max`, and a phone that sends
+    /// none is served as today's.
+    func testAFullPhoneSaysHowManyMacsItHas() {
+        XCTAssertEqual(ConnectionFailure.fullReason(max: 3), "full:3")
+        XCTAssertEqual(ConnectionFailure.fullReason(max: nil), "full:3")
+        XCTAssertEqual(ConnectionFailure.message(for: "full:3", phoneName: "Pixel 9"),
+                       "Pixel 9 is already connected to 3 Macs.")
+        XCTAssertEqual(ConnectionFailure.message(for: "full:1", phoneName: "Pixel 9"),
+                       "Pixel 9 is already connected to 1 Mac.")
+        XCTAssertNil(ConnectionFailure.fullMax("busy"))
+        XCTAssertNil(ConnectionFailure.fullMax("full:many"))
+        XCTAssertTrue(ConnectionFailure.retriesAutomatically("full:3"))
     }
 
     func testPairingTimeoutSaysWhatHappened() {

@@ -157,6 +157,8 @@ public final class InputMapper {
     /// instead of reaching Android.
     var inputSuspended: () -> Bool = { false }
     var onLiveTextEscape: (() -> Void)?
+    /// Return on a frozen picture: a parked window's one button (WIN-32, WIN-93).
+    var onFrozenReturn: (() -> Void)?
     /// ⌥⌘F, the window's style switch (View ▸ Framed/Compact). The menu item
     /// carries the shortcut for display; while that pair is disabled (no stream
     /// window was key when the commands were built) the item cannot take it, so
@@ -186,6 +188,8 @@ public final class InputMapper {
     }
 
     static let keyCodeEscape: UInt16 = 53
+    /// Return and the keypad's Enter.
+    static let returnKeyCodes: Set<UInt16> = [36, 76]
     static let keyCodeDelete: UInt16 = 51
     static let keyCodeF: UInt16 = 3
     static let keyCodeH: UInt16 = 4
@@ -669,6 +673,8 @@ public final class InputMapper {
             // Esc is the mode's own key: it leaves, and nothing reaches the
             // phone. Every other key is dropped while the frame is frozen.
             if event.keyCode == Self.keyCodeEscape { onLiveTextEscape?() }
+            if Self.returnKeyCodes.contains(event.keyCode), !event.isARepeat,
+               event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) { onFrozenReturn?() }
             return true
         }
         return false

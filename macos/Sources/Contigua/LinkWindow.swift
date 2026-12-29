@@ -56,10 +56,22 @@ final class LinkWindowController: StreamWindowController {
         URLComponents(string: url)?.host.flatMap { $0.isEmpty ? nil : $0 } ?? url
     }
 
-    override func sendOpen() {
+    /// The cover, once this window wears it (WIN-93): the app the phone named,
+    /// else the link's own subject.
+    override var openingName: String { pkg.flatMap { host.listedAppLabel($0) } ?? subject }
+    override var openingIcon: NSImage? { pkg.flatMap { host.appIcon($0) } }
+
+    /// The link; after its app went to another Mac, that app (WIN-93).
+    override func sendOpen(take: Bool) {
         let pixels = displayPixels()
+        if lostItsApp, let pkg {
+            session.openApp(stream: stream, pkg: pkg, activity: nil,
+                            width: Int(pixels.width), height: Int(pixels.height), dpi: dpi(),
+                            newInstance: false, take: take)
+            return
+        }
         session.openLink(stream: stream, url: url,
-                         width: Int(pixels.width), height: Int(pixels.height), dpi: dpi())
+                         width: Int(pixels.width), height: Int(pixels.height), dpi: dpi(), take: take)
     }
 
     override var frameKey: String { "link" }

@@ -53,13 +53,18 @@ final class HandoffWindowController: StreamWindowController {
     /// And its density override.
     override var densityPackage: String? { pkg }
 
-    override func sendOpen() {
+    /// The cover, once this window wears it (WIN-93).
+    override var openingName: String { pkg.flatMap { host.listedAppLabel($0) } ?? subject }
+    override var openingIcon: NSImage? { pkg.flatMap { host.appIcon($0) } }
+
+    override func sendOpen(take: Bool) {
         let pixels = displayPixels()
         if let pkg {
             // Reopened after a reconnect: the display is gone and the task with
             // it; put the app back rather than moving whatever is foreground now.
             session.openApp(stream: stream, pkg: pkg, activity: nil,
-                            width: Int(pixels.width), height: Int(pixels.height), dpi: dpi())
+                            width: Int(pixels.width), height: Int(pixels.height), dpi: dpi(),
+                            newInstance: false, take: take)
         } else {
             session.continueTask(stream: stream,
                                  width: Int(pixels.width), height: Int(pixels.height), dpi: dpi())

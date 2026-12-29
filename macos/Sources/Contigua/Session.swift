@@ -82,7 +82,8 @@ enum SessionEvent {
     /// `state.maxWindows`: the most app windows the phone allows at once
     /// (WIN-32); a phone that reports none never sends this.
     case maxWindows(Int)
-    case windowClosed(stream: UInt32, reason: String)
+    /// `mac`: the Mac that has the app now, for `moved_to_computer` (WIN-93).
+    case windowClosed(stream: UInt32, reason: String, mac: String? = nil)
     /// `window.resize.ack`: the phone answered a `window.resize` with what it
     /// did (resized, density only, same, or refused).
     case windowResizeAck(stream: UInt32, width: Int, height: Int, dpi: Int, outcome: String)
@@ -146,7 +147,11 @@ enum SessionEvent {
     /// group re-lights; the windows hold their last frame for a short grace).
     case powerLocked
     case audioState(on: Bool, codec: UInt8)
-    case phoneError(code: String, message: String?, stream: UInt32)
+    /// `mac`: the Mac that has the app, for `in_use` (WIN-94).
+    case phoneError(code: String, message: String?, stream: UInt32, mac: String? = nil)
+    /// `state.others`: the other connected Macs, empty while there is none
+    /// (PAIR-46).
+    case otherMacs([OtherMac])
     /// The phone showed this code for the person to compare with its screen.
     case pairCodeShown(deviceId: String?, code: String)
     /// The person tapped Allow; the key and `welcome` follow.
@@ -445,7 +450,7 @@ final class Session {
     /// `pair_cooldown` was read as a TLS failure because it carried stream 0).
     static let sessionErrorCodes: Set<String> = [
         "version", "bad_pin", "connections_off", "pairing_off", "not_paired",
-        "no_session", "busy", "too_many_paths", "protocol", "forgotten",
+        "no_session", "busy", "full", "too_many_paths", "protocol", "forgotten",
         "pair_denied", "pair_timeout", "pair_cooldown", "pair_exporter",
         "pair_commit",
     ]
@@ -1829,7 +1834,7 @@ final class Session {
                 onVideoEvent?(.chunkIncomplete(stream: closed))
             }
             emit(.windowClosed(stream: closed,
-                               reason: message.string("reason") ?? ""))
+                               reason: message.string("reason") ?? "", mac: message.string("name")))
         case "window.title":
             // `label` names the app the display shows; `title`, on an app or
             // link stream, its task (WIN-28). They are never folded together:
@@ -1881,6 +1886,7 @@ final class Session {
             if let cap = message.int("maxWindows") {
                 emit(.maxWindows(cap))
             }
+            emit(.otherMacs(OtherMac.list(message.raw["others"])))
             emit(.phoneState(locked: message.bool("locked") ?? false,
                              battery: message.int("battery") ?? 0,
                              charging: message.bool("charging") ?? false,
@@ -2104,8 +2110,10 @@ final class Session {
                     fail(refusal)
                     return
                 }
-                phoneErrorCode = code
-                fail(code)
+                // `full` says how many Macs the phone serves (PAIR-43).
+                let reason = code == "full" ? ConnectionFailure.fullReason(max: message.int("max")) : code
+                phoneErrorCode = reason
+                fail(reason)
                 return
             }
             // An fs failure names the request it answers; it is not the
@@ -2122,7 +2130,7 @@ final class Session {
                 forgetStream(stream)
             }
             emit(.phoneError(code: code, message: message.string("message"),
-                             stream: UInt32(message.int("stream") ?? 0)))
+                             stream: UInt32(message.int("stream") ?? 0), mac: message.string("name")))
             // A terminal reply before `welcome` ends the attempt now: the phone's
             // next act is the close, and neither that close nor the 6 s watchdog
             // may be what ends a handshake the phone already answered (PAIR-13's
@@ -2390,13 +2398,15 @@ final class Session {
         sendJSON(message)
     }
     func openApp(stream: UInt32, pkg: String, activity: String?, width: Int, height: Int, dpi: Double,
-                 newInstance: Bool = false) {
+                 newInstance: Bool = false, take: Bool = true) {
         sendPing()
         var message: [String: Any] = ["t": "window.open", "stream": Int(stream), "w": width, "h": height, "dpi": Int(dpi.rounded()), "pkg": pkg]
         if let activity { message["activity"] = activity }
         // WIN-25: another task of the app on this display, never a reuse of
         // the one that is there.
         if newInstance { message["newInstance"] = true }
+        // WIN-94: nobody asked just now, so an app another Mac has stays there.
+        if !take { message["take"] = false }
         sendJSON(message)
     }
     /// WIN-46: one more window for a task the app started itself.
@@ -2405,9 +2415,11 @@ final class Session {
         sendJSON(["t": "window.adopt", "stream": Int(stream), "taskId": taskId, "pkg": pkg,
                   "w": width, "h": height, "dpi": Int(dpi.rounded())])
     }
-    func openLink(stream: UInt32, url: String, width: Int, height: Int, dpi: Double) {
+    func openLink(stream: UInt32, url: String, width: Int, height: Int, dpi: Double, take: Bool = true) {
         sendPing()
-        sendJSON(["t": "link.open", "stream": Int(stream), "w": width, "h": height, "dpi": Int(dpi.rounded()), "url": url])
+        var message: [String: Any] = ["t": "link.open", "stream": Int(stream), "w": width, "h": height, "dpi": Int(dpi.rounded()), "url": url]
+        if !take { message["take"] = false }
+        sendJSON(message)
     }
     /// `link.navigate` (PROTOCOL.md "Links", MCP-114): start an already
     /// validated link on the stream's existing display: no new display, no

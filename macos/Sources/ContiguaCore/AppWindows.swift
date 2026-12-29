@@ -84,6 +84,48 @@ public struct LinkPhaseClock: Equatable {
     }
 }
 
+// MARK: - The other Macs on this phone
+
+/// Another Mac connected to the same phone (`state.others`, PAIR-46): its
+/// paired name and how many app windows it has. Nothing else is known of it.
+public struct OtherMac: Equatable, Sendable {
+    public var name: String
+    public var windows: Int
+
+    public init(name: String, windows: Int) {
+        self.name = name
+        self.windows = windows
+    }
+
+    /// The wire's list; an entry without a name or a count is left out.
+    public static func list(_ raw: Any?) -> [OtherMac] {
+        ((raw as? [[String: Any]]) ?? []).compactMap { entry in
+            guard let name = entry["name"] as? String, let windows = entry["windows"] as? Int else { return nil }
+            return OtherMac(name: name, windows: max(0, windows))
+        }
+    }
+}
+
+/// The phone's cap on app windows, which every connected Mac shares (WIN-32).
+public enum WindowCap {
+    /// "<phone> runs 4 app windows at once. Close one here or on <Mac name>.",
+    /// naming the Mac only when there is one to name.
+    public static func line(phone: String, cap: Int, others: [OtherMac]) -> String {
+        let holding = others.filter { $0.windows > 0 }
+        let place: String
+        switch holding.count {
+        case 0: place = "here"
+        case 1: place = "here or on \(holding[0].name)"
+        default: place = "here or on another Mac"
+        }
+        let subject = phone.isEmpty ? "Your phone" : phone
+        return "\(subject) runs \(cap) app window\(cap == 1 ? "" : "s") at once. Close one \(place)."
+    }
+
+    /// The app windows the other Macs have.
+    public static func elsewhere(_ others: [OtherMac]) -> Int { others.reduce(0) { $0 + $1.windows } }
+}
+
 // MARK: - Whether a New Window item can act
 
 /// Why a New Window item is disabled. Each case owns one sentence, because the
@@ -130,8 +172,11 @@ public struct NewWindowItem: Equatable {
     /// link down → nothing can be sent; the app cannot do it at all → the
     /// permanent reason; a window is still opening → the temporary one; the
     /// phone is at its cap → open another only after closing one.
+    ///
+    /// `windowCount` is every Mac's app windows on the phone. `capLine` is the
+    /// sentence at the cap WHILE another Mac has some of them (WIN-32).
     public static func make(app: String?, windowCount: Int, multi: Bool, opening: Bool,
-                     cap: Int, link: PhoneLinkPhase) -> NewWindowItem {
+                     cap: Int, link: PhoneLinkPhase, capLine: String? = nil) -> NewWindowItem {
         guard let app else {
             return NewWindowItem(title: "New Window", enabled: false, help: nil, blocker: .noApp)
         }
@@ -149,7 +194,8 @@ public struct NewWindowItem: Equatable {
         }
         return NewWindowItem(title: "New \(app) Window",
                              enabled: blocker == nil,
-                             help: blocker?.sentence(app: app),
+                             help: blocker == .atCap ? capLine ?? blocker?.sentence(app: app)
+                                 : blocker?.sentence(app: app),
                              blocker: blocker)
     }
 
@@ -199,10 +245,12 @@ public enum TaskArrivalPolicy {
     ///   - windowCount: every app window on this phone.
     ///   - cap: the phone's window cap (WIN-32).
     ///   - link: the link's phase (WIN-34).
+    ///   - capLine: the cap's sentence while another Mac has windows (WIN-32).
     /// - Returns: what the Mac does with the report.
     public static func decide(taskId: Int, sourcePkg: String?, pkg: String, app: String,
                               targetOpen: Bool?, appWindowCount: Int, newWindow: NewWindowItem,
-                              windowCount: Int, cap: Int, link: PhoneLinkPhase) -> TaskArrivalDecision {
+                              windowCount: Int, cap: Int, link: PhoneLinkPhase,
+                              capLine: String? = nil) -> TaskArrivalDecision {
         guard taskId > 0, !pkg.isEmpty else { return .ignore }
         if let targetOpen {
             // The phone already put the task in the window that shows its
@@ -212,7 +260,7 @@ public enum TaskArrivalPolicy {
         let sameApp = sourcePkg == pkg || (sourcePkg == nil && appWindowCount > 0)
         if sameApp {
             if newWindow.enabled { return .adoptAnother }
-            if newWindow.blocker == .atCap, let sentence = NewWindowBlocker.atCap.sentence(app: app) {
+            if newWindow.blocker == .atCap, let sentence = newWindow.help {
                 return .atCap(sentence)
             }
             return .ignore
@@ -220,7 +268,7 @@ public enum TaskArrivalPolicy {
         // Another app's task: its own window, raised when it has one.
         if appWindowCount > 0 { return .raise }
         guard link == .up else { return .ignore }
-        if windowCount >= cap { return .atCap(crossAppCapSentence(app: app)) }
+        if windowCount >= cap { return .atCap(capLine ?? crossAppCapSentence(app: app)) }
         return .adoptFirst
     }
 }

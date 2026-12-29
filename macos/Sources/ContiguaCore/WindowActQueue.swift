@@ -193,7 +193,7 @@ public final class WindowActQueue {
 
 /// MCP-52's closed set of close reasons, from the phone's `window.closed`.
 public enum MCPCloseReason {
-    public static let all: Set<String> = ["closed", "app_exited", "moved_to_phone", "phone_closed",
+    public static let all: Set<String> = ["closed", "app_exited", "moved_to_phone", "moved_to_computer", "phone_closed",
                                    "open_failed", "phone_switched"]
 
     /// The phone's `requested`/`error` is `phone_closed` (design/mcp.md

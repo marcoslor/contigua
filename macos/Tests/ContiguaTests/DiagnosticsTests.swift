@@ -79,7 +79,7 @@ final class DiagnosticsTests: XCTestCase {
         // [SET-WIN-11]
         let phone = PhoneRef(id: "dev-1", name: phoneName, model: "Pixel")
         for link: Link in [.idle, .connecting(phone), .online(phone), .reconnecting(phone),
-                           .offline(phone, .busy), .needsPairing(phone), .pairing(phone, .contacting)] {
+                           .offline(phone, .full(3)), .needsPairing(phone), .pairing(phone, .contacting)] {
             XCTAssertEqual(DiagnosticsToken.clean(link.token), link.token)
             XCTAssertFalse(link.token.contains("Alice"))
         }

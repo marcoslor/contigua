@@ -124,7 +124,11 @@ class SeveralMacsTest {
             other["name"] as String to other["windows"] as Long
         }
 
-        fun leaves() = socket.close()
+        /** For good: a lost socket alone keeps the session for its 30 s grace. */
+        fun leaves() {
+            session.close()
+            socket.close()
+        }
     }
 
     private fun await(what: String, condition: () -> Boolean) {

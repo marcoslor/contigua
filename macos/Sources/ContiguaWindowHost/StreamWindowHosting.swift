@@ -12,9 +12,9 @@ import ContiguaCore
 public protocol StreamSessionSink: ClipImageSink {
     func openApp(
         stream: UInt32, pkg: String, activity: String?, width: Int, height: Int, dpi: Double,
-        newInstance: Bool)
+        newInstance: Bool, take: Bool)
     func adoptTask(stream: UInt32, taskId: Int, pkg: String, width: Int, height: Int, dpi: Double)
-    func openLink(stream: UInt32, url: String, width: Int, height: Int, dpi: Double)
+    func openLink(stream: UInt32, url: String, width: Int, height: Int, dpi: Double, take: Bool)
     func openPhone(stream: UInt32, width: Int, height: Int, dpi: Double)
     func continueTask(stream: UInt32, width: Int, height: Int, dpi: Double)
     func releaseTask(stream: UInt32)
@@ -36,11 +36,12 @@ public protocol StreamSessionSink: ClipImageSink {
 }
 
 extension StreamSessionSink {
-    /// `window.open` for the app's existing task (the default `newInstance: false`).
+    /// `window.open` for the app's existing task, asked for by a person (the
+    /// defaults: `newInstance` false, `take` true).
     public func openApp(stream: UInt32, pkg: String, activity: String?, width: Int, height: Int, dpi: Double) {
         openApp(
             stream: stream, pkg: pkg, activity: activity, width: width, height: height, dpi: dpi,
-            newInstance: false)
+            newInstance: false, take: true)
     }
 }
 
@@ -134,6 +135,9 @@ public protocol StreamWindowHosting: AnyObject {
     func recordClose(_ stream: UInt32, cause: MCPWindowLedger.Cause)
     /// MCP-83: the Mac closed the window; a call on it answers `closed`.
     func macClosed(_ stream: UInt32, by client: MCPClientID?)
+    /// A parked window asks for its stream again (WIN-32, WIN-93): its first
+    /// frame and `window.opened` are news once more.
+    func streamReopens(_ stream: UInt32)
     /// The window is gone: forget its stream.
     func remove(stream: UInt32)
 

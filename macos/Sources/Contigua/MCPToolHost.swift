@@ -220,15 +220,30 @@ struct MCPToolHost {
     }
 
     func requireWindow(_ id: Int) throws -> StreamWindowController {
-        guard let window = controller.windows.controller(for: UInt32(id)) else {
-            throw noWindow(id)
-        }
+        let window = try openWindow(id)
+        // MCP-139: there is nothing to act on or read under "Moved to …".
+        if let moved = movedError(window) { throw moved }
         return window
+    }
+
+    /// The window as it stands, whatever it shows: `close_window` only.
+    func openWindow(_ id: Int) throws -> StreamWindowController {
+        guard let window = controller.windows.controller(for: UInt32(id)) else { throw noWindow(id) }
+        return window
+    }
+
+    /// MCP-139: `in_use` for a window whose app went to another Mac.
+    func movedError(_ window: StreamWindowController) -> MCPToolError? {
+        window.movedTo.map {
+            MCPToolError.inUse(app: label(of: window) ?? "This window's app", mac: $0, window: Int(window.stream))
+        }
     }
 
     /// MCP-53: `no_window`, with the close record when the window is in
     /// `recentlyClosed`.
+    /// A window whose app moved while a call was on it is still open: `in_use`.
     func noWindow(_ id: Int) -> MCPToolError {
+        if let window = controller.windows.controller(for: UInt32(id)), let moved = movedError(window) { return moved }
         let closed = controller.windows.ledger.closeRecord(UInt32(id), asker: client,
                                                            now: ProcessInfo.processInfo.systemUptime)
         return MCPToolError.noWindow(id, closed: closed)

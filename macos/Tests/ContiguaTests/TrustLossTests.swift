@@ -52,6 +52,6 @@ final class TrustLossTests: XCTestCase {
         XCTAssertNil(PhonePanelNotice.banner(for: .online(phone)))
         XCTAssertNil(PhonePanelNotice.banner(for: .connecting(phone)))
         XCTAssertNil(PhonePanelNotice.banner(for: .offline(phone, .unreachable)))
-        XCTAssertNil(PhonePanelNotice.banner(for: .offline(phone, .busy)))
+        XCTAssertNil(PhonePanelNotice.banner(for: .offline(phone, .full(3))))
     }
 }
