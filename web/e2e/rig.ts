@@ -36,10 +36,13 @@ async function setUp() {
   return { binary, browser, phones, script: outputFiles[0]!.text };
 }
 
+const servers = new Set<ChildProcess>();
+
 /** A server for each test: its limits on one address are not shared. */
 async function serve(binary: string): Promise<{ url: string; server: ChildProcess }> {
   const port = await freePort();
   const server = spawn(binary, ["--listen", `127.0.0.1:${port}`, "--site", here("../dist")], { stdio: "ignore" });
+  servers.add(server);
   const url = `http://localhost:${port}`;
   for (let i = 0; ; i++) {
     if (await fetch(`${url}/home/`).then((r) => r.ok, () => false)) break;
@@ -80,6 +83,7 @@ export async function rig(): Promise<Rig> {
 export async function tearDown(): Promise<void> {
   if (!shared) return;
   const { browser, phones } = await shared;
+  for (const s of servers) s.kill(); // a test that failed did not get to it
   // Firefox now and then never says that it closed.
   await Promise.race([Promise.all([browser.close(), phones.close()]), new Promise((r) => setTimeout(r, 5_000).unref())]);
 }

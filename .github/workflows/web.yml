@@ -59,6 +59,12 @@ jobs:
       - if: matrix.browser != 'chrome'
         run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: npm run build
-      - run: npm run e2e
+      - if: matrix.browser != 'webkit'
+        run: npm run e2e
         env:
           BROWSER: ${{ matrix.browser }}
+      # macOS asks a person before a program may reach the local network, but not before root may.
+      - if: matrix.browser == 'webkit'
+        run: sudo -E env "PATH=$PATH" npm run e2e
+        env:
+          BROWSER: webkit
