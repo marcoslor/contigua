@@ -159,9 +159,25 @@ internal class SendQueue(
     private val bulk = ArrayDeque<Entry>()
     private var bulkBytes = 0
     private var closed = false
+    /** Only the JSON queued up to the refusal still goes (PAIR-12). */
+    private var refused = false
 
     fun enqueueJson(bytes: ByteArray) = synchronized(lock) {
+        if (refused) return@synchronized
         json.addLast(Entry(bytes))
+        lock.notifyAll()
+    }
+
+    /**
+     * PAIR-12: the refusal is the last thing this queue sends. In one step:
+     * another thread may be queueing its own frames at this moment, and the
+     * writer still drains what is here after a [close].
+     */
+    fun refuse(bytes: ByteArray) = synchronized(lock) {
+        if (refused) return@synchronized
+        json.addLast(Entry(bytes))
+        refused = true
+        closed = true
         lock.notifyAll()
     }
 
@@ -452,6 +468,7 @@ internal class SendQueue(
 
     private fun takeLockedEntry(): Entry? {
         json.removeFirstOrNull()?.let { return it }
+        if (refused) return null
         val controlEntry = control.removeFirstOrNull()
         if (controlEntry != null) {
             if (controlEntry.key && controlEntry.stream != 0) noteKeySent(controlEntry)

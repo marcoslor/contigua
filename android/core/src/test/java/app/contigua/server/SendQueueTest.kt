@@ -19,6 +19,21 @@ class SendQueueTest {
     /** A normal 60 fps stream: 16.7 ms between frames. */
     private fun pts(i: Int): Long = i * 16_667L
 
+    /** [PAIR-12] What another thread queues around a refusal never follows it, on any lane. */
+    @Test
+    fun nothingFollowsARefusal() {
+        val q = SendQueue()
+        q.enqueueJson(bytes(0x30, 1))
+        q.enqueueControl(0, bytes(0x31, 1))
+        q.refuse(bytes(0x30, 2))
+        q.enqueueJson(bytes(0x30, 3))
+        q.enqueueControl(0, bytes(0x31, 3))
+        q.refuse(bytes(0x30, 4))
+        assertArrayEquals(bytes(0x30, 1), q.poll()?.bytes)
+        assertArrayEquals("the refusal is the last", bytes(0x30, 2), q.poll()?.bytes)
+        assertNull(q.poll())
+    }
+
     @Test
     fun jsonOvertakesQueuedDeltas() {
         val q = SendQueue()
