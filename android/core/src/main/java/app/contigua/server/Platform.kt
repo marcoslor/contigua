@@ -687,6 +687,12 @@ interface ClipboardPort {
     fun primaryIsSensitive(): Boolean = false
 
     /**
+     * SHARE-36: whether the clip is the person's earlier one, put back after a
+     * paste of ours. From the description alone, like [primaryIsSensitive].
+     */
+    fun primaryWasPutBack(): Boolean = false
+
+    /**
      * Stops delivery for [registration], but only while it is the live one. A
      * stale handle (replaced, already stopped or null) is a no-op, so an old
      * session's teardown can never silence the next session's sync (ISS-13).

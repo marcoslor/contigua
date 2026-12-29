@@ -23,7 +23,7 @@ The accepted next look for both apps, not built yet, is [design/one-look.md](des
 - Static surfaces: `.glassEffect(.regular, in: .rect(cornerRadius: R))`. Things the user clicks/hovers that are themselves glass (rows, chips): `.glassEffect(.regular.interactive(), in: …)`.
 - Group adjacent glass elements in `GlassEffectContainer(spacing: 8)`; give morphing elements `.glassEffectID(id, in: ns)` with a `@Namespace var ns`.
 - Buttons: the one primary action per screen = `.buttonStyle(.glassProminent)` (accent-tinted); everything else = `.buttonStyle(.glass)`. Destructive = `.glass` + `role: .destructive`. Primary uses `.controlSize(.large)`, row buttons `.controlSize(.small)`.
-- AppKit-hosted bits (launcher `NSPanel`, the Immersive pill): `NSGlassEffectView` with `cornerRadius` set, SwiftUI content as its `contentView` via `NSHostingView`. Inside a stream window the content is AppKit instead (`GlassPillView` in `GlassHosting.swift`: an `NSStackView` of spinner, caption label and link button), so the window path links no SwiftUI (docs/design/window-host.md). Multiple adjacent ones go in `NSGlassEffectContainerView`.
+- AppKit-hosted bits (launcher `NSPanel`, the Immersive pill): `NSGlassEffectView` with `cornerRadius` set, SwiftUI content as its `contentView` via `NSHostingView`. Inside a stream window the content is AppKit instead (`GlassPillView` in `GlassHosting.swift`: an `NSStackView` of spinner, 13 pt semibold line and one 24 pt ink button, on glass tinted 88 % with the state's colour), so the window path links no SwiftUI (docs/design/window-host.md). Multiple adjacent ones go in `NSGlassEffectContainerView`.
 - Reduce Transparency / Increase Contrast: rely on system fallback; do not add custom fallbacks.
 
 ### Motion

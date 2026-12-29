@@ -53,9 +53,16 @@ enum PreviewData {
     static func waiting(phoneId: String) -> [WaitingItem] {
         func item(_ id: String, _ app: String, _ title: String, _ text: String, action: WaitingAction? = nil,
                   code: String? = nil, live: NotifyLiveItem? = nil, kind: NotifyKind? = nil,
-                  quiet: Bool = false, chat: String? = nil) -> WaitingItem {
+                  quiet: Bool = false, chat: String? = nil, face: NSImage? = nil) -> WaitingItem {
             WaitingItem(id: id, pkg: "preview.\(app.lowercased())", phoneId: phoneId, label: app, title: title,
-                        text: text, action: action, code: code, live: live, kind: kind, quiet: quiet, chat: chat)
+                        text: text, action: action, code: code, live: live, kind: kind, quiet: quiet, chat: chat, face: face)
+        }
+        // Nobody's: a sun over a hill.
+        let face = NSImage(size: NSSize(width: 88, height: 88), flipped: false) { rect in
+            NSColor.systemOrange.setFill(); rect.fill()
+            NSColor.systemYellow.setFill(); NSBezierPath(ovalIn: NSRect(x: 26, y: 34, width: 36, height: 36)).fill()
+            NSColor.systemGreen.setFill(); NSBezierPath(ovalIn: NSRect(x: -20, y: -50, width: 128, height: 88)).fill()
+            return true
         }
         let dinner = NotifyLiveItem(id: "live", pkg: "preview.uber", label: "Uber", chip: "19:40", progress: 0.62,
                                     chrono: nil, countDown: false, updated: Date())
@@ -63,7 +70,7 @@ enum PreviewData {
             item("d1", "Files", "Download complete", "report.pdf"),
             item("d2", "Files", "Download complete", "report.pdf"),
             item("ana2", "WhatsApp", "Ana", "Are we still on for 8? I can book the table if you want",
-                 action: .reply(index: 0), kind: .message, chat: "ana"),
+                 action: .reply(index: 0), kind: .message, chat: "ana", face: face),
             item("sys", "Home", "Weekly report", "Your energy use this week"),
             item("live", "Uber", "Dinner is on its way", "", live: dinner),
             item("ana1", "WhatsApp", "Ana", "Hey", action: .reply(index: 0), kind: .message),

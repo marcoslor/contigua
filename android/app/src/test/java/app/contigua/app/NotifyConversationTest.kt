@@ -3,7 +3,10 @@ package app.contigua.app
 import android.app.Notification
 import android.app.Person
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.os.HandlerThread
+import android.os.Parcelable
 import android.os.Process
 import android.service.notification.StatusBarNotification
 import androidx.test.core.app.ApplicationProvider
@@ -152,5 +155,53 @@ class NotifyConversationTest {
         listener.onNotificationPosted(conversation(4, null, emptyList()))
         settle(listener)
         assertTrue("no title and no text: no post", pushed.none { it["t"] == "notify.post" })
+    }
+
+    private fun images(): List<Map<String, Any?>> = pushed.filter { it["t"] == "notify.image" }
+
+    private fun face(): Icon = Icon.createWithBitmap(Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888))
+
+    private fun faced(id: Int, large: Boolean = false, person: Boolean = false): StatusBarNotification {
+        val posted = conversation(id, "Ada", listOf("Ada" to "hello"))
+        val notification = ReflectionHelpers.getField<Notification>(posted, "notification")
+        if (large) ReflectionHelpers.setField(notification, "mLargeIcon", face())
+        if (person) {
+            val sender = Person.Builder().setName("Ada").setIcon(face()).build()
+            val style = Notification.MessagingStyle(Person.Builder().setName("Me").build())
+                .addMessage("hello", 1_700_000_000_000, sender)
+            val built = Notification.Builder(ctx, "test").setStyle(style)
+                .setSmallIcon(android.R.drawable.ic_dialog_info).build()
+            notification.extras.putParcelableArray(
+                Notification.EXTRA_MESSAGES,
+                built.extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java),
+            )
+        }
+        return posted
+    }
+
+    @Test
+    fun `NOTIFY-30 a message sends the picture its app gave it`() {
+        val listener = start()
+        listener.onNotificationPosted(faced(11, large = true))
+        settle(listener)
+        assertEquals(posts().map { it["id"] }, images().map { it["id"] })
+        assertEquals(1, images().size)
+    }
+
+    @Test
+    fun `NOTIFY-30 a sender's own picture stands in for a missing one`() {
+        val listener = start()
+        listener.onNotificationPosted(faced(12, person = true))
+        settle(listener)
+        assertEquals(1, images().size)
+    }
+
+    @Test
+    fun `NOTIFY-30 a message with no picture sends none`() {
+        val listener = start()
+        listener.onNotificationPosted(faced(13))
+        settle(listener)
+        assertEquals(1, posts().size)
+        assertEquals(0, images().size)
     }
 }

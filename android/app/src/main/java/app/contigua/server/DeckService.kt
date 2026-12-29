@@ -41,6 +41,13 @@ class DeckService internal constructor(
     private val allowedCallerUid: Int? = null,
     private val shellChildFactory: ((Context?, (String) -> Unit) -> ShellChildPort)? = null,
     private val exit: (Int) -> Unit = { code -> System.exit(code) },
+    /** Runs a block after a delay in ms (PHONE-36's wait); the test seam. */
+    private val later: (Long, () -> Unit) -> Unit = { ms, block ->
+        Thread({
+            SystemClock.sleep(ms)
+            block()
+        }, "contigua-app-wait").apply { isDaemon = true }.start()
+    },
 ) :
     IDeckService.Stub(),
     PairingStore,
@@ -110,6 +117,32 @@ class DeckService internal constructor(
             appBinder = null
             callback = null
             apply(AppLink.Event.AppGone)
+            absence(AppAbsence.Event.AppGone)
+        }
+    }
+
+    private val absenceLock = Any()
+    private var absenceState: AppAbsence.State = AppAbsence.State.Here
+    private var lastWait = 0
+
+    /**
+     * PHONE-36: a service nobody comes back for ends itself. The root shim's
+     * child ends with its shim instead (PHONE-20), which would start it again.
+     */
+    private fun absence(event: AppAbsence.Event) {
+        if (allowedCallerUid != null) return
+        val actions = synchronized(absenceLock) {
+            val before = absenceState
+            val next = AppAbsence.transition(before, event, lastWait)
+            absenceState = next.state
+            (next.state as? AppAbsence.State.Away)?.let { lastWait = it.wait }
+            if (next.state != before) log("app absence: ${AppAbsence.describe(before)} -> ${AppAbsence.describe(next.state)}")
+            next.actions
+        }
+        for (action in actions) when (action) {
+            is AppAbsence.Action.StartWait ->
+                later(AppAbsence.WAIT_MS) { absence(AppAbsence.Event.WaitOver(action.wait)) }
+            AppAbsence.Action.EndService -> destroy()
         }
     }
 
@@ -257,7 +290,11 @@ class DeckService internal constructor(
         val shell = ShellContext(base)
         val display = AndroidDisplayLayer(shell, ::log)
         this.display = display
-        val clip = ShellClipboard(shell, ::log, helper = ClipHelper(shell, ::log))
+        val clip = ShellClipboard(
+            shell, ::log,
+            helper = ClipHelper(shell, ::log),
+            readDevice = VirtualClipReadDevice(::log),
+        )
         val injector = AndroidInjector(::log, clipboard = clip, fields = uiTreeSource.get())
         val launcher = AndroidLauncher(shell, ::log)
         val power = AndroidPower(base, ::log)
@@ -440,9 +477,11 @@ class DeckService internal constructor(
             log("app binder death watch refused; not serving")
             callback = null
             apply(AppLink.Event.AppGone)
+            absence(AppAbsence.Event.AppGone)
             return
         }
         appBinder = binder
+        absence(AppAbsence.Event.AppCame)
     }
 
     /**

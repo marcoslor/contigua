@@ -450,3 +450,20 @@ final class FileDropSender {
         }
     }
 }
+
+/// What the pill of the app windows says (FILES-14).
+enum WindowDropPill: Equatable {
+    case sending(String)
+    case outcome(String)
+
+    /// `resolving`: a dragged picture is still becoming a file. A drop on the
+    /// main window (`deck`) says so there: no app window has a part in it yet.
+    static func of(sender: FileDropSender.Phase, notice: String?, resolving: Bool, deck: Bool) -> WindowDropPill? {
+        switch sender {
+        case .sending(let name, let fraction):
+            .sending(DropPillText.line(name: name, fraction: fraction, notice: notice))
+        case .finished(let text, _): .outcome(text)
+        case .idle: resolving && !deck ? .sending("Sending…") : nil
+        }
+    }
+}

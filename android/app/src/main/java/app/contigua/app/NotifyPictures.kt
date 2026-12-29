@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Icon
+import android.os.Bundle
+import android.os.Parcelable
 import android.util.Base64
 
 /**
@@ -13,15 +15,23 @@ import android.util.Base64
  */
 object NotifyPictures {
 
-    /** One picture per notification: big picture, else its icon, else the large icon. */
+    /** One picture per notification: big picture, else its icon, else the large icon, else who wrote last. */
     fun bitmapFor(context: Context, notification: Notification): Bitmap? {
         val extras = notification.extras ?: return largeIcon(context, notification)
         for (key in PICTURE_KEYS) {
             val value = extras.get(key) ?: continue
             bitmapOf(context, value)?.let { return it }
         }
-        return largeIcon(context, notification)
+        return largeIcon(context, notification) ?: sender(context, extras)
     }
+
+    /** The last message's sender, whose picture some chat apps give only there. */
+    private fun sender(context: Context, extras: Bundle): Bitmap? = runCatching {
+        val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java) ?: return null
+        Notification.MessagingStyle.Message.getMessagesFromBundleArray(messages)
+            .asReversed().firstNotNullOfOrNull { it.senderPerson?.icon }
+            ?.let { iconBitmap(context, it) }
+    }.getOrNull()
 
     fun sourceFor(context: Context, notification: Notification): BitmapSource? =
         bitmapFor(context, notification)?.let { AndroidBitmapSource(it) }

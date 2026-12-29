@@ -598,6 +598,19 @@ enum NotifyBannerAction: Equatable {
 /// The category id is a hash of the notification's shape (button titles, reply,
 /// code, an Open link), never of its text; the registered set is a bounded LRU.
 enum NotifyCategories {
+    /// Every category this app posts with (NOTIFY-29). Setting them replaces
+    /// the whole set, so this is the one list and `NotifyCenter.register` the
+    /// one place that sets it (#516).
+    static func all(phone: [UNNotificationCategory]) -> Set<UNNotificationCategory> {
+        let show = UNNotificationAction(identifier: SystemShareActions.showAction, title: "Show in Finder")
+        let ring = UNNotificationAction(identifier: LowBatteryNotice.ringAction, title: "Ring")
+        return Set(phone + [
+            UNNotificationCategory(identifier: SystemShareActions.category, actions: [show], intentIdentifiers: []),
+            UNNotificationCategory(identifier: SystemShareActions.linkCategory, actions: [], intentIdentifiers: []),
+            UNNotificationCategory(identifier: LowBatteryNotice.category, actions: [ring], intentIdentifiers: []),
+        ])
+    }
+
     static let maxRegistered = 64
 
     static func identifier(titles: [String], reply: Bool, code: Bool, link: Bool = false) -> String {
@@ -888,6 +901,10 @@ final class NotifyCenter {
     var debugAuthorization: NotificationAuthorization?
 
     private static let maxKnown = 200
+    /// The rows' pictures, in memory only, and gone with their notification.
+    private var faces: [NotifyBannerKey: NSImage] = [:]
+    /// A row's 44 pt at 3x.
+    private static let faceSide = 132
 
     /// Where a profile's attachment temp files live: caches, not Documents.
     private static var profileAttachmentDirectory: URL? {
@@ -945,15 +962,7 @@ final class NotifyCenter {
     }
 
     private func register(_ phoneCategories: [UNNotificationCategory]) {
-        let show = UNNotificationAction(identifier: SystemShareActions.showAction, title: "Show in Finder")
-        let share = UNNotificationCategory(identifier: SystemShareActions.category,
-                                           actions: [show], intentIdentifiers: [])
-        let ring = UNNotificationAction(identifier: LowBatteryNotice.ringAction, title: "Ring")
-        let battery = UNNotificationCategory(identifier: LowBatteryNotice.category,
-                                             actions: [ring], intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories(
-            Set(phoneCategories + [share, battery]),
-        )
+        UNUserNotificationCenter.current().setNotificationCategories(NotifyCategories.all(phone: phoneCategories))
     }
 
     /// The phones whose warning is wanted now: one withdrawn while macOS was
@@ -1088,6 +1097,12 @@ final class NotifyCenter {
             return
         }
         let keys = bannerKeys(id: id, phoneId: phoneId)
+        // The window's row takes it whenever it comes (DECK-40).
+        if let key = keys.first(where: { pending[$0] != nil || known[$0] != nil }),
+           let face = NotifyAttachmentComposer.thumbnail(data, side: Self.faceSide) {
+            faces[key] = NSImage(cgImage: face, size: .zero)
+            publishWaiting()
+        }
         if let key = keys.first(where: { pending[$0] != nil }) {
             let info = NotifyImageInfo(mime: mime.lowercased(), width: width, height: height,
                                        size: data.count)
@@ -1461,11 +1476,15 @@ final class NotifyCenter {
                                title: known.title, text: known.text,
                                action: .choose(actions: known.actions, hasCode: known.code != nil,
                                                hasLink: known.link != nil),
-                               code: known.code, live: live, kind: known.kind, quiet: known.quiet, chat: known.chat)
+                               code: known.code, live: live, kind: known.kind, quiet: known.quiet, chat: known.chat,
+                               clears: !known.ongoing, face: faces[key])
         }
     }
 
-    private func publishWaiting() { onWaitingChange?(waitingItems) }
+    private func publishWaiting() {
+        if !faces.isEmpty { faces = faces.filter { known[$0.key] != nil || pending[$0.key] != nil } }
+        onWaitingChange?(waitingItems)
+    }
 
     /// The system's permission, read without posting anything: the phone
     /// page's line and its Check Again (NOTIFY-4/17, CONV-MAC-24).

@@ -57,12 +57,13 @@ extension NSGlassEffectView {
 }
 
 public final class GlassPillView: NSGlassEffectView {
-    /// The pill's row: spinner, caption and the optional link button, 8 pt
+    /// The pill's row: spinner, caption and the optional button, 8 pt
     /// apart, 14 pt in from each side, 36 pt tall.
     private let row = NSStackView()
     private let spinner = NSProgressIndicator()
     private let label = NSTextField(labelWithString: "")
     private let linkButton = NSButton(title: "", target: nil, action: nil)
+    private lazy var actionWidth = linkButton.widthAnchor.constraint(equalToConstant: 0)
     private var buttonAction: (() -> Void)?
     /// The words the pill shows. The e2e reads them to tell one pill from
     /// another ("Out of reach" from "Reaching…") in the same view tree.
@@ -77,23 +78,34 @@ public final class GlassPillView: NSGlassEffectView {
     static let height: CGFloat = 36
     static let horizontalPadding: CGFloat = 14
     static let spacing: CGFloat = 8
+    /// A pill is only up over a picture, while the phone is in touch.
+    private static let look = CoLook.connected
+    private static let actionHeight: CGFloat = 24
 
     public init(text: String, showsProgress: Bool, button: GlassPillButton? = nil) {
         self.text = text
         super.init(frame: .zero)
         cornerRadius = 18
-        let caption = NSFont.preferredFont(forTextStyle: .caption1)
+        // The flat colour over glass, as the main window's pill: what it says
+        // reads over any picture.
+        tintColor = Self.look.ground.withAlphaComponent(0.88)
+        appearance = NSAppearance(named: .darkAqua)
+        let caption = NSFont.systemFont(ofSize: 13, weight: .semibold)
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isIndeterminate = true
         spinner.isDisplayedWhenStopped = false
         label.font = caption
-        label.textColor = .labelColor
+        label.textColor = Self.look.ink
         label.lineBreakMode = .byTruncatingTail
         linkButton.isBordered = false
         linkButton.bezelStyle = .inline
         linkButton.setButtonType(.momentaryChange)
         linkButton.font = caption
+        linkButton.wantsLayer = true
+        linkButton.layer?.backgroundColor = Self.look.ink.cgColor
+        linkButton.layer?.cornerRadius = Self.actionHeight / 2
+        linkButton.heightAnchor.constraint(equalToConstant: Self.actionHeight).isActive = true
         linkButton.target = self
         linkButton.action = #selector(linkButtonPressed)
         row.orientation = .horizontal
@@ -142,19 +154,24 @@ public final class GlassPillView: NSGlassEffectView {
         answersPointer = button != nil
         setInteractive(answersPointer)
         if let button {
-            let font = linkButton.font ?? NSFont.preferredFont(forTextStyle: .caption1)
+            let font = linkButton.font ?? NSFont.systemFont(ofSize: 13, weight: .semibold)
             linkButton.attributedTitle = NSAttributedString(
                 string: button.title,
-                attributes: [.font: font, .foregroundColor: NSColor.linkColor])
+                attributes: [.font: font, .foregroundColor: Self.look.ground])
             linkButton.attributedAlternateTitle = NSAttributedString(
                 string: button.title,
                 attributes: [
                     .font: font,
-                    .foregroundColor: NSColor.linkColor.withAlphaComponent(0.55),
+                    .foregroundColor: Self.look.ground.withAlphaComponent(0.55),
                 ])
+            actionWidth.constant = ceil(linkButton.attributedTitle.size().width) + 20
+            actionWidth.isActive = true
+            row.edgeInsets.right = (Self.height - Self.actionHeight) / 2
             linkButton.toolTip = button.help
             linkButton.setAccessibilityLabel(button.help)
         } else {
+            actionWidth.isActive = false
+            row.edgeInsets.right = Self.horizontalPadding
             linkButton.attributedTitle = NSAttributedString()
             linkButton.attributedAlternateTitle = NSAttributedString()
             linkButton.toolTip = nil

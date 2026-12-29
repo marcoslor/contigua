@@ -625,6 +625,8 @@ struct PhoneDeckView: View {
                           goBack: {
                               if controller.deckPlace == .apps {
                                   controller.deckPlace = .catchUp
+                              } else if !controller.deckOpenStacks.isEmpty {
+                                  controller.deckOpenStacks = []
                               } else if controller.deckShowsMore {
                                   controller.deckShowsMore = false
                               } else {

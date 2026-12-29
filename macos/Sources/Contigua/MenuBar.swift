@@ -197,6 +197,7 @@ struct MenuBarContent: View {
         var actions = base
         let openPhoneMirror = actions.openPhoneScreen
         let findApps = actions.findApps
+        let openWindow = actions.openWindow
         let openPages = actions.openPages
         let continueOnMac = actions.continueOnMac
         let openFrontPage = actions.openFrontPage
@@ -207,6 +208,10 @@ struct MenuBarContent: View {
         }
         actions.findApps = {
             findApps()
+            close?()
+        }
+        actions.openWindow = {
+            openWindow()
             close?()
         }
         actions.openPages = {
