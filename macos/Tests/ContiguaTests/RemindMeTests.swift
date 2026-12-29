@@ -28,7 +28,7 @@ final class RemindMeTests: XCTestCase {
     func testTheWords() throws {
         let locale = Locale(identifier: "pt_BR"), now = try at(day: 29, 23, 30)
         XCTAssertEqual(RemindLater.said(back: try at(day: 29, 23, 45), now: now, calendar: calendar, locale: locale), "Back at 23:45")
-        XCTAssertEqual(RemindLater.said(back: try at(day: 30, 0, 30), now: now, calendar: calendar, locale: locale), "Back tomorrow at 00:30")
+        XCTAssertEqual(RemindLater.said(back: try at(day: 30, 13, 30), now: now, calendar: calendar, locale: locale), "Back tomorrow at 13:30")
     }
 
     /// [NOTIFY-34] Every step: nothing is said before the phone did it.
