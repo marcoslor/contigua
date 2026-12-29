@@ -201,6 +201,48 @@ final class WaitingTests: XCTestCase {
         XCTAssertEqual(ana.stack.map(\.action), [nil, nil])
     }
 
+    /// [DECK-47] The phone's own tools and silent posts share one last row that
+    /// opens into them, each named by its app; nobody's words go in there.
+    func testTheNoiseIsOneRow() throws {
+        func post(_ id: String, _ app: String, quiet: Bool = false, kind: NotifyKind? = nil,
+                  action: WaitingAction? = nil) -> WaitingItem {
+            WaitingItem(id: id, pkg: app.lowercased(), phoneId: "p", label: app, title: "t-\(id)", text: "x",
+                        action: action, code: nil, live: nil, kind: kind, quiet: quiet)
+        }
+        let tools: Set<String> = ["downloads", "capture"]
+        let items = [post("1", "Downloads", action: .openLink), post("2", "Capture"), post("3", "Reddit"), post("4", "Store", quiet: true),
+                     post("5", "Downloads"), post("6", "Chat", quiet: true, kind: .message)]
+        let board = WaitingBoard.of(items, iconless: tools)
+        XCTAssertEqual(board.first, [], "[DECK-47] none of it needs the person")
+        XCTAssertEqual(board.more.map(\.title), ["Reddit", "Chat", "Other"], "[DECK-47] a silenced chat keeps its row")
+        XCTAssertEqual(board.moreCount, items.count, "[DECK-47] nothing is lost")
+        let other = try XCTUnwrap(board.more.last)
+        XCTAssertEqual(other.detail, "Downloads, Capture, Store")
+        XCTAssertEqual(other.shape, .circle, "a circle is at rest")
+        XCTAssertNotEqual(board.more[0].shape, .circle)
+        XCTAssertNil(other.action)
+        XCTAssertFalse(other.mutes, "several apps have no one name")
+        XCTAssertEqual(other.clearable.count, 4)
+        XCTAssertEqual(other.stack.map(\.title), ["Downloads", "Capture", "Store", "Downloads"])
+        XCTAssertEqual(other.stack.map(\.detail), ["t-1", "t-2", "t-4", "t-5"])
+        XCTAssertEqual(other.stack.first?.action, .openLink)
+        XCTAssertTrue(other.stack.allSatisfy(\.mutes))
+
+        XCTAssertEqual(WaitingBoard.of([post("1", "Downloads"), post("5", "Downloads"), post("3", "Reddit")], iconless: tools).more.map(\.title),
+                       ["Downloads", "Reddit"], "[DECK-47] one app is named, not folded")
+        XCTAssertEqual(WaitingBoard.of([post("1", "Downloads", kind: .call)], iconless: tools).first.map(\.item.id), ["1"],
+                       "[DECK-47] a missed call needs the person whoever posts it")
+        XCTAssertEqual(WaitingBoard.of(items).more.map(\.title), ["Downloads", "Capture", "Reddit", "Store", "Chat"],
+                       "[DECK-47] with no app list only silent posts can be told apart")
+    }
+
+    /// [DECK-47] A code and a message can be muted by their app; what runs cannot.
+    func testWhichRowsOfferMute() {
+        XCTAssertEqual(WaitingBoard.of([note("1", kind: .message)]).first.map(\.mutes), [true], "[DECK-47]")
+        XCTAssertEqual(WaitingBoard.of([note("1", live: true)]).first.map(\.mutes), [false], "[DECK-47]")
+        XCTAssertEqual(Banner(text: "x", action: .undoMute(pkg: "a", deviceId: "p")).actionTitle, "Undo", "[DECK-47]")
+    }
+
     /// [DECK-46] What runs on the phone is not the row's to clear.
     func testWhatARowClears() throws {
         let stays = WaitingItem(id: "2", pkg: "shop", phoneId: "p", label: nil, title: "B", text: "x", action: nil,

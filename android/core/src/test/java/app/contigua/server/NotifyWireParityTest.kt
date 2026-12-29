@@ -39,6 +39,9 @@ class NotifyWireParityTest {
     @Volatile private var session: Session? = null
     private var clock = 1_000L
 
+    /** What the phone calls its apps, launcher icon or not (NOTIFY-31). */
+    private val names = HashMap<String, String>()
+
     val logs = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /**
@@ -66,7 +69,9 @@ class NotifyWireParityTest {
             val sess = Session(
                 socket = s,
                 display = platform,
-                catalog = platform,
+                catalog = object : AppCatalog by platform {
+                    override fun label(pkg: String): String? = names[pkg]
+                },
                 launcher = platform,
                 injector = platform,
                 power = platform,
@@ -245,6 +250,23 @@ class NotifyWireParityTest {
         push(event)
         assertTrue("a post with no alert must not reach the Mac", expectNoMore("notify.post"))
         assertTrue(logs.contains("notify.post dropped: alert"))
+    }
+
+    @Test
+    fun `NOTIFY-31 the shell names the app, never from the app process and never in a log`() {
+        names["com.chat"] = " Bate\u0000papo "
+        forwarding()
+        push(post("k-app", alert = true) + mapOf("app" to "Forged"))
+        assertEquals("Bate papo", readUntil("notify.post")["app"])
+        assertFalse(logs.any { "Bate" in it })
+        names["com.chat"] = "x".repeat(200)
+        push(post("k-long", alert = true))
+        assertEquals("x".repeat(NotifyEvents.MAX_APP_NAME), readUntil("notify.post")["app"])
+        for (nothing in listOf(null, "  ", "com.chat")) {
+            if (nothing == null) names.remove("com.chat") else names["com.chat"] = nothing
+            push(post("k-none", alert = true) + mapOf("app" to "Forged"))
+            assertFalse("'$nothing' is no name", readUntil("notify.post").containsKey("app"))
+        }
     }
 
     @Test

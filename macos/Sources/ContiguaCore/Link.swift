@@ -336,7 +336,10 @@ public enum NearbyWords {
 /// One line under the toolbar, with at most one button. Derived from `Link`;
 /// never raw reason codes.
 public struct Banner: Equatable {
-    public enum Action: Equatable { case tryNow, pairAgain, openSettings }
+    public enum Action: Equatable { case tryNow, pairAgain, openSettings
+        /// [DECK-47] Takes back the mute the banner tells of.
+        case undoMute(pkg: String, deviceId: String)
+    }
     public var text: String
     public var action: Action?
     /// One line under the text, for the step that fixes the state (PAIR-35).
@@ -356,6 +359,7 @@ public struct Banner: Equatable {
         case .tryNow: return "Try now"
         case .pairAgain: return PairAgainCopy.banner
         case .openSettings: return "Open Settings"
+        case .undoMute: return "Undo"
         case nil: return nil
         }
     }

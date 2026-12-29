@@ -1418,6 +1418,10 @@ is not that 16-hex shape is ignored and the banner joins the phone's thread.
 none of those; `quiet` is `true` for a post Android lists with its silent ones, in a snapshot too. Neither changes
 what is presented: the Mac's window orders its list by them.
 
+`app` (NOTIFY-31) is the app's own name in the phone's language, one line of at most 64 characters, added by the
+shell server for any package it can name, with or without a launcher icon, and absent when it cannot or when the name
+is the package itself. A value from the app process is ignored. It is never logged.
+
 `chat` (**wire addition**, NOTIFY-28) is present when the app ties the notification to a conversation: the same
 32 lowercase hex a chat has as its `id` in `share.ways` ("Drop Mac → phone"), so the Mac can tell that a row and a
 chat are one. It is one way: the app's own id for the conversation never crosses the wire.

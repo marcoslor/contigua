@@ -182,6 +182,12 @@ object NotifyEvents {
         else -> if (conversation) "message" else null
     }
 
+    /** The wire's `app` (NOTIFY-31): one line of at most [MAX_APP_NAME] characters, or nothing. */
+    fun appName(label: String): String? = label.map { if (it.isISOControl()) ' ' else it }.joinToString("")
+        .trim().take(MAX_APP_NAME).trimEnd().takeIf { it.isNotEmpty() }
+
+    const val MAX_APP_NAME = 64
+
     val KINDS: Set<String> = setOf("message", "call", "mail", "reminder")
 
     /** 64 bits of SHA-256 over the content: updates are compared by this, never by text. */

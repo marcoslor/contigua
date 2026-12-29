@@ -3600,6 +3600,9 @@ class Session(
         message["t"] = "notify.post"
         message["id"] = id
         message["pkg"] = pkg
+        // NOTIFY-31: the shell names the app; the app process cannot see one
+        // without a launcher icon. Never logged.
+        catalog.label(pkg)?.let(NotifyEvents::appName)?.takeIf { it != pkg }?.let { message["app"] = it }
         if (title != null) message["title"] = title
         if (text != null) message["text"] = text
         if (whenMs != null) message["when"] = whenMs

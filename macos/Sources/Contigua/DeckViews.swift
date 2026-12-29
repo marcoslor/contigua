@@ -475,7 +475,7 @@ struct BannerView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.circle.fill").accessibilityHidden(true)
+            Image(systemName: banner.isMute ? "bell.slash.fill" : "exclamationmark.circle.fill").accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(banner.text).font(.callout.weight(.semibold))
                 if let detail = banner.detail {
@@ -510,12 +510,15 @@ struct BannerView: View {
         case .tryNow: controller.tryNow()
         case .pairAgain: controller.pairAgain(source: .deck)
         case .openSettings: Banner.openLocalNetworkSettings()
+        case .undoMute(let pkg, let deviceId): controller.undoMute(pkg: pkg, deviceId: deviceId)
         case nil: break
         }
     }
 }
 
 extension Banner {
+    var isMute: Bool { if case .undoMute = action { true } else { false } }
+
     static func openLocalNetworkSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
             NSWorkspace.shared.open(url)

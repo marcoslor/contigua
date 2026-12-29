@@ -134,6 +134,10 @@ final class DevicesTabTests: XCTestCase {
 
     func testSeenMarkFollowsTheSession() {
         let apps = [app("com.alpha", "Alpha"), app("com.beta", "Beta")]
+        // [NOTIFY-31] An app with no launcher icon is named as its post named it.
+        let named = DevicesTabModel.mutedRows(apps: [], seen: ["com.phone.downloads"], muted: [],
+                                              names: ["com.phone.downloads": "Downloads"], query: "")
+        XCTAssertEqual(named.map(\.title), ["Downloads"], "[NOTIFY-31]")
         let rows = DevicesTabModel.mutedRows(apps: apps, seen: ["com.alpha"], muted: [], query: "")
         XCTAssertEqual(rows.first { $0.pkg == "com.alpha" }?.seen, true)
         XCTAssertEqual(rows.first { $0.pkg == "com.beta" }?.seen, false)

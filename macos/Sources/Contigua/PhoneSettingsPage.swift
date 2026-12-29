@@ -345,7 +345,8 @@ struct PhoneSettingsPage: View {
 
     private func mutedList(_ phone: RememberedPhone) -> some View {
         let seen = controller.seenPackages(deviceId: phone.id)
-        let rows = DevicesTabModel.mutedRows(apps: apps, seen: seen, muted: muted, query: query)
+        let rows = DevicesTabModel.mutedRows(apps: apps, seen: seen, muted: muted,
+                                               names: controller.notifyNames[phone.id] ?? [:], query: query)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 0) {
                 Text("App")
@@ -530,7 +531,8 @@ struct PhoneSettingsPage: View {
         if let sheet = controller.sheet { lines.append("sheet=\(SettingsReport.sheetName(sheet))") }
         if mutedOpen {
             let seen = controller.seenPackages(deviceId: phone.id)
-            for row in DevicesTabModel.mutedRows(apps: apps, seen: seen, muted: muted, query: query) {
+            for row in DevicesTabModel.mutedRows(apps: apps, seen: seen, muted: muted,
+                                               names: controller.notifyNames[phone.id] ?? [:], query: query) {
                 lines.append(["muted", row.title, row.packageBelow ?? "", row.seen ? "1" : "0",
                               row.muted ? "1" : "0"].joined(separator: "|"))
             }

@@ -122,8 +122,9 @@ public enum DevicesTabModel {
     /// Every app the Mac knows for this phone plus the muted and seen packages,
     /// muted first, then by the name the row shows, filtered by the search text.
     public static func mutedRows(apps: [AppInfo], seen: Set<String>, muted: Set<String>,
-                          query: String) -> [MutedAppRow] {
-        var labels: [String: String] = [:]
+                          names: [String: String] = [:], query: String) -> [MutedAppRow] {
+        // The launcher's own name first; the rest as their posts named them (NOTIFY-31).
+        var labels = names
         for app in apps { labels[app.pkg] = app.label }
         var packages = Set(apps.map(\.pkg))
         packages.formUnion(seen)

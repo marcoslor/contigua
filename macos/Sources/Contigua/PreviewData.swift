@@ -67,8 +67,9 @@ enum PreviewData {
         let dinner = NotifyLiveItem(id: "live", pkg: "preview.uber", label: "Uber", chip: "19:40", progress: 0.62,
                                     chrono: nil, countDown: false, updated: Date())
         return [
-            item("d1", "Files", "Download complete", "report.pdf"),
-            item("d2", "Files", "Download complete", "report.pdf"),
+            item("d1", "Downloads", "report.pdf", "Download complete"),
+            item("d2", "Downloads", "photo.jpg", "Download complete"),
+            item("shot", "Screenshots", "Screenshot saved", "Tap to see it"),
             item("ana2", "WhatsApp", "Ana", "Are we still on for 8? I can book the table if you want",
                  action: .reply(index: 0), kind: .message, chat: "ana", face: face),
             item("sys", "Home", "Weekly report", "Your energy use this week"),
@@ -84,6 +85,9 @@ enum PreviewData {
             item("up", "Play Store", "5 apps updated", "", quiet: true),
         ]
     }
+
+    /// Those of them no launcher lists (DECK-47).
+    static let withoutLauncher: Set<String> = ["preview.downloads", "preview.screenshots"]
 
     /// Made-up pages of the phone's browser, the newest last as they are recorded.
     static let pages: [(url: URL, title: String?)] = [
