@@ -35,7 +35,14 @@ function database(): Promise<IDBDatabase> {
 async function on<T>(table: Table, mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await database();
   try {
-    return await done(run(db.transaction(table, mode).objectStore(table)));
+    const work = db.transaction(table, mode);
+    // Written means committed: a window may close the moment it is told.
+    const committed = new Promise<void>((ok, no) => {
+      work.oncomplete = () => ok();
+      work.onabort = () => no(work.error);
+    });
+    const [result] = await Promise.all([done(run(work.objectStore(table))), committed]);
+    return result;
   } finally {
     db.close();
   }

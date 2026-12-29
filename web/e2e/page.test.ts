@@ -17,7 +17,8 @@ const until = async <T>(what: string, look: () => Promise<T | false | null | und
   }
 };
 const said = (r: Rig, t: string): Promise<any[]> => r.phone.evaluate((name) => phone.messages.filter((m: any) => m.t === name), t);
-const inTouch = (page: Page): Promise<void> => page.getByRole("heading", { name: "In touch" }).waitFor({ timeout: 15_000 });
+const inTouch = (page: Page): Promise<void> => page.getByRole("heading", { name: "In touch" }).waitFor({ timeout: 15_000 })
+  .catch(async (e) => { throw new Error(`not in touch, the page says: ${(await page.locator("body").innerText()).slice(0, 200)}`, { cause: e }); });
 
 async function pair(r: Rig, page: Page): Promise<void> {
   const url = await readQr(page);

@@ -11,8 +11,11 @@ export interface LinkHooks {
   send(bytes: Bytes): void;
   close(): void;
   state(state: Shake): void;
-  /** `noteKey` and `meet` come with the phone's proof when it was met by a scan. */
-  pin(phone: { fingerprint: Bytes; noteKey: Bytes; meet: string }): void;
+  /**
+   * `noteKey` and `meet` come with the phone's proof when it was met by a scan. The session begins once this is stored: a
+   * window closed on the word of "In touch" must not take the pairing with it.
+   */
+  pin(phone: { fingerprint: Bytes; noteKey: Bytes; meet: string }): Promise<void>;
   begin(welcome: Message, path: string): void;
   frame(frame: Frame): void;
 }
@@ -53,7 +56,7 @@ export class Link {
     });
   }
 
-  /** One thing at a time: what comes while a proof or a nonce is being checked waits for the answer. */
+  /** One thing at a time: what comes while a proof or a nonce is being checked, or a pairing stored, waits. */
   private next(): void {
     while (!this.checking && this.state.phase !== "closed" && this.arrived.length > 0) {
       const frame = this.arrived.shift()!;
@@ -108,7 +111,12 @@ export class Link {
       case "sendNonce": return this.say({ t: "pair.nonce", n: hex(this.nonce) });
       case "checkReveal": return void this.asked(this.reveal(action.commit, action.nonce), "pair_commit");
       case "refuse": return this.say({ t: "error", code: action.code });
-      case "pin": return this.hooks.pin({ fingerprint: this.phone!, noteKey: this.noteKey!, meet: this.meet });
+      case "pin":
+        this.checking = true;
+        return void this.hooks.pin({ fingerprint: this.phone!, noteKey: this.noteKey!, meet: this.meet }).finally(() => {
+          this.checking = false;
+          this.guard(() => this.next());
+        });
       case "begin": return this.hooks.begin(action.welcome, this.path);
       case "close": return; // `event` does it last
     }

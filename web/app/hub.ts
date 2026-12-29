@@ -395,11 +395,11 @@ class Hub {
       pin: ({ fingerprint, noteKey, meet: address }) => {
         const phone: KnownPhone = { id: hex(fingerprint), name: "", pin: fingerprint, noteKey, meet: address, me: { point: me.point, fingerprint: me.fingerprint } };
         this.passing = dial.scan!.temporary ? me : null;
-        this.keep(phone, dial.scan!.temporary);
-        if (!dial.scan!.temporary) void this.vault(dial.window, { do: "keep", id: hex(me.fingerprint) });
+        const kept = [this.keep(phone, dial.scan!.temporary), ...(dial.scan!.temporary ? [] : [this.vault(dial.window, { do: "keep", id: hex(me.fingerprint) })])];
         // Paired: from here on this is the known phone's connection, whatever comes of it.
         this.scan = null;
         this.feed({ type: "known", window: dial.window });
+        return Promise.all(kept).then(() => {});
       },
       begin: (welcome, path) => this.begin(dial, welcome, path, wire),
       frame: (frame) => this.frame(dial, frame),
@@ -514,7 +514,7 @@ class Hub {
     const device = (welcome["device"] ?? {}) as Record<string, unknown>;
     const name = typeof device["name"] === "string" ? device["name"] : "";
     this.device = { screen: (device["screen"] as View["device"]["screen"]) ?? null, encoder: device["encoder"] };
-    if (this.phone && this.phone.name !== name) this.keep({ ...this.phone, name }, this.temporary);
+    if (this.phone && this.phone.name !== name) void this.keep({ ...this.phone, name }, this.temporary);
     if (this.session?.id !== id) {
       this.dropSession();
       for (const [pkg, png] of this.icons) if (png === null) this.icons.delete(pkg); // asked for, never answered
@@ -685,7 +685,8 @@ class Hub {
 
   // ---- phones ----------------------------------------------------------------------
 
-  private keep(phone: KnownPhone, temporary: boolean): void {
+  /** Resolves once it is stored, or cannot be. */
+  private async keep(phone: KnownPhone, temporary: boolean): Promise<void> {
     const old = this.phones.find((p) => p.id === phone.id);
     if (old && hex(old.me.fingerprint) !== hex(phone.me.fingerprint)) void store.dropKey(hex(old.me.fingerprint)).catch(() => {});
     this.phones = [...this.phones.filter((p) => p.id !== phone.id), phone];
@@ -693,8 +694,8 @@ class Hub {
     this.temporary = temporary;
     this.settings = { ...this.settings, last: phone.id };
     if (temporary) return;
-    void store.keepPhone(phone).catch(() => {});
     this.save();
+    await store.keepPhone(phone).catch(() => {});
   }
 
   private drop(phone: KnownPhone): void {

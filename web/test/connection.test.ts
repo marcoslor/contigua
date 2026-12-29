@@ -2,6 +2,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Type, encode, FrameReader, json, readAck, readJson, unwrap, wrap, ack, type Bytes, type Frame, type Message } from "../core/frames.ts";
+import { Link } from "../app/link.ts";
+import { random, hex } from "../core/bytes.ts";
+import { commitment } from "../core/pairing.ts";
+import { newIdentity, prove } from "../core/proof.ts";
 import { shake, start, type Shake, type ShakeAction, type ShakeEvent } from "../core/handshake.ts";
 import { BULK_WINDOW, Channels, PING_MS, SILENT_MS, Session } from "../core/session.ts";
 
@@ -234,4 +238,37 @@ test("WEB-18: ctl and video are byte streams, an audio message is one frame", ()
   assert.equal(c.read("ctl", bytes.subarray(4)).length, 1);
   assert.equal(c.read("audio", bytes).length, 1);
   assert.throws(() => c.read("audio", bytes.subarray(0, 6)));
+});
+
+test("WEB-6, WEB-11: nobody is told of a new pairing until this browser has it stored", async () => {
+  const [me, phone] = [await newIdentity(), await newIdentity()];
+  const ends = { browser: random(32), phone: random(32) };
+  const states: Shake["phase"][] = [];
+  let stored = (): void => {};
+  let begun = 0;
+  const link = new Link(me, null, ends, { clientId: "c", name: "n", codecs: ["avc"], temporary: false, join: null }, {
+    send: () => {}, close: () => {}, frame: () => {}, begin: () => { begun++; },
+    state: (s) => { states.push(s.phase); },
+    pin: () => new Promise<void>((done) => { stored = done; }),
+  });
+  const say = (m: Message): void => link.read("ctl", encode(json(m)));
+  const at = async (phase: Shake["phase"]): Promise<void> => {
+    for (let i = 0; i < 200 && link.phase !== phase; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(link.phase, phase, states.join());
+  };
+  say({ ...(await prove(phone, "phone", ends, null)), note: hex(random(32)), phone: "a".repeat(22) });
+  await at("asking");
+  const np = random(16);
+  say({ t: "pair.commit", c: hex(await commitment(np, phone.fingerprint, me.fingerprint)) });
+  await at("committed");
+  say({ t: "pair.reveal", n: hex(np) });
+  await at("comparing");
+  say({ t: "pair.ok" });
+  say({ t: "welcome", session: "s" });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(link.phase, "paired");
+  assert.equal(begun, 0);
+  stored();
+  await at("up");
+  assert.equal(begun, 1);
 });
