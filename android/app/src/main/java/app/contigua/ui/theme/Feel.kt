@@ -160,7 +160,7 @@ class Motor(context: Context) : Hand {
     private val later = Handler(Looper.getMainLooper())
     private val turns = Turns()
     private val able = Feel.entries.filterTo(mutableSetOf()) { feel ->
-        vibrator?.areAllPrimitivesSupported(*feel.beats.map { it.primitive }.toIntArray()) == true
+        feel.beats.all { vibrator?.areAllPrimitivesSupported(it.primitive) == true }
     }
 
     override fun feels(feel: Feel, strength: Float) {
