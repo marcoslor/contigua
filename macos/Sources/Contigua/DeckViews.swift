@@ -918,6 +918,10 @@ final class GridNavigator {
         let list = cells()
         switch keyCode {
         case 36, 76: // Return
+            if let photo = controller.newPhotos.focused, controller.deckPlace == .catchUp {
+                controller.newPhotos.run(.open, on: photo)
+                return true
+            }
             // On the first page Return opens only what the arrows chose.
             guard let target = list.first(where: { $0.id == selection })
                 ?? (list.first?.section == .list ? list.first : nil) else { return false }
@@ -928,7 +932,7 @@ final class GridNavigator {
             clearQuery()
             return true
         case 49: // Space, as in the Finder
-            guard let photo = controller.newPhotos.pointed, controller.deckPlace == .catchUp,
+            guard let photo = controller.newPhotos.underHand, controller.deckPlace == .catchUp,
                   !(DeckWindow.window?.firstResponder is NSText) else { return false }
             controller.newPhotos.run(.quickLook, on: photo)
             return true

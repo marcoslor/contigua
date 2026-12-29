@@ -17,6 +17,8 @@ class AppPush private constructor(
     val skipped: Int,
     /** PHONE-24: Forget all also removes the companion association. */
     val forgetAssociation: Boolean,
+    /** NOTIFY-2: this phone has given Contigua notification access before. */
+    val notifyHeld: Boolean,
 ) {
     companion object {
         /** Null when [json] is not an object: the push says nothing. */
@@ -39,6 +41,7 @@ class AppPush private constructor(
                 linked = AppLink.Event.AppPushed(IdentityPin.verified(declared, certPem), certPem, keyP8, pairs),
                 skipped = records.size - pairs.size,
                 forgetAssociation = Json.bool(obj["forgetAssociation"]) == true,
+                notifyHeld = Json.bool(obj["notifyHeld"]) == true,
             )
         }
     }

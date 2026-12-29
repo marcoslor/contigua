@@ -199,6 +199,14 @@ object ShizukuClient {
     }
 
     /**
+     * The person is back on Contigua's screen: a permission given in Shizuku's
+     * own app sends no word here, so ask (PHONE-20).
+     */
+    fun recheckPermission() {
+        if (listening && machine.state is ShellState.NeedsPermission) send(ShellEvent.RetryRequested)
+    }
+
+    /**
      * The person's Try again: when the binder answers but every bind times out,
      * another round in this process loses the same way, so restart our own
      * process and let Shizuku's server push a binder to the new pid (PHONE-23).

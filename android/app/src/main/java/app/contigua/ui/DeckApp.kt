@@ -1,6 +1,8 @@
 package app.contigua.ui
 
 import android.Manifest
+import android.app.Activity
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -10,7 +12,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
@@ -23,9 +28,20 @@ fun DeckApp(deck: DeckViewModel) {
     val snackbarMessage by deck.snackbar.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val activity = LocalContext.current as? Activity
+    val explains = { activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true }
+    // Whether Android would have asked, and when it was told to.
+    var asked by remember { mutableStateOf(false to 0L) }
     val notificationsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { deck.onNotificationPermissionResult() }
+    ) { granted ->
+        val (explained, at) = asked
+        deck.onNotificationPermissionResult(refusedUnseen(granted, explained, explains(), SystemClock.uptimeMillis() - at))
+    }
+    val askNotifications = {
+        asked = explains() to SystemClock.uptimeMillis()
+        notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { message ->
@@ -52,7 +68,7 @@ fun DeckApp(deck: DeckViewModel) {
                     // The pairing prompt's notification needs the runtime
                     // permission; an Activity owns the launcher (PAIR-6).
                     if (kind == AttentionKind.PAIR_NOTIFY) {
-                        notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        askNotifications()
                     } else {
                         deck.runStatusAction(kind)
                     }
@@ -76,7 +92,7 @@ fun DeckApp(deck: DeckViewModel) {
                         SetupItem.START_SHIZUKU -> deck.openShizuku()
                         SetupItem.ALLOW_CONTIGUA -> deck.allowShizuku()
                         SetupItem.KEEP_RUNNING -> deck.keepRunningOn()
-                        SetupItem.NOTIFICATIONS -> notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        SetupItem.NOTIFICATIONS -> askNotifications()
                     }
                 },
                 onFinished = deck::finishOnboarding,

@@ -90,13 +90,17 @@ struct DeckCatchUp: View {
             DeckStateHeader(showPanel: $showPanel, centred: still).stepsBack(controller.deckFileDragging)
             if !still {
                 CatchUpColumns {
-                    WaitingSection(navigator: navigator)
-                    if JustTaken.shows(controller) { JustTaken(look: look).stepsBack(controller.deckFileDragging) }
+                    // Tab goes through all of one column, then the other: by place
+                    // alone it went from the upper photos to the rows and back.
+                    WaitingSection(navigator: navigator).focusSection()
+                    if JustTaken.shows(controller) {
+                        JustTaken(look: look).stepsBack(controller.deckFileDragging).focusSection()
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .transition(.opacity)
             }
-            DeckFoot(navigator: navigator)
+            DeckFoot(navigator: navigator).focusSection()
         }
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: still)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: controller.pickUpOffer)
