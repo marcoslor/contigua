@@ -2185,7 +2185,7 @@ def cmd_notify(client, args):
         client.send_json({"t": "notify.enable", "on": on})
         print("sent notify.enable on=%s" % ("true" if on else "false"))
         return 0
-    if what in ("action", "dismiss"):
+    if what in ("action", "dismiss", "snooze"):
         if not args.id:
             raise DeckError("notify %s needs an ID" % what)
         client.send_json({"t": "notify.enable", "on": True})
@@ -2198,6 +2198,9 @@ def cmd_notify(client, args):
                 msg["text"] = text
             client.send_json(msg)
             print("sent notify.action id=%s i=%d textLen=%d" % (args.id, args.index, len(text)))
+        elif what == "snooze":
+            client.send_json({"t": "notify.snooze", "id": args.id, "ms": args.ms})
+            print("sent notify.snooze id=%s ms=%d" % (args.id, args.ms))
         else:
             client.send_json({"t": "notify.dismiss", "id": args.id})
             print("sent notify.dismiss id=%s" % args.id)
@@ -2224,7 +2227,8 @@ def cmd_notify(client, args):
     # watch: opt in, then print the phone's notification events (lengths only).
     client.send_json({"t": "notify.enable", "on": True})
     print("sent notify.enable on=true (watching %.0fs)" % args.seconds)
-    deadline = time.time() + args.seconds
+    started = time.time()
+    deadline = started + args.seconds
     while time.time() < deadline:
         frame = client.recv(0.25)
         if frame is TIMEOUT:
@@ -2240,20 +2244,28 @@ def cmd_notify(client, args):
             text = msg.get("text") or ""
             actions = msg.get("actions") or []
             live = msg.get("live")
-            print("notify.post id=%s pkg=%s titleLen=%d textLen=%d actions=%d ongoing=%s live=%s"
-                  % (msg.get("id"), msg.get("pkg"), len(title), len(text), len(actions),
+            print("+%.0fs notify.post id=%s pkg=%s titleLen=%d textLen=%d actions=%d ongoing=%s live=%s"
+                  " alert=%s channel=%s channelNameLen=%d priority=%s"
+                  % (time.time() - started, msg.get("id"), msg.get("pkg"), len(title), len(text), len(actions),
                      "true" if msg.get("ongoing") else "false",
                      "-" if not isinstance(live, dict) else
                      "progress=%s chipLen=%d chrono=%s"
                      % (live.get("progress"), len(live.get("chip") or ""),
-                        "true" if live.get("chrono") else "false")), flush=True)
+                        "true" if live.get("chrono") else "false"),
+                     "true" if msg.get("alert") else "false", msg.get("channel") or "-",
+                     len(msg.get("channelName") or ""),
+                     "true" if msg.get("priority") else "false"), flush=True)
+            if args.snooze_pkg and msg.get("pkg") == args.snooze_pkg:
+                client.send_json({"t": "notify.snooze", "id": msg.get("id"), "ms": args.ms})
+                print("+%.0fs sent notify.snooze" % (time.time() - started), flush=True)
+                args.snooze_pkg = None
         elif t == "notify.image":
             data = msg.get("data") or ""
             print("notify.image id=%s mime=%s w=%s h=%s size=%d"
                   % (msg.get("id"), msg.get("mime"), msg.get("w"), msg.get("h"),
                      len(data) * 3 // 4), flush=True)
         elif t == "notify.remove":
-            print("notify.remove id=%s" % msg.get("id"), flush=True)
+            print("+%.0fs notify.remove id=%s" % (time.time() - started, msg.get("id")), flush=True)
         elif t == "notify.state":
             print("notify.state on=%s" % ("true" if msg.get("on") else "false"), flush=True)
     return 0
@@ -3562,13 +3574,15 @@ def build_parser():
     sp.add_argument("--enable", action="store_true",
                     help="turn the Mac's clipboard gate on first")
 
-    sp = sub.add_parser("notify", help="notifications: enable/action/dismiss/watch/image/live/end (ids and lengths only)", **spp)
-    sp.add_argument("what", choices=["enable", "action", "dismiss", "watch", "image", "live", "end"])
+    sp = sub.add_parser("notify", help="notifications: enable/action/dismiss/snooze/watch/image/live/end (ids and lengths only)", **spp)
+    sp.add_argument("what", choices=["enable", "action", "dismiss", "snooze", "watch", "image", "live", "end"])
     sp.add_argument("id", nargs="?")
     sp.add_argument("index", nargs="?", type=int)
     sp.add_argument("--text", default="", help="reply text for notify action (never printed)")
     sp.add_argument("--on", choices=["on", "off"], default="on")
     sp.add_argument("--seconds", type=float, default=20.0)
+    sp.add_argument("--ms", type=int, default=60000, help="how long notify snooze puts it away")
+    sp.add_argument("--snooze-pkg", default=None, metavar="PKG", help="watch: snooze this app's first post")
     sp.add_argument("--progress", type=float, default=0.5, help="live update fraction 0..1")
     sp.add_argument("--chip", default=None, help="live update chip text (length only is printed)")
 

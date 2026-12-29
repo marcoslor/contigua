@@ -5967,6 +5967,8 @@ final class ConnectionController {
         static let seen = ["preview.messages", "preview.whatsapp", "preview.camera",
                            "preview.spotify", "com.android.systemui"]
         static let muted = ["preview.whatsapp", "com.android.systemui"]
+        static let kinds = (muted: Set([NotifyChannel(id: "1", name: "Recommendations")]),
+                            seen: Set([NotifyChannel(id: "2", name: "New releases")]))
     }
 
     /// A preview state's remembered phones, written to this profile so the
@@ -6112,7 +6114,9 @@ final class ConnectionController {
             deck(.online(ref))
             stage([phone], active: ref.id)
             previewNotify[ref.id] = PreviewNotify(enabled: true, muted: Set(Self.DevicesFixtures.muted),
-                                                  seen: Set(Self.DevicesFixtures.seen))
+                                                  seen: Set(Self.DevicesFixtures.seen),
+                                                  kinds: ["preview.spotify": Self.DevicesFixtures.kinds.muted],
+                                                  seenKinds: ["preview.spotify": Self.DevicesFixtures.kinds.seen])
             DevicesPreview.openMutedList = true
             settingsSoon()
         case "devices-trust-lost":
