@@ -34,6 +34,5 @@ web/node_modules/
 hs_err_pid*.log
 
 # The server that introduces a browser and a phone
-meet/meet
-meet/contigua-meet
 web/dist/
+web/.wrangler/

@@ -48,6 +48,7 @@ export type FromWindow =
   | { readonly t: "visible"; readonly on: boolean }
   /** A click has let this window play sound. */
   | { readonly t: "canPlay" }
+  /** Our own side of the call, which goes no further than the worker. */
   | { readonly t: "offer"; readonly dial: number; readonly sdp: string }
   | { readonly t: "opened" | "closed"; readonly dial: number }
   | { readonly t: "data"; readonly dial: number; readonly channel: Channel; readonly bytes: Bytes }
@@ -61,7 +62,10 @@ export type ToWindow =
   | { readonly t: "view"; readonly view: View }
   | { readonly t: "vault"; readonly n: number; readonly what: Vault }
   | { readonly t: "dial"; readonly dial: number }
+  /** The phone's side, as the worker wrote it: the call begins. */
   | { readonly t: "answer"; readonly dial: number; readonly sdp: string }
+  /** The phone may also be here. */
+  | { readonly t: "also"; readonly dial: number; readonly candidate: string }
   | { readonly t: "send"; readonly dial: number; readonly bytes: Bytes }
   | { readonly t: "hang"; readonly dial: number }
   | { readonly t: "sound"; readonly on: boolean }

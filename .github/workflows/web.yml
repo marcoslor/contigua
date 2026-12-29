@@ -1,13 +1,13 @@
-# The web client, when it, the wire (protocol/) or the server that introduces it
-# (meet/) changes: types and unit tests, then the built page in real browsers
-# against a phone that runs in one.
+# The web client and its server, when they or the wire (protocol/) change: types and
+# unit tests, then the server as Cloudflare runs it and the built page in real
+# browsers, against a phone that runs in one.
 name: Web
 on:
   pull_request:
-    paths: ['web/**', 'protocol/**', 'meet/**', '.github/workflows/web.yml']
+    paths: ['web/**', 'protocol/**', '.github/workflows/web.yml']
   push:
     branches: [main]
-    paths: ['web/**', 'protocol/**', 'meet/**', '.github/workflows/web.yml']
+    paths: ['web/**', 'protocol/**', '.github/workflows/web.yml']
 concurrency:
   group: web-${{ github.ref }}
   cancel-in-progress: true
@@ -50,10 +50,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: meet/go.mod
-          cache: false
       - run: npm ci
       # Chrome is on every runner; it is also the phone.
       - if: matrix.browser != 'chrome'

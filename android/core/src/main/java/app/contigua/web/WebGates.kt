@@ -15,13 +15,22 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** The WebRTC library, seen from here (docs/design/web-client.md §6). Its three channels are 0 `ctl`, 1 `video`, 2 `audio`. */
 interface RtcLibrary {
-    /** One connection for one offer. [events] come on the library's own threads. */
-    fun answer(offer: String, events: RtcEvents): RtcPeer
+    /** Listens there alone. Throws when the port is taken, also by a connection of its own that is still ending. */
+    fun listen(at: RtcDoor, calls: RtcCalls)
+    fun hush()
+    /** One connection for the call [name], from who calls itself [theirs]. [events] come on the library's own threads. */
+    fun answer(name: String, theirs: String, password: String, events: RtcEvents): RtcPeer
+}
+
+/** Where to listen, and the certificate every connection there shows, in PEM. */
+class RtcDoor(val address: String, val port: Int, val network: Long, val certificate: String, val key: String)
+
+fun interface RtcCalls {
+    /** A packet with a name no connection has, from anyone at all; on the library's thread, which must not wait. */
+    fun called(name: String, theirs: String)
 }
 
 interface RtcEvents {
-    /** This side's description, every candidate in it. */
-    fun described(sdp: String)
     /** All three channels are open. */
     fun opened()
     fun data(channel: Int, bytes: ByteArray)
@@ -34,10 +43,15 @@ interface RtcPeer {
     fun send(channel: Int, bytes: ByteArray, offset: Int, length: Int): Boolean
     /** The browser's address on the chosen path, 4 or 16 bytes; null while there is none. */
     fun remoteAddress(): ByteArray?
+    /** The SHA-256 of the certificate the browser has shown on this connection; null before it has. */
+    fun certificate(): ByteArray?
     fun close()
 }
 
-class PairedBrowser(val fingerprint: ByteArray, val noteKey: ByteArray)
+class PairedBrowser(val fingerprint: ByteArray, val key: WebKey)
+
+/** What the phone shows browsers in DTLS (WEB-5). */
+class WebCertificate(val certificate: String, val key: String, val fingerprint: ByteArray)
 
 /** How a scan went, for the phone's own screen (WEB-2, WEB-7). */
 enum class InviteEnd { CONNECTED, NOT_LOCAL, FAILED, STOPPED }
@@ -48,19 +62,23 @@ interface WebHost {
     val library: RtcLibrary
     /** Null while the app has no identity. */
     fun identity(): WebIdentity?
-    fun phoneId(): String
+    fun certificate(): WebCertificate
     fun browsers(): List<PairedBrowser>
-    /** A Wi-Fi or Ethernet address of this phone's own. */
-    fun isOwn(address: String): Boolean
+    /** The port to listen on: the one that was kept, or [other] than that one. */
+    fun port(other: Boolean): Int
     /** The browser at [address] is on such a network. */
     fun isLocal(address: ByteArray): Boolean
     /** To the phone server; this end of the pair, or null when nobody serves. */
     fun handOver(fingerprint: ByteArray, exporter: ByteArray?): PathIo?
     fun invitation(end: InviteEnd)
+    /** Whether any connection is up or being made. */
+    fun busy(on: Boolean)
+    /** Where browsers can call from now on; null for nowhere. */
+    fun door(card: WebCard?)
     fun log(line: String)
 }
 
-/** Every browser's connection, from a sealed note to the phone server. One thread decides; each connection has two that carry. */
+/** Every browser's connection, from its call to the phone server. One thread decides; each connection has two that carry. */
 class WebGates(private val host: WebHost) {
     private val turn = ScheduledThreadPoolExecutor(1) { Thread(it, "contigua-web").apply { isDaemon = true } }.apply {
         setKeepAliveTime(10, TimeUnit.SECONDS)
@@ -69,30 +87,97 @@ class WebGates(private val host: WebHost) {
     }
     private val open = mutableListOf<Gate>()
     private val names = AtomicInteger()
+    private var busy = false
 
-    /** The note keys given to browsers that have not finished pairing. */
+    /** The keys given to browsers that have not finished pairing. */
     private val offered = LinkedHashMap<String, ByteArray>()
 
-    /** A note a paired browser sent through the server; [reply] gets the sealed answer, off this thread. */
-    fun arrived(sealed: ByteArray, reply: (ByteArray) -> Unit) = turn.execute {
-        val address = host.phoneId()
-        for (browser in host.browsers()) {
-            val note = opened { WebSeal.open(browser.noteKey, WebSeal.OFFER, address, sealed) } ?: continue
-            begin(note, browser.fingerprint) { reply(WebSeal.seal(browser.noteKey, WebSeal.ANSWER, address, it)) }
-            return@execute
+    // ---- the door --------------------------------------------------------------
+
+    private var door: DoorState = DoorState.Closed
+    private var certificate: WebCertificate? = null
+    private var due: ScheduledFuture<*>? = null
+
+    /** The names that were called, so a recorded call is none (WEB-5). */
+    private val called = LinkedHashSet<String>()
+    private val packets = AtomicInteger()
+
+    /** [at] is where browsers may call; null for nowhere (WEB-10). */
+    fun door(at: WebPlace?) = turn.execute { door(DoorEvent.Wanted(at)) }
+
+    private fun door(event: DoorEvent) {
+        val (next, actions) = DoorMachine.step(door, event)
+        if (next != door) host.log("web: door ${token(door)} -> ${token(next)}")
+        door = next
+        for (action in actions) when (action) {
+            is DoorAction.Listen -> listen(action)
+            DoorAction.Hush -> {
+                host.library.hush()
+                host.door(null)
+            }
+            DoorAction.EndCalls -> for (gate in open.toList()) if (gate.connected) gate.on(GateEvent.Lost)
+            is DoorAction.Wait -> due = turn.schedule({ door(DoorEvent.Due) }, action.ms, TimeUnit.MILLISECONDS)
+            DoorAction.CancelWait -> due?.cancel(false)
         }
-        host.log("web: a note nobody here sent")
     }
 
-    /** The offer of the invitation a person has scanned. */
-    fun invited(invite: WebInvite, sealed: ByteArray, reply: (ByteArray) -> Unit) = turn.execute {
-        val note = opened { WebSeal.open(invite.key, WebSeal.OFFER, WebSeal.INVITATION, sealed) }
-        val begun = note != null && begin(note, null) { reply(WebSeal.seal(invite.key, WebSeal.ANSWER, WebSeal.INVITATION, it)) }
-        if (!begun) host.invitation(InviteEnd.FAILED)
+    private fun listen(action: DoorAction.Listen) {
+        try {
+            val mine = host.certificate()
+            certificate = mine
+            val port = host.port(action.otherPort)
+            host.library.listen(RtcDoor(action.at.address, port, action.at.network, mine.certificate, mine.key), ::packet)
+            host.door(WebCard(action.at.address, port, mine.fingerprint))
+        } catch (e: Exception) {
+            host.log("web: door: ${e.javaClass.simpleName}")
+            host.door(null)
+            door(DoorEvent.Failed)
+        }
     }
 
-    /** The key the browser with this fingerprint seals its later notes with, once it has paired; asked for once (WEB-9). */
-    fun takeNoteKey(fingerprint: String): ByteArray? = synchronized(offered) { offered.remove(fingerprint) }
+    /** From anyone who can reach the port: few may wait, and most end at the first line of [call]. */
+    private fun packet(name: String, theirs: String) {
+        if (packets.incrementAndGet() > MAX_PACKETS) {
+            packets.decrementAndGet()
+            return
+        }
+        turn.execute {
+            packets.decrementAndGet()
+            call(name, theirs)
+        }
+    }
+
+    private fun call(name: String, theirs: String) {
+        if (name in called || !ICE_NAME.matches(theirs)) return
+        val invited = open.find { it.awaits(name) }
+        val browser = if (invited == null) host.browsers().find { it.key.named(name) } ?: return else null
+        called += name
+        while (called.size > MAX_CALLED) called.remove(called.first())
+        if (open.count { it.trying } >= GateMachine.MAX_TRYING) return host.log("web: not now")
+        if (invited != null) return invited.called(name, theirs)
+        val me = host.identity() ?: return host.log("web: no identity")
+        val gate = Gate(names.incrementAndGet(), me, browser!!.key, browser.fingerprint)
+        open += gate
+        gate.called(name, theirs)
+        tell()
+    }
+
+    private fun tell() {
+        val now = open.any { it.connected }
+        if (now != busy) host.busy(now)
+        busy = now
+    }
+
+    // ---- the browsers ------------------------------------------------------------
+
+    /** The browser of the QR a person has scanned may call. */
+    fun invited(key: WebKey) = turn.execute {
+        val me = host.identity() ?: return@execute host.invitation(InviteEnd.FAILED)
+        open += Gate(names.incrementAndGet(), me, key, null).apply { await() }
+    }
+
+    /** The key the browser with this fingerprint calls with later, once it has paired; asked for once (WEB-9). */
+    fun takeKey(fingerprint: String): ByteArray? = synchronized(offered) { offered.remove(fingerprint) }
 
     /** Ends the connections of [browser], or all of them. */
     fun stop(browser: ByteArray? = null) = turn.execute {
@@ -101,38 +186,20 @@ class WebGates(private val host: WebHost) {
 
     /** The person no longer wants what they scanned; one that is through to the phone server has its own card. */
     fun cancelInvitation() = turn.execute {
-        for (gate in open.toList()) if (gate.invited && gate.trying) gate.on(GateEvent.Stop)
-    }
-
-    private fun opened(open: () -> WebNote?): WebNote? = try {
-        open()
-    } catch (e: WebException) {
-        host.log("web: ${e.message}")
-        null
-    }
-
-    private fun begin(note: WebNote, pin: ByteArray?, answer: (WebNote) -> Unit): Boolean {
-        val me = host.identity()
-        if (me == null || open.count { it.trying } >= GateMachine.MAX_TRYING) {
-            host.log("web: not now")
-            return false
-        }
-        val gate = Gate(names.incrementAndGet(), me, pin, note.fingerprint, answer)
-        open += gate
-        gate.start(note)
-        return true
+        for (gate in open.toList()) if (gate.invited && gate.pending) gate.on(GateEvent.Stop)
     }
 
     private inner class Gate(
         private val name: Int,
         private val me: WebIdentity,
+        private val key: WebKey,
         private val pin: ByteArray?,
-        private val browserEnd: ByteArray,
-        private val answer: (WebNote) -> Unit,
     ) : RtcEvents {
-        private var state: GateState = GateState.Connecting(invited = pin == null)
+        private var state: GateState = if (pin == null) GateState.Awaiting else GateState.Connecting(invited = false)
         val trying: Boolean get() = state is GateState.Connecting || state is GateState.Proving
-        /** Who it proved to be; before that, who its note was from. */
+        val connected: Boolean get() = trying || state == GateState.HandedOver
+        val pending: Boolean get() = trying || state == GateState.Awaiting
+        /** Who it proved to be; before that, whose key it called with. */
         var who: ByteArray? = pin
             private set
         val invited = pin == null
@@ -142,30 +209,36 @@ class WebGates(private val host: WebHost) {
         @Volatile private var io: PathIo? = null
         private val inbox = LinkedBlockingQueue<ByteArray>()
         private val waiting = AtomicInteger()
+        private var call: Pair<String, String>? = null
+        private var mine: ByteArray? = null
 
-        fun start(note: WebNote) {
-            late = turn.schedule({ on(GateEvent.Late) }, GateMachine.LATE_MS, TimeUnit.MILLISECONDS)
+        fun await() = lateIn(GateMachine.AWAIT_MS)
+
+        fun awaits(name: String): Boolean = state == GateState.Awaiting && key.named(name)
+
+        fun called(name: String, theirs: String) {
+            call = name to theirs
+            if (invited) on(GateEvent.Called) else answer()
+        }
+
+        private fun lateIn(ms: Long) {
+            late?.cancel(false)
+            late = turn.schedule({ on(GateEvent.Late) }, ms, TimeUnit.MILLISECONDS)
+        }
+
+        private fun answer() {
+            lateIn(GateMachine.LATE_MS)
+            val (name, theirs) = call!!
+            mine = certificate?.fingerprint
             try {
-                peer = host.library.answer(note.toOffer(), this)
+                peer = host.library.answer(name, theirs, key.password(name), this)
             } catch (e: Exception) {
-                host.log("web $name: ${e.javaClass.simpleName}")
+                host.log("web ${this.name}: ${e.javaClass.simpleName}")
                 on(GateEvent.Lost)
             }
         }
 
         // ---- from the library -------------------------------------------------
-
-        override fun described(sdp: String) = turn.execute {
-            if (state !is GateState.Connecting || ends != null) return@execute
-            val mine = try {
-                WebNote.fromSdp(sdp, host::isOwn)
-            } catch (e: WebException) {
-                host.log("web $name: ${e.message}")
-                return@execute on(GateEvent.Lost)
-            }
-            ends = WebEnds(browserEnd, mine.fingerprint)
-            answer(mine)
-        }
 
         override fun opened() = turn.execute { on(GateEvent.ChannelsOpen) }
 
@@ -185,13 +258,14 @@ class WebGates(private val host: WebHost) {
             val (next, actions) = GateMachine.step(before, event)
             state = next
             if (next != before) host.log("web $name: ${token(before)} -> ${token(next)}")
-            if (before is GateState.Connecting || before is GateState.Proving) {
-                if (!trying) late?.cancel(false)
-                if (invited && !trying) {
+            if (before == GateState.Awaiting || before is GateState.Connecting || before is GateState.Proving) {
+                if (!pending) late?.cancel(false)
+                if (invited && !pending) {
                     host.invitation(
                         when {
                             next == GateState.HandedOver -> InviteEnd.CONNECTED
                             GateAction.SAY_NOT_LOCAL in actions -> InviteEnd.NOT_LOCAL
+                            before == GateState.Awaiting && event == GateEvent.Late -> InviteEnd.NOT_LOCAL
                             event == GateEvent.Stop -> InviteEnd.STOPPED
                             else -> InviteEnd.FAILED
                         },
@@ -199,10 +273,12 @@ class WebGates(private val host: WebHost) {
                 }
             }
             actions.forEach(::perform)
+            tell()
         }
 
         private fun perform(action: GateAction) {
             when (action) {
+                GateAction.ANSWER -> answer()
                 GateAction.PROVE -> prove()
                 GateAction.HAND_OVER -> handOver()
                 GateAction.SAY_NOT_LOCAL -> say(mapOf("t" to "error", "code" to "pair_not_local"))
@@ -211,24 +287,23 @@ class WebGates(private val host: WebHost) {
         }
 
         private fun prove() {
-            // The channels cannot be open before both ends have been described.
-            val ends = ends ?: return on(GateEvent.Lost)
-            val key = if (invited) Crypto.randomBytes(NOTE_KEY) else null
-            val more = if (key == null) emptyMap() else mapOf("note" to Crypto.toHex(key), "phone" to host.phoneId())
-            say(WebProof.prove(me, ends, pin, more))
-            thread("in") { inbound(ends, key) }
+            val theirs = peer?.certificate() ?: return on(GateEvent.Lost)
+            val ends = WebEnds(theirs, mine!!).also { this.ends = it }
+            val fresh = if (invited) Crypto.randomBytes(KEY) else null
+            say(WebProof.prove(me, ends, pin ?: key.invitation, if (fresh == null) emptyMap() else mapOf("key" to Crypto.toHex(fresh))))
+            thread("in") { inbound(ends, fresh) }
         }
 
         /** The first message has to be the browser's proof; every byte after it is the session's. */
-        private fun inbound(ends: WebEnds, key: ByteArray?) {
+        private fun inbound(ends: WebEnds, fresh: ByteArray?) {
             val input = Inbox()
             val first = runCatching { input.first() }.getOrNull()
-            val by = first?.let { WebProof.check(it, ends, me.fingerprint, pin) }
+            val by = first?.let { WebProof.check(it, ends, if (invited) key.invitation else me.fingerprint, pin) }
             val direct = invited && peer?.remoteAddress()?.let(host::isLocal) == true
             turn.submit {
                 val known = by != null && (pin != null || host.browsers().any { it.fingerprint.contentEquals(by) })
                 if (by != null) who = by
-                if (by != null && key != null) offer(Crypto.toHex(by), key)
+                if (by != null && fresh != null) offer(Crypto.toHex(by), fresh)
                 on(GateEvent.Proof(if (by == null) ProofBy.NOBODY else if (known) ProofBy.PINNED else ProofBy.STRANGER, direct))
             }.get()
             val io = io ?: return
@@ -349,7 +424,11 @@ class WebGates(private val host: WebHost) {
         private const val MAX_PROOF = 1024
         /** More than the protocol lets a peer have on its way. */
         private const val MAX_WAITING = 16 * 1024 * 1024
-        private const val NOTE_KEY = 32
+        private const val KEY = 32
+        /** Names that were called, of 24 characters; and packets waiting to be judged. */
+        private const val MAX_CALLED = 1024
+        private const val MAX_PACKETS = 16
+        private val ICE_NAME = Regex("[A-Za-z0-9+/]{4,256}")
         private const val LAST_WORDS_MS = 200L
         private val END = ByteArray(0)
 
@@ -360,10 +439,17 @@ class WebGates(private val host: WebHost) {
         }
 
         private fun token(state: GateState): String = when (state) {
+            GateState.Awaiting -> "awaiting"
             is GateState.Connecting -> if (state.invited) "connecting:invited" else "connecting"
             is GateState.Proving -> "proving"
             GateState.HandedOver -> "handed_over"
             GateState.Closed -> "closed"
+        }
+
+        private fun token(state: DoorState): String = when (state) {
+            DoorState.Closed -> "closed"
+            is DoorState.Open -> "open"
+            is DoorState.Waiting -> "waiting"
         }
     }
 }

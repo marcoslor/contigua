@@ -10,7 +10,7 @@ import app.contigua.app.Prefs
 
 /** A browser's QR, from the link that opened the app to the deck that answers it (WEB-2). One at a time, in memory alone. */
 object WebInvites {
-    private var held: WebInvite? = null
+    private var held: WebKey? = null
 
     /** Does nothing for any other intent. */
     fun open(ctx: Context, intent: Intent?) {
@@ -50,7 +50,7 @@ object WebInvites {
     }
 
     @Synchronized
-    internal fun take(): WebInvite? = held.also { held = null }
+    internal fun take(): WebKey? = held.also { held = null }
 
     private fun say(notice: WebNotice?) {
         DeckState.web = notice

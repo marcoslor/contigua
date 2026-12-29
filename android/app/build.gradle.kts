@@ -18,12 +18,12 @@ android {
         // running instead of being replaced.
         versionCode = 182
         versionName = rootProject.file("../VERSION").readText().trim()
-        // Where browsers are met (docs/MEET.md). Whoever hosts it themselves builds the app for their own addresses:
-        // -Pcontigua.page=web.example.org -Pcontigua.meet=https://meet.example.org
+        // The page, and the boxes on the same host (docs/MEET.md). Whoever hosts it themselves builds the app for their own:
+        // -Pcontigua.page=web.example.org; -Pcontigua.meet=<origin> when the boxes are elsewhere, as on a computer while developing.
         val pageHost = providers.gradleProperty("contigua.page").getOrElse("web.contigua.app")
         manifestPlaceholders["pageHost"] = pageHost
         buildConfigField("String", "PAGE_HOST", "\"$pageHost\"")
-        buildConfigField("String", "MEET_ORIGIN", "\"${providers.gradleProperty("contigua.meet").getOrElse("https://meet.contigua.app")}\"")
+        buildConfigField("String", "MEET_ORIGIN", "\"${providers.gradleProperty("contigua.meet").getOrElse("https://$pageHost")}\"")
     }
 
     buildFeatures {

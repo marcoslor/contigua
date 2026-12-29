@@ -28,12 +28,14 @@ class WebVectorsTest {
     private val browser = hex(ids["browser"])
     private val phone = hex(ids["phone"])
     private val proofs = Json.asList(all["proofs"])!!.map(::obj)
+    private val keys = Json.asList(all["keys"])!!.map(::obj)
+    private val qr = WebKey(hex(keys[0]["key"]))
     private fun proof(name: String) = obj(proofs.single { it["name"] == name }["message"])
 
     @Test
     fun proofsSignTheseBytes() {
         for (p in proofs) {
-            assertEquals(p["name"].toString(), p["signed"], Crypto.toHex(WebProof.signed(p["role"] as String, ends, (p["receiver"] as String?)?.let(::unhex))))
+            assertEquals(p["name"].toString(), p["signed"], Crypto.toHex(WebProof.signed(p["role"] as String, ends, hex(p["to"]))))
         }
     }
 
@@ -41,19 +43,20 @@ class WebVectorsTest {
     fun aBrowsersProofIsGoodForOneConnectionOneReceiverAndOneKey() {
         val new = proof("browser_to_new_phone")
         val known = proof("browser_to_pinned_phone")
-        assertArrayEquals(browser, WebProof.check(new, ends, phone, null))
+        val invited = qr.invitation
+        assertArrayEquals(browser, WebProof.check(new, ends, invited, null))
         assertArrayEquals(browser, WebProof.check(known, ends, phone, browser))
-        assertArrayEquals(browser, WebProof.check(known, ends, phone, null))
         assertNull("one that does not know this phone", WebProof.check(new, ends, phone, browser))
+        assertNull("someone in the middle who has not seen the QR", WebProof.check(new, ends, WebKey(ByteArray(16)).invitation, null))
         assertNull("another browser", WebProof.check(known, ends, phone, phone))
         assertNull("another phone", WebProof.check(known, ends, browser, browser))
-        assertNull("another connection", WebProof.check(new, WebEnds(ends.browser, ends.browser), phone, null))
-        assertNull("the phone's own, sent back", WebProof.check(proof("phone_to_new_browser") - "note" - "phone", ends, phone, null))
-        assertNull(WebProof.check(new + ("more" to 1), ends, phone, null))
-        assertNull(WebProof.check(new - "sig", ends, phone, null))
-        assertNull(WebProof.check(new + ("sig" to "00".repeat(64)), ends, phone, null))
-        assertNull("not on the curve", WebProof.check(new + ("point" to "04" + "11".repeat(64)), ends, phone, null))
-        assertNull(WebProof.check(mapOf("t" to "hello"), ends, phone, null))
+        assertNull("another connection", WebProof.check(new, WebEnds(ends.browser, ends.browser), invited, null))
+        assertNull("the phone's own, sent back", WebProof.check(proof("phone_to_new_browser") - "key", ends, invited, null))
+        assertNull(WebProof.check(new + ("more" to 1), ends, invited, null))
+        assertNull(WebProof.check(new - "sig", ends, invited, null))
+        assertNull(WebProof.check(new + ("sig" to "00".repeat(64)), ends, invited, null))
+        assertNull("not on the curve", WebProof.check(new + ("point" to "04" + "11".repeat(64)), ends, invited, null))
+        assertNull(WebProof.check(mapOf("t" to "hello"), ends, invited, null))
     }
 
     @Test
@@ -82,60 +85,51 @@ class WebVectorsTest {
     }
 
     @Test
-    fun notesSealAndOpenToTheByte() {
-        for (n in Json.asList(all["notes"])!!.map(::obj)) {
-            val name = n["name"] as String
-            val note = WebSeal.open(hex(n["key"]), n["direction"] as String, n["address"] as String, hex(n["sealed"]))
-            assertNotNull(name, note)
-            assertEquals(name, n["plain"], String(note!!.encode()))
-            assertEquals(name, n["sealed"], Crypto.toHex(WebSeal.seal(hex(n["key"]), n["direction"] as String, n["address"] as String, note, hex(n["nonce"]))))
-            val other = if (n["direction"] == "offer") "answer" else "offer"
-            assertNull(WebSeal.open(hex(n["key"]), other, n["address"] as String, hex(n["sealed"])))
-            assertNull(WebSeal.open(hex(n["key"]), n["direction"] as String, "elsewhere", hex(n["sealed"])))
-            assertNull(WebSeal.open(ByteArray(16), n["direction"] as String, n["address"] as String, hex(n["sealed"])))
-            assertNull(WebSeal.open(hex(n["key"]), n["direction"] as String, n["address"] as String, hex(n["sealed"]).also { it[20]++ }))
+    fun aKeyGivesTheBoxTheNameAndThePasswordThePageHas() {
+        for (k in keys) {
+            val key = WebKey(hex(k["key"]))
+            assertEquals(k["box"], key.box)
+            assertEquals(k["writer"], key.writer)
+            assertEquals(k["invitation"], Crypto.toHex(key.invitation))
+            val name = k["name"] as String
+            assertEquals(name, k["nonce"] as String + key.sign(k["nonce"] as String))
+            assertEquals(k["pwd"], key.password(name))
+            assertTrue(key.named(name))
+            assertFalse("another key's", WebKey(ByteArray(32)).named(name))
+            for (bad in listOf("", name.dropLast(1), name + "A", "b" + name.drop(1), name.dropLast(1) + if (name.last() == 'A') "B" else "A", name.replaceRange(3, 4, "\n"))) {
+                assertFalse(bad, key.named(bad))
+            }
         }
-        assertNull(WebSeal.open(ByteArray(16), "offer", "invitation", ByteArray(8)))
-        assertNull(WebSeal.open(ByteArray(16), "offer", "invitation", ByteArray(WebSeal.MAX_SEALED + 1)))
     }
 
     @Test
-    fun aNoteThatBreaksARuleIsRefused() {
-        for (n in Json.asList(all["invalidNotes"])!!.map(::obj)) {
-            assertThrows(n["name"] as String, WebException::class.java) { WebNote.decode((n["plain"] as String).toByteArray()) }
+    fun cardsSealAndOpenToTheByte() {
+        for (c in Json.asList(all["cards"])!!.map(::obj)) {
+            val name = c["name"] as String
+            val key = WebKey(hex(c["key"]))
+            val card = key.open(hex(c["sealed"]))
+            assertNotNull(name, card)
+            assertEquals(name, c["plain"], String(card!!.encode()))
+            assertEquals(name, c["sealed"], Crypto.toHex(key.seal(card, hex(c["nonce"]))))
+            assertNull(WebKey(ByteArray(16)).open(hex(c["sealed"])))
+            assertNull(key.open(hex(c["sealed"]).also { it[20]++ }))
+            assertNull(key.open(ByteArray(8)))
         }
-        assertThrows(WebException::class.java) { WebNote.decode(byteArrayOf(0xff.toByte())) }
     }
 
     @Test
-    fun sdpIsWrittenHereAndReadStrictly() {
-        val sdp = """
-            v=0
-            a=ice-ufrag:aB3+
-            a=ice-pwd:abcdefghijklmnopqrstuv
-            a=fingerprint:sha-256 ${List(32) { "AB" }.joinToString(":")}
-            a=candidate:1 1 UDP 100 192.168.1.5 4000 typ host
-            a=candidate:2 1 UDP 300 10.9.9.9 4001 typ host
-            a=candidate:3 1 UDP 200 fd00::5 4002 typ host
-            a=candidate:4 1 UDP 400 203.0.113.5 4003 typ srflx raddr 0.0.0.0 rport 0
-            a=candidate:5 1 TCP 500 192.168.1.5 9 typ host tcptype active
-        """.trimIndent().replace("\n", "\r\n")
-        val note = WebNote.fromSdp(sdp) { it != "10.9.9.9" }
-        assertEquals(listOf(WebCandidate("fd00::5", 4002, 200), WebCandidate("192.168.1.5", 4000, 100)), note.candidates)
-        assertThrows(WebException::class.java) { WebNote.fromSdp(sdp.replace("a=candidate:1", "a=ice-ufrag:else\r\na=x")) { true } }
-        assertThrows(WebException::class.java) { WebNote.fromSdp(sdp.replace("sha-256", "sha-1")) { true } }
-        val offer = WebNote("aB3+", "p".repeat(22), ByteArray(32), listOf(WebCandidate("6f1c2a9e-3b4d-4e5f-8a6b-7c8d9e0f1a2b.local", 1, 2), WebCandidate("10.0.0.1", 3, 4))).toOffer()
-        assertFalse(".local" in offer || "end-of-candidates" in offer)
-        assertTrue("a=candidate:1 1 udp 4 10.0.0.1 3 typ host\r\n" in offer && "a=setup:actpass\r\n" in offer)
+    fun aCardThatBreaksARuleIsRefused() {
+        for (c in Json.asList(all["invalidCards"])!!.map(::obj)) {
+            assertThrows(c["name"] as String, WebException::class.java) { WebCard.decode((c["plain"] as String).toByteArray()) }
+        }
+        assertThrows(WebException::class.java) { WebCard.decode(byteArrayOf(0xff.toByte())) }
+        assertThrows("nor is one written", WebException::class.java) { WebCard("phone.local", 1, ByteArray(32)).encode() }
     }
 
     @Test
     fun anInvitationIsReadFromItsAddressAlone() {
-        val id = "a".repeat(21) + "A"
-        val invite = WebInvite.parse("i=$id&k=UVFRUVFRUVFRUVFRUVFRUQ")!!
-        assertEquals(id, invite.id)
-        assertArrayEquals(ByteArray(16) { 0x51 }, invite.key)
-        for (bad in listOf(null, "", "i=$id", "k=$id&i=$id", "i=$id&k=short", "i=$id&k=$id&x=1", "i=../../x&k=$id")) assertNull(bad, WebInvite.parse(bad))
+        assertEquals(qr.box, WebInvite.parse("k=UVFRUVFRUVFRUVFRUVFRUQ")!!.box)
+        for (bad in listOf(null, "", "k=", "k=short", "k=UVFRUVFRUVFRUVFRUVFRUQ&x=1", "i=UVFRUVFRUVFRUVFRUVFRUQ", "x=1&k=UVFRUVFRUVFRUVFRUVFRUQ")) assertNull(bad, WebInvite.parse(bad))
     }
 
     @Test

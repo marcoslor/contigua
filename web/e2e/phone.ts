@@ -1,18 +1,17 @@
 /**
- * A stand-in for the phone that runs in a browser: it meets the page through the real server, proves itself, pairs, and
- * serves apps that are moving pictures. Tests call it as `phone` and read what the page sent it.
+ * A stand-in for the phone that runs in a browser: it leaves its card at the real server, takes the calls the test hands it
+ * (rig.ts), proves itself, pairs, and serves apps that are moving pictures. Tests call it as `phone` and read what the page sent it.
  */
 import { hex, random, sha256, unhex } from "../core/bytes.ts";
 import { Type, encode, json, readJson, type Bytes, type Frame, type Message } from "../core/frames.ts";
-import * as notes from "../core/notes.ts";
+import * as cards from "../core/card.ts";
 import { code, commitment } from "../core/pairing.ts";
 import { binding, check, newIdentity, prove, type Ends, type Identity } from "../core/proof.ts";
-import { fromNote, toNote } from "../core/sdp.ts";
+import { fingerprint } from "../core/sdp.ts";
 import { Channels, Session } from "../core/session.ts";
 
 const APPS = [["chat", "Chat"], ["maps", "Maps"], ["music", "Music"], ["notes", "Notes"]] as const;
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-const b64 = (b: Uint8Array): string => btoa(String.fromCharCode(...b)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 const unb64 = (s: string): Bytes => {
   let bits = 0, held = 0;
   const out: number[] = [];
@@ -111,8 +110,16 @@ interface Known { fingerprint: Bytes; key: Bytes; temporary: boolean }
 
 class Phone {
   private me!: Identity;
-  private readonly secret = random(32);
-  private meetId = "";
+  /** The one it shows every browser. */
+  private certificate!: RTCCertificate;
+  private print!: Bytes;
+  /** Where it listens; a test moves it. */
+  address = "192.168.1.20";
+  port = 47123;
+  /** It takes calls; a test turns it off. */
+  here = true;
+  private invited: Bytes | null = null;
+  private readonly names = new Set<string>();
   known: Known[] = [];
   session: Session | null = null;
   readonly screens = new Map<number, Screen>();
@@ -129,76 +136,69 @@ class Phone {
   busyWith: Record<string, string> = {};
   room = 4;
   clip: Message = { kind: "text", text: "from the phone" } as unknown as Message;
-  private meetServer = "";
-  private listening: AbortController | null = null;
 
-  async start(server: string): Promise<void> {
-    this.meetServer = server;
+  async start(): Promise<void> {
     this.me = await newIdentity();
-    this.meetId = b64((await sha256(new TextEncoder().encode("contigua-meet-v1"), this.secret)).slice(0, 16));
+    this.certificate = await RTCPeerConnection.generateCertificate({ name: "ECDSA", namedCurve: "P-256" } as AlgorithmIdentifier);
+    const pc = new RTCPeerConnection({ certificates: [this.certificate] });
+    pc.createDataChannel("x");
+    this.print = fingerprint((await pc.createOffer()).sdp!);
+    pc.close();
+  }
+
+  private async write(method: "POST" | "PUT", key: Bytes): Promise<number> {
+    const { id, writer } = await cards.box(key);
+    const card = await cards.seal(key, { address: this.address, port: this.port, fingerprint: this.print });
+    return (await fetch(`/v1/boxes/${id}`, { method, body: card, headers: { authorization: `Bearer ${writer}` } })).status;
   }
 
   /** What the camera read. */
   async scan(address: string): Promise<void> {
-    const at = new URLSearchParams(new URL(address).hash.slice(1));
-    const id = at.get("i")!;
-    const key = unb64(at.get("k")!);
-    const sealed = new Uint8Array(await (await fetch(`${this.meetServer}/v1/invites/${id}/offer`)).arrayBuffer());
-    const offer = await notes.open(key, "offer", "invitation", sealed);
-    const answer = await this.connect(offer, null);
-    const r = await fetch(`${this.meetServer}/v1/invites/${id}/answer`, { method: "POST", body: await notes.seal(key, "answer", "invitation", answer) });
-    if (!r.ok) throw new Error(`answer ${r.status}`);
+    this.invited = unb64(new URLSearchParams(new URL(address).hash.slice(1)).get("k")!);
+    const status = await this.write("POST", this.invited);
+    if (status !== 204) throw new Error(`card ${status}`);
   }
 
-  /** Waits at the server for browsers it knows. */
-  async listen(): Promise<void> {
-    this.listening?.abort();
-    this.listening = new AbortController();
-    const r = await fetch(`${this.meetServer}/v1/phone`, { headers: { authorization: `Bearer ${b64(this.secret)}` }, signal: this.listening.signal });
-    void (async () => {
-      const lines = r.body!.pipeThrough(new TextDecoderStream()).getReader();
-      for (let held = ""; ;) {
-        const { value, done } = await lines.read().catch(() => ({ value: "", done: true }));
-        if (done) return;
-        held += value;
-        for (let end = held.indexOf("\n"); end >= 0; end = held.indexOf("\n")) {
-          const line = held.slice(0, end);
-          held = held.slice(end + 1);
-          if (line) void this.asked(JSON.parse(line));
-        }
-      }
-    })();
+  /** It has another address now, and tells the browsers it knows. */
+  async move(address: string, tell = true): Promise<void> {
+    this.address = address;
+    if (tell) await this.tell();
   }
-  away(): void { this.listening?.abort(); }
+  async tell(): Promise<void> { for (const k of this.known) await this.write("PUT", k.key); }
 
-  private async asked(m: { r: string; n: string }): Promise<void> {
-    const sealed = Uint8Array.from(atob(m.n), (c) => c.charCodeAt(0));
-    for (const known of this.known) {
-      const offer = await notes.open(known.key, "offer", this.meetId, sealed).catch(() => null);
-      if (!offer) continue;
-      const answer = await this.connect(offer, known);
-      await fetch(`${this.meetServer}/v1/replies/${m.r}`, { method: "POST", body: await notes.seal(known.key, "answer", this.meetId, answer) });
-      return;
+  /** A call, as the first packet would bring it; null when the real phone would say nothing. */
+  async called(offer: string, answer: string): Promise<string | null> {
+    const one = (name: string): string => new RegExp(`^a=${name}:(.*?)\r?$`, "m").exec(answer)![1]!;
+    const name = one("ice-ufrag");
+    const there = [...answer.matchAll(/^a=candidate:1 1 udp \d+ (\S+) (\d+) typ host/gm)].some(([, a, p]) => a === this.address && Number(p) === this.port);
+    if (!this.here || !there || this.names.has(name)) return null;
+    for (const [key, known] of [...(this.invited ? [[this.invited, null] as const] : []), ...this.known.map((k) => [k.key, k] as const)]) {
+      const mine = await cards.call(key, name.slice(0, 16));
+      if (mine.name !== name) continue;
+      this.names.add(name);
+      if (mine.password !== one("ice-pwd") || hex(fingerprint(answer)) !== hex(this.print)) throw new Error("a call that ICE or DTLS would refuse");
+      if (!known) this.invited = null;
+      return this.connect(offer, known, await cards.invitation(key));
     }
+    return null;
   }
 
-  private async connect(offer: notes.Note, known: Known | null): Promise<notes.Note> {
-    const pc = new RTCPeerConnection();
+  private async connect(offer: string, known: Known | null, invitation: Bytes): Promise<string> {
+    const pc = new RTCPeerConnection({ certificates: [this.certificate] });
     this.connections.push(pc);
-    await pc.setRemoteDescription({ type: "offer", sdp: fromNote(offer, "actpass") });
+    await pc.setRemoteDescription({ type: "offer", sdp: offer });
     const channels = [["ctl", 0], ["video", 1], ["audio", 2]] as const;
     const all = channels.map(([name, id]) => pc.createDataChannel(name, { negotiated: true, id, ...(id === 2 && { ordered: false, maxPacketLifeTime: 60 }) }));
     for (const c of all) c.binaryType = "arraybuffer";
     await pc.setLocalDescription();
     if (pc.iceGatheringState !== "complete") await new Promise<void>((done) => { pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") done(); }; });
-    const mine = toNote(pc.localDescription!.sdp);
-    const ends: Ends = { browser: offer.fingerprint, phone: mine.fingerprint };
+    const ends: Ends = { browser: fingerprint(offer), phone: this.print };
     let open = 0;
-    for (const c of all) c.onopen = () => { if (++open === 3) void this.serve(pc, all as [RTCDataChannel, RTCDataChannel, RTCDataChannel], ends, known).catch((e) => { console.error(String(e)); pc.close(); }); };
-    return mine;
+    for (const c of all) c.onopen = () => { if (++open === 3) void this.serve(pc, all as [RTCDataChannel, RTCDataChannel, RTCDataChannel], ends, known, invitation).catch((e) => { console.error(String(e)); pc.close(); }); };
+    return pc.localDescription!.sdp;
   }
 
-  private async serve(pc: RTCPeerConnection, [ctl, video, audio]: [RTCDataChannel, RTCDataChannel, RTCDataChannel], ends: Ends, known: Known | null): Promise<void> {
+  private async serve(pc: RTCPeerConnection, [ctl, video, audio]: [RTCDataChannel, RTCDataChannel, RTCDataChannel], ends: Ends, known: Known | null, invitation: Bytes): Promise<void> {
     const reader = new Channels();
     const inbox: Frame[] = [];
     let wake = (): void => {};
@@ -221,8 +221,8 @@ class Phone {
 
     // At once, as the phone's app does: it does not wait for the browser's.
     const key = random(32);
-    say({ ...(await prove(this.me, "phone", ends, known?.fingerprint ?? null)), ...(!known && { note: hex(key), phone: this.meetId }) });
-    const browser = await check(await next(), "browser", ends, this.me.fingerprint, known?.fingerprint ?? null);
+    say({ ...(await prove(this.me, "phone", ends, known?.fingerprint ?? invitation)), ...(!known && { key: hex(key) }) });
+    const browser = await check(await next(), "browser", ends, known ? this.me.fingerprint : invitation, known?.fingerprint ?? null);
     const hello = this.hello = await next();
     if (this.refuse) return say(this.refuse);
     if (!known) {

@@ -28,6 +28,10 @@ object PhoneIdentity {
     private const val FILE = "identity_v2.json"
     private const val CN = "Contigua Phone"
 
+    /** The certificate browsers see in DTLS (WEB-5). It stands for the phone nowhere else: [Identity] is proved inside (WEB-6). */
+    private const val WEB_FILE = "browsers_v1.json"
+    private const val WEB_CN = "WebRTC"
+
     /** Read the persisted identity, generating it on first run. */
     fun ensure(ctx: Context): Identity {
         load(ctx)?.let { return it }
@@ -36,9 +40,15 @@ object PhoneIdentity {
         return id
     }
 
-    fun load(ctx: Context): Identity? {
+    fun load(ctx: Context): Identity? = load(ctx, FILE)
+
+    /** Made when the first browser is met, and replaced with the identity. */
+    @Synchronized
+    fun forBrowsers(ctx: Context): Identity = load(ctx, WEB_FILE) ?: generate(WEB_CN).also { save(ctx, it, WEB_FILE) }
+
+    private fun load(ctx: Context, file: String): Identity? {
         return try {
-            val text = ctx.openFileInput(FILE).use { it.readBytes().toString(Charsets.UTF_8) }
+            val text = ctx.openFileInput(file).use { it.readBytes().toString(Charsets.UTF_8) }
             val obj = Json.parseObject(text)
             val cert = Json.str(obj["certPem"]) ?: return null
             val key = Json.str(obj["keyP8"]) ?: return null
@@ -48,18 +58,18 @@ object PhoneIdentity {
         }
     }
 
-    private fun save(ctx: Context, id: Identity) {
+    private fun save(ctx: Context, id: Identity, file: String = FILE) {
         val text = Json.encode(mapOf("certPem" to id.certPem, "keyP8" to id.keyP8))
-        ctx.openFileOutput(FILE, Context.MODE_PRIVATE).use {
+        ctx.openFileOutput(file, Context.MODE_PRIVATE).use {
             it.write(text.toByteArray(Charsets.UTF_8))
         }
         // MODE_PRIVATE already creates 0600; be explicit for the security
         // review that checks the mode bits on the private path.
         runCatching {
-            File(ctx.filesDir, FILE).setReadable(false, false)
-            File(ctx.filesDir, FILE).setReadable(true, true)
-            File(ctx.filesDir, FILE).setWritable(false, false)
-            File(ctx.filesDir, FILE).setWritable(true, true)
+            File(ctx.filesDir, file).setReadable(false, false)
+            File(ctx.filesDir, file).setReadable(true, true)
+            File(ctx.filesDir, file).setWritable(false, false)
+            File(ctx.filesDir, file).setWritable(true, true)
         }
     }
 
@@ -72,17 +82,21 @@ object PhoneIdentity {
     fun rotate(ctx: Context): Identity {
         val id = generate()
         save(ctx, id)
+        ctx.deleteFile(WEB_FILE)
         return id
     }
 
-    private fun generate(): Identity {
+    fun der(certPem: String): ByteArray =
+        Base64.getMimeDecoder().decode(certPem.lines().filterNot { it.startsWith("-----") }.joinToString(""))
+
+    private fun generate(name: String = CN): Identity {
         val kpg = KeyPairGenerator.getInstance("EC")
         kpg.initialize(ECGenParameterSpec("secp256r1"))
         val pair: KeyPair = kpg.generateKeyPair()
         val now = Date()
         val serial = SecureRandom().nextInt(Int.MAX_VALUE - 1) + 1
         val built = DerCert.buildComplete(
-            CN, pair, serial,
+            name, pair, serial,
             Date(now.time - DAY_MS),
             NOT_AFTER,
         )

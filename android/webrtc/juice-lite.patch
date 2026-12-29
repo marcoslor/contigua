@@ -1,0 +1,53 @@
+diff --git a/src/agent.c b/src/agent.c
+index c5636df..867d0ea 100644
+--- a/src/agent.c
++++ b/src/agent.c
+@@ -1057,7 +1057,7 @@ int agent_bookkeeping(juice_agent_t *agent, timestamp_t *next_timestamp) {
+ 				// (i.e., to keep NAT bindings alive). Because of that, dedicated keepalives (e.g.,
+ 				// STUN Binding Indications) are not sent on candidate pairs where consent requests
+ 				// are sent, in accordance with Section 20.2.3 of [RFC5245].
+-				ret = agent_send_stun_binding(agent, entry, STUN_CLASS_REQUEST, 0, NULL, NULL);
++				ret = agent_send_stun_binding(agent, entry, STUN_CLASS_INDICATION, 0, NULL, NULL);
+ #endif
+ 				break;
+ 			}
+@@ -1519,6 +1519,16 @@ int agent_process_stun_binding(juice_agent_t *agent, const stun_message_t *msg,
+ 			JLOG_ERROR("Failed to send STUN Binding response");
+ 			return -1;
+ 		}
++		// Contigua: ICE lite (RFC 8445 section 2.5). The peer's own authenticated checks prove the
++		// path and keep its consent fresh; this side sends no check and needs no password of the peer's.
++		pair->state = ICE_CANDIDATE_PAIR_STATE_SUCCEEDED;
++		pair->consent_expiry = current_timestamp() + CONSENT_TIMEOUT;
++		if (pair->nomination_requested)
++			pair->nominated = true;
++		if (entry->state != AGENT_STUN_ENTRY_STATE_SUCCEEDED_KEEPALIVE)
++			entry->state = AGENT_STUN_ENTRY_STATE_SUCCEEDED;
++		break;
++
+ 		// Triggered check
+ 		// RFC 8445: If the state of that pair is Succeeded, nothing further is done. If the state
+ 		// of that pair is In-Progress, [...] the agent MUST [...] trigger a new connectivity check
+diff --git a/src/conn_mux.c b/src/conn_mux.c
+index b776f51..8296ece 100644
+--- a/src/conn_mux.c
++++ b/src/conn_mux.c
+@@ -227,6 +227,9 @@ static thread_return_t THREAD_CALL conn_mux_thread_entry(void *arg) {
+ 	return (thread_return_t)0;
+ }
+ 
++// Contigua: told of each new socket before it is used, to tie it to one network (Android's android_setsocknetwork).
++void (*contigua_mux_socket)(int sock) = NULL;
++
+ int conn_mux_registry_init(conn_registry_t *registry, udp_socket_config_t *config) {
+ 	(void)config;
+ 	registry_impl_t *registry_impl = calloc(1, sizeof(registry_impl_t));
+@@ -251,6 +254,8 @@ int conn_mux_registry_init(conn_registry_t *registry, udp_socket_config_t *confi
+ 		free(registry_impl);
+ 		return -1;
+ 	}
++	if (contigua_mux_socket)
++		contigua_mux_socket((int)registry_impl->sock);
+ 	registry_impl->sock_family = udp_get_family(registry_impl->sock);
+ 
+ 	registry_impl->port = udp_get_port(registry_impl->sock);

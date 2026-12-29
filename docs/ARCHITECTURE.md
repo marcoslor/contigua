@@ -2,7 +2,7 @@
 
 Mac-style continuity for Android: run Android apps in native, resizable Mac
 windows (one window per app, several at once) and a "phone" window — **while the
-phone stays locked**. LAN only; a browser's page and introduction, and nothing else, use the internet
+phone stays locked**. LAN only; a browser's page and the phone's address for it, and nothing else, use the internet
 (the page is built, the phone's half planned: design/web-client.md). Open source.
 
 ```
@@ -246,15 +246,16 @@ android/                 Gradle project: :core (pure Kotlin/JVM) and :app
     app/                 pure app rules the session shares (PairingCode,
                          MediaArt, NotifyEvents, ShellBinding,
                          DeckStartup)
-    web/                 a browser's connection up to the server: sealed notes, the
-                         proof, the gate and listen machines, WebGates, MeetClient
+    web/                 a browser's connection up to the server: keys and sealed
+                         cards, the proof, the gate, door and card machines, WebGates,
+                         BoxClient
   core/src/test/         pure JVM unit tests (:core:test) + the C4 harness
   core/src/testFixtures/ SessionFixture, FakePlatform (shared with app tests)
   app/src/main/java/app/contigua/
     app/                 MainActivity, PairingPrompt, NsdAdvertiser,
                          ShizukuClient, PdNotificationListener, prefs, share
-    web/                 browsers (specs/web.md): WebDesk (the meeting server, the
-                         gates, whose serves), WebInvites (the QR's link), FdIo
+    web/                 browsers (specs/web.md): WebDesk (the cards, the door,
+                         the gates, whose serves), LocalNetworks, WebInvites (the QR's link), FdIo
                          (the socket pair to the shell's server)
     server/              (runs in the shell process) DeckService (AIDL),
                          WindowStream (VD + MediaCodec encoder), AudioCapture,
@@ -266,10 +267,10 @@ android/                 Gradle project: :core (pure Kotlin/JVM) and :app
                          AndroidTlsExporter, TcpKeepalive, TcpNotSentLowat)
   app/src/test/          Robolectric/device-state unit tests + screenshot tests
   webrtc/                rtc.cpp and build.sh: libdatachannel and Mbed TLS at pinned
-                         commits as one library, loaded in the app's process only
+                         commits, with one patch, as one library, loaded in the app's process only
 web/                     the web client (design/web-client.md)
   core/                  pure TypeScript: frames, the reliable stream each way, video
-                         fragments, sealed notes, web.auth, the handshake and pairing
+                         fragments, sealed cards, web.auth, the handshake and pairing
                          code, the session over changing connections, which window
                          holds the connection (carrier), the open apps, input, sound
                          timing, clips and files
@@ -279,8 +280,8 @@ web/                     the web client (design/web-client.md)
   test/                  Node's own test runner, against protocol/vectors/
   e2e/                   the built page in real browsers, against a phone that runs in one
   build.mjs              makes web/dist, the whole site
-meet/                    the server that introduces a browser and a phone (MEET.md):
-                         Go, standard library only; it can also serve web/dist
+  server/                sends that page and keeps the sealed cards that say where a phone
+                         is (MEET.md): a Cloudflare Worker; wrangler.jsonc configures it
 macos/                   SwiftPM package (macOS 26+) → Contigua.app
   Sources/ContiguaCore/  pure library, Foundation-level imports only (no
                          AppKit, SwiftUI, media frameworks or NIO): Protocol
@@ -353,8 +354,9 @@ docs/                    ARCHITECTURE, PROTOCOL, ROADMAP, TRY-IT, UX, design/
   battery cost in one sentence (docs/design/direct-link.md §4.3, `DIRECT-1`,
   `DIRECT-7`, `DIRECT-16`).
 - **A third** (specs/web.md WEB-10): while a browser is paired and connections are on, the app
-  holds one idle connection to the server that introduces the two. With no browser paired
-  there is none, and the WebRTC library is not loaded. Its battery cost is not measured yet.
+  listens on one UDP port of its Wi-Fi or Ethernet address, beside the shell's TCP port, and
+  holds no connection to any server. With no browser paired there is no port, and the WebRTC
+  library is not loaded. Its battery cost is not measured yet (#600).
 - A session outlives its connection: from protocol 4 one session has one to
   three **paths** (each one TLS connection), and a path that dies is replaced
   without a new session — up to the 30 s grace, then the session ends as above

@@ -38,7 +38,7 @@ export type ShakeAction =
   | { readonly type: "sendNonce" }
   | { readonly type: "checkReveal"; readonly commit: string; readonly nonce: string }
   | { readonly type: "refuse"; readonly code: string }
-  /** Keep the phone's key, its note key and its address. */
+  /** Keep the phone's identity, the key it gave us and its card. */
   | { readonly type: "pin" }
   | { readonly type: "begin"; readonly welcome: Message }
   | { readonly type: "close" };
