@@ -32,6 +32,8 @@ class SeveralMacsTest {
     private val tasks = object : TaskPresence {
         override fun hasTask(displayId: Int): Boolean = platform.launches.any { it.displayId == displayId && isThere(it) }
 
+        override fun taskId(displayId: Int): Int = 100 + displayId
+
         private fun isThere(launch: FakePlatform.LaunchCall): Boolean =
             launch.newInstance || launch === platform.launches.last { it.pkg == launch.pkg && !it.newInstance }
     }
@@ -42,6 +44,7 @@ class SeveralMacsTest {
         private val listener = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
         private val socket = Socket(InetAddress.getLoopbackAddress(), listener.localPort)
         private var seq = 1L
+        val tasks = FakeTaskEvents()
         val heard = CopyOnWriteArrayList<Map<String, Any?>>()
         val session: Session
 
@@ -50,7 +53,7 @@ class SeveralMacsTest {
             session = Session(
                 socket = listener.accept(), display = platform, catalog = platform, launcher = platform,
                 injector = platform, power = platform, device = platform, store = platform, callback = platform,
-                taskPresence = tasks, clipboard = clipboard,
+                taskPresence = this@SeveralMacsTest.tasks, taskEvents = tasks, clipboard = clipboard,
                 now = { System.nanoTime() / 1_000_000 }, log = {}, handshakeTimeoutMs = 3_000,
                 exitPollIntervalMs = 60_000,
                 tlsView = Session.TlsView({ fingerprint }, { TlsV2Fixture.phoneFpBytes }, { TlsV2Fixture.exporterBytes }),
@@ -237,6 +240,23 @@ class SeveralMacsTest {
         assertEquals(listOf(false, true), platform.launches.map { it.newInstance })
         settled()
         assertTrue(a.got("window.closed").isEmpty())
+    }
+
+    /** [WIN-44], [WIN-92] a task the phone made for one Mac's window is no news to another Mac, which would adopt it. */
+    @Test
+    fun `WIN-92 the task of one Mac's window is not reported to another`() {
+        platform.apps = listOf(AppEntry("com.notes", "Notes", ".Main", multi = true))
+        val a = Rig("a", "Studio", 1)
+        val b = Rig("b", "MacBook", 2)
+        a.opens(1, "com.notes")
+        a.opens(2, "com.other")
+        b.opens(1, "com.notes")
+        val bTask = (b.got("window.opened").single()["taskId"] as Long).toInt()
+
+        a.tasks.emit(TaskStackEvent.Created(bTask, "com.notes"))
+        a.tasks.emit(TaskStackEvent.Created(999, "com.other"))
+        await("a hears of its own app's new task") { a.got("window.task").any { it["taskId"] == 999L } }
+        assertEquals("and of nothing else", listOf(999L), a.got("window.task").map { it["taskId"] })
     }
 
     /** [PAIR-44], [WIN-95] a Mac that leaves takes its own windows and nobody else's. */

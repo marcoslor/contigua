@@ -59,6 +59,20 @@ internal object WindowOwners {
         // Without a new instance Android would move the other Mac's task here.
         return OpenPlan.Open(ask.newInstance || elsewhere != null)
     }
+
+    /**
+     * A new task of [pkg] belongs to another Mac than [mac]: it is that Mac's
+     * window, on its display ([displayId], null when not known yet), or that
+     * Mac is opening the app, or a link that may be any app, right now.
+     */
+    fun <M> isAnothers(windows: List<MacWindow<M>>, mac: M, taskId: Int, displayId: Int?, pkg: String): Boolean =
+        windows.any {
+            it.mac != mac && when {
+                it.taskId == taskId || (displayId != null && it.displayId == displayId) -> true
+                it.taskId <= 0 -> it.pkg == null || it.pkg == pkg
+                else -> false
+            }
+        }
 }
 
 /** The paired Macs' names as the phone says them (PAIR-46). */
@@ -192,6 +206,10 @@ class MacsTogether(
         val owner = synchronized(lock) { windows() }.firstOrNull { it.displayId == displayId && it.mac !== except }
         return owner?.let { nameOf(it.mac) }
     }
+
+    /** Whether a task that just appeared is another Mac's window: only that Mac hears of it (WIN-44, WIN-92). */
+    fun isAnothers(member: MacMember, taskId: Int, displayId: Int?, pkg: String): Boolean =
+        WindowOwners.isAnothers(synchronized(lock) { windows() }, member, taskId, displayId, pkg)
 
     /** Every open window's task: closing one window never ends another's app (WIN-31, WIN-95). */
     fun openTasks(): Set<Int> = synchronized(lock) { windows() }.mapNotNullTo(HashSet()) { w -> w.taskId.takeIf { it > 0 } }

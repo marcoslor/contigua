@@ -1,6 +1,8 @@
 package app.contigua.server
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** [WIN-32], [WIN-92], [WIN-94] which window an open becomes, over every Mac's windows. */
@@ -51,6 +53,22 @@ class WindowOwnersTest {
         assertEquals(OpenPlan.Open(false), WindowOwners.plan(full, ask("e", stream = 2)))
         assertEquals("B's window 1 is not A's", OpenPlan.TooMany, WindowOwners.plan(full, ask("e", mac = "C", stream = 1)))
         assertEquals(OpenPlan.Open(false), WindowOwners.plan(full.drop(1), ask("e")))
+    }
+
+    @Test
+    fun `WIN-92 a task is another Mac's by its id, by its display, or while that Mac opens its app`() {
+        val open = listOf(MacWindow("A", 1, displayId = 5, pkg = "chat", taskId = 50),
+            MacWindow("B", 1, displayId = 6, pkg = "notes", taskId = 60))
+        fun anothers(windows: List<MacWindow<String>>, taskId: Int, displayId: Int?, pkg: String) =
+            WindowOwners.isAnothers(windows, "A", taskId, displayId, pkg)
+        assertTrue(anothers(open, 60, null, "notes"))
+        assertTrue(anothers(open, 61, 6, "notes"))
+        assertFalse("a new one on the phone's own screen", anothers(open, 61, 0, "notes"))
+        assertFalse("A's own", anothers(open, 50, 5, "chat"))
+        val opening = open + MacWindow("B", 2, displayId = -1, pkg = "chat", taskId = 0)
+        assertTrue("B opens this app right now", anothers(opening, 70, null, "chat"))
+        assertFalse(anothers(opening, 70, null, "music"))
+        assertTrue("B opens a link: it may be any app", anothers(open + MacWindow("B", 2, 7, null, 0), 70, null, "music"))
     }
 
     @Test

@@ -90,6 +90,7 @@ final class AppWindowMovedTests: XCTestCase {
     /// the app, under the opening cover; the first frame makes it live.
     func testBringItHereOpensTheAppHere() throws {
         let window = fixture.open(settings)
+        window.agentCalled()  // a runner's screen may cover the window, which pauses it
         move(window)
         fixture.session.clearSent()
         XCTAssertTrue(window.chrome.openingCover.press("Bring It Here"))
@@ -261,6 +262,7 @@ final class AppWindowMovedTests: XCTestCase {
         XCTAssertEqual(opens.count, 1)
         fixture.manager.handle(.phoneError(code: "too_many_windows", message: nil, stream: window.stream))
         XCTAssertTrue(window.isParked, "refused twice")
+        window.agentCalled()  // a runner's screen may cover the window, which pauses it
         window.askAgain()
         window.noteFirstFrame()
         XCTAssertFalse(window.isParked)

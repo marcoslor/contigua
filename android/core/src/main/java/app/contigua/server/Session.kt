@@ -5612,6 +5612,15 @@ class Session(
         when (action) {
             is TaskArrivalAction.Report -> {
                 val state = synchronized(streams) { streams[action.stream] } ?: return
+                // WIN-92: the phone made it for another Mac's window; a Mac
+                // that heard of it would adopt it.
+                if (macs != null) {
+                    val displayId = runCatching { taskMove?.tasks() }.getOrNull()
+                        ?.firstOrNull { it.taskId == action.taskId }?.displayId
+                    if (macs.isAnothers(this, action.taskId, displayId, action.pkg)) {
+                        return log("window.task stream=${action.stream} task=${action.taskId} not sent: another Mac's")
+                    }
+                }
                 // WIN-89: a cross-app report names the arriving app, never the
                 // window's own (whose label the window's last title carries).
                 val sameApp = hostPkgOf(state) == action.pkg
