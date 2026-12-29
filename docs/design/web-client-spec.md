@@ -120,16 +120,19 @@ A pure machine in the app's process. "Hand over" is `Server.handOver` (PATH-56);
 
 | State | Event | Next, and what it does |
 |---|---|---|
-| None | a window opens | Dialling, with that window |
+| None | a window opens, a phone known | Dialling, with that window |
+| None | a window opens or closes, no phone known | None; the window is counted |
+| None | a phone becomes known: paired, or a scan has begun a pairing | Dialling, with the first open window; None if there is none |
 | Dialling | connected, the session still in its grace | Carried; joins it and replays |
 | Dialling | connected, no session | Carried; a new session, the open apps opened again with `take:false` |
 | Dialling | failed, or that window closes | Dialling with another window, after the backoff; None if there is none |
-| Dialling | 30 s since the last connection | Dialling, for a new session |
+| Dialling | 30 s since the last connection | Dialling, for a new session; a try under way is replaced |
 | Dialling, Carried | another window opens | unchanged; it joins the worker |
+| Dialling | a window that is not dialling closes | unchanged; its apps close |
 | Carried | the carrier closes or its connection fails | Dialling with another window at once; None if there is none |
 | Carried | another window closes | Carried; that window's apps close |
 | any | the phone forgets this browser, or it forgets the phone | None; deletes what WEB-14 keeps; every window shows WEB-1 |
-| None | anything else | ignored |
+| any | anything else | ignored |
 
 ## Security review of the exchange
 
