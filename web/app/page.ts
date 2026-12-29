@@ -16,6 +16,11 @@ import { vault } from "./vault.ts";
 
 const ME = crypto.randomUUID();
 const SAY_MS = 5_000;
+/** A phone that answers within this is not announced: "Reaching…" is for one that takes longer. */
+const QUIET_MS = 700;
+/** Once in touch, the home waits this long for the phone's first words, so that it comes in whole. */
+const WHOLE_MS = 500;
+const IN_TOUCH = "contigua-in-touch";
 const MIRROR = "Phone Mirror";
 
 type InstallPrompt = Event & { prompt(): Promise<{ outcome: string }> };
@@ -69,6 +74,9 @@ class Page {
   private marked = 0;
   private stopSaying: ReturnType<typeof setTimeout> | null = null;
   private drawnKey = "";
+  private place = "";
+  /** Until the first picture: when it is drawn whatever is missing. */
+  private quiet: { until: number; up: boolean; timer: ReturnType<typeof setTimeout> | null } | null = { until: performance.now() + QUIET_MS, up: false, timer: null };
 
   constructor(can: Can, installed: Installed | null) {
     this.can = can;
@@ -81,6 +89,7 @@ class Page {
     void navigator.locks.request(`contigua-window-${ME}`, () => new Promise(() => {}));
     const kind: WindowKind = popped || installed ? "app" : "main";
     void navigator.locks.query().then(() => this.tell({ t: "hi", window: ME, kind, visible: !document.hidden, can }));
+    this.rail.hidden = true;
     root.append(this.rail, this.main, this.words);
     this.listen();
   }
@@ -176,6 +185,8 @@ class Page {
     this.settle();
     this.progress();
     const { at } = view.link;
+    if (this.waits()) return;
+    remember(at === "up" && !view.temporary);
     // An app keeps its place through a dropped link: its own cover says so.
     const working = at === "up" || (this.mine.length > 0 && (at === "reaching" || at === "away"));
     const problem = view.link.at === "scan" && view.link.problem !== null;
@@ -188,6 +199,7 @@ class Page {
     this.wake();
     if (working && (this.at === "apps" || this.single)) {
       this.drawnKey = "";
+      this.comes("stage");
       return this.drawStage();
     }
     for (const p of this.panes.values()) if (this.pinned?.id !== p.id) this.act({ do: "show", app: p.id, on: false });
@@ -196,9 +208,36 @@ class Page {
       view.clips.map((c) => c.id), view.open.map((a) => a.id), this.temporary, this.allowed, this.installPrompt !== null]);
     if (key === this.drawnKey && !again) return;
     this.drawnKey = key;
+    this.comes(working ? this.at : `${at} ${problem}`);
     if (!working) return fill(this.main, this.way());
     fill(this.main, this.at === "clips" ? this.clipboard() : this.at === "settings" ? this.settings() : this.home());
     if (this.at === "home" && !matchMedia("(pointer: coarse)").matches && !document.activeElement?.closest("dialog")) this.search.focus({ preventScroll: true });
+  }
+
+  /** A page comes in when it is another one, not when something on it is new. */
+  private comes(place: string): void {
+    this.main.classList.toggle("same", place === this.place);
+    this.place = place;
+  }
+
+  /** Nothing is drawn yet, and what there is to draw will be out of date in a moment. */
+  private waits(): boolean {
+    const { quiet, view } = this;
+    if (!quiet) return false;
+    const { at } = view.link;
+    if (at === "up" && !quiet.up) {
+      quiet.up = true;
+      quiet.until = performance.now() + WHOLE_MS;
+    }
+    if (quiet.timer !== null) clearTimeout(quiet.timer);
+    const whole = view.state.battery !== null && view.apps.length > 0;
+    const left = quiet.until - performance.now();
+    if (left > 0 && (at === "reaching" || (at === "up" && !whole))) {
+      quiet.timer = setTimeout(() => this.draw(), left + 1);
+      return true;
+    }
+    this.quiet = null;
+    return false;
   }
 
   /** Panes follow the apps this window has; the stage shows what there is. */
@@ -754,6 +793,14 @@ class Page {
   }
 }
 
+/** For early.ts, for as long as this tab lives. */
+function remember(inTouch: boolean): void {
+  try {
+    if (inTouch) sessionStorage.setItem(IN_TOUCH, "1");
+    else sessionStorage.removeItem(IN_TOUCH);
+  } catch { /* no storage: a reload starts on the usual ground */ }
+}
+
 /** Clipboards take PNG alone. */
 async function png(image: Blob): Promise<Blob> {
   if (image.type === "image/png") return image;
@@ -782,6 +829,7 @@ async function grain(): Promise<void> {
   context.putImageData(tile, 0, 0);
   const root = document.documentElement.style;
   root.setProperty("--grain-size", `${side / Math.max(1, devicePixelRatio)}px`); // a speck is one pixel of the screen
+  root.setProperty("--grain-in", "1");
   root.setProperty("--grain", `url("${URL.createObjectURL(await canvas.convertToBlob())}")`);
 }
 

@@ -405,6 +405,46 @@ test("WEB-16: it says that the browser will ask about the network, only when it 
   await r.close();
 });
 
+test("WEB-11, WEB-21: a reload in touch draws the home once, whole, and nothing before it", T, async () => {
+  const r = await rig();
+  const page = await r.page();
+  await pair(r, page);
+  await r.phone.evaluate(() => phone.listen());
+  await page.addInitScript(() => {
+    const seen: string[] = (globalThis as any).seen = [];
+    const watch = (): unknown => {
+      if (!document.body) return requestAnimationFrame(watch);
+      const main = (): Element | null => document.querySelector("main > *");
+      let last: Element | null = null;
+      // Only what a frame shows counts.
+      const frame = (): void => {
+        const ground = `ground ${document.body.dataset["state"] ?? document.documentElement.dataset["state"]}`;
+        if (seen.findLast((s) => s.startsWith("ground")) !== ground) seen.push(ground);
+        if (main() !== last) {
+          last = main();
+          seen.push(`${document.querySelector("h1")?.textContent}, ${document.querySelectorAll(".app").length} apps, ${document.querySelector("header b")?.textContent}`);
+        }
+        requestAnimationFrame(frame);
+      };
+      frame();
+    };
+    watch();
+    addEventListener("animationstart", (e) => { if (e.animationName === "in" && e.target === document.querySelector("main > *")) (globalThis as any).comes++; });
+    (globalThis as any).comes = 0;
+  });
+  await page.reload();
+  await inTouch(page);
+  await page.waitForTimeout(1_000);
+  assert.deepEqual(await page.evaluate(() => (globalThis as any).seen), ["ground on", "In touch, 4 apps, 82 %"]);
+  assert.equal(await page.evaluate(() => (globalThis as any).comes), 1);
+  // Something new on the home does not make it come in again.
+  await r.phone.evaluate(() => phone.say({ t: "state", battery: 81, charging: false, locked: true, screen: "on" }));
+  await page.getByText("81 %").waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => (globalThis as any).comes), 1);
+  await r.close();
+});
+
 test("CONV-MAC-22: the grain jumps eight times a second and never slides; it is still when motion is reduced", T, async () => {
   const r = await rig();
   const page = await r.page();

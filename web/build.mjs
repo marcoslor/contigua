@@ -16,7 +16,9 @@ await mkdir(`${out}home`, { recursive: true });
 await mkdir(`${out}p`);
 const common = { bundle: true, minify: true, target: "es2024", legalComments: "none", logLevel: "warning", define: { MEET: JSON.stringify(meet) } };
 await build({ ...common, entryPoints: SCRIPTS.map((s) => from(`${s}.ts`)), outdir: out, format: "esm" });
-const kept = ["/home/", ...SCRIPTS.map((s) => `/${s}.js`), ...FILES.map((f) => `/${f}`)];
+// Not a module: it has to run before the page is first drawn.
+await build({ ...common, entryPoints: [from("early.ts")], outdir: out, format: "iife" });
+const kept = ["/home/", "/early.js", ...SCRIPTS.map((s) => `/${s}.js`), ...FILES.map((f) => `/${f}`)];
 await build({ ...common, entryPoints: [from("sw.ts")], outdir: out, format: "iife", define: { FILES: JSON.stringify(kept) } });
 for (const f of FILES) await cp(from(f), out + f);
 await cp(from("index.html"), `${out}home/index.html`);
