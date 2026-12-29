@@ -289,8 +289,11 @@ public enum WindowTitles {
 
     /// The window's title: its task while the app has two or more windows, the
     /// short form when it is alone (WIN-28).
-    public static func title(app: String, label: String?, phone: String, windowCount: Int) -> String {
-        windowCount > 1 ? task(app, label: label, phone: phone) : short(app, phone: phone)
+    /// `over`: another app's screen on top of the window's task is named
+    /// whatever the count, because the picture is not the app's own (WIN-91).
+    public static func title(app: String, label: String?, over: String? = nil, phone: String, windowCount: Int) -> String {
+        if let over, !over.isEmpty { return task(app, label: over, phone: phone) }
+        return windowCount > 1 ? task(app, label: label, phone: phone) : short(app, phone: phone)
     }
 }
 

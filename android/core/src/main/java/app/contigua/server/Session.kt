@@ -255,6 +255,9 @@ class Session(
         /** contigua-watch only: a browser is on the display's top task (WIN-84, #443). */
         var browser: Boolean? = null
 
+        /** contigua-watch only: the app whose screen is on top of this app's own task (WIN-91). */
+        var over: String? = null
+
         /** contigua-watch, and a WIN-89 redirect that fills the display. */
         @Volatile var hadTask = false
         @Volatile var gestureDownTime = 0L
@@ -4768,6 +4771,14 @@ class Session(
                         }
                         val browserChanged = browser != s.browser
                         s.browser = browser
+                        // WIN-91: another app's screen inside this app's own task.
+                        val over = if (previous != null && previous.pkg == top.pkg && previous.topPkg == top.topPkg) {
+                            s.over
+                        } else {
+                            appOnTop(top)
+                        }
+                        val overChanged = over != s.over
+                        s.over = over
                         // SHARE-26: a browser came on top of a streamed app or link window.
                         if (browserChanged && browser == true && s.content !is WindowContent.Phone && s.content != null) {
                             pageWatch(PageWatchEvent.Poke(PageTarget.Stream(s.stream)))
@@ -4776,7 +4787,7 @@ class Session(
                         // the throttled case, its package is not (WIN-3, WIN-28),
                         // and nor is a browser coming on top or leaving (WIN-84).
                         val appChanged = previous == null || previous.pkg != top.pkg || previous.label != top.label ||
-                            browserChanged
+                            browserChanged || overChanged
                         if (changed) {
                             s.lastTitle = top
                             titlesChanged = true
@@ -4846,11 +4857,15 @@ class Session(
             when (action) {
                 is TaskLabelThrottle.Action.Send -> {
                     sendJson(
-                        mapOf(
-                            "t" to "window.title", "stream" to s.stream,
-                            "label" to top.label, "pkg" to top.pkg, "title" to action.label,
-                            "browser" to s.browser,
-                        ),
+                        buildMap<String, Any?> {
+                            put("t", "window.title")
+                            put("stream", s.stream)
+                            put("label", top.label)
+                            put("pkg", top.pkg)
+                            put("title", action.label)
+                            put("browser", s.browser)
+                            s.over?.let { put("over", it) }
+                        },
                     )
                     // R-PRIV-1: a label is phone content — its length, never it.
                     log("window.title stream=${s.stream} task=${s.taskId} len=${action.label.length}")
@@ -4859,6 +4874,18 @@ class Session(
             }
         }
         return due
+    }
+
+    /**
+     * The name of the app whose screen is on top of [top]'s own task: a file
+     * picker, a payment, a browser tab. It has to give its answer back to the
+     * app below, so it can't have a window of its own (WIN-91). The system's
+     * dialogs are nobody's, by the rule that keeps them where they are (WIN-89).
+     */
+    private fun appOnTop(top: TopTask): String? {
+        val pkg = top.topPkg ?: return null
+        if (!splitEligible(top.pkg, pkg)) return null
+        return launchableApps().firstOrNull { it.pkg == pkg }?.label
     }
 
     private fun checkAppExit(candidates: List<StreamState>) {

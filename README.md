@@ -67,7 +67,7 @@ on the same Wi-Fi. No root.
 2. **On the phone**, install the `.apk` and open it.
 3. **On the Mac**, drag Contigua to Applications and open it. The first time, allow it in System Settings › Privacy & Security › **Open Anyway**.
 4. **Pair** them: compare the code and tap Allow.
-5. **Start [Shizuku](https://shizuku.rikka.app/)** when the phone asks. This free app is what lets Contigua run your apps while the phone is locked.
+5. **Start [Shizuku](https://shizuku.rikka.app/)** when the phone asks. This free app is what lets Contigua run your apps while the phone is locked. [How, step by step](docs/SHIZUKU.md).
 
 Stuck, or building it yourself? [The full guide](docs/TRY-IT.md) has every step.
 

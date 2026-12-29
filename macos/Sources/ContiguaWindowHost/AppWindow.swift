@@ -16,6 +16,8 @@ public final class AppWindowController: StreamWindowController {
     /// The task's own label, as the phone reported it for this window's task
     /// (`window.title` on an app stream; WIN-28). nil until it says one.
     public private(set) var taskLabel: String?
+    /// The app whose screen is on top of this window's task (WIN-91).
+    public private(set) var overLabel: String?
     /// The phone's task id for this window's display (`window.opened`,
     /// `taskId`); kept to name and close the right window, never assumed
     /// stable across a reconnect.
@@ -144,12 +146,21 @@ public final class AppWindowController: StreamWindowController {
         return true
     }
 
+    /// Another app's screen came on top of this window's task, or left it.
+    public func setOverLabel(_ label: String?) {
+        let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let value = trimmed.isEmpty ? nil : trimmed
+        guard value != overLabel else { return }
+        overLabel = value
+        retitle()
+    }
+
     /// "<App> (<phone>)" alone, "<App> — <task> (<phone>)" while its app has
     /// two or more windows on this phone (WIN-3, WIN-28). The task label is
     /// phone content: it is never logged.
     public override func retitle() {
         let count = host.appWindowCount(pkg: pkg, deviceId: deviceId)
-        let title = WindowTitles.title(app: appLabel, label: taskLabel,
+        let title = WindowTitles.title(app: appLabel, label: taskLabel, over: overLabel,
                                        phone: host.phoneName, windowCount: count)
         if window?.title != title { window?.title = title }
         refreshBarTitle()

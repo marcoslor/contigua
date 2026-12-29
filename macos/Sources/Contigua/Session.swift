@@ -92,7 +92,7 @@ enum SessionEvent {
     /// its task.
     /// `browser`: a browser is on the display's top task (#443, WIN-84); nil
     /// when the message does not say.
-    case windowTitle(stream: UInt32, label: String, pkg: String, title: String?, browser: Bool? = nil)
+    case windowTitle(stream: UInt32, label: String, pkg: String, title: String?, browser: Bool? = nil, over: String? = nil)
     /// `window.still`: the stream is live but its encoder produced no output
     /// (PHONE-21). A picture heartbeat, never a first frame.
     case windowStill(stream: UInt32)
@@ -1838,7 +1838,8 @@ final class Session {
                               label: message.string("label") ?? "",
                               pkg: message.string("pkg") ?? "",
                               title: message.string("title"),
-                              browser: message.bool("browser")))
+                              browser: message.bool("browser"),
+                              over: message.string("over")))
         case "window.still":
             emit(.windowStill(stream: UInt32(message.int("stream") ?? 0)))
         case "stream.stats":

@@ -33,6 +33,19 @@ final class WindowTitleTests: XCTestCase {
         XCTAssertEqual(window.window?.title, "Chrome (Pixel 9)")
     }
 
+    /// [WIN-91] A file picker on the app's own task: named while it is there.
+    func testAnotherAppOnTopIsNamedUntilItLeaves() {
+        let window = fixture.open(taskLabel: "Docs")
+        func title(over: String?) -> String? {
+            fixture.manager.handle(.windowTitle(stream: window.stream, label: "Chrome", pkg: "com.android.chrome",
+                                                title: "Docs", over: over))
+            return window.window?.title
+        }
+        XCTAssertEqual(title(over: "Files"), "Chrome — Files (Pixel 9)")
+        XCTAssertEqual(window.taskLabel, "Docs", "the task keeps its own name")
+        XCTAssertEqual(title(over: nil), "Chrome (Pixel 9)")
+    }
+
     func testFromTheSecondWindowEveryWindowNamesItsTask() {
         let a = fixture.open(taskLabel: "Docs")
         let b = fixture.add(taskLabel: "Mail")!
