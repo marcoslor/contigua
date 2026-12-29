@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,8 +44,10 @@ func (s *server) report(log *slog.Logger) {
 		"notes", s.count.notes.Swap(0), "refused", refused)
 }
 
+var installed = regexp.MustCompile(`^/a/[A-Za-z0-9_-]{8,32}/$`)
+
 // page serves the built page for someone who hosts it all themselves, with the
-// headers web/site/_headers gives a static host.
+// headers and addresses that _headers and _redirects in web/dist give a static host.
 func page(dir string, api http.Handler) http.Handler {
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +61,15 @@ func page(dir string, api http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-cache")
+		switch p := r.URL.Path; {
+		case p == "/":
+			http.Redirect(w, r, "/home/", http.StatusFound)
+			return
+		case installed.MatchString(p):
+			r.URL.Path = "/home/" // an installed app: the page finds out which
+		case p == "/p":
+			r.URL.Path = "/p/"
+		}
 		files.ServeHTTP(w, r)
 	})
 }

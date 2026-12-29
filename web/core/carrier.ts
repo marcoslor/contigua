@@ -26,14 +26,16 @@ export type Carrier =
 export type CarrierEvent =
   | { readonly type: "opened"; readonly window: WindowId }
   | { readonly type: "closed"; readonly window: WindowId }
-  /** A phone is paired, or a scan has begun a pairing. */
-  | { readonly type: "known" }
+  /** A phone is paired, or a scan has begun a pairing in `window`, which holds that connection already. */
+  | { readonly type: "known"; readonly window?: WindowId }
   | { readonly type: "connected" }
   | { readonly type: "failed" }
   | { readonly type: "backoffOver" }
   /** 30 s without a connection: the phone has ended the session. */
   | { readonly type: "graceOver" }
-  | { readonly type: "forgotten" };
+  | { readonly type: "forgotten" }
+  /** The person leaves this phone for another; nothing of it is deleted. */
+  | { readonly type: "left" };
 
 export type CarrierAction =
   /** Replaces a try still under way. */
@@ -70,8 +72,8 @@ export function step(state: Carrier, event: CarrierEvent): CarrierStep {
   }
 }
 
-function start(windows: readonly WindowId[]): CarrierStep {
-  const carrier = windows[0]!;
+function start(windows: readonly WindowId[], first?: WindowId): CarrierStep {
+  const carrier = first !== undefined && windows.includes(first) ? first : windows[0]!;
   return {
     state: { phase: "dialling", windows, carrier, failures: 0, trying: true, session: false, hadSession: false },
     actions: [{ type: "dial", window: carrier, join: false }],
@@ -85,8 +87,9 @@ function none(state: Extract<Carrier, { phase: "none" }>, event: CarrierEvent): 
       return state.known ? start(windows) : stay({ ...state, windows });
     }
     case "closed": return stay({ ...state, windows: without(state.windows, event.window) });
-    case "known": return state.windows.length > 0 ? start(state.windows) : stay({ ...state, known: true });
+    case "known": return state.windows.length > 0 ? start(state.windows, event.window) : stay({ ...state, known: true });
     case "forgotten": return { state: { ...state, known: false }, actions: [{ type: "wipe" }] };
+    case "left": return stay({ ...state, known: false });
     case "connected":
     case "failed":
     case "backoffOver":
@@ -120,7 +123,8 @@ function dialling(state: Extract<Carrier, { phase: "dialling" }>, event: Carrier
       // The join under way names a session the phone has ended: ask for a new one.
       return { state: next, actions: state.trying ? [{ type: "dial", window: state.carrier, join: false }] : [] };
     }
-    case "forgotten": return forgotten(state.windows);
+    case "forgotten": return forgotten(state.windows, true);
+    case "left": return forgotten(state.windows, false);
     case "known": return stay(state);
   }
 }
@@ -136,7 +140,8 @@ function carried(state: Extract<Carrier, { phase: "carried" }>, event: CarrierEv
       return lost(windows, nextAfter(state.windows, state.carrier), [closeApps]);
     }
     case "failed": return lost(state.windows, nextAfter(state.windows, state.carrier), []);
-    case "forgotten": return forgotten(state.windows);
+    case "forgotten": return forgotten(state.windows, true);
+    case "left": return forgotten(state.windows, false);
     case "known":
     case "connected":
     case "backoffOver":
@@ -160,5 +165,5 @@ function lost(windows: readonly WindowId[], carrier: WindowId, before: CarrierAc
 const over = (before: CarrierAction[]): CarrierStep =>
   ({ state: { phase: "none", windows: [], known: true }, actions: [...before, { type: "stopTimers" }, { type: "end" }] });
 
-const forgotten = (windows: readonly WindowId[]): CarrierStep =>
-  ({ state: { phase: "none", windows, known: false }, actions: [{ type: "stopTimers" }, { type: "end" }, { type: "wipe" }] });
+const forgotten = (windows: readonly WindowId[], wipe: boolean): CarrierStep =>
+  ({ state: { phase: "none", windows, known: false }, actions: [{ type: "stopTimers" }, { type: "end" }, ...(wipe ? [{ type: "wipe" } as const] : [])] });

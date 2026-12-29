@@ -9,6 +9,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -296,5 +299,38 @@ func TestThePageIsSentWithItsPolicy(t *testing.T) { // WEB-37
 	res, _ = http.Post("http://"+l.Addr().String()+"/v1/invites", "", strings.NewReader("x"))
 	if res.StatusCode != 201 {
 		t.Fatal(res.StatusCode)
+	}
+}
+
+func TestThePagesAddresses(t *testing.T) { // WEB-2, WEB-26
+	dir := t.TempDir()
+	for _, name := range []string{"home", "p"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name, "index.html"), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := page(dir, newServer("").handler())
+	for _, c := range []struct {
+		path string
+		code int
+		body string
+	}{
+		{"/", 302, ""},
+		{"/home/", 200, "home"},
+		{"/p", 200, "p"},
+		{"/p/", 200, "p"},
+		{"/a/k7k7k7k7k7k7k7k7k7k7k7/", 200, "home"},
+		{"/a/short/", 404, ""},
+		{"/a/k7k7k7k7k7k7k7k7k7k7k7/x", 404, ""},
+		{"/other", 404, ""},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", c.path, nil))
+		if w.Code != c.code || (c.body != "" && w.Body.String() != c.body) {
+			t.Errorf("%s: %d %q", c.path, w.Code, w.Body.String())
+		}
 	}
 }

@@ -1,7 +1,7 @@
 # Meeting: how a browser and a phone find each other
 
 `meet/` is a small server that introduces a browser and a phone (requirements:
-[WEB-3, WEB-35, WEB-36](design/web-client-spec.md)). It passes sealed notes it cannot read, holds everything in memory and
+WEB-35 in [web.md](specs/web.md), WEB-3 and WEB-36 in [web-client-spec.md](design/web-client-spec.md)). It passes sealed notes it cannot read, holds everything in memory and
 writes nothing but counts to its log. A session never passes through it. [REMOTE.md](REMOTE.md), the relay that would
 carry one, is separate and not built.
 

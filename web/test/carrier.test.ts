@@ -5,7 +5,7 @@ import { initial, step, type Carrier, type CarrierEvent } from "../core/carrier.
 
 const open = (window: string): CarrierEvent => ({ type: "opened", window });
 const close = (window: string): CarrierEvent => ({ type: "closed", window });
-const e = (type: "known" | "connected" | "failed" | "backoffOver" | "graceOver" | "forgotten"): CarrierEvent => ({ type });
+const e = (type: "known" | "connected" | "failed" | "backoffOver" | "graceOver" | "forgotten" | "left"): CarrierEvent => ({ type });
 
 /** Runs events; returns the last step as short words. */
 function run(...events: CarrierEvent[]): { state: Carrier; did: string[] } {
@@ -29,6 +29,9 @@ const rows: [string, CarrierEvent[], string[], Partial<Extract<Carrier, { phase:
   ["a window with a phone known dials", [e("known"), open("a")], ["dial a false"], { phase: "dialling", carrier: "a" }],
   ["a closed window is not dialled later", [open("a"), open("b"), close("a"), e("known")], ["dial b false"], { carrier: "b" }],
   ["forgetting wipes", [open("a"), e("forgotten")], ["wipe"], { phase: "none", windows: ["a"], known: false }],
+  ["a scan's own window carries", [open("a"), open("b"), { type: "known", window: "b" }], ["dial b false"], { phase: "dialling", carrier: "b" }],
+  ["a window that has closed carries nothing", [open("a"), open("b"), close("b"), { type: "known", window: "b" }], ["dial a false"], { carrier: "a" }],
+  ["leaving a phone nobody uses wipes nothing", [e("known"), e("left"), open("a")], [], { phase: "none", known: false }],
   ["nothing else moves None", [open("a"), e("connected"), e("failed"), e("backoffOver"), e("graceOver")], [], { phase: "none", windows: ["a"] }],
   // Dialling, first time
   ["connected begins a session", [e("known"), open("a"), e("connected")], ["stopTimers", "begin false"], { phase: "carried", carrier: "a" }],
@@ -51,6 +54,8 @@ const rows: [string, CarrierEvent[], string[], Partial<Extract<Carrier, { phase:
   ["one window alone tries again itself", [e("known"), open("a"), e("connected"), e("failed")], ["startGrace", "dial a true"], { carrier: "a" }],
   ["a window that carries nothing closes", [...carried, close("b")], ["closeApps b"], { phase: "carried", windows: ["a", "c"] }],
   ["the last one closes", [e("known"), open("a"), e("connected"), close("a")], ["closeApps a", "stopTimers", "end"], { phase: "none" }],
+  ["left for another phone", [...carried, e("left")], ["stopTimers", "end"], { phase: "none", windows: ["a", "b", "c"], known: false }],
+  ["left while dialling", [e("known"), open("a"), e("left")], ["stopTimers", "end"], { phase: "none", known: false }],
   ["forgotten while carried", [...carried, e("forgotten")], ["stopTimers", "end", "wipe"], { phase: "none", windows: ["a", "b", "c"] }],
   ["nothing else moves Carried", [...carried, e("known"), e("connected"), e("backoffOver"), e("graceOver")], [], { phase: "carried", carrier: "a" }],
   // Dialling, with a session to join

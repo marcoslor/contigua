@@ -7,9 +7,13 @@
   },
   "scripts": {
     "check": "tsc",
-    "test": "node --test 'test/*.test.ts'"
+    "build": "node build.mjs",
+    "test": "node --test 'test/*.test.ts'",
+    "e2e": "node --test --test-concurrency=1 --test-force-exit 'e2e/*.test.ts'"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1",
     "typescript": "^7.1.2"
   }
 }

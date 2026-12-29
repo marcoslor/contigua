@@ -1,18 +1,13 @@
-# The web client's core, when it or the wire (protocol/) changes: types, then
-# unit tests in Node against the shared vectors. No browser yet.
+# The web client, when it, the wire (protocol/) or the server that introduces it
+# (meet/) changes: types and unit tests, then the built page in real browsers
+# against a phone that runs in one.
 name: Web
 on:
   pull_request:
-    paths:
-      - 'web/**'
-      - 'protocol/**'
-      - '.github/workflows/web.yml'
+    paths: ['web/**', 'protocol/**', 'meet/**', '.github/workflows/web.yml']
   push:
     branches: [main]
-    paths:
-      - 'web/**'
-      - 'protocol/**'
-      - '.github/workflows/web.yml'
+    paths: ['web/**', 'protocol/**', 'meet/**', '.github/workflows/web.yml']
 concurrency:
   group: web-${{ github.ref }}
   cancel-in-progress: true
@@ -30,6 +25,46 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - run: npm ci --ignore-scripts
+      - run: npm ci
       - run: npm run check
       - run: npm test
+      # The same source gives the same bytes, so anyone can compare a published page (WEB-37).
+      - run: |
+          npm run build && (cd dist && find . -type f | sort | xargs sha256sum) > "$RUNNER_TEMP/first"
+          npm run build && (cd dist && find . -type f | sort | xargs sha256sum) | diff "$RUNNER_TEMP/first" -
+  page:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chrome, os: ubuntu-latest }
+          - { browser: firefox, os: ubuntu-latest }
+          - { browser: webkit, os: macos-26 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: meet/go.mod
+          cache: false
+      - run: npm ci
+      # Chrome is on every runner; it is also the phone.
+      - if: matrix.browser != 'chrome'
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm run build
+      - if: matrix.browser != 'webkit'
+        run: npm run e2e
+        env:
+          BROWSER: ${{ matrix.browser }}
+      # macOS asks a person before a program may reach the local network, but not before root may.
+      - if: matrix.browser == 'webkit'
+        run: sudo -E env "PATH=$PATH" npm run e2e
+        env:
+          BROWSER: webkit
