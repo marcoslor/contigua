@@ -1,7 +1,7 @@
 # Web client
 
-> **Status: accepted direction, not built** (2026-12-29, #41). The spike (§11) can still change it. It is written against `origin/main`
-> at `be67cadfd`. The living contracts stay [docs/specs/](../specs/README.md) and
+> **Status: accepted direction, not built** (2026-12-29, #41). The spike (§11) kept it; what a real Windows or Linux computer must
+> still show is listed there. Several computers at once (§5) is built (#558). Written against `origin/main` at `be67cadfd`. The living contracts stay [docs/specs/](../specs/README.md) and
 > [PROTOCOL.md](../PROTOCOL.md); the commits that build this rewrite their rows.
 
 Use the phone's apps from a browser on Windows or Linux, with nothing to install and the phone still
@@ -196,7 +196,7 @@ would reach the phone's screen, input and shell. The app already vouches for pee
 - **Backpressure stays the shell's.** When WebRTC's send buffer passes a small limit, `WebGate` stops reading the
   pair, the pair fills, and `SendQueue` and `RateControl` react as they do to a slow TCP link. The library's default
   send buffer hides the backlog: in the spike it reported 0 bytes waiting while frames were a second late. It
-  must be set small, as `TCP_NOTSENT_LOWAT` is for TCP.
+  must be set small, as `TCP_NOTSENT_LOWAT` is for TCP: 64 KiB there and a 32 KiB limit in `WebGate` (§7, round 2).
 - With no browser paired there is no `WebGate`, no server connection and no loaded library.
 - With one paired, the app holds one idle connection to our server. This is a **third exception** to "no
   session, no work" in ARCHITECTURE; its battery cost is a spike gate.
@@ -278,8 +278,31 @@ loss, one of 4 s).
 | 2 % | **ordered, reliable** | 51, 51 | 0, 0 | 517–609 / 1116–1245 ms |
 
 The delay is from sending to a complete frame, without encoding or drawing. At 2 % the reliable channel carried 6.8 of
-the 8 Mbit/s and fell behind, because this sender never lowers its bitrate. The phone's `RateControl` does; whether it
-keeps the delay down here is the next round. It also means the browser gets today's video rules as they are.
+the 8 Mbit/s and fell behind, because this sender never lowers its bitrate.
+
+**Round 2: the phone's own queue and rate control, and real video** (2026-12-29). The same phone and Mac, the phone awake. The
+real `SendQueue`, `QueueDelayMeter`, `RateControl` and `QualityAdaptation` feed a local socket; a stand-in for `WebGate` reads
+it into the channel and stops reading while 32 KiB wait. The library's send buffer is set to 64 KiB.
+
+| Loss | Frames | Runs | Shown a second | Delay, median | Delay, 95th |
+|---|---|---|---|---|---|
+| 0.5 % | made up, 8 Mbit/s | 2 of 40 s | 60 | 18–19 ms | 155–216 ms |
+| 2 % | made up, from 8 Mbit/s | 11 of 25–40 s | 58–61 | 14–77 ms | 164–568 ms |
+| none | real | 40 and 50 s | 60 | 39 ms, to drawn | 92–136 ms |
+| 0.5 % | real | 60 s | 60 | 45 ms, to drawn | 361 ms |
+| 2 % | real | 3 of 40–60 s | 55–57 | 52, 62 and **774 ms**, to drawn | 408–2007 ms |
+
+"Real" is a scrolling 1080 × 1920 picture through the phone's hardware H.264 encoder at up to 8 Mbit/s, decoded with WebCodecs in Chrome 159
+and drawn, timed from the phone drawing it to the browser drawing it. No picture broke in any run.
+
+- **Ordered and reliable stays.** After a bad spell the rate control settles at 3 to 5 Mbit/s and the delay at about 14 ms.
+- **The library's default buffers are a risk.** With them and no rate control, one of two runs at 2 % fell 2 s behind and
+  stayed there. No run with the small buffer and the rate control on made-up frames did.
+- **2 % is uneven.** A resend that is itself lost stops the picture for up to 3 s, and one real run of three missed the gate. A 50 ms resend timer
+  instead of 200 ms made no clear difference; H-TCP congestion control was worse in its one run.
+- **Not explained:** one real run without loss stopped after 40 of its 60 s. The next was whole.
+- Decoding took 3 ms a frame. Firefox 162 and WebKit 27, on the Mac, drew the same video at 60 a second, 38 and 41 ms after the phone, in one
+  8 s run each.
 
 ### Wire changes
 
@@ -399,22 +422,27 @@ already use, so it lands before any browser code depends on it.
 
 **Spike gates (proposed limits).** On a real phone, on Wi-Fi, from Windows and Linux, in Chrome and Firefox:
 
-- 60 s of scrolling at 8 Mbit/s: at least 55 frames a second shown.
+- 60 s of scrolling at 8 Mbit/s: at least 55 frames a second shown. **Met on macOS**, headless.
 - Capture to shown, median: at most 30 ms above the Mac app on the same network.
-- At 0.5 % loss: no more than one broken picture in 30 s.
+- At 0.5 % loss: no more than one broken picture in 30 s. **Met:** none.
 - First picture within `first_frame_ms` (1500 ms).
 - With the phone locked and idle for an hour: still reachable, and the battery cost of the open connection measured.
 - The phone app grows by at most 5 MB for arm64. **Met:** libdatachannel 0.25.0 with Mbed TLS 3.6.4 is 3.95 MB stripped,
   1.4 MB compressed.
-- At 2 % loss with the phone's own rate control: the median delay stays under 100 ms.
+- At 2 % loss with the phone's own rate control: the median delay stays under 100 ms. **Met with made-up frames in every
+  run; with real video in two of three** (§7).
 - Two computers with two moving windows each: frame rate, heat, and whether each can have its own sound.
 - One phone app installed on Windows and on Linux, opened with no other Contigua window; then the carrier closed under load.
-- What each browser asks before it lets a page reach the local network. Chrome plans to put WebRTC behind its
-  local-network prompt; the public pages do not say whether it has shipped.
+- What each browser asks before it lets a page reach the local network. **Chrome 159: nothing.** A page on a public site
+  connected to a local address with no prompt. A feature flag, off by default, puts WebRTC behind Chrome's `local-network`
+  permission, and Firefox has [the same change open](https://bugzilla.mozilla.org/show_bug.cgi?id=1969916) with no version. So the
+  page asks the Permissions API and explains the prompt before it appears, where there is one.
 
-The first round (§7) ran on macOS, with made-up frames and a Mac as the other end, so it settles the channel and the
-library, not Windows, Linux, Firefox, real video or battery. If the picture gates then fail, try the RTP track before
-giving up on WebRTC.
+Both rounds (§7) ran on macOS, with the phone and the Mac on one Wi-Fi. They settle the channel, the library, the buffers, the
+three browser engines and the video. **Not settled**, because no Windows or Linux computer is at hand or because it needs the real
+`WebGate`: hardware decoding and shortcuts on those systems, a side by side with the Mac app, an installed app in a real Start menu, the locked
+phone's battery over an hour, and two computers' heat and sound. Each is a "done when" of the piece that builds it. If the
+picture fails there, try the RTP track before giving up on WebRTC.
 
 ## 12. Open questions
 
