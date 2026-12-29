@@ -47,8 +47,7 @@ final class OpeningDedupeTests: XCTestCase {
 
         window.miniaturize(nil)
         // The Dock animation is asynchronous.
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
-        XCTAssertTrue(window.isMiniaturized, "the window is in the Dock")
+        XCTAssertTrue(settles { window.isMiniaturized }, "the window is in the Dock")
         let raised = manager.openOrRaise(pkg: "com.android.chrome")!
         XCTAssertIdentical(first, raised)
         XCTAssertFalse(window.isMiniaturized, "the raise took it out of the Dock")

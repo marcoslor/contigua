@@ -2245,6 +2245,10 @@ final class TypeTextFixture {
         let opened = await wait { !self.sent("window.open").isEmpty }
         XCTAssertTrue(opened, "the window's own open never reached the phone")
         window.noteFirstFrame()
+        // The fake phone sends no picture, so a window on screen would be called
+        // stalled after a few seconds. A covered one is not (WIN-17); whether
+        // something covers it here is the desktop's business, not the test's.
+        window.setOcclusionVisible(false)
         XCTAssertEqual(window.mcpLifecycle, .live)
         return window
     }

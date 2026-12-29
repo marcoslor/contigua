@@ -238,14 +238,19 @@ final class FilesThumbScheduler {
             pump()
             return
         }
+        lock.unlock()
+        // Counted once Finder has it: counted before, another thread's last
+        // answer could complete the batch and this one would be dropped.
+        deliver(batch, item: item, data: data, error: error)
+        lock.lock()
         batch.answered += 1
-        let complete = batch.answered == batch.items.count
+        // A cancel may have completed the batch meanwhile.
+        let complete = !batch.completed && batch.answered == batch.items.count
         if complete {
             batch.completed = true
             batches.removeAll { $0 === batch }
         }
         lock.unlock()
-        deliver(batch, item: item, data: data, error: error)
         if complete { self.complete(batch, error: nil) }
         pump()
     }

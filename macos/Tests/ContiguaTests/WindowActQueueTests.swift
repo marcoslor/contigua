@@ -452,14 +452,18 @@ final class WindowActQueueTests: XCTestCase {
         let a = FakeActEnvironment(name: "A")
         a.inputMs = 150
         a.settleNeverAnswers = true
+        let began = ContinuousClock.now
         let outcome = await MCPActRunner.run(MCPActMachine(path: .input, wait: .settle, observe: .none),
                                              window: 3, queue: WindowActQueue(),
                                              deadline: .milliseconds(300), env: a)
+        let total = ContinuousClock.now - began
         guard case .answer(let answer) = outcome, let waited = answer.settle.waitedMs else {
             return XCTFail("\(outcome)")
         }
         XCTAssertEqual(answer.settle.reason, "deadline")
-        XCTAssertLessThan(waited, 250, "the 150 ms of input is not the settle's wait")
+        // Against the call's own length, so a late timer cannot fail it.
+        XCTAssertGreaterThanOrEqual(total - .milliseconds(waited), .milliseconds(145),
+                                    "the 150 ms of input is not the settle's wait")
     }
 
     /// MCP-84: a connection that closes takes its queued calls with it:

@@ -134,6 +134,17 @@ final class DropDownloadTests: XCTestCase {
         XCTAssertEqual(.failure(.timedOut), run(with: downloader(timeout: 0.15)))
     }
 
+    /// [SHARE-18] The system's timeout and ours have the same length: whichever wins, the
+    /// person reads that the server was slow. Any other error is a failure.
+    func testTheSystemsOwnTimeoutIsATimeoutToo() {
+        for (code, failure) in [(URLError.Code.timedOut, DropResolveFailure.timedOut), (.cannotConnectToHost, .failed)] {
+            StubURLProtocol.handler = { _, stub in
+                stub.client?.urlProtocol(stub, didFailWithError: URLError(code))
+            }
+            XCTAssertEqual(.failure(failure), run(with: downloader()))
+        }
+    }
+
     func testARedirectToANonHTTPSchemeIsRefused() {
         StubURLProtocol.handler = { _, stub in
             stub.redirect(to: URL(string: "file:///tmp/secret")!)

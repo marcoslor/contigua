@@ -50,8 +50,8 @@ final class SingleWindowActivationTests: XCTestCase {
         deck.makeKeyAndOrderFront(nil)
         stream.makeKeyAndOrderFront(nil)
         pump()
-        XCTAssertLessThan(stream.orderedIndex, deck.orderedIndex,
-                          "the stream window is in front before the Dock click")
+        XCTAssertTrue(settles { stream.orderedIndex < deck.orderedIndex },
+                      "the stream window is in front before the Dock click")
 
         var activations = 0
         var orderAtActivation: (deck: Int, stream: Int)?
@@ -99,8 +99,8 @@ final class SingleWindowActivationTests: XCTestCase {
         let other = makeWindow(id: "other-test", title: "Other")
         other.makeKeyAndOrderFront(nil)
         pump()
-        XCTAssertLessThan(other.orderedIndex, target.orderedIndex,
-                          "another window is in front before the raise")
+        XCTAssertTrue(settles { other.orderedIndex < target.orderedIndex },
+                      "another window is in front before the raise")
 
         var orderAtActivation: (target: Int, other: Int)?
         BackgroundMode.onActivateApp = {

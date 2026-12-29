@@ -131,6 +131,8 @@ private final class FrameSpy: @unchecked Sendable {
         if frame.messageType == .json, let message = JSONFrame.decode(payload: frame.payload) {
             name = message.t
         }
+        // The link's keep-alive has its own clock and names no window.
+        if name == "ping" { return }
         lock.lock(); values.append(name); lock.unlock()
     }
 

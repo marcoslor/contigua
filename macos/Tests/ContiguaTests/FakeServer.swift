@@ -328,7 +328,6 @@ final class FakeV2PhoneBrain {
                 connection.sendJSON(["t": "error", "code": "pair_commit", "message": "bad nonce"])
                 return true
             }
-            connection.sendJSON(["t": "pair.reveal", "n": np.hexString])
             let exporter = connection.exporter() ?? []
             let code = PairingCodeV2.code(exporter: Data(exporter),
                                           macFp: Data(hexString: connection.macFingerprintHex) ?? Data(),
@@ -337,6 +336,8 @@ final class FakeV2PhoneBrain {
             self.lock.lock()
             self.codeByConnection[connection.id] = code
             self.lock.unlock()
+            // Last: the Mac shows its code on this, and a test then reads ours.
+            connection.sendJSON(["t": "pair.reveal", "n": np.hexString])
             let answer = self.allow ?? self.autoAllow
             if answer == true {
                 self.allow(connection)
