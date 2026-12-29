@@ -61,6 +61,14 @@ PY
 }
 other_has_frames() { [ "$(other_frames "$1" "$2")" -gt "$3" ]; }
 
+# cover_shot NAME APPEARANCE — the cover as it is drawn, for the reviewer. A Mac
+# without the screen recording permission takes none; nothing is asserted on it.
+cover_shot() {
+    local id
+    id="$(await_window '$4 == 900 || $4 == 910')" && shot_window "$id" "$SHOTS/two-macs-$1-$2.png" \
+        && say "shot: $SHOTS/two-macs-$1-$2.png" || say "no shot of $1"
+}
+
 others_stop() {
     # shellcheck disable=SC2086
     [ -n "${OTHER_PIDS:-}" ] && kill $OTHER_PIDS >/dev/null 2>&1
@@ -72,6 +80,9 @@ check_two_macs() {
     clean
     local ctl="$WORK/fake-ctl" chrome="$WORK/chrome.txt" saved="$WORK/pasteboard.saved" app before
     local settings=com.android.settings
+    # One appearance for each cover; PD_E2E_SHOT_APPEARANCE=dark swaps them.
+    local first=light second=dark
+    [ "${PD_E2E_SHOT_APPEARANCE:-light}" = dark ] && { first=dark; second=light; }
     mkdir -p "$WORK-control"
     pbpaste > "$saved" 2>/dev/null
     trap 'others_stop; pbcopy < "$saved"; defaults delete "$DEFAULTS_SUITE" shareClipboard >/dev/null 2>&1; trap - RETURN' RETURN
@@ -82,7 +93,7 @@ check_two_macs() {
     defaults write "$DEFAULTS_SUITE" shareClipboard -bool true
     FAKE_ARGS="--ctl-file $ctl --tls-identity $WORK/phone.identity" start_fake || return 1
     launch --connect "127.0.0.1:$PORT" --open "$settings" --debug-control "$WORK-control" \
-        --debug-chrome-state "$chrome" --quit-after 240
+        --appearance "$first" --debug-chrome-state "$chrome" --quit-after 240
     wait_until 40 live || { bad "TWO-MACS the app's window never got its picture: $(chrome_state)"; stop_app; stop_fakephone; return 1; }
 
     other_start Studio && other_heard Studio t=connected \
@@ -114,6 +125,7 @@ check_two_macs() {
     wait_until 5 two_ax_has "Moved to Studio" \
         && ok "[WIN-93] the cover says \"Moved to Studio\"" \
         || bad "[WIN-93] the cover's title is missing"
+    cover_shot moved "$first"
     wait_until 15 other_has_frames Studio 2 5 \
         && ok "[WIN-92] the app plays on the Mac that asked" \
         || bad "[WIN-92] no picture on the second Mac"
@@ -180,7 +192,7 @@ check_two_macs() {
     done
     wait_until 20 other_heard Studio t=window.opened stream=4 || bad "TWO-MACS the second Mac has no four windows"
     launch --connect "127.0.0.1:$PORT" --open "$settings" --debug-control "$WORK-control" \
-        --debug-chrome-state "$chrome" --quit-after 120
+        --appearance "$second" --debug-chrome-state "$chrome" --quit-after 120
     wait_until 40 chrome_has "cover_phase=no_room cover_buttons=try_again" \
         && ok "[WIN-32] with the phone's four windows on another Mac, the fifth waits under the cover" \
         || bad "[WIN-32] the fifth window: $(chrome_state)"
@@ -190,6 +202,7 @@ check_two_macs() {
     two_ax_has "runs 4 app windows at once. Close one here or on Studio." \
         && ok "[WIN-32] and names the Mac to close one on" \
         || bad "[WIN-32] the cover's line is missing"
+    cover_shot no-room "$second"
     other_send Studio '{"t":"window.close","stream":4}'
     sleep 2
     chrome_has "cover_phase=no_room" \
