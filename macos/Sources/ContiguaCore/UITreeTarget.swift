@@ -27,6 +27,15 @@ public enum UITreeTarget {
         case none
         /// The first match of each control, in reading order.
         case several([UITree.Node])
+
+        /// The nodes the answer names to the client.
+        public var answered: [UITree.Node] {
+            switch self {
+            case .one(let node): return [node]
+            case .none: return []
+            case .several(let nodes): return Array(nodes.prefix(maxMatches))
+            }
+        }
     }
 
     /// The most matches an `ambiguous` failure lists.
@@ -88,12 +97,12 @@ public enum UITreeTarget {
                                 "Nothing on window \(window) matches \"\(target.words)\", so nothing was pressed. Call ui_tree with find to look off screen, or screenshot with ocr: true if the screen has no labels.",
                                 ["window": window])
         case .several(let nodes):
-            let matches = nodes.prefix(maxMatches).map { node -> [String: Any] in
+            let matches = resolution.answered.map { node -> [String: Any] in
                 ["ref": node.ref, "label": UITreeText.label(node) ?? node.id ?? node.role]
             }
             return MCPToolError(.ambiguous,
                                 "\(nodes.count) elements on window \(window) match \"\(target.words)\", so nothing was pressed. Pass one of these refs as ref.",
-                                ["window": window, "matches": Array(matches)])
+                                ["window": window, "matches": matches])
         }
     }
 }

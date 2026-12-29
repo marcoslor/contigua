@@ -625,6 +625,12 @@ final class MCPToolHostTests: XCTestCase {
                        [["ref": "e13", "label": "Skip"], ["ref": "e14", "label": "Skip"]] as NSArray)
         XCTAssertEqual(fixture.sentTypes().filter { $0.hasPrefix("ui.") }, ["ui.tree"],
                        "several matches press and type nothing")
+
+        // The listed labels are what this agent was shown, so pressing one of
+        // the refs carries its label for the phone to check (MCP-86).
+        let (picked, _) = await fixture.call("tap", ["window": id, "ref": "e14", "wait": "none", "observe": "none"])
+        XCTAssertNil(error(picked))
+        XCTAssertEqual(fixture.sent("ui.press").map { $0.string("expect") }, ["Skip"])
     }
 
     /// [MCP-132] A tap that changed nothing says so; one that changed the
