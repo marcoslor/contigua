@@ -116,6 +116,18 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("src/test/screenshots/home_macs_light.png", roborazziOptions = VERIFY_OPTIONS)
     }
 
+    /** [PHONE-37] how to add a computer, over the list. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun homeAddSheetLight() {
+        setHome(dark = false, state = homeState(connectedMac = "Studio Mac", liveClientId = "1a2b3c4d"))
+        compose.onNodeWithTag("homeMacs").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Add a computer").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        captureScreenRoboImage("src/test/screenshots/home_add_sheet_light.png", roborazziOptions = VERIFY_OPTIONS)
+    }
+
     /** [PHONE-29] the pause question over the home. */
     @OptIn(ExperimentalRoborazziApi::class)
     @Test

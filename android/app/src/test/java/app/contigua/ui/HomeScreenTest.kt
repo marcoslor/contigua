@@ -40,6 +40,7 @@ class HomeScreenTest {
         state: DeckUiState,
         onExportDiagnostics: () -> Unit = {},
         onToggleAllowPageRead: (Boolean) -> Unit = {},
+        onOpenCamera: () -> Unit = {},
     ) {
         compose.setContent {
             ContiguaTheme(darkTheme = false, dynamicColor = false) {
@@ -53,6 +54,7 @@ class HomeScreenTest {
                         onForget = { "" },
                         onUndoForget = {},
                         onForgetAll = {},
+                        onOpenCamera = onOpenCamera,
                         onExportDiagnostics = onExportDiagnostics,
                         onToggleAllowPageRead = onToggleAllowPageRead,
                         relativeTime = { "5 minutes ago" },
@@ -126,6 +128,23 @@ class HomeScreenTest {
         ).fetchSemanticsNode()
         open("Keep")
         compose.onNodeWithText("Forget all computers?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `PHONE-37 a computer can be added, with none paired and with some`() {
+        var cameras = 0
+        shoot(state(enabled = true), onOpenCamera = { cameras++ })
+        open("Your Computers")
+        open("Add a computer")
+        compose.onNodeWithText("choose this phone", substring = true).fetchSemanticsNode()
+        compose.onNodeWithText("open web.contigua.app and scan its code", substring = true).fetchSemanticsNode()
+        open("Not now")
+        compose.onNodeWithText("Open camera").assertDoesNotExist()
+        assertEquals(0, cameras)
+        open("Add a computer")
+        open("Open camera")
+        assertEquals(1, cameras)
+        compose.onNodeWithText("Open camera").assertDoesNotExist()
     }
 
     @Test

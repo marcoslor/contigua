@@ -105,6 +105,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import app.contigua.BuildConfig
 import app.contigua.R
 import app.contigua.app.PauseLength
 import app.contigua.app.formatResumeTime
@@ -133,7 +134,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** The question open over the home. */
-private enum class HomeSheet { PAUSE, FORGET_ALL }
+private enum class HomeSheet { PAUSE, FORGET_ALL, ADD }
 
 /** Home (docs/UX.md "Home", docs/DESIGN.md §2 Home). */
 @Composable
@@ -146,6 +147,8 @@ fun HomeScreen(
     onForget: (PairedMacUi) -> String,
     onUndoForget: (PairedMacUi) -> Unit,
     onForgetAll: () -> Unit,
+    /** PHONE-37: the phone's own camera, for a browser's code. */
+    onOpenCamera: () -> Unit = {},
     /** PHONE-25: the overflow saves and shares the redacted report. */
     onExportDiagnostics: () -> Unit = {},
     /** PHONE-31: the web page switch (SHARE-25). */
@@ -270,6 +273,7 @@ fun HomeScreen(
                         onBack = { showsMacs = false },
                         onForget = onForget,
                         onUndoForget = onUndoForget,
+                        onAdd = { sheet = HomeSheet.ADD },
                         onForgetAll = { sheet = HomeSheet.FORGET_ALL },
                         snackbarHostState = snackbarHostState,
                         scope = scope,
@@ -284,7 +288,18 @@ fun HomeScreen(
                 act()
             }
             val forgets = shown == HomeSheet.FORGET_ALL
-            val title = stringResource(if (forgets) R.string.home_forget_all_title else R.string.home_pause)
+            val title = stringResource(
+                when (shown) {
+                    HomeSheet.FORGET_ALL -> R.string.home_forget_all_title
+                    HomeSheet.ADD -> R.string.home_add
+                    HomeSheet.PAUSE, null -> R.string.home_pause
+                },
+            )
+            val line = when (shown) {
+                HomeSheet.FORGET_ALL -> stringResource(R.string.home_forget_all_body)
+                HomeSheet.ADD -> stringResource(R.string.home_add_mac) + "\n\n" + stringResource(R.string.home_add_browser, BuildConfig.PAGE_HOST)
+                HomeSheet.PAUSE, null -> null
+            }
             val sheetLook = if (forgets) CoLook.NEEDS_YOU else shownLook
             Drawer(
                 question,
@@ -294,7 +309,7 @@ fun HomeScreen(
                 surface = { it.background(sheetLook.ink) },
             ) {
                 CompositionLocalProvider(LocalContentColor provides sheetLook.ground) {
-                    Question(title, line = if (forgets) stringResource(R.string.home_forget_all_body) else null) {
+                    Question(title, line) {
                         if (forgets) {
                             // The other end of the trust: one action for every Mac at once, with a
                             // fresh identity so the old pins can never match again (PHONE-18).
@@ -314,6 +329,9 @@ fun HomeScreen(
                                 onInk = true,
                                 outlined = true,
                             ) { answer {} }
+                        } else if (shown == HomeSheet.ADD) {
+                            CoButton(stringResource(R.string.home_add_camera), sheetLook, onInk = true) { answer(onOpenCamera) }
+                            CoButton(stringResource(R.string.web_not_now), sheetLook, onInk = true, outlined = true) { answer {} }
                         } else {
                             CoButton(
                                 stringResource(R.string.home_pause_hour),
@@ -774,7 +792,7 @@ private fun Question(title: String, line: String?, answers: @Composable () -> Un
     }
 }
 
-/** Every paired Mac (PHONE-9, PHONE-10, PHONE-18). */
+/** Every paired computer (PHONE-9, PHONE-10, PHONE-18), and the way to add one (PHONE-37). */
 @Composable
 private fun MacsPage(
     state: DeckUiState,
@@ -783,6 +801,7 @@ private fun MacsPage(
     onBack: () -> Unit,
     onForget: (PairedMacUi) -> String,
     onUndoForget: (PairedMacUi) -> Unit,
+    onAdd: () -> Unit,
     onForgetAll: () -> Unit,
     snackbarHostState: SnackbarHostState,
     scope: CoroutineScope,
@@ -825,14 +844,11 @@ private fun MacsPage(
                     }
                 }
             }
-            if (state.paired.isNotEmpty()) {
-                CoButton(
-                    stringResource(R.string.home_forget_all),
-                    look,
-                    modifier = Modifier.padding(horizontal = inset).padding(top = 24.dp),
-                    outlined = true,
-                    onClick = onForgetAll,
-                )
+            Column(Modifier.padding(horizontal = inset).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CoButton(stringResource(R.string.home_add), look, onClick = onAdd)
+                if (state.paired.isNotEmpty()) {
+                    CoButton(stringResource(R.string.home_forget_all), look, outlined = true, onClick = onForgetAll)
+                }
             }
         }
     }

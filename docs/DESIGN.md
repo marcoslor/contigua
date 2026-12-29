@@ -288,7 +288,7 @@ using the phone with fingers.
 - `CoButton`: full width, ≥ 56 dp, a pill, **Pause** with `ic_pause` 20 dp before the word, ink on ground; swapped on a sheet, outlined 2 dp for the quieter answer. A question is a `Drawer` in the ink colour, at most 640 dp wide.
 - Snackbars follow a finger down or sideways and fade as they go (`Modifier.flicksAway`, `ui/theme/Flick.kt`): away at 48 dp or 600 dp/s, back otherwise on `defaultEffectsSpec`.
 - Menus (`CoMenu`): the ink colour, 28 dp corners, flat; each item a 20 dp icon and a bold `titleMedium` word in the ground colour.
-- Your Computers: rows with a 64 dp cookie badge, `titleLarge` name and one line (**In touch** is bold, after the 20 dp mark), in a `SwipeToDismissBox` (end-to-start); **Forget all** outlined at the bottom. Forget → `Snackbar` with **Undo** (4 s) before the key is deleted.
+- Your Computers: rows with a 64 dp cookie badge, `titleLarge` name and one line (**In touch** is bold, after the 20 dp mark), in a `SwipeToDismissBox` (end-to-start); **Add a computer** filled at the bottom, **Forget all** outlined under it. Forget → `Snackbar` with **Undo** (4 s) before the key is deleted.
 - The system bars' icons are dark on every ground but blue (`SystemBarIcons`), whatever the phone's theme.
 - Quick Settings tile (PHONE-27): `ConnectionsTileService`, icon `ic_mark`, label "Contigua", `Tile.STATE_ACTIVE` with subtitle "Connections on", `STATE_INACTIVE` with "Connections off" or "Back on at *time*"; the subtitle is also the state description.
 - No floating action button: a pairing starts on the Mac and arrives as the prompt (#384).

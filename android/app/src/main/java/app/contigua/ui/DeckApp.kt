@@ -76,6 +76,7 @@ fun DeckApp(deck: DeckViewModel) {
                 onForget = deck::forget,
                 onUndoForget = deck::undoForget,
                 onForgetAll = deck::forgetAllMacs,
+                onOpenCamera = deck::openCamera,
                 onExportDiagnostics = deck::exportDiagnostics,
                 onDisconnect = deck::disconnect,
                 onUndoDisconnect = deck::undoDisconnect,

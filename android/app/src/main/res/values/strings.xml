@@ -109,6 +109,12 @@
     <string name="home_forget">Forget</string>
     <string name="home_more_options">More options for %1$s</string>
     <string name="home_no_paired">None yet</string>
+    <!-- PHONE-37: how a computer is added; a pairing always starts on the computer. -->
+    <string name="home_add">Add a computer</string>
+    <string name="home_add_mac">With Contigua for Mac, open it and choose this phone.</string>
+    <string name="home_add_browser">In a browser, open %1$s and scan its code with your camera.</string>
+    <string name="home_add_camera">Open camera</string>
+    <string name="home_add_no_camera">Couldn\'t open the camera. Open it yourself and scan the code.</string>
     <string name="home_forget_all">Forget all</string>
     <string name="home_forget_all_title">Forget all computers?</string>
     <string name="home_forget_all_body">Contigua will create a new identity for this phone and remove the companion device it uses for app windows. Every computer must pair again.</string>

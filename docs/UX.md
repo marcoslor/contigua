@@ -300,7 +300,8 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      (PHONE-34).
    - The chip at the top, the connected Mac's name or **Your Computers**, opens the
      list: each Mac, **In touch** or when it last was, **Forget** by swipe or
-     overflow, and **Forget all**.
+     overflow, **Add a computer** (how, for Contigua for Mac and for a browser, with
+     **Open camera**; PHONE-37), and **Forget all**.
    - **Quick Settings tile** (PHONE-27): **Contigua**, on with "Connections on",
      off with "Connections off" or "Back on at *time*" while paused. A tap
      turns connections off, or on; on a locked phone it only turns them off.
