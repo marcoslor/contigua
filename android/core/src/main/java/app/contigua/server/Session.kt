@@ -1490,9 +1490,14 @@ class Session(
             }
             return
         }
-        sendError(code, message)
+        if (phase == Phase.READY) {
+            queue.refuse(Frames.encodeJson(0, Json.encode(
+                mapOf("t" to "error", "code" to code, "message" to message, "stream" to 0))))
+        } else {
+            sendError(code, message)
+            queue.close()
+        }
         apply(SessionTeardown.Event.Stop)
-        queue.close()
     }
 
     private fun welcome() {
