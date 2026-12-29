@@ -75,11 +75,14 @@ final class ShareSheetModel {
 }
 
 struct ShareSheetView: View {
-    static let size = CGSize(width: 440, height: 520)
+    static let size = CGSize(width: 400, height: 484)
     /// One app's chats and its own row, without the empty half under them.
-    static let sizeForOneApp = CGSize(width: 440, height: 368)
+    static let sizeForOneApp = CGSize(width: 400, height: 300)
 
-    private static let margin: CGFloat = 16
+    private static let margin: CGFloat = 12
+    /// As tight as the Mac's own share sheet: a row is only as tall as its names.
+    private static let columns = 5
+    private static let tileWidth: CGFloat = 72
 
     @Bindable var model: ShareSheetModel
     @FocusState private var searching: Bool
@@ -87,7 +90,7 @@ struct ShareSheetView: View {
     @Namespace private var space
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 8) {
             header
             ZStack {
                 switch model.machine.state {
@@ -121,7 +124,7 @@ struct ShareSheetView: View {
     private var size: CGSize { model.machine.forOneApp ? Self.sizeForOneApp : Self.size }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Image(nsImage: model.icon).resizable().scaledToFill().frame(width: 32, height: 32)
                 .clipShape(.rect(cornerRadius: model.onPhone ? 8 : 0)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
@@ -139,18 +142,20 @@ struct ShareSheetView: View {
         let people = shown.filter(\.person)
         let apps = shown.filter { !$0.person }
         return ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
                 if !people.isEmpty {
-                    title("People").padding(.horizontal, Self.margin).softens(at: .top)
-                    ScrollView(.horizontal) { LazyHStack(spacing: 4) { ForEach(people) { tile($0) } } }
-                        .scrollIndicators(.never)
-                        .contentMargins(.horizontal, Self.margin, for: .scrollContent)
-                        .softens(at: .top, within: SoftEdge.tileSpan)
+                    VStack(alignment: .leading, spacing: 4) {
+                        title("People").padding(.horizontal, Self.margin).softens(at: .top)
+                        ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: 4) { ForEach(people) { tile($0) } } }
+                            .scrollIndicators(.never)
+                            .contentMargins(.horizontal, Self.margin, for: .scrollContent)
+                            .softens(at: .top, within: SoftEdge.tileSpan)
+                    }
                 }
                 if !apps.isEmpty {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
                         title("Apps").softens(at: .top)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 8) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4, alignment: .top), count: Self.columns), spacing: 4) {
                             ForEach(apps) { tile($0).softens(at: .top, within: SoftEdge.tileSpan) }
                         }
                     }
@@ -172,24 +177,24 @@ struct ShareSheetView: View {
                 TextField("Search", text: $model.query).textFieldStyle(.plain).focused($searching)
                     .onSubmit { if let first = shown.first { model.handle(.picked(id: first.id)) } }
             }
-            .padding(.horizontal, 12).padding(.vertical, 8).background(.quaternary, in: .capsule)
-            .padding(.horizontal, Self.margin).padding(.bottom, 12)
+            .padding(.horizontal, 10).padding(.vertical, 6).background(.quaternary, in: .capsule)
+            .padding(.horizontal, Self.margin).padding(.bottom, 8)
         }
         .padding(.horizontal, -Self.margin).padding(.bottom, -Self.margin)
         .onAppear { searching = true }
     }
 
     private func title(_ text: String) -> some View {
-        Text(text).font(.headline).accessibilityAddTraits(.isHeader)
+        Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
     }
 
     private func tile(_ target: ShareSheetTarget) -> some View {
         Button { model.handle(.picked(id: target.id)) } label: {
             VStack(spacing: 4) {
                 picture(target, 48).matchedGeometryEffect(id: target.id, in: space)
-                Text(target.label).font(.caption).lineLimit(2, reservesSpace: true).multilineTextAlignment(.center)
+                Text(target.label).font(.caption).lineLimit(2).multilineTextAlignment(.center)
             }
-            .frame(width: 92).padding(.vertical, 8).contentShape(.rect(cornerRadius: 14))
+            .frame(width: Self.tileWidth).padding(.vertical, 6).contentShape(.rect(cornerRadius: 12))
         }
         .buttonStyle(TileStyle())
         .help(target.label == target.app ? target.label : "\(target.label), \(target.app)")
@@ -249,8 +254,8 @@ private struct PillStyle: ButtonStyle {
         configuration.label
             .fontWeight(.medium)
             .foregroundStyle(.primary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
             .background(.quaternary, in: .capsule)
             .background(.quaternary.opacity(configuration.isPressed ? 1 : over ? 0.6 : 0), in: .capsule)
             .contentShape(.capsule)
@@ -264,7 +269,7 @@ private struct TileStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(.quaternary.opacity(configuration.isPressed ? 1 : over ? 0.6 : 0), in: .rect(cornerRadius: 14))
+            .background(.quaternary.opacity(configuration.isPressed ? 1 : over ? 0.6 : 0), in: .rect(cornerRadius: 12))
             .onHover { over = $0 }
             .animation(.smooth(duration: 0.15), value: over)
     }
