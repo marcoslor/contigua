@@ -865,6 +865,7 @@ final class NotifyCenter {
         var quiet = false
         var chat: String?
         var requestId: String?
+        var when: Date?
     }
 
     /// A post that has not reached Notification Center yet: the `hold` window
@@ -1450,7 +1451,8 @@ final class NotifyCenter {
         let requestId = requestId(phoneId: key.phoneId, id: key.id)
         known[key] = Known(click: click, label: label, title: n.title, text: n.text,
                           actions: n.actions, code: code, link: link, ongoing: n.ongoing,
-                          live: n.live, kind: n.kind, quiet: n.quiet, chat: n.chat, requestId: requestId)
+                          live: n.live, kind: n.kind, quiet: n.quiet, chat: n.chat, requestId: requestId,
+                          when: n.when)
         knownOrder.removeAll { $0 == key }
         knownOrder.append(key)
         while knownOrder.count > Self.maxKnown {
@@ -1478,6 +1480,16 @@ final class NotifyCenter {
                                                hasLink: known.link != nil),
                                code: known.code, live: live, kind: known.kind, quiet: known.quiet, chat: known.chat,
                                clears: !known.ongoing, face: faces[key])
+        }
+    }
+
+    /// What `list_notifications` answers from (MCP-137): the same ones the Mac
+    /// window lists for that phone, newest first.
+    func agentRows(phoneId: String) -> [AgentNotification] {
+        waitingItems.filter { $0.phoneId == phoneId }.compactMap { item in
+            guard let row = known[NotifyBannerKey(phoneId: phoneId, id: item.id)] else { return nil }
+            return AgentNotification(app: row.label, pkg: row.click.pkg, title: row.title, text: row.text,
+                                     when: row.when, kind: row.kind?.rawValue, quiet: row.quiet)
         }
     }
 

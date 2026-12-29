@@ -98,7 +98,7 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertEqual(tools.compactMap { $0["name"] as? String }, [
             "phone_status", "list_apps", "open_app", "list_windows", "screenshot", "ui_tree",
             "wait", "tap", "swipe", "type_text", "press_key", "run_steps",
-            "close_window", "ask_person", "send_link", "send_file",
+            "close_window", "ask_person", "send_link", "send_file", "list_notifications", "read_clipboard",
         ])
         for tool in tools {
             XCTAssertFalse((tool["description"] as? String ?? "").isEmpty)
@@ -253,6 +253,9 @@ final class MCPCoreTests: XCTestCase {
              .askPerson(window: 3, reason: "Log in, then press Done.")),
             ("send_link", ["url": "https://example.com"], .sendLink("https://example.com")),
             ("send_file", ["path": "/tmp/a.bin"], .sendFile("/tmp/a.bin")),
+            ("list_notifications", [:], .listNotifications()),
+            ("list_notifications", ["query": "bank", "limit": 5], .listNotifications(query: "bank", limit: 5)),
+            ("read_clipboard", [:], .readClipboard),
         ]
         XCTAssertEqual(Set(cases.map { $0.0 }), Set(toolNames()))
         for (name, args, expected) in cases {
@@ -799,6 +802,12 @@ final class MCPCoreTests: XCTestCase {
             .closeWindow: ["window": 3, "closed": ["reason": "closed", "closedBy": "you"]],
             .askPerson: ["window": 3, "answer": "still_waiting", "waitedMs": 50000],
             .sendFile: ["bytes": 1_048_576, "state": "delivered"],
+            .listNotifications: MCPToolHost.notificationsAnswer(
+                [AgentNotification(app: "Bank", pkg: "com.example.bank", title: "Code", text: "123456",
+                                   when: Date(timeIntervalSince1970: 1000), kind: "message", quiet: true),
+                 AgentNotification(pkg: "com.example.other")],
+                query: nil, limit: 20, now: Date(timeIntervalSince1970: 1002)),
+            .readClipboard: ["kind": "text", "text": "synthetic", "truncated": true],
         ]
     }
 
@@ -1162,7 +1171,8 @@ final class MCPCoreTests: XCTestCase {
             XCTAssertEqual(annotations as NSDictionary, ["readOnlyHint": true] as NSDictionary)
             marked.insert(tool["name"] as? String ?? "?")
         }
-        XCTAssertEqual(marked, ["phone_status", "list_apps", "list_windows", "ui_tree", "screenshot", "wait"])
+        XCTAssertEqual(marked, ["phone_status", "list_apps", "list_windows", "ui_tree", "screenshot", "wait",
+                                "list_notifications", "read_clipboard"])
     }
 
     /// [MCP-126] `ask_person`'s reason is one line of plain text of 1 to 120
@@ -1342,7 +1352,7 @@ final class MCPCoreTests: XCTestCase {
     // [MCP-99] input_probe exists only while the app runs with --mcp-dev-tools.
     func testInputProbeIsListedOnlyWithDevTools() async throws {
         let without = try await listedTools(devTools: false).compactMap { $0["name"] as? String }
-        XCTAssertEqual(without.count, 16, "\(without)")
+        XCTAssertEqual(without.count, 18, "\(without)")
         XCTAssertFalse(without.contains("input_probe"))
         let probe = ["window": 3, "x": 0.5, "y": 0.5] as [String: Any]
         let refused = await MCPDispatcher.handle(line: callRequest("input_probe", probe), client: MCPClientID(1),
@@ -1352,7 +1362,7 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertEqual(message, "Unknown tool: input_probe")
 
         let with = try await listedTools(devTools: true).compactMap { $0["name"] as? String }
-        XCTAssertEqual(with.count, 17, "\(with)")
+        XCTAssertEqual(with.count, 19, "\(with)")
         XCTAssertTrue(with.contains("input_probe"))
         let recorder = Recorder()
         let accepted = try decode(await MCPDispatcher.handle(

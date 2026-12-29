@@ -132,6 +132,82 @@ final class ClipPullMachineTests: XCTestCase {
         XCTAssertEqual(machine.logState, "idle")
     }
 
+    // MARK: An agent's read (MCP-138)
+
+    /// A machine in `.reading(seq: 1)` with its result timer armed (token 1).
+    private func reading() -> ClipPullMachine {
+        var machine = ClipPullMachine()
+        _ = machine.handle(.read(online: true))
+        return machine
+    }
+
+    func testAnAgentsReadAsksForTextAndWritesNothing_MCP138() {
+        var machine = ClipPullMachine()
+        XCTAssertEqual(machine.handle(.read(online: true)),
+                       [.sendTextOnly(seq: 1), .armTimer(token: 1, seconds: ClipPullMachine.resultTimeout)])
+        XCTAssertEqual(machine.state, .reading(seq: 1))
+        XCTAssertTrue(machine.isBusy)
+        XCTAssertEqual(machine.logState, "reading(1)")
+        XCTAssertEqual(machine.handle(.result(seq: 1, .text("synthetic"))), [.deliver(.text("synthetic"))])
+        XCTAssertEqual(machine.state, .idle)
+    }
+
+    func testEveryEndOfAnAgentsReadIsDelivered_MCP138() {
+        for kind in [ClipPullKind.sensitive, .none, .tooLarge, .unavailable] {
+            var machine = reading()
+            XCTAssertEqual(machine.handle(.result(seq: 1, .refused(kind))), [.deliver(.refused(kind))], "\(kind)")
+            XCTAssertEqual(machine.state, .idle)
+        }
+        var image = reading()
+        XCTAssertEqual(image.handle(.result(seq: 1, .image(id: 9, mime: "image/png", size: 4))),
+                       [.deliver(.refused(.none))], "an image nobody asked for is no text")
+        var late = reading()
+        XCTAssertEqual(late.handle(.timeout(token: 1)), [.deliver(.timedOut)])
+        XCTAssertEqual(late.state, .idle)
+        var ended = reading()
+        XCTAssertEqual(ended.handle(.sessionEnded), [.deliver(.disconnected)])
+        XCTAssertEqual(ended.state, .idle)
+        var offline = ClipPullMachine()
+        XCTAssertEqual(offline.handle(.read(online: false)), [.deliver(.disconnected)])
+        XCTAssertEqual(offline.lastSeq, 0, "an offline read used a seq")
+    }
+
+    func testWhatAnAgentsReadIgnores_MCP138() {
+        var machine = reading()
+        XCTAssertEqual(machine.handle(.result(seq: 0, .text("old"))), [])
+        XCTAssertEqual(machine.handle(.timeout(token: 0)), [])
+        XCTAssertEqual(machine.handle(.imageEnded(id: 9, image: png, mime: "image/png")), [])
+        XCTAssertEqual(machine.handle(.read(online: true)), [])
+        XCTAssertEqual(machine.state, .reading(seq: 1))
+        var waiting = awaiting()
+        XCTAssertEqual(waiting.handle(.read(online: true)), [])
+        XCTAssertEqual(waiting.state, .awaiting(seq: 1))
+        var busy = receiving()
+        XCTAssertEqual(busy.handle(.read(online: true)), [])
+        XCTAssertEqual(busy.state, .receiving(seq: 1, id: 9))
+    }
+
+    /// The person's own Paste from Phone is never lost to an agent's read.
+    func testAPasteDuringAnAgentsReadRunsNext_MCP138() {
+        var machine = reading()
+        XCTAssertEqual(machine.handle(.request(online: true)), [])
+        XCTAssertTrue(machine.pasteNext)
+        XCTAssertEqual(machine.handle(.result(seq: 1, .text("synthetic"))),
+                       [.deliver(.text("synthetic")), .send(seq: 2),
+                        .armTimer(token: 2, seconds: ClipPullMachine.resultTimeout)])
+        XCTAssertEqual(machine.state, .awaiting(seq: 2))
+        XCTAssertFalse(machine.pasteNext)
+
+        var late = reading()
+        _ = late.handle(.request(online: true))
+        XCTAssertEqual(late.handle(.timeout(token: 1)).prefix(2), [.deliver(.timedOut), .send(seq: 2)])
+
+        var ended = reading()
+        _ = ended.handle(.request(online: true))
+        XCTAssertEqual(ended.handle(.sessionEnded), [.deliver(.disconnected), .show(.disconnected)])
+        XCTAssertFalse(ended.pasteNext)
+    }
+
     func testTheReplyParseRefusesWhatItCannotWrite() {
         typealias Reply = ClipPullMachine.Reply
         XCTAssertEqual(Reply.parse(kind: "text", text: "hi", id: nil, mime: nil, size: nil), .text("hi"))

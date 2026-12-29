@@ -290,6 +290,8 @@ final class ConnectionController {
     @ObservationIgnored private(set) var hotspotMonitor: NWPathMonitor?
     @ObservationIgnored lazy var hotspotJoiner: HotspotJoining = HotspotJoiners.joiner(for: profile)
     @ObservationIgnored private var clipPullWaiters: [(String) -> Void] = []
+    /// The agent's read that is out (MCP-138).
+    @ObservationIgnored private var clipReader: CheckedContinuation<ClipPullMachine.ReadOutcome, Never>?
     /// Shares from the phone (docs/design/sharein.md).
     @ObservationIgnored private lazy var shareActions: SystemShareActions = {
         SystemShareActions(log: options.shareLog.map { URL(fileURLWithPath: $0) }) { [weak self] text in
@@ -4426,6 +4428,20 @@ final class ConnectionController {
         clipPullEvent(.request(online: link.isOnline && session != nil))
     }
 
+    /// An agent's one read of the phone's clipboard text (MCP-138), after any
+    /// pull that is out; nil when that one is still out at `until`. This Mac's
+    /// pasteboard is not touched.
+    func readPhoneClipboard(until: ContinuousClock.Instant) async -> ClipPullMachine.ReadOutcome? {
+        while clipPull.isBusy {
+            guard .now < until else { return nil }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return await withCheckedContinuation { cont in
+            clipReader = cont
+            clipPullEvent(.read(online: link.isOnline && session != nil))
+        }
+    }
+
     /// Whether the pull is assembling the image with this id.
     private func clipPullReceives(_ id: UInt32) -> Bool {
         if case .receiving(_, let pullId) = clipPull.state { return pullId == id }
@@ -4446,6 +4462,11 @@ final class ConnectionController {
         switch action {
         case .send(let seq):
             session?.clipPull(seq: seq)
+        case .sendTextOnly(let seq):
+            session?.clipPull(seq: seq, image: false)
+        case .deliver(let outcome):
+            clipReader?.resume(returning: outcome)
+            clipReader = nil
         case .armTimer(let token, let seconds):
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(seconds))

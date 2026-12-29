@@ -27,6 +27,8 @@ public enum MCPErrorCode: String, CaseIterable {
     case badFile = "bad_file"
     case noFrame = "no_frame"
     case notSupported = "not_supported"
+    /// MCP-137, MCP-138: a switch the person has not turned on.
+    case switchedOff = "switched_off"
     case timeout
     case failed
     /// MCP-128: the shim's own codes, for a call that got no answer from the app.
@@ -185,6 +187,12 @@ extension MCPToolError {
         MCPToolError(.personHasIt,
                      "Window \(id) is the person's until they press Done, so nothing was read, pressed, typed or closed there. Call ask_person on it to wait for them.",
                      ["window": id])
+    }
+
+    /// The switch, by the words on it: only the person turns it on.
+    public static func switchedOff(_ name: String, in place: String) -> MCPToolError {
+        MCPToolError(.switchedOff,
+                     "\"\(name)\" is off in \(place), so nothing was read. Only the person can turn it on: ask them if you need it.")
     }
 
     public static func failed(_ sentence: String, window: Int? = nil) -> MCPToolError {
