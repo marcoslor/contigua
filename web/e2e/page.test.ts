@@ -396,6 +396,30 @@ test("WEB-16: it says that the browser will ask about the network, only when it 
   await r.close();
 });
 
+test("CONV-MAC-22: the grain jumps eight times a second and never slides; it is still when motion is reduced", T, async () => {
+  const r = await rig();
+  const page = await r.page();
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--grain") !== "", null, { timeout: 10_000 });
+  const spots = await page.evaluate(() => {
+    const grain = document.getAnimations().find((a) => (a as CSSAnimation).animationName === "grain")!;
+    const { duration } = grain.effect!.getComputedTiming();
+    grain.pause();
+    // Every 25 ms of one second, from the middle of a step.
+    return [duration, ...Array.from({ length: 40 }, (_, i) => {
+      grain.currentTime = i * 25 + 12;
+      const { e, f } = new DOMMatrix(getComputedStyle(document.body, "::before").transform);
+      return `${e},${f}`;
+    })];
+  });
+  assert.equal(spots.shift(), 1000);
+  const jumps = spots.filter((s, i) => i > 0 && s !== spots[i - 1]) as string[];
+  assert.equal(jumps.length, 7, `it moves ${jumps.length} times: ${jumps.join(" ")}`);
+  assert.equal(new Set(spots).size, 8);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body, "::before").animationName), "none");
+  await r.close();
+});
+
 test("WEB-27: a browser that cannot is told before any QR; one without sound says so in Settings", T, async () => {
   const deaf = await rig();
   await deaf.context.addInitScript(() => { delete (globalThis as any).AudioDecoder; });

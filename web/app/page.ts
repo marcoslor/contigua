@@ -780,7 +780,9 @@ async function grain(): Promise<void> {
     pixels[i] = ((Math.abs(value - 0.5) * 2 * 28) << 24) | (value > 0.5 ? 0xffffff : 0);
   }
   context.putImageData(tile, 0, 0);
-  document.documentElement.style.setProperty("--grain", `url("${URL.createObjectURL(await canvas.convertToBlob())}")`);
+  const root = document.documentElement.style;
+  root.setProperty("--grain-size", `${side / Math.max(1, devicePixelRatio)}px`); // a speck is one pixel of the screen
+  root.setProperty("--grain", `url("${URL.createObjectURL(await canvas.convertToBlob())}")`);
 }
 
 async function open(): Promise<void> {

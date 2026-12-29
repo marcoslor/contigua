@@ -13,9 +13,10 @@
 html, body { height: 100% }
 body { margin: 0; display: flex; background: var(--bg); color: var(--ink); overflow: hidden; transition: background .6s, color .6s }
 /* Fine specks over the flat colour, still when away or when motion is reduced. */
-body::before { content: ""; position: fixed; inset: -80px; background-image: var(--grain, none); pointer-events: none; animation: grain .5s steps(4) infinite }
+body::before { content: ""; position: fixed; inset: -80px; background-image: var(--grain, none); pointer-events: none; background-size: var(--grain-size, auto); animation: grain 1s step-end infinite }
 [data-state=off]::before { animation: none }
-@keyframes grain { 25% { transform: translate(-31px, 17px) } 50% { transform: translate(23px, -41px) } 75% { transform: translate(-12px, -23px) } }
+/* Jumps, as the Mac draws them (CoGrainLayer): `step-end` holds each spot, where steps() would slide between two. */
+@keyframes grain { 0%, 100% { transform: none } 12.5% { transform: translate(-31px, 17px) } 25% { transform: translate(22px, -39px) } 37.5% { transform: translate(-12px, -24px) } 50% { transform: translate(41px, 29px) } 62.5% { transform: translate(-44px, -8px) } 75% { transform: translate(15px, 44px) } 87.5% { transform: translate(-26px, -47px) } }
 body > * { position: relative }
 main { flex: 1; min-width: 0; display: flex; flex-direction: column }
 button, input { font: inherit; color: inherit }
