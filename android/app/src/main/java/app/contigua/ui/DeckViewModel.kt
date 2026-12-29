@@ -262,13 +262,26 @@ class DeckViewModel(
     fun allowShizuku() {
         // Only a binder can be asked, and only a real "denied" answer is worth a
         // prompt: with no binder the card says Shizuku is not running instead.
-        if (ShizukuClient.permission() == false) {
-            runCatching { Shizuku.requestPermission(REQUEST_SHIZUKU) }
+        val refusedForGood = runCatching { Shizuku.shouldShowRequestPermissionRationale() }.getOrDefault(false)
+        when (shizukuAsk(ShizukuClient.permission(), refusedForGood)) {
+            ShizukuAsk.PROMPT -> runCatching { Shizuku.requestPermission(REQUEST_SHIZUKU) }
+            ShizukuAsk.OPEN_SHIZUKU -> openShizuku()
+            ShizukuAsk.NOTHING -> Unit
         }
         refresh()
     }
 
-    fun onNotificationPermissionResult() = refresh()
+    /** [unseen]: Android refused without asking, so the person needs its settings. */
+    fun onNotificationPermissionResult(unseen: Boolean) {
+        if (unseen) {
+            val ctx = getApplication<Application>()
+            val settings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { ctx.startActivity(settings) }
+        }
+        refresh()
+    }
 
     /**
      * The setup list's button: the same action as turning the home switch

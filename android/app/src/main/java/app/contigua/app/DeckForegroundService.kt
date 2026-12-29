@@ -271,7 +271,9 @@ class DeckForegroundService : Service() {
             // The machine behind it ignores a kick while nothing is advertised.
             ACTION_READVERTISE -> {
                 nsd.kick()
-                // Shizuku may have been installed while the app was away.
+                // Shizuku may have been installed, or have allowed Contigua in
+                // its own app, while this one was away.
+                ShizukuClient.recheckPermission()
                 setupMoved()
             }
             ACTION_ALLOW_CONNECTIONS -> {
@@ -460,6 +462,7 @@ class DeckForegroundService : Service() {
 
     private fun syncListenerAccess() {
         val granted = NotifyAccess.isGranted(this)
+        if (granted) Prefs.setNotifyHeld(this)
         ShizukuClient.current()?.let { svc ->
             runCatching { svc.listenerAccess(granted) }
         }

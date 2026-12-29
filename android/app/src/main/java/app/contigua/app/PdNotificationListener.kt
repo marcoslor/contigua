@@ -157,6 +157,7 @@ class PdNotificationListener : NotificationListenerService() {
     }
 
     override fun onListenerConnected() {
+        Prefs.setNotifyHeld(this)
         // The grant is live from here: tell the shell session (a later grant
         // turns forwarding on by itself), then read the stack and watch it.
         ShizukuClient.current()?.let { runCatching { it.listenerAccess(true) } }

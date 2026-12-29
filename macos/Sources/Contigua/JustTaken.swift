@@ -159,6 +159,14 @@ private struct PhotoTile: View {
                        })
         }
         .contextMenu { PhotoMenu(photo: photo) { controller.newPhotos.run($0, on: photo, anchor: DeckWindow.window?.mouseLocationOutsideOfEventStream) } }
+        .onChange(of: focused) { _, now in
+            if now {
+                controller.newPhotos.focused = photo
+            } else if controller.newPhotos.focused == photo {
+                controller.newPhotos.focused = nil
+            }
+        }
+        .onDisappear { if controller.newPhotos.focused == photo { controller.newPhotos.focused = nil } }
         // A pointer that only passes by fetches nothing.
         .task(id: hovering) {
             guard hovering, (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }

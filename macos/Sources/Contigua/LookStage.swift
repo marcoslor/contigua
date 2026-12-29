@@ -131,6 +131,17 @@ private struct LookButtonBody<Label: View>: View {
     }
 }
 
+/// How the O looks for the C: halfway there and back, over and over.
+enum MarkDrift {
+    static let oneWay = 0.9
+
+    /// 0 where it rests, 0.5 at its nearest, `seconds` after it began.
+    static func nearness(_ seconds: TimeInterval) -> CGFloat {
+        guard seconds > 0 else { return 0 }
+        return CGFloat(1 - cos(.pi * seconds / oneWay)) / 4
+    }
+}
+
 /// The mark, its O moving between its places, and towards the C and back while it `looks`.
 struct LiveMark: View {
     let state: CoMarkState
@@ -143,9 +154,9 @@ struct LiveMark: View {
     var squeeze: CGFloat = 1
 
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @State private var near = false
+    /// Since when the O looks; nil while it rests.
+    @State private var looking: Date?
 
-    private static let drift = Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)
     private static let settle = Animation.spring(duration: 0.5)
 
     private static let middle: UnitPoint = {
@@ -156,26 +167,32 @@ struct LiveMark: View {
     private var scale: CGFloat { height / CoMark.box(.apart).height }
 
     var body: some View {
-        let away: CGFloat = state == .joined ? 0 : near ? 0.5 : 1
         let still = Motion.reduce(system: systemReduceMotion)
-        ZStack {
-            // The C leans after the O.
-            MarkPart(outline: CoMark.outline(.gone))
-                .offset(x: pull.width * 0.08, y: pull.height * 0.08)
-            PhoneMark(lobes: lobes)
-                .scaleEffect(squeeze, anchor: Self.middle)
-                .rotationEffect(.degrees(turn), anchor: Self.middle)
-                .offset(pull)
-                .offset(x: CoMark.apartOffset.width * scale * away, y: CoMark.apartOffset.height * scale * away)
-                .opacity(state == .gone ? 0 : 1)
-                .animation(Motion.animation(near ? Self.drift : Self.settle, system: systemReduceMotion), value: near)
-                .animation(Motion.animation(Self.settle, system: systemReduceMotion), value: state)
+        // The clock moves the O, not an animation without an end: one of those takes
+        // along whatever moves as it starts, so on a page still finding its place
+        // the O flew between the page's top and the C for as long as it looked.
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: looking == nil)) { time in
+            let away = state == .joined ? 0 : 1 - MarkDrift.nearness(looking.map { time.date.timeIntervalSince($0) } ?? 0)
+            ZStack {
+                // The C leans after the O.
+                MarkPart(outline: CoMark.outline(.gone))
+                    .offset(x: pull.width * 0.08, y: pull.height * 0.08)
+                PhoneMark(lobes: lobes)
+                    .scaleEffect(squeeze, anchor: Self.middle)
+                    .rotationEffect(.degrees(turn), anchor: Self.middle)
+                    .offset(pull)
+                    .offset(x: CoMark.apartOffset.width * scale * away, y: CoMark.apartOffset.height * scale * away)
+                    .opacity(state == .gone ? 0 : 1)
+                    // It starts from where it rests; only coming back is a move.
+                    .animation(looking == nil ? Motion.animation(Self.settle, system: systemReduceMotion) : nil, value: looking == nil)
+                    .animation(Motion.animation(Self.settle, system: systemReduceMotion), value: state)
+            }
         }
         .frame(width: CoMark.box(.apart).width * scale, height: height)
         // Joined, the O stands closer, and gone it leaves: what is beside the mark follows.
         .frame(width: CoMark.box(state).width * scale, alignment: .leading)
-        .onAppear { near = looks && !still }
-        .onChange(of: looks) { _, looks in near = looks && !still }
+        .onAppear { looking = looks && !still ? .now : nil }
+        .onChange(of: looks) { _, looks in looking = looks && !still ? .now : nil }
         // The words beside it say the same.
         .accessibilityHidden(true)
     }

@@ -159,6 +159,9 @@ class DeckService internal constructor(
      */
     @Volatile private var listenerAccessStore = false
 
+    /** It has had that grant before: without it now, the person took it away (NOTIFY-2). */
+    @Volatile private var listenerHeld = false
+
     /**
      * The app's connection gates (pushed via setGates). Null until the app
      * delivers them, which refuses every Mac: the server never assumes the
@@ -495,6 +498,7 @@ class DeckService internal constructor(
         val push = AppPush.parse(json) ?: return
         push.deviceId?.let { deviceId = it }
         push.deviceName?.let { deviceName = it }
+        if (push.notifyHeld) listenerHeld = true
         if (push.skipped > 0) log("skipping clients without a v2 pin: ${push.skipped}")
         apply(push.linked)
         log("paired clients: ${push.linked.pairs.size}, device=$deviceId, self=${push.linked.identityFp.isNotEmpty()}")
@@ -627,6 +631,7 @@ class DeckService internal constructor(
      */
     override fun listenerAccess(granted: Boolean) {
         listenerAccessStore = granted
+        if (granted) listenerHeld = true
         server?.listenerAccess(granted)
     }
 
@@ -666,10 +671,12 @@ class DeckService internal constructor(
 
     /**
      * `cmd notification allow_listener` at shell UID (docs/design/notify.md):
-     * the phone's one attempt to honour the Mac's opt-in by itself.
+     * the phone's one attempt to honour the Mac's opt-in by itself, and only
+     * while nobody has taken that access away.
      */
     private fun runListenerGrant(): Boolean = ListenerGrant.attempt(
         "${app.contigua.BuildConfig.APPLICATION_ID}/app.contigua.app.PdNotificationListener",
+        held = listenerHeld,
         run = { argv -> run(*argv) },
         log = ::log,
     )

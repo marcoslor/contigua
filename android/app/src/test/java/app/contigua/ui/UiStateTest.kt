@@ -5,6 +5,7 @@ import app.contigua.ui.theme.CoShape
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiStateTest {
@@ -361,5 +362,26 @@ class UiStateTest {
         assertFalse(DeckUiState().allowPageRead)
         val on = DeckUiState(allowPageRead = true, status = mapStatus(readyInput))
         assertEquals(DeckStatus(StatusState.READY, AttentionKind.NONE), on.status)
+    }
+
+    /** [PHONE-3] after two refusals Android answers at once and shows nothing: Allow opens its settings instead. */
+    @Test
+    fun `a permission refused unseen is told from one the person refused`() {
+        assertTrue(refusedUnseen(granted = false, explainedBefore = false, explains = false, tookMs = 40))
+        assertFalse("allowed", refusedUnseen(granted = true, explainedBefore = false, explains = false, tookMs = 40))
+        assertFalse("the first refusal", refusedUnseen(granted = false, explainedBefore = false, explains = true, tookMs = 40))
+        assertFalse("the second refusal", refusedUnseen(granted = false, explainedBefore = true, explains = false, tookMs = 40))
+        assertFalse("the first question, left", refusedUnseen(granted = false, explainedBefore = false, explains = false, tookMs = 1_500))
+    }
+
+    /** [PHONE-3] Shizuku's own "don't ask again" is undone only in Shizuku. */
+    @Test
+    fun `allow asks shizuku, or opens it when it was refused for good`() {
+        assertEquals(ShizukuAsk.PROMPT, shizukuAsk(permission = false, refusedForGood = false))
+        assertEquals(ShizukuAsk.OPEN_SHIZUKU, shizukuAsk(permission = false, refusedForGood = true))
+        for (forGood in listOf(true, false)) {
+            assertEquals(ShizukuAsk.NOTHING, shizukuAsk(permission = null, refusedForGood = forGood))
+            assertEquals(ShizukuAsk.NOTHING, shizukuAsk(permission = true, refusedForGood = forGood))
+        }
     }
 }

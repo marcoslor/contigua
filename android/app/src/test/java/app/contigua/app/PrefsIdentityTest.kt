@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.contigua.e2ee.IdentityPin
 import app.contigua.e2ee.PhoneIdentity
 import app.contigua.proto.Json
+import app.contigua.server.AppPush
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -97,5 +98,13 @@ class PrefsIdentityTest {
         assertEquals(true, Json.bool(Json.parseObject(sent.single())["forgetAssociation"]))
         assertEquals(false, Prefs.associationRemovalOwed(ctx))
         assertEquals(false, Json.bool(pushed()["forgetAssociation"]))
+    }
+
+    /** [NOTIFY-2] the shell learns that notification access was held, whoever took it since. */
+    @Test
+    fun heldNotificationAccessRidesEveryPush() {
+        assertFalse(AppPush.parse(Prefs.serviceStateJson(ctx))!!.notifyHeld)
+        Prefs.setNotifyHeld(ctx)
+        assertTrue(AppPush.parse(Prefs.serviceStateJson(ctx))!!.notifyHeld)
     }
 }
