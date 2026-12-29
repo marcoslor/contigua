@@ -85,6 +85,7 @@ public enum DevicesTabModel {
     public struct Labels: Sendable {
         public let searchField = "Search apps"
         public let mutedColumn = "Muted"
+        public let followDnd = "Follow the phone's Do Not Disturb"
         public let inUse = "In use"
         public let addPhone = "Add Phone…"
         public func mute(_ name: String) -> String { "Mute \(name)" }

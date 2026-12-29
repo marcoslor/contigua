@@ -316,12 +316,15 @@ class NotifyWireParityTest {
     }
 
     @Test
-    fun `NOTIFY-35 priority crosses as a boolean only`() {
+    fun `NOTIFY-35 NOTIFY-36 priority and held cross as booleans only`() {
         forwarding()
-        push(post("k-marked", alert = true) + mapOf("priority" to true))
-        assertEquals(true, readUntil("notify.post")["priority"])
-        push(post("k-odd", alert = true) + mapOf("priority" to "Ana"))
-        assertFalse(readUntil("notify.post").containsKey("priority"))
+        push(post("k-both", alert = true) + mapOf("priority" to true, "held" to true))
+        val both = readUntil("notify.post")
+        assertEquals(true, both["priority"])
+        assertEquals(true, both["held"])
+        push(post("k-odd", alert = true) + mapOf("priority" to "Ana", "held" to 1))
+        val odd = readUntil("notify.post")
+        assertFalse(odd.containsKey("priority") || odd.containsKey("held"))
     }
 
     @Test

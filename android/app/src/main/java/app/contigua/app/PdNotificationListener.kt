@@ -27,7 +27,7 @@ import app.contigua.proto.Json
 @Volatile
 var notifyImportanceForTest: ((String) -> Int?)? = null
 
-/** The same for the whole ranking (NOTIFY-33, NOTIFY-35). */
+/** The same for the whole ranking (NOTIFY-33, NOTIFY-35, NOTIFY-36). */
 @Volatile
 internal var notifyRankingForTest: ((String) -> PostRanking?)? = null
 
@@ -40,6 +40,8 @@ internal data class PostRanking(
     val conversationChannel: Boolean = false,
     /** The person marked the conversation as a priority one. */
     val priority: Boolean = false,
+    /** Do Not Disturb kept it from alerting on the phone. */
+    val held: Boolean = false,
 )
 
 /**
@@ -584,6 +586,7 @@ class PdNotificationListener : NotificationListenerService() {
                 names = listOf(title, conversationTitle, lastMessage(extras)?.second),
             ),
             priority = priority,
+            held = ranking?.held == true,
         ) ?: return null
         // NOTIFY-20: a group summary never lands on top of its children.
         if (groupKey != null) {
@@ -704,6 +707,7 @@ class PdNotificationListener : NotificationListenerService() {
                 channelName = channel?.name?.toString(),
                 conversationChannel = channel?.conversationId != null,
                 priority = channel?.isImportantConversation == true,
+                held = !ranking.matchesInterruptionFilter(),
             )
         }.getOrNull()
     }

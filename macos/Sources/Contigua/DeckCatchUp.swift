@@ -323,7 +323,7 @@ private struct WaitingSection: View {
             case .caughtUp:
                 caughtUp
             case .rows(let board):
-                if board.first.isEmpty, !showsMore { caughtUp } else { CatchUpTitle("Waiting for you").stepsBack(controller.deckFileDragging) }
+                if board.first.isEmpty, !showsMore { caughtUp } else { title.stepsBack(controller.deckFileDragging) }
                 list(board)
             }
         }
@@ -331,6 +331,21 @@ private struct WaitingSection: View {
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: content)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: showsMore)
         .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: controller.deckOpenStacks)
+    }
+
+    /// A moon beside it while the phone's Do Not Disturb keeps banners away.
+    private var title: some View {
+        HStack(spacing: 6) {
+            CatchUpTitle("Waiting for you")
+            if controller.bannersHeld {
+                Image(systemName: "moon.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .help("No banners while your phone is on Do Not Disturb")
+                    .accessibilityLabel("No banners while your phone is on Do Not Disturb")
+                    .transition(DeckMotion.arrival(reduce: reduce))
+            }
+        }
+        .animation(Motion.animation(DeckMotion.move, system: systemReduceMotion), value: controller.bannersHeld)
     }
 
     private var caughtUp: some View {

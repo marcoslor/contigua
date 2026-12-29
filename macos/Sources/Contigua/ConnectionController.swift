@@ -668,6 +668,7 @@ final class ConnectionController {
         var click: NotifyClickTarget = .mac
         var kinds: [String: Set<NotifyChannel>] = [:]
         var seenKinds: [String: Set<NotifyChannel>] = [:]
+        var followsDnd = true
     }
     private(set) var previewNotify: [String: PreviewNotify] = [:]
     /// Per-attempt limits for user-driven sessions; tests shorten them.
@@ -1360,6 +1361,7 @@ final class ConnectionController {
         shareChatsForgotten(phone.ref)
         // Their names go with the phone (NOTIFY-33).
         NotifyMute.forgetKinds(deviceId: phone.id, defaults: profile.defaults)
+        profile.defaults.removeObject(forKey: NotifyDnd.key(deviceId: phone.id))
         DeckRecents.forget(deviceId: phone.id, in: profile.defaults)
         dockApps.forget(deviceId: phone.id)
         shortcutGeneration[phone.id, default: 0] += 1
@@ -1447,6 +1449,13 @@ final class ConnectionController {
                    accessMissing: notifyAccessMissing(deviceId: id),
                    items: shown,
                    iconless: iconless)
+    }
+
+    /// Whether the phone's Do Not Disturb keeps its banners away now: the window
+    /// says so, or they would seem lost (NOTIFY-36).
+    var bannersHeld: Bool {
+        guard let id = activePhone?.id, link.isOnline else { return false }
+        return phoneDnd?.isOn == true && notificationsEnabled(deviceId: id) && followsPhoneDnd(deviceId: id)
     }
 
     /// The posts' packages the phone's launcher does not list; none while the
@@ -4269,7 +4278,7 @@ final class ConnectionController {
                 notifyCenter.clearAll()
             }
         case .notifyPosted(let id, let pkg, let when, let title, let text, let actions, let ongoing, let live,
-                          let alert, let group, let kind, let quiet, let chat, let app, let channel, let priority):
+                          let alert, let group, let kind, let quiet, let chat, let app, let channel, let priority, let held):
             let ref = link.phone?.id.isEmpty == false ? link.phone
                 : session?.phone.map { PhoneRef(id: $0.id, name: $0.name, model: $0.model) }
             guard let phone = ref, !phone.id.isEmpty else { break }
@@ -4287,7 +4296,9 @@ final class ConnectionController {
             notifyCenter.post(
                 PhoneNotification(id: id, pkg: pkg, when: when, title: title, text: text,
                                   ongoing: ongoing, actions: actions, live: live,
-                                  alert: alert, group: group, kind: kind, quiet: quiet, chat: chat,
+                                  alert: NotifyDnd.alerts(alert: alert, held: held,
+                                                          follows: followsPhoneDnd(deviceId: phone.id)),
+                                  group: group, kind: kind, quiet: quiet, chat: chat,
                                   channel: channel, priority: priority),
                 phoneId: phone.id,
                 phoneName: displayName(for: phone, fallback: "your phone"),
@@ -4796,6 +4807,22 @@ final class ConnectionController {
     func seenKinds(deviceId: String) -> [String: Set<NotifyChannel>] {
         if let preview = previewNotify[deviceId] { return preview.seenKinds }
         return notifyKinds[deviceId] ?? [:]
+    }
+
+    /// Whether the phone's Do Not Disturb keeps banners off this Mac (NOTIFY-36).
+    func followsPhoneDnd(deviceId: String) -> Bool {
+        if let preview = previewNotify[deviceId] { return preview.followsDnd }
+        _ = muteRevision
+        return NotifyDnd.follows(deviceId: deviceId, defaults: profile.defaults)
+    }
+
+    func setFollowsPhoneDnd(_ on: Bool, deviceId: String) {
+        if isPreview, previewNotify[deviceId] != nil {
+            previewNotify[deviceId]?.followsDnd = on
+            return
+        }
+        profile.defaults.set(on, forKey: NotifyDnd.key(deviceId: deviceId))
+        muteRevision += 1
     }
 
     /// `notify.snooze`; the phone answers by taking it away (NOTIFY-34).
