@@ -50,6 +50,17 @@ print(others[0]["name"])
 PY
 }
 
+# other_lost NAME MAC LINE — after line LINE of what NAME heard came a state
+# without MAC in it: MAC's session was over by then.
+other_lost() {
+    python3 - "$WORK/$1.heard" "$2" "$3" <<'PY'
+import json, sys
+later = open(sys.argv[1]).read().splitlines()[int(sys.argv[3]):]
+states = [m for m in map(json.loads, later) if m.get("t") == "state"]
+sys.exit(0 if any(all(o["name"] != sys.argv[2] for o in m.get("others") or []) for m in states) else 1)
+PY
+}
+
 # other_frames NAME STREAM — video frames NAME has had on that stream.
 other_frames() {
     python3 - "$WORK/$1.heard" "$2" <<'PY'
@@ -164,7 +175,11 @@ check_two_macs() {
         || bad "[PAIR-43] third: $(head -1 "$WORK/Air.heard") fourth: $(head -1 "$WORK/Mini.heard")"
 
     # [WIN-94] this Mac's session ends, the other takes the app, this Mac returns.
+    # Ended first, then opened: the other way round is a plain move (WIN-93).
+    before="$(wc -l < "$WORK/Studio.heard" | tr -d ' ')"
     echo "end $app" > "$ctl"
+    wait_until 10 other_lost Studio "$app" "$before" \
+        || bad "[WIN-94] the first Mac's session did not end"
     other_open Studio 3 "$settings"
     wait_until 40 events_have '"take":false' \
         && ok "[WIN-94] a window that re-opens after a lost session asks with take: false" \
