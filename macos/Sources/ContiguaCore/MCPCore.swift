@@ -377,6 +377,27 @@ public enum MCPTools {
         "description": "text (the default) returns the screen read after the settle, as ui_tree's text; changes returns only its lines that differ from the last screen you were given for this window; tree returns ui_tree's nodes; none returns no screen.",
     ]
 
+    /// MCP-5: what several tools take alike is explained once, on `tap` (or
+    /// `open_app`); the others name it and say their own default.
+    private static let waitAsTap = pointing(wait, "As tap's; settle is the default.")
+    private static let waitOnRead = pointing(wait, "As tap's, but none is the default.")
+    private static let observeAsTap = pointing(observe, "As tap's; text is the default.")
+    private static let targetAsTap: [String: Any] = {
+        var out = pointing(target, "As tap's: the field to press first.")
+        out["properties"] = (target["properties"] as? [String: [String: Any]])?.mapValues { property in
+            property.filter { $0.key != "description" }
+        }
+        return out
+    }()
+    private static let shapeAsOpenApp = pointing(shape, "As open_app's: phone (the default), tall or window.")
+    private static let hiddenAsOpenApp = pointing(hidden, "As open_app's.")
+
+    private static func pointing(_ schema: [String: Any], _ description: String) -> [String: Any] {
+        var out = schema
+        out["description"] = description
+        return out
+    }
+
     /// MCP-133: `target` on `tap` and `type_text`.
     public static let target: [String: Any] = [
         "type": "object",
@@ -433,7 +454,7 @@ public enum MCPTools {
                             "description": "Package name or app label (or a unique prefix)."],
                     "newWindow": ["type": "boolean",
                                   "description": "Open another window of an app that opens several at a time, instead of raising its window; with no window of the app open it opens the first one, as without the flag. An app that opens one window at a time has its window raised instead; at the phone's window cap the call fails too_many_windows, and while the app's window is still opening, not_ready."],
-                    "shape": shape, "hidden": hidden, "wait": wait, "observe": observe,
+                    "shape": shape, "hidden": hidden, "wait": waitAsTap, "observe": observeAsTap,
                 ], required: ["app"])),
         MCPTool(name: .listWindows,
                 description: "Every open window: its id, what it shows, who opened it (you, another agent, the person or the app itself), its state and how fresh its picture is, and the windows that closed in the last 10 minutes with the reason. A window id is a handle, never reused for another window while Contigua runs.",
@@ -444,7 +465,7 @@ public enum MCPTools {
                     "window": window,
                     "ref": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
                             "description": "Element ref from ui_tree, e.g. \"e5\". Crop the picture to that element's box plus 8 px."],
-                    "wait": wait,
+                    "wait": waitOnRead,
                     "ocr": ["type": "boolean",
                             "description": "true recognizes the picture's text on this Mac (Apple Vision) and answers the ocr array: every line with its box in the window's pixels and at, a tap point in 0..1 of the window."],
                     "grid": ["type": "boolean",
@@ -455,7 +476,7 @@ public enum MCPTools {
         MCPTool(name: .uiTree,
                 description: "What the window shows, as text in reading order: one line per label, # before a heading, [ref role states] after what can be acted on (checked or unchecked for a switch, #view-id when it has no label), a value whose description differs as text — description, and covered by, with the cover's ref or window, on a covered element. A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. Only what is on screen is listed: a list says how many items it hides before and after; swipe the list to reach them. clipped marks an element only partly on screen, (hint) a field showing its hint. loading: true means the screen is still loading. Exact, and cheaper than a screenshot for finding what to press. find keeps only the elements whose text, description, hint or view id contains it, ignoring case and accents, off-screen ones included (off, then the way to it: above, below, left, right, hidden from swipes, or before/after its list, then in and the list to swipe), and says how many matched of the total. root keeps only that element's subtree. format: \"tree\" answers nodes instead, each with its box in the display's pixels (size) and its tap point (at, 0..1).",
                 schema: object([
-                    "window": window, "wait": wait,
+                    "window": window, "wait": waitOnRead,
                     "format": ["type": "string", "enum": MCPTreeFormat.allCases.map(\.rawValue),
                                "description": "text (the default) answers one line per label; tree answers the nodes, with boxes and tap points."],
                     "find": ["type": "string", "minLength": 1, "maxLength": maxQuery,
@@ -489,7 +510,7 @@ public enum MCPTools {
                                "description": "true: wait until the window stops changing and nothing on it is loading."],
                     "timeoutMs": ["type": "integer", "minimum": 1, "maximum": 30000,
                                   "description": "For text, id, any or settle: give up after this long (default 10000); until is then timeout, which is not an error."],
-                    "observe": observe,
+                    "observe": observeAsTap,
                 ], required: ["window"])),
         MCPTool(name: .tap,
                 description: "Tap an element by its ref from ui_tree (preferred), or a point x, y (0..1 of the window); holdMs makes it a long press. A ref names one element for as long as it is on screen, across reads; a ref whose element is gone is refused. A ref whose element is off screen or covered is refused too, and nothing is pressed. Or pass target, the exact text or view id of an element on screen, to find and press it in one call: when none or several match, nothing is pressed and several are listed with their refs. The answer names what was pressed (its role and label). By default the call waits for the screen to settle and returns the new screen as text.",
@@ -525,8 +546,9 @@ public enum MCPTools {
                               "description": "Repeat the swipe, up to maxSteps times, until an element on screen matches: exactly one of text or id."],
                     "maxSteps": ["type": "integer", "minimum": 1, "maximum": MCPSwipeUntil.maxMaxSteps,
                                  "description": "With until: the most swipes to make (1 to \(MCPSwipeUntil.maxMaxSteps), default \(MCPSwipeUntil.defaultMaxSteps))."],
-                    "x1": pointX, "y1": pointY, "x2": pointX, "y2": pointY,
-                    "ms": duration(2000, default: MCPTools.defaultSwipeMs), "wait": wait, "observe": observe,
+                    "x1": pointing(pointX, "Start, as tap's x."), "y1": pointing(pointY, "Start, as tap's y."),
+                    "x2": pointing(pointX, "End, as tap's x."), "y2": pointing(pointY, "End, as tap's y."),
+                    "ms": duration(2000, default: MCPTools.defaultSwipeMs), "wait": waitAsTap, "observe": observeAsTap,
                 ], required: ["window"])),
         MCPTool(name: .typeText,
                 description: "Type text into the window's focused field at the cursor: what is there stays, and entry in the answer says inserted. clear: true replaces the field's text instead (entry: replaced); submit: true presses Enter after. Pass ref to press that element first, in the same call: a ref whose element is gone, off screen or covered is refused and nothing is typed. target does the same for a field named by its exact text, hint or view id. The phone's clipboard is never used. Tap the field first if nothing is focused.",
@@ -536,11 +558,11 @@ public enum MCPTools {
                              "description": "1 to 2000 characters, counted as Unicode code points (the phone's unit)."],
                     "ref": ["type": "string", "minLength": 1, "maxLength": 32, "pattern": "^e[0-9]+$",
                             "description": "Element ref from ui_tree, e.g. \"e5\". Press that element first, then type into it."],
-                    "target": target,
+                    "target": targetAsTap,
                     "clear": ["type": "boolean",
                               "description": "Replace the field's text instead of inserting at the cursor."],
                     "submit": ["type": "boolean", "description": "Press Enter after the text."],
-                    "wait": wait, "observe": observe,
+                    "wait": waitAsTap, "observe": observeAsTap,
                 ], required: ["window", "text"])),
         MCPTool(name: .pressKey,
                 description: "Press one key in a window. back, home and recents are the phone's navigation; home and recents act only in the Phone Mirror. back on an app's last screen closes the window, and the answer says so. The rest (enter, delete, tab, escape, up, down, left, right) are keys.",
@@ -549,7 +571,7 @@ public enum MCPTools {
                     "key": ["type": "string",
                             "enum": MCPKey.allCases.map(\.rawValue),
                             "description": "back, home and recents are navigation; the rest are keys. back on an app's last screen closes the window, and the answer says so."],
-                    "wait": wait, "observe": observe,
+                    "wait": waitAsTap, "observe": observeAsTap,
                 ], required: ["window", "key"])),
         MCPTool(name: .runSteps,
                 description: "Run 1 to 10 steps on one window in one call, when you already know what comes next, such as opening a menu, choosing an item and typing in a field. Each step is a tap, type_text, press_key, swipe or wait call with that tool's own arguments, and waits for the screen to settle like it. Name elements the next screens will show by target. It stops at the first step that fails, closes the window, does not meet its wait or until, or during which the person used the window; stopped says which step and why, and no later step is sent. steps lists what each finished step did. The screen is returned once, as it is at the end.",
@@ -560,7 +582,7 @@ public enum MCPTools {
                                         "properties": ["tool": ["type": "string", "enum": stepTools.map(\.rawValue)]],
                                         "required": ["tool"]] as [String: Any],
                               "description": "In order, each {tool, …that tool's arguments without window and observe}, e.g. {\"tool\": \"tap\", \"target\": {\"text\": \"Settings\"}}."],
-                    "observe": observe,
+                    "observe": observeAsTap,
                 ], required: ["window", "steps"])),
         MCPTool(name: .inputProbe,
                 description: "Measurement: tap a point and return the milliseconds until the window's picture changed (input-to-photon), or null after 2 s. Not for driving an app. (Listed only when Contigua runs with --mcp-dev-tools.)",
@@ -592,7 +614,7 @@ public enum MCPTools {
                             "description": "The link to open on the phone."],
                     "window": ["type": "integer", "minimum": 1, "maximum": 1_000_000,
                                "description": "Window id from list_windows: open the link inside that window instead of a new one. Not with shape."],
-                    "shape": shape, "hidden": hidden, "wait": wait, "observe": observe,
+                    "shape": shapeAsOpenApp, "hidden": hiddenAsOpenApp, "wait": waitAsTap, "observe": observeAsTap,
                 ], required: ["url"])),
         MCPTool(name: .sendFile,
                 description: "Copy one file from this Mac to the phone's Download/Contigua folder and wait until the phone has it. Nothing on the phone is replaced or removed.",

@@ -1072,6 +1072,31 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(line.count, 48 * 1024)
     }
 
+    /// [MCP-5] `wait`, `observe`, `shape` and `hidden` are explained on one tool;
+    /// the others point at it and say the default they really have.
+    func testASharedArgumentIsExplainedOnce_MCP5() throws {
+        for (name, home) in [("wait", "tap"), ("observe", "tap"), ("target", "tap"), ("shape", "open_app"), ("hidden", "open_app")] {
+            let source = try XCTUnwrap(MCPTools.tool(home)?.schema["properties"] as? [String: Any])
+            let full = try XCTUnwrap((source[name] as? [String: Any])?["description"] as? String)
+            for tool in MCPTools.all where tool.name.rawValue != home {
+                guard let own = (tool.schema["properties"] as? [String: Any])?[name] as? [String: Any] else { continue }
+                let short = try XCTUnwrap(own["description"] as? String, tool.name.rawValue)
+                XCTAssertTrue(short.hasPrefix("As \(home)'s"), "\(tool.name.rawValue).\(name): \(short)")
+                XCTAssertLessThan(short.count, full.count, tool.name.rawValue)
+            }
+        }
+        func described(_ tool: String) -> String? {
+            let properties = MCPTools.tool(tool)?.schema["properties"] as? [String: Any]
+            return (properties?["wait"] as? [String: Any])?["description"] as? String
+        }
+        XCTAssertEqual(described("ui_tree")?.contains("none is the default"), true)
+        XCTAssertEqual(described("screenshot")?.contains("none is the default"), true)
+        XCTAssertEqual(described("swipe")?.contains("settle is the default"), true)
+        XCTAssertEqual(try MCPArguments.call("swipe", ["window": 3, "direction": "up"]),
+                       .swipeDirection(window: 3, direction: .up, ref: nil, ms: 300, wait: .settle))
+        XCTAssertEqual(try MCPArguments.call("ui_tree", ["window": 3]), .uiTree(window: 3, wait: .none))
+    }
+
     /// [MCP-5] An observed `tree` is named, not spelled out; `ui_tree` spells it.
     func testTheObservedTreeIsDeclaredByName_MCP5() throws {
         for tool: MCPToolName in [.tap, .swipe, .typeText, .pressKey, .openApp, .sendLink, .wait] {
