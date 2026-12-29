@@ -15,7 +15,7 @@ import Foundation
 public enum MCPClosingReason: String, CaseIterable, Sendable {
     /// The person chose "Disconnect agent".
     case disconnected
-    /// The person turned Settings › Automation off.
+    /// The person turned Settings › AI agents off.
     case automationOff = "automation_off"
     case quitting
     /// The connection would be one more than `MCPProtocol.maxClients`.
@@ -300,7 +300,7 @@ extension MCPToolError {
     public static func linkSentence(_ code: MCPErrorCode, _ sent: MCPShimLink.Sent) -> String {
         switch (code, sent) {
         case (.automationOff, _):
-            return "Turn on Settings › Automation in Contigua on this Mac, then try again."
+            return "Turn on Settings › AI agents in Contigua on this Mac, then try again."
         case (.tooManyClients, _):
             return "Contigua already has \(MCPProtocol.maxClients) agents connected. Disconnect one, then try again."
         case (.disconnected, _):

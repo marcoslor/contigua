@@ -80,8 +80,8 @@ python3 tools/mcp-eval/run_eval.py \
 - `--shim` is the app's `contigua-mcp` helper. `--profile` is passed through as
   the shim's `--profile NAME`; the eval opens its own app windows in that
   profile and never touches the person's default profile.
-- Turn Settings › Automation on for that profile first: with it off, every
-  task fails with the shim's `Turn on Settings › Automation in Contigua`.
+- Turn Settings › AI agents on for that profile first: with it off, every
+  task fails with the shim's `Turn on Settings › AI agents in Contigua`.
 - `--provider openai-compat` posts to `$MCP_EVAL_BASE_URL/chat/completions`
   with function calling; `--provider anthropic` posts to
   `$MCP_EVAL_BASE_URL/v1/messages` with `tool_use`/`tool_result`. Both are

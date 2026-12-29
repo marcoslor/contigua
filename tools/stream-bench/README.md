@@ -9,7 +9,7 @@ itself. One table compares the arms; `--out` keeps every run as CSV.
 reading a log; the bench no longer needs it.
 
 It never launches, quits or reconfigures the Mac app. Start the app (and turn
-on Settings › Automation) first.
+on Settings › AI agents) first.
 
 ## Which profile reaches the person's app
 
