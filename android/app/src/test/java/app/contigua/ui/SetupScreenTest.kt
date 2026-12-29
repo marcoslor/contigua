@@ -63,9 +63,10 @@ class SetupScreenTest {
     @Test
     fun `pairing leads to the list`() {
         show(DeckUiState())
-        sees("Leave it in your pocket")
+        sees("Contigua")
+        sees("Continuity for Mac\u00A0and\u00A0Android")
         tap("Get started")
-        sees("Open Contigua on your Mac")
+        sees("Open Contigua on\u00A0your\u00A0Mac")
 
         state = state.copy(paired = listOf(mac))
         compose.waitForIdle()

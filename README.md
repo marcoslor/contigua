@@ -2,7 +2,7 @@
 
 # Contigua
 
-**Leave your Android phone in your pocket. Use it from your Mac.**
+**Continuity for Mac and Android.**
 
 [Download](https://github.com/marcoslor/contigua/releases/latest) · [Get started](#get-started) · [Everything it does](docs/FEATURES.md) · [What's new](CHANGELOG.md)
 

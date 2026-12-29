@@ -11,14 +11,11 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -28,6 +25,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.contigua.ui.theme.ContiguaTheme
+import app.contigua.ui.theme.Feel
+import app.contigua.ui.theme.Hand
+import app.contigua.ui.theme.LocalHand
 import app.contigua.ui.theme.letsGo
 import app.contigua.ui.theme.pulled
 import app.contigua.ui.theme.stoppable
@@ -58,10 +58,10 @@ class DepthTest {
     private val connectionsOn = mutableStateOf(true)
     private val status = mutableStateOf(DeckStatus(StatusState.CONNECTED, AttentionKind.NONE))
     private val actions = mutableListOf<AttentionKind>()
-    private val felt = mutableListOf<HapticFeedbackType>()
-    private val hand = object : HapticFeedback {
-        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
-            felt += hapticFeedbackType
+    private val felt = mutableListOf<Feel>()
+    private val hand = object : Hand {
+        override fun feels(feel: Feel, strength: Float) {
+            felt += feel
         }
     }
     private var pauses = 0
@@ -69,7 +69,7 @@ class DepthTest {
     private fun home(set: (@Composable () -> Unit) -> Unit = { compose.setContent(it) }) {
         set {
             ContiguaTheme(darkTheme = false, dynamicColor = false) {
-                CompositionLocalProvider(LocalHapticFeedback provides hand) {
+                CompositionLocalProvider(LocalHand provides hand) {
                     HomeScreen(
                         state = DeckUiState(
                             onboardingDone = true,
@@ -237,14 +237,14 @@ class DepthTest {
         compose.onRoot().pullDown(0.2f)
         compose.waitForIdle()
         assertTrue("the home shows behind", width() < near - 1)
-        assertEquals(emptyList<HapticFeedbackType>(), felt)
+        assertEquals(emptyList<Feel>(), felt)
         compose.onRoot().performTouchInput { up() }
         compose.waitForIdle()
         title.fetchSemanticsNode()
         compose.onNodeWithTag("homeMacs").assertDoesNotExist()
 
         compose.onRoot().pullDown(0.6f)
-        assertEquals(listOf(HapticFeedbackType.GestureThresholdActivate), felt)
+        assertEquals(listOf(Feel.THRESHOLD), felt)
         compose.onRoot().performTouchInput { up() }
         compose.waitForIdle()
         compose.onNodeWithText("Forget all").assertDoesNotExist()
@@ -358,7 +358,7 @@ class DepthTest {
         compose.onNodeWithText("An hour").performTouchInput { click() }
         compose.waitForIdle()
         assertEquals(1, pauses)
-        assertEquals(HapticFeedbackType.ContextClick, felt.last())
+        assertEquals(listOf(Feel.PRESS, Feel.RELEASE), felt.takeLast(2))
     }
 
     @Test
@@ -400,10 +400,11 @@ class DepthTest {
         home()
         pullTheO(Offset(60f, -30f))
         compose.onNodeWithText("An hour").assertDoesNotExist()
-        assertEquals(listOf(HapticFeedbackType.SegmentTick), felt)
+        assertEquals(listOf(Feel.PRESS, Feel.RELEASE), felt.filter { it != Feel.RIB })
+        assertTrue(Feel.RIB in felt)
         pullTheO(Offset(300f, -150f))
         compose.onNodeWithText("An hour").fetchSemanticsNode()
-        assertEquals(HapticFeedbackType.GestureThresholdActivate, felt.last())
+        assertEquals(Feel.FREED, felt.last())
         assertEquals("nothing is paused until it is answered", 0, pauses)
     }
 
@@ -416,7 +417,7 @@ class DepthTest {
         assertEquals(emptyList<AttentionKind>(), actions)
         pullTheO(Offset(-156f, 70f))
         assertEquals(listOf(AttentionKind.CONNECTIONS_OFF), actions)
-        assertEquals(HapticFeedbackType.Confirm, felt.last())
+        assertEquals(Feel.SNAP, felt.last())
     }
 
     @Test

@@ -29,9 +29,21 @@
     <string name="deny">Deny</string>
 
     <!-- the first run (PHONE-35) -->
-    <string name="setup_welcome">Leave it in your pocket</string>
+    <string name="setup_welcome">Continuity for Mac\u00A0and\u00A0Android</string>
+    <!-- the opening's stickers, for a screen reader -->
+    <string name="setup_carries_apps">Apps</string>
+    <string name="setup_carries_notifications">Notifications</string>
+    <string name="setup_carries_photos">Photos</string>
+    <string name="setup_carries_clipboard">Copy, paste</string>
+    <string name="setup_carries_files">Files</string>
+    <string name="setup_carries_music">Music</string>
+    <string name="setup_carries_hotspot">Hotspot</string>
+    <string name="setup_carries_pages">Web pages</string>
+    <!-- as the Mac's own first windows say them -->
+    <string name="setup_mac_find">Find my phone</string>
+    <string name="setup_mac_found">Found it</string>
     <string name="setup_get_started">Get started</string>
-    <string name="setup_pair">Open Contigua on your Mac</string>
+    <string name="setup_pair">Open Contigua on\u00A0your\u00A0Mac</string>
     <string name="setup_later">Later</string>
     <!-- by how many are left, one to five -->
     <string-array name="setup_to_go">
