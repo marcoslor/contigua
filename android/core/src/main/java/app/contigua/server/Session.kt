@@ -3141,6 +3141,9 @@ class Session(
             // The signal is not the clip: read only while the Mac's gate is on,
             // so sharing off never touches the primary clip (ISS-27, SHARE-19).
             if (clipGateState == ClipGate.OFF) return@listen
+            // SHARE-36: the person's earlier clip, back after a paste of ours,
+            // is no new copy; it may date from when sharing was off (#240).
+            if (port.primaryWasPutBack()) return@listen
             val clip = port.getText() ?: return@listen
             if (clip.sensitive) {
                 // A password manager's item: the count only, never its text.

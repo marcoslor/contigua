@@ -447,7 +447,6 @@ final class SystemShareActions: NSObject, ShareInActions {
 
     private let log: URL?
     private let copyText: (String) -> Void
-    private var registered = false
 
     /// `copyText` writes through the clipboard sync so the text is not echoed back.
     init(log: URL?, copyText: @escaping (String) -> Void) {
@@ -494,16 +493,9 @@ final class SystemShareActions: NSObject, ShareInActions {
         deliver(content)
     }
 
+    /// Its categories are registered with every other one (`NotifyCategories.all`).
     private func deliver(_ content: UNMutableNotificationContent) {
         let center = UNUserNotificationCenter.current()
-        if !registered {
-            registered = true
-            let show = UNNotificationAction(identifier: Self.showAction, title: "Show in Finder")
-            center.setNotificationCategories([
-                UNNotificationCategory(identifier: Self.category, actions: [show], intentIdentifiers: []),
-                UNNotificationCategory(identifier: Self.linkCategory, actions: [], intentIdentifiers: []),
-            ])
-        }
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         center.requestAuthorization(options: [.alert]) { granted, _ in
             if granted { center.add(request) }

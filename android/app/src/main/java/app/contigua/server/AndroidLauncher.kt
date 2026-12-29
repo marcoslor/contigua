@@ -291,11 +291,6 @@ internal class AndroidLauncher(
 }
 
 /**
- * `PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` for the launcher activity:
- * API 35+, and false on a phone that cannot answer (the property is the
- * app's own claim, not the platform's decision).
- */
-/**
  * The app's icon from its own resources, as AOSP's `PackageItemInfo.loadIcon`
  * does, but without `getApplicationIcon`: on One UI that runs the app's
  * live-icon code (Samsung Calendar draws text) in this shell process, which has
@@ -308,6 +303,11 @@ internal fun resourceIcon(pm: PackageManager, pkg: String): Drawable {
     return pm.getResourcesForApplication(info).getDrawable(info.icon, null)
 }
 
+/**
+ * `PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI` for the launcher activity:
+ * API 35+, and false on a phone that cannot answer (the property is the
+ * app's own claim, not the platform's decision).
+ */
 private fun platformMultiInstance(pm: PackageManager, ai: ActivityInfo): Boolean {
     if (Build.VERSION.SDK_INT < 35) return false
     return runCatching {

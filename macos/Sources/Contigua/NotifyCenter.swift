@@ -598,6 +598,19 @@ enum NotifyBannerAction: Equatable {
 /// The category id is a hash of the notification's shape (button titles, reply,
 /// code, an Open link), never of its text; the registered set is a bounded LRU.
 enum NotifyCategories {
+    /// Every category this app posts with (NOTIFY-29). Setting them replaces
+    /// the whole set, so this is the one list and `NotifyCenter.register` the
+    /// one place that sets it (#516).
+    static func all(phone: [UNNotificationCategory]) -> Set<UNNotificationCategory> {
+        let show = UNNotificationAction(identifier: SystemShareActions.showAction, title: "Show in Finder")
+        let ring = UNNotificationAction(identifier: LowBatteryNotice.ringAction, title: "Ring")
+        return Set(phone + [
+            UNNotificationCategory(identifier: SystemShareActions.category, actions: [show], intentIdentifiers: []),
+            UNNotificationCategory(identifier: SystemShareActions.linkCategory, actions: [], intentIdentifiers: []),
+            UNNotificationCategory(identifier: LowBatteryNotice.category, actions: [ring], intentIdentifiers: []),
+        ])
+    }
+
     static let maxRegistered = 64
 
     static func identifier(titles: [String], reply: Bool, code: Bool, link: Bool = false) -> String {
@@ -945,15 +958,7 @@ final class NotifyCenter {
     }
 
     private func register(_ phoneCategories: [UNNotificationCategory]) {
-        let show = UNNotificationAction(identifier: SystemShareActions.showAction, title: "Show in Finder")
-        let share = UNNotificationCategory(identifier: SystemShareActions.category,
-                                           actions: [show], intentIdentifiers: [])
-        let ring = UNNotificationAction(identifier: LowBatteryNotice.ringAction, title: "Ring")
-        let battery = UNNotificationCategory(identifier: LowBatteryNotice.category,
-                                             actions: [ring], intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories(
-            Set(phoneCategories + [share, battery]),
-        )
+        UNUserNotificationCenter.current().setNotificationCategories(NotifyCategories.all(phone: phoneCategories))
     }
 
     /// The phones whose warning is wanted now: one withdrawn while macOS was

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
+import android.os.PersistableBundle
 import android.os.Process
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -94,6 +95,9 @@ internal class ShellClipboard(
 
     override fun putBack(clip: ClipData): Boolean {
         val svc = service ?: return false
+        // The system answers a write with the same change signal as a copy, and
+        // this is no copy: the mark keeps it from the sync (SHARE-36, #240).
+        markPutBack(clip.description)
         return svc.putPrimaryClip(clip, SHELL_PACKAGE, callerUid)
     }
 
@@ -173,9 +177,16 @@ internal class ShellClipboard(
      * has no owner check, so this never clears the clip at any UID (SHARE-14).
      */
     override fun primaryIsSensitive(): Boolean {
-        val svc = service ?: return false
-        val description = runCatching { svc.getPrimaryClipDescription(SHELL_PACKAGE, callerUid, readDeviceId()) }.getOrNull()
-        return isSensitive(description)
+        return isSensitive(currentDescription())
+    }
+
+    /** From the description alone, as [primaryIsSensitive] (SHARE-36). */
+    override fun primaryWasPutBack(): Boolean = isPutBack(currentDescription())
+
+    /** What the clip is, never what it holds. */
+    private fun currentDescription(): ClipDescription? {
+        val svc = service ?: return null
+        return runCatching { svc.getPrimaryClipDescription(SHELL_PACKAGE, callerUid, readDeviceId()) }.getOrNull()
     }
 
     private fun logOffOnce(reason: String) {
@@ -543,6 +554,21 @@ internal const val TYPING_LABEL = "Contigua typing"
 /** The echo rule for the typing's clip, as [isOurClip] is for images: never synced to the Mac. */
 internal fun isTypingClip(description: ClipDescription?): Boolean =
     description?.label?.toString() == TYPING_LABEL
+
+/** Set on the person's clip when it is put back after a paste (SHARE-36). */
+private const val PUT_BACK_KEY = "app.contigua.put_back"
+
+/** Marks [description] as put back, keeping what the copying app said of it. */
+internal fun markPutBack(description: ClipDescription?) {
+    val d = description ?: return
+    val extras = d.extras?.let { PersistableBundle(it) } ?: PersistableBundle()
+    extras.putBoolean(PUT_BACK_KEY, true)
+    d.extras = extras
+}
+
+/** The person copied it earlier, maybe with sharing off: its return is no new copy. */
+internal fun isPutBack(description: ClipDescription?): Boolean =
+    runCatching { description?.extras?.getBoolean(PUT_BACK_KEY, false) }.getOrNull() ?: false
 
 /**
  * The echo rule for app-owned clipboard images (SHARE-2/16): a clip pointing at
