@@ -249,7 +249,8 @@ joins the same session again inside the 30 s grace.
 
 **Why video is ordered and reliable.** #41 leaned towards no resends and the first draft of this page towards a 150 ms
 limit. The spike's first round, 2026-12-29, tried all three from a locked, sleeping phone to Chrome 159 on a Mac over
-Wi-Fi: made-up frames, 8 Mbit/s, 60 a second, loss added by a relay, 7 to 8 s a run, two runs each.
+Wi-Fi: made-up frames, 8 Mbit/s, 60 a second, loss added by a relay, two runs of 7 to 8 s each (without
+loss, one of 4 s).
 
 | Loss | Channel | Frames shown a second | Broken pictures | Delay, median / 95th |
 |---|---|---|---|---|
