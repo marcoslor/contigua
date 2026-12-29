@@ -252,9 +252,11 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
       one for each thing Contigua carries. Then *Contigua*, *Continuity for Mac
       and Android* — **Get started**. The stickers can be thrown about, the O
       pulls out of the C and snaps back, and all of it is felt. A tap skips ahead.
-   2. *Open Contigua on your Mac* — the blue screen shrinks into Contigua's icon
-      in a Mac's Dock, and a pointer opens it and finds the phone, until a Mac is
-      paired. **Later** moves on without one.
+   2. *Add a computer* — the blue screen shrinks into Contigua's icon in a Mac's
+      Dock, and a pointer opens it and finds the phone; under it a phone reads the
+      code in a browser, and the two take turns until a computer is paired. **Open
+      camera** is for the browser's code; **Later** moves on without one. Your
+      Computers has the same page (PHONE-37).
    3. *Three to go* — what this phone still needs, ticked as the phone reports it:
       Get Shizuku, Start Shizuku, Allow Contigua in Shizuku, Keep running in the
       background, Allow notifications. One button does the next thing. **Later**
@@ -300,7 +302,8 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      (PHONE-34).
    - The chip at the top, the connected Mac's name or **Your Computers**, opens the
      list: each Mac, **In touch** or when it last was, **Forget** by swipe or
-     overflow, and **Forget all**.
+     overflow, **Add a computer** (a moving picture for a Mac and one for a browser, with
+     **Open camera**; PHONE-37), and **Forget all**.
    - **Quick Settings tile** (PHONE-27): **Contigua**, on with "Connections on",
      off with "Connections off" or "Back on at *time*" while paused. A tap
      turns connections off, or on; on a locked phone it only turns them off.
@@ -323,9 +326,7 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    navigation bar, rounded on all corners, not a bottom sheet under the gesture
    handle. Under the hint an "Expires in *m:ss*" line in monospaced digits counts
    down once a second; TalkBack reads the code digit by digit ("Pairing code 4 8
-   2 9 1 3") and announces it politely. With this phone's notifications off the
-   card adds "Notifications are off, so this request shows only while Contigua
-   is open."
+   2 9 1 3") and announces it politely.
    It disappears by itself when the Mac cancels or the request expires.
 4. **Send to Mac** (the share target, docs/specs/share-clipboard.md SHARE-4/5/15/22): no
    screen of its own. It takes a link, text, or one to ten files of any type. Toasts:

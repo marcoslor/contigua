@@ -71,6 +71,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -146,6 +147,8 @@ fun HomeScreen(
     onForget: (PairedMacUi) -> String,
     onUndoForget: (PairedMacUi) -> Unit,
     onForgetAll: () -> Unit,
+    /** PHONE-37: the phone's own camera, for a browser's code. */
+    onOpenCamera: () -> Unit = {},
     /** PHONE-25: the overflow saves and shares the redacted report. */
     onExportDiagnostics: () -> Unit = {},
     /** PHONE-31: the web page switch (SHARE-25). */
@@ -168,11 +171,20 @@ fun HomeScreen(
     var showsMacs by rememberSaveable { mutableStateOf(false) }
     // What was up before the screen turned, or the app was put away, is up at once.
     val page = rememberRise(open = showsMacs)
+    var showsAdd by rememberSaveable { mutableStateOf(false) }
+    val adding = rememberRise(open = showsAdd)
+    // Added: the list, with it in, is the answer (PHONE-37).
+    var known by remember { mutableIntStateOf(state.paired.size) }
+    LaunchedEffect(state.paired.size) {
+        if (state.paired.size > known) showsAdd = false
+        known = state.paired.size
+    }
     var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
     val question = rememberRise(open = sheet != null)
     val homeScroll = rememberScrollState()
     val undoLabel = stringResource(R.string.undo)
-    SystemBarIcons(dark = look.groundIsLight)
+    val addCovers by remember { derivedStateOf { adding.depth >= 0.95f } }
+    SystemBarIcons(dark = if (addCovers) CoLook.LOOKING.groundIsLight else look.groundIsLight)
 
     // PHONE-28: the pref flips at once (the session drops now); the snackbar
     // is PHONE-10's four-second Undo.
@@ -254,13 +266,13 @@ fun HomeScreen(
                 title = stringResource(R.string.home_paired_title),
                 onLeave = { showsMacs = false },
                 full = true,
-                surface = { it.coGround(look, moves = alive).dims { question.depth } },
+                surface = { it.coGround(look, moves = alive && !addCovers).dims { maxOf(question.depth, adding.depth) } },
             ) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .hiddenBehind(sheet != null)
-                        .recedes { maxOf(behind(), question.depth) }
+                        .hiddenBehind(sheet != null || showsAdd)
+                        .recedes { maxOf(behind(), question.depth, adding.depth) }
                         .safeDrawingPadding(),
                 ) {
                     MacsPage(
@@ -270,10 +282,26 @@ fun HomeScreen(
                         onBack = { showsMacs = false },
                         onForget = onForget,
                         onUndoForget = onUndoForget,
+                        onAdd = { showsAdd = true },
                         onForgetAll = { sheet = HomeSheet.FORGET_ALL },
                         snackbarHostState = snackbarHostState,
                         scope = scope,
                     )
+                }
+            }
+
+            Drawer(
+                adding,
+                visible = showsAdd,
+                title = stringResource(R.string.home_add),
+                onLeave = { showsAdd = false },
+                full = true,
+                surface = { it.background(CoLook.LOOKING.ground) },
+            ) {
+                CompositionLocalProvider(LocalContentColor provides CoLook.LOOKING.ink) {
+                    Box(Modifier.fillMaxSize().recedes(behind)) {
+                        AddComputer(plays = showsAdd, onOpenCamera, onBack = { showsAdd = false })
+                    }
                 }
             }
 
@@ -284,7 +312,16 @@ fun HomeScreen(
                 act()
             }
             val forgets = shown == HomeSheet.FORGET_ALL
-            val title = stringResource(if (forgets) R.string.home_forget_all_title else R.string.home_pause)
+            val title = stringResource(
+                when (shown) {
+                    HomeSheet.FORGET_ALL -> R.string.home_forget_all_title
+                    HomeSheet.PAUSE, null -> R.string.home_pause
+                },
+            )
+            val line = when (shown) {
+                HomeSheet.FORGET_ALL -> stringResource(R.string.home_forget_all_body)
+                HomeSheet.PAUSE, null -> null
+            }
             val sheetLook = if (forgets) CoLook.NEEDS_YOU else shownLook
             Drawer(
                 question,
@@ -294,7 +331,7 @@ fun HomeScreen(
                 surface = { it.background(sheetLook.ink) },
             ) {
                 CompositionLocalProvider(LocalContentColor provides sheetLook.ground) {
-                    Question(title, line = if (forgets) stringResource(R.string.home_forget_all_body) else null) {
+                    Question(title, line) {
                         if (forgets) {
                             // The other end of the trust: one action for every Mac at once, with a
                             // fresh identity so the old pins can never match again (PHONE-18).
@@ -774,7 +811,7 @@ private fun Question(title: String, line: String?, answers: @Composable () -> Un
     }
 }
 
-/** Every paired Mac (PHONE-9, PHONE-10, PHONE-18). */
+/** Every paired computer (PHONE-9, PHONE-10, PHONE-18), and the way to add one (PHONE-37). */
 @Composable
 private fun MacsPage(
     state: DeckUiState,
@@ -783,6 +820,7 @@ private fun MacsPage(
     onBack: () -> Unit,
     onForget: (PairedMacUi) -> String,
     onUndoForget: (PairedMacUi) -> Unit,
+    onAdd: () -> Unit,
     onForgetAll: () -> Unit,
     snackbarHostState: SnackbarHostState,
     scope: CoroutineScope,
@@ -825,14 +863,11 @@ private fun MacsPage(
                     }
                 }
             }
-            if (state.paired.isNotEmpty()) {
-                CoButton(
-                    stringResource(R.string.home_forget_all),
-                    look,
-                    modifier = Modifier.padding(horizontal = inset).padding(top = 24.dp),
-                    outlined = true,
-                    onClick = onForgetAll,
-                )
+            Column(Modifier.padding(horizontal = inset).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CoButton(stringResource(R.string.home_add), look, onClick = onAdd)
+                if (state.paired.isNotEmpty()) {
+                    CoButton(stringResource(R.string.home_forget_all), look, outlined = true, onClick = onForgetAll)
+                }
             }
         }
     }

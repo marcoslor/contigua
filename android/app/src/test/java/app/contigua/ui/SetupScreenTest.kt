@@ -66,7 +66,10 @@ class SetupScreenTest {
         sees("Contigua")
         sees("Continuity for Mac\u00A0and\u00A0Android")
         tap("Get started")
-        sees("Open Contigua on\u00A0your\u00A0Mac")
+        // A Mac or a browser: either will do.
+        sees("Add a computer")
+        sees("On a Mac")
+        sees("In any browser")
 
         state = state.copy(paired = listOf(mac))
         compose.waitForIdle()

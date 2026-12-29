@@ -26,7 +26,8 @@ export class Link {
   private readonly channels = new Channels();
   private readonly path = hex(random(4));
   private readonly arrived: Frame[] = [];
-  private checking = false;
+  /** True from the start: the phone's proof waits until ours is sent, or our hello could go before it (WEB-6). */
+  private checking = true;
   private phone: Bytes | null = null;
   private noteKey: Bytes | null = null;
   private meet = "";
@@ -47,7 +48,12 @@ export class Link {
 
   get phase(): Shake["phase"] { return this.state.phase; }
 
-  async open(): Promise<void> { this.say(await prove(this.me, "browser", this.ends, this.pin)); }
+  /** The channels are open. Signing takes a while: the key is in a window, and first read from its storage. */
+  async open(): Promise<void> {
+    this.say(await prove(this.me, "browser", this.ends, this.pin));
+    this.checking = false;
+    this.guard(() => this.next());
+  }
 
   read(channel: Channel, bytes: Bytes): void {
     this.guard(() => {

@@ -76,6 +76,7 @@ fun DeckApp(deck: DeckViewModel) {
                 onForget = deck::forget,
                 onUndoForget = deck::undoForget,
                 onForgetAll = deck::forgetAllMacs,
+                onOpenCamera = deck::openCamera,
                 onExportDiagnostics = deck::exportDiagnostics,
                 onDisconnect = deck::disconnect,
                 onUndoDisconnect = deck::undoDisconnect,
@@ -96,6 +97,7 @@ fun DeckApp(deck: DeckViewModel) {
                     }
                 },
                 onFinished = deck::finishOnboarding,
+                onOpenCamera = deck::openCamera,
                 snackbarHostState = snackbarHostState,
                 behind = { depth.value },
             )
@@ -111,7 +113,6 @@ fun DeckApp(deck: DeckViewModel) {
             pending = pending,
             onAnswer = deck::answerPairing,
             // PAIR-6: with notifications off this card is the only prompt.
-            notificationsOff = !state.notificationsGranted,
         )
     }
 }

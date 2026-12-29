@@ -9,6 +9,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -243,6 +244,13 @@ class DeckViewModel(
         val ctx = getApplication<Application>()
         Prefs.setOnboardingDone(ctx, true)
         refresh()
+    }
+
+    /** The phone's own camera app reads a browser's code (WEB-2), so Contigua asks for no camera permission (PHONE-37). */
+    fun openCamera() {
+        val ctx = getApplication<Application>()
+        val camera = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { ctx.startActivity(camera) }.onFailure { postSnackbar(ctx.getString(R.string.home_add_no_camera)) }
     }
 
     fun getShizuku() {

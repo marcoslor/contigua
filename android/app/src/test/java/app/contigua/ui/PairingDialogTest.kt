@@ -11,7 +11,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.contigua.ui.theme.ContiguaTheme
 import org.junit.Assert.assertEquals
@@ -65,7 +64,7 @@ class PairingDialogTest {
         assertEquals(expected, cardBottomDp, 1f)
     }
 
-    private fun showPrompt(expiresAtMs: Long?, nowMs: Long, notificationsOff: Boolean = false) {
+    private fun showPrompt(expiresAtMs: Long?, nowMs: Long) {
         // The countdown loops once a second; a fixed clock and a held frame
         // clock keep the card still.
         compose.mainClock.autoAdvance = false
@@ -74,7 +73,6 @@ class PairingDialogTest {
                 PairingDialog(
                     pending = PendingPairingUi("req-1", "Studio Mac", "482913", expiresAtMs),
                     onAnswer = {},
-                    notificationsOff = notificationsOff,
                     clock = { nowMs },
                 )
             }
@@ -111,23 +109,5 @@ class PairingDialogTest {
         compose.onNodeWithTag("pairingCode")
             .assertContentDescriptionEquals("Pairing code 4 8 2 9 1 3")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-    }
-
-    /** [PAIR-6] with notifications off the card says it is the only prompt. */
-    @Test
-    fun `notifications off adds the hint`() {
-        showPrompt(expiresAtMs = null, nowMs = 0L, notificationsOff = true)
-        compose.onNodeWithText(
-            "Notifications are off, so this request shows only while Contigua is open.",
-        ).fetchSemanticsNode()
-    }
-
-    /** [PAIR-6] notifications on, no hint. */
-    @Test
-    fun `notifications on has no hint`() {
-        showPrompt(expiresAtMs = null, nowMs = 0L, notificationsOff = false)
-        compose.onNodeWithText(
-            "Notifications are off, so this request shows only while Contigua is open.",
-        ).assertDoesNotExist()
     }
 }

@@ -256,6 +256,7 @@ test("WEB-6, WEB-11: nobody is told of a new pairing until this browser has it s
     for (let i = 0; i < 200 && link.phase !== phase; i++) await new Promise((r) => setTimeout(r, 5));
     assert.equal(link.phase, phase, states.join());
   };
+  await link.open();
   say({ ...(await prove(phone, "phone", ends, null)), note: hex(random(32)), phone: "a".repeat(22) });
   await at("asking");
   const np = random(16);
@@ -271,4 +272,26 @@ test("WEB-6, WEB-11: nobody is told of a new pairing until this browser has it s
   stored();
   await at("up");
   assert.equal(begun, 1);
+});
+
+test("WEB-6: our proof is the first thing said, however long signing takes and however early the phone's comes", async () => {
+  const [mine, phone] = [await newIdentity(), await newIdentity()];
+  const ends = { browser: random(32), phone: random(32) };
+  let sign!: () => void;
+  const slow = new Promise<void>((ok) => { sign = ok; });
+  const said: string[] = [];
+  const reader = new FrameReader();
+  const link = new Link({ ...mine, sign: async (b) => { await slow; return mine.sign(b); } }, phone.fingerprint, ends,
+    { clientId: "c", name: "n", codecs: ["avc"], temporary: false, join: null }, {
+      send: (b) => { for (const f of reader.push(b)) said.push(readJson(f.payload).t); },
+      close: () => said.push("closed"), state: () => {}, pin: async () => {}, begin: () => {}, frame: () => {},
+    });
+  const opening = link.open();
+  link.read("ctl", encode(json(await prove(phone, "phone", ends, mine.fingerprint))));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(said, []);
+  sign();
+  await opening;
+  for (let i = 0; i < 100 && said.length < 2; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(said, ["web.auth", "hello"]);
 });

@@ -1,14 +1,18 @@
 /** The mark and the expressive shapes (docs/design/one-look.md "Shapes"). */
 import { svg } from "./dom.ts";
 
-const N = 72;
+const N = 120;
 type Radius = (t: number) => number;
 const wave = (n: number, a: number): Radius => (t) => 1 - a + a * Math.cos(n * t);
+/** The numbers and the order of `CoShape` on the phone (Look.kt) and the Mac (CoLook.swift). */
 const RADII = {
-  circle: () => 1, cookie: wave(9, 0.06), flower: wave(8, 0.12), clover: wave(4, 0.17), puff: wave(6, 0.11),
-  burst: (t: number) => 0.8 + 0.2 * Math.abs(Math.cos(5 * t)),
+  circle: wave(0, 0), cookie: wave(9, 0.06), clover: wave(4, 0.17), burst: wave(10, 0.1), flower: wave(8, 0.12), puff: wave(6, 0.11),
 } satisfies Record<string, Radius>;
 export type ShapeName = keyof typeof RADII;
+const NAMES = Object.keys(RADII) as ShapeName[];
+
+/** A pairing code's digit wears the same shape on every screen (PAIR-4). */
+export const digitShape = (digit: string): ShapeName => NAMES[Number(digit) % NAMES.length]!;
 
 /** A shape for `clip-path`. */
 export const shape = (name: ShapeName): string => `polygon(${Array.from({ length: N }, (_, i) => {

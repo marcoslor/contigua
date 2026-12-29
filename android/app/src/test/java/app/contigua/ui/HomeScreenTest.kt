@@ -2,6 +2,9 @@ package app.contigua.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -40,6 +43,7 @@ class HomeScreenTest {
         state: DeckUiState,
         onExportDiagnostics: () -> Unit = {},
         onToggleAllowPageRead: (Boolean) -> Unit = {},
+        onOpenCamera: () -> Unit = {},
     ) {
         compose.setContent {
             ContiguaTheme(darkTheme = false, dynamicColor = false) {
@@ -53,6 +57,7 @@ class HomeScreenTest {
                         onForget = { "" },
                         onUndoForget = {},
                         onForgetAll = {},
+                        onOpenCamera = onOpenCamera,
                         onExportDiagnostics = onExportDiagnostics,
                         onToggleAllowPageRead = onToggleAllowPageRead,
                         relativeTime = { "5 minutes ago" },
@@ -126,6 +131,43 @@ class HomeScreenTest {
         ).fetchSemanticsNode()
         open("Keep")
         compose.onNodeWithText("Forget all computers?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `PHONE-37 a computer can be added, with none paired and with some`() {
+        var cameras = 0
+        shoot(state(enabled = true), onOpenCamera = { cameras++ })
+        open("Your Computers")
+        open("Add a computer")
+        compose.onNodeWithText("choose this phone", substring = true).fetchSemanticsNode()
+        compose.onNodeWithText("Open web.contigua.app and scan its code.", substring = true).fetchSemanticsNode()
+        assertEquals(0, cameras)
+        open("Open camera")
+        assertEquals(1, cameras)
+        compose.onNodeWithContentDescription("Back").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Open camera").assertDoesNotExist()
+        compose.onNodeWithText("None yet").fetchSemanticsNode()
+    }
+
+    @Test
+    fun `PHONE-37 a new computer takes the page away`() {
+        var now by mutableStateOf(state(enabled = true))
+        compose.setContent {
+            ContiguaTheme(darkTheme = false, dynamicColor = false) {
+                HomeScreen(
+                    state = now, onToggleEnabled = {}, onOpenBatterySettings = {}, onToggleAllowPairings = {}, onStatusAction = {},
+                    onForget = { "" }, onUndoForget = {}, onForgetAll = {}, relativeTime = { "5 minutes ago" },
+                )
+            }
+        }
+        compose.waitForIdle()
+        open("Your Computers")
+        open("Add a computer")
+        now = now.copy(paired = listOf(PairedMacUi("c1", "Safari on Mac", 5)))
+        compose.waitForIdle()
+        compose.onNodeWithText("Open camera").assertDoesNotExist()
+        compose.onNodeWithText("Safari on Mac").fetchSemanticsNode()
     }
 
     @Test

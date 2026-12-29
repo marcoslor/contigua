@@ -20,7 +20,9 @@ android {
         versionName = rootProject.file("../VERSION").readText().trim()
         // Where browsers are met (docs/MEET.md). Whoever hosts it themselves builds the app for their own addresses:
         // -Pcontigua.page=web.example.org -Pcontigua.meet=https://meet.example.org
-        manifestPlaceholders["pageHost"] = providers.gradleProperty("contigua.page").getOrElse("web.contigua.app")
+        val pageHost = providers.gradleProperty("contigua.page").getOrElse("web.contigua.app")
+        manifestPlaceholders["pageHost"] = pageHost
+        buildConfigField("String", "PAGE_HOST", "\"$pageHost\"")
         buildConfigField("String", "MEET_ORIGIN", "\"${providers.gradleProperty("contigua.meet").getOrElse("https://meet.contigua.app")}\"")
     }
 

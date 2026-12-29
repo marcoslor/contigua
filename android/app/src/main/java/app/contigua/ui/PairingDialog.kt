@@ -66,8 +66,6 @@ import kotlinx.coroutines.delay
 fun PairingDialog(
     pending: PendingPairingUi,
     onAnswer: (Boolean) -> Unit,
-    /** PAIR-6: the phone's notifications are off, so this card is the only prompt. */
-    notificationsOff: Boolean = false,
     // Test seam: the real insets come from the window; tests pass a fake one.
     navigationBars: WindowInsets = WindowInsets.navigationBars,
     // Test seam: the countdown's clock; tests pass a fixed one.
@@ -136,13 +134,6 @@ fun PairingDialog(
                             ),
                             style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             modifier = Modifier.testTag("pairingExpires"),
-                        )
-                    }
-                    if (notificationsOff) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.pairing_notify_off_hint),
-                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     Spacer(Modifier.height(24.dp))

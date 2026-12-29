@@ -5,9 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.contigua.R
 import app.contigua.app.ConnectedMac
+import app.contigua.ui.theme.CoLook
 import app.contigua.ui.theme.ContiguaTheme
 import app.contigua.web.WebNotice
 import com.dropbox.differ.SimpleImageComparator
@@ -115,6 +118,21 @@ class ScreenshotTest {
         compose.onNodeWithText("5 minutes ago").fetchSemanticsNode()
         compose.onRoot().captureRoboImage("src/test/screenshots/home_macs_light.png", roborazziOptions = VERIFY_OPTIONS)
     }
+
+    /** [PHONE-37] how to add a computer: the Mac has found the phone, and a phone reads the browser's code. */
+    @Test
+    fun homeAddLight() = shootAdd("home_add_light", after = 6_600)
+
+    /** [PHONE-37] the O is on its way from the phone into the page's C. */
+    @Test
+    fun homeAddLeapsLight() = shootAdd("home_add_leaps_light", after = 8_100)
+
+    private fun shootAdd(name: String, after: Long) =
+        capture(name, dark = false, after = after) {
+            CompositionLocalProvider(LocalContentColor provides CoLook.LOOKING.ink) {
+                Box(Modifier.fillMaxSize().background(CoLook.LOOKING.ground)) { AddComputer(plays = true, onOpenCamera = {}, onBack = {}) }
+            }
+        }
 
     /** [PHONE-29] the pause question over the home. */
     @OptIn(ExperimentalRoborazziApi::class)

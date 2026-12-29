@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Page } from "playwright";
+import { digitShape, shape } from "../app/shapes.ts";
 import { BROWSER, readQr, rig, tearDown, type Rig } from "./rig.ts";
 
 after(tearDown);
@@ -81,6 +82,14 @@ test("WEB-1, WEB-8: scan, the same six digits on both, then home", T, async () =
   const shown = (await page.locator(".digits").textContent())!.trim();
   assert.match(shown, /^\d{6}$/);
   assert.equal(shown, await r.phone.evaluate(() => phone.digits));
+  // A digit's shape follows its value, not its place (PAIR-4).
+  const [worn, own] = await page.locator(".digits").evaluate((row, shapes) => {
+    const probe = row.appendChild(document.createElement("i"));
+    const own = shapes.map((s) => { probe.style.clipPath = s; return probe.style.clipPath; });
+    probe.remove();
+    return [[...row.querySelectorAll("span")].map((e) => e.style.clipPath), own];
+  }, [...shown].map((d) => shape(digitShape(d))));
+  assert.deepEqual(worn, own);
   await r.phone.evaluate(() => (globalThis as any).allow());
   await inTouch(page);
   await page.getByText("82 %").waitFor();
@@ -393,6 +402,70 @@ test("WEB-16: it says that the browser will ask about the network, only when it 
   assert.equal(await page.locator(".qr").count(), 0);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.locator(".qr path").waitFor({ timeout: 15_000 });
+  await r.close();
+});
+
+test("WEB-11, WEB-21: a reload in touch draws the home once, whole, and nothing before it", T, async () => {
+  const r = await rig();
+  const page = await r.page();
+  await pair(r, page);
+  await r.phone.evaluate(() => phone.listen());
+  await page.addInitScript(() => {
+    const seen: string[] = (globalThis as any).seen = [];
+    const watch = (): unknown => {
+      if (!document.body) return requestAnimationFrame(watch);
+      const main = (): Element | null => document.querySelector("main > *");
+      let last: Element | null = null;
+      // Only what a frame shows counts.
+      const frame = (): void => {
+        const ground = `ground ${document.body.dataset["state"] ?? document.documentElement.dataset["state"]}`;
+        if (seen.findLast((s) => s.startsWith("ground")) !== ground) seen.push(ground);
+        if (main() !== last) {
+          last = main();
+          seen.push(`${document.querySelector("h1")?.textContent}, ${document.querySelectorAll(".app").length} apps, ${document.querySelector("header b")?.textContent}`);
+        }
+        requestAnimationFrame(frame);
+      };
+      frame();
+    };
+    watch();
+    addEventListener("animationstart", (e) => { if (e.animationName === "in" && e.target === document.querySelector("main > *")) (globalThis as any).comes++; });
+    (globalThis as any).comes = 0;
+  });
+  await page.reload();
+  await inTouch(page);
+  await page.waitForTimeout(1_000);
+  assert.deepEqual(await page.evaluate(() => (globalThis as any).seen), ["ground on", "In touch, 4 apps, 82 %"]);
+  assert.equal(await page.evaluate(() => (globalThis as any).comes), 1);
+  // Something new on the home does not make it come in again.
+  await r.phone.evaluate(() => phone.say({ t: "state", battery: 81, charging: false, locked: true, screen: "on" }));
+  await page.getByText("81 %").waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => (globalThis as any).comes), 1);
+  await r.close();
+});
+
+test("CONV-MAC-22: the grain jumps eight times a second and never slides; it is still when motion is reduced", T, async () => {
+  const r = await rig();
+  const page = await r.page();
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--grain") !== "", null, { timeout: 10_000 });
+  const spots = await page.evaluate(() => {
+    const grain = document.getAnimations().find((a) => (a as CSSAnimation).animationName === "grain")!;
+    const { duration } = grain.effect!.getComputedTiming();
+    grain.pause();
+    // Every 25 ms of one second, from the middle of a step.
+    return [duration, ...Array.from({ length: 40 }, (_, i) => {
+      grain.currentTime = i * 25 + 12;
+      const { e, f } = new DOMMatrix(getComputedStyle(document.body, "::before").transform);
+      return `${e},${f}`;
+    })];
+  });
+  assert.equal(spots.shift(), 1000);
+  const jumps = spots.filter((s, i) => i > 0 && s !== spots[i - 1]) as string[];
+  assert.equal(jumps.length, 7, `it moves ${jumps.length} times: ${jumps.join(" ")}`);
+  assert.equal(new Set(spots).size, 8);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body, "::before").animationName), "none");
   await r.close();
 });
 

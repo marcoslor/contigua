@@ -13,9 +13,10 @@
 html, body { height: 100% }
 body { margin: 0; display: flex; background: var(--bg); color: var(--ink); overflow: hidden; transition: background .6s, color .6s }
 /* Fine specks over the flat colour, still when away or when motion is reduced. */
-body::before { content: ""; position: fixed; inset: -80px; background-image: var(--grain, none); pointer-events: none; animation: grain .5s steps(4) infinite }
+body::before { content: ""; position: fixed; inset: -80px; background-image: var(--grain, none); pointer-events: none; background-size: var(--grain-size, auto); opacity: var(--grain-in, 0); transition: opacity .6s; animation: grain 1s step-end infinite }
 [data-state=off]::before { animation: none }
-@keyframes grain { 25% { transform: translate(-31px, 17px) } 50% { transform: translate(23px, -41px) } 75% { transform: translate(-12px, -23px) } }
+/* Jumps, as the Mac draws them (CoGrainLayer): `step-end` holds each spot, where steps() would slide between two. */
+@keyframes grain { 0%, 100% { transform: none } 12.5% { transform: translate(-31px, 17px) } 25% { transform: translate(22px, -39px) } 37.5% { transform: translate(-12px, -24px) } 50% { transform: translate(41px, 29px) } 62.5% { transform: translate(-44px, -8px) } 75% { transform: translate(15px, 44px) } 87.5% { transform: translate(-26px, -47px) } }
 body > * { position: relative }
 main { flex: 1; min-width: 0; display: flex; flex-direction: column }
 button, input { font: inherit; color: inherit }
@@ -41,14 +42,17 @@ p { margin: 0; max-width: 34rem }
 @keyframes hover { 0%, 100% { transform: translate(29px, -13px) } 50% { transform: translate(14px, -6px) rotate(60deg) } }
 
 .middle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; text-align: center; padding: 24px; overflow: auto; animation: in .28s ease-out }
+main.same > * { animation: none }
 @keyframes in { from { opacity: 0; transform: translateY(8px) } }
 .qr { width: min(232px, 60vw, 45vh); aspect-ratio: 1; background: #fff; color: #111; border-radius: 22px; overflow: hidden }
 .qr svg { display: block; width: 100%; height: 100%; fill: currentColor; shape-rendering: crispEdges; animation: in .28s ease-out }
 .check { display: flex; gap: 9px; align-items: center; font-weight: 600; cursor: pointer }
 .check input { width: 18px; height: 18px; accent-color: var(--ink) }
 .digits { display: flex; gap: 6px }
-.digits span { display: grid; place-items: center; width: 56px; height: 56px; font-size: 1.7rem; font-weight: 800; background: var(--ink); color: var(--bg); animation: pop .4s var(--spring) backwards }
-@keyframes pop { from { transform: scale(0) } }
+.digits span { display: grid; place-items: center; width: 56px; height: 56px; font-size: 1.7rem; font-weight: 800; background: var(--ink); color: var(--bg); animation: open .5s var(--spring) backwards }
+.digits span:nth-child(4) { margin-inline-start: 10px }
+/* As on the phone: each circle opens into its digit's shape, one after the other. */
+@keyframes open { from { clip-path: var(--rest) } }
 .phones { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center }
 
 .rail { width: 64px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 0; overflow: auto }

@@ -177,7 +177,7 @@ class SetupToysTest {
         assertTrue(there.down(home(Carries.APPS) + Offset(wide.left, wide.top)))
     }
 
-    /** [PHONE-34] each thing in a film is felt once, however the frames fall, and the Mac's only the first time round. */
+    /** [PHONE-34] each thing in a film is felt once, however the frames fall, and the pictures' only the first time round. */
     @Test
     fun `the films are felt as they play`() {
         for (frame in listOf(1 / 120f, 1 / 24f)) {
@@ -190,12 +190,37 @@ class SetupToysTest {
             assertEquals(OpeningFilm.SCORE.map { it.second }, opening)
             val mac = mutableListOf<Feel>()
             var go = 0f
-            repeat((40 / frame).toInt()) {
+            while (go < MacFilm.SETTLED) {
                 mac += MacFilm.SCORE.between(go, go + frame)
-                go = MacFilm.wrap(go + frame)
+                go += frame
             }
             assertEquals(MacFilm.SCORE.map { it.second }, mac)
+            val pictures = mutableListOf<Feel>()
+            var at = 0f
+            repeat((60 / frame).toInt()) {
+                pictures += AddFilm.SCORE.between(at, at + frame)
+                at = AddFilm.wrap(at + frame)
+            }
+            assertEquals(AddFilm.SCORE.map { it.second }, pictures)
         }
+    }
+
+    /** [PHONE-37] one computer moves at a time, and neither jumps where the turn passes. */
+    @Test
+    fun `the two pictures take turns`() {
+        val step = 0.01f
+        repeat((3 * AddFilm.LOOP / step).toInt()) {
+            val t = it * step
+            val mac = AddFilm.mac(t + step) != AddFilm.mac(t)
+            val browser = AddFilm.browser(t + step) != AddFilm.browser(t)
+            // Within one frame the turn may pass.
+            val passes = AddFilm.browser(t) == 0f || AddFilm.browser(t + step) == 0f
+            assertFalse("both move at $t", mac && browser && !passes)
+            assertTrue(AddFilm.mac(t) in 0f..MacFilm.LOOP + step && AddFilm.browser(t) in 0f..AddFilm.BROWSER)
+        }
+        // Waiting, the Mac shows what it found; its own turn ends where it began.
+        assertTrue(AddFilm.mac(8f) > MacFilm.FOUND + 1.4f)
+        assertEquals(MacFilm.LOOP, AddFilm.mac(AddFilm.LOOP - 0.001f), 0.01f)
     }
 
     @Test

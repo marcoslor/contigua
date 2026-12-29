@@ -30,8 +30,9 @@ One flat colour and one ink per state, the same on both apps, in light and in da
 
 - The state is always written too, never told by colour alone (CONV-MAC-23).
 - Settings, menus and the picture of an app keep the system's own colours.
-- **Grain:** fine light and dark specks over the flat colour, about 8 frames a second. The tile is
-  1009 pixels wide, the same on both apps: a small one shows its pattern. It stands
+- **Grain:** fine light and dark specks over the flat colour, about 8 frames a second:
+  each frame jumps to another spot and holds, and never slides there. The tile is
+  1009 pixels wide, the same on both apps and the browser page: a small one shows its pattern. It stands
   still when offline, under Reduce Motion, and while its window is not visible.
 
 ## Logo and icon

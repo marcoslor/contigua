@@ -81,42 +81,73 @@ internal object OpeningFilm {
     fun joins(from: Float, to: Float): Boolean = from < JOIN && to >= JOIN
 }
 
-/** The second page's times: the blue screen becomes the icon in a Mac's Dock, then the pointer opens it, over and over. */
+/** The second page's entrance: the blue screen becomes the icon in the Dock of the first picture (PHONE-35), which then plays. */
 internal object MacFilm {
     const val WORDS_GONE = 0.16f
     const val LANDS = 0.62f
-    const val START = 1.05f
-    const val SETTLED = 1.35f
-    const val LOOP = 6.4f
+    const val SETTLED = 1.2f
 
-    /** The one frame for a phone whose animations are off: the window is open, the pointer on its button. */
-    const val STILL = START + 2.85f
-
-    /** Where the headline begins, in film units. */
-    const val WORDS_TOP = 432f
-
-    // Seconds into the loop.
+    // Seconds into the Mac's own turn.
     const val CLICK = 0.75f
     const val OPENS = 1f
     const val FINDS = 3f
     const val FOUND = 3.15f
-    const val SHUTS = LOOP - 0.75f
+    const val SHUTS = 5.65f
+    const val LOOP = 6.4f
+
+    val SCORE = listOf(0.001f to Feel.SWALLOWS, LANDS to Feel.SNAP)
+}
+
+/**
+ * Add a computer's two pictures (PHONE-37), in seconds. They take turns, so one thing moves at a time: the Mac's stays at
+ * "Found it" while the browser's plays, and the browser's shows its code while the Mac's does.
+ */
+internal object AddFilm {
+    const val BROWSER = 6.4f
+    /** The Mac's window has said it all, and the pointer is home. */
+    private const val HOLDS = 5.2f
+    private const val SHUTTING = MacFilm.LOOP - MacFilm.SHUTS
+    const val LOOP = HOLDS + BROWSER + SHUTTING
+
+    // Seconds into the browser's turn.
+    const val COMES = 0.35f
+    const val READS = 1.75f
+    const val LEAPS = 2.75f
+    const val JOINS = 3.15f
+    const val LEAVES = 4.1f
+    const val BACK = BROWSER - 0.6f
+
+    /** The one frame of each for a phone whose animations are off. */
+    const val STILL_MAC = HOLDS
+    const val STILL_BROWSER = READS - 0.3f
 
     /** The first time round only: a phone left on a desk must not go on buzzing. */
     val SCORE = listOf(
-        0.001f to Feel.SWALLOWS,
-        LANDS to Feel.SNAP,
-        START + CLICK to Feel.PRESS,
-        START + CLICK + 0.34f to Feel.OPENS,
-        START + FINDS to Feel.PRESS,
-        START + FOUND + 1.15f to Feel.DONE,
+        MacFilm.CLICK to Feel.PRESS,
+        MacFilm.CLICK + 0.34f to Feel.OPENS,
+        MacFilm.FINDS to Feel.PRESS,
+        MacFilm.FOUND + 1.15f to Feel.DONE,
+        HOLDS + READS to Feel.PRESS,
+        HOLDS + JOINS to Feel.JOINS,
     )
 
-    /** The same picture, one loop earlier, and never the first loop again: the pointer only fades in once. */
-    fun wrap(go: Float): Float = if (go >= START + 2 * LOOP) go - LOOP else go
+    /** The same pictures, one loop earlier, and never the first loop again. */
+    fun wrap(t: Float): Float = if (t >= 2 * LOOP) t - LOOP else t
+
+    /** Where the Mac's own loop is at [t]. */
+    fun mac(t: Float): Float = (t % LOOP).let {
+        when {
+            it < HOLDS -> it
+            it < HOLDS + BROWSER -> HOLDS
+            else -> MacFilm.SHUTS + (it - HOLDS - BROWSER)
+        }
+    }
+
+    /** Where the browser's turn is at [t]: at its start while it is not its turn. */
+    fun browser(t: Float): Float = (t % LOOP - HOLDS).let { if (it < 0 || it >= BROWSER) 0f else it }
 }
 
-internal class FilmWords(val find: String, val found: String)
+internal class FilmWords(val find: String, val found: String, val address: String = "", val touch: String = "")
 
 private fun icon(data: String) = PathParser().parsePathString(data).toPath().apply { fillType = PathFillType.EvenOdd }
 
@@ -237,16 +268,121 @@ internal class Film(
     private val icon = Offset(dock.left + 7 + 3 * 41f + ICON / 2, dock.center.y)
     private val window = Rect(Offset(mac.left + 62f, mac.top + 24f), Size(220f, 134f))
 
-    fun mac(go: Float) = with(on) {
+    private fun dip(m: Float) =
+        if (m < 0) 0f else prog(m, MacFilm.CLICK - 0.1f, MacFilm.CLICK) * (1 - prog(m, MacFilm.CLICK, MacFilm.CLICK + 0.12f))
+
+    /** The Mac, [m] seconds into its turn. Below zero its Dock still waits for its icon ([arrives]), and nobody is at it. */
+    fun mac(m: Float) = on.translate(top = PICTURE_TOP - mac.top) {
+        desk(CoLook.LOOKING)
+        if (m < 0) return@translate
+        macWindow(m, CoLook.LOOKING)
+        shrinksToIcon(MacFilm.SETTLED * 2, m, dip(m), icon, 1f)
+        pointer(m, dip(m), prog(m, 0f, 0.25f))
+    }
+
+    /** The opening's whole blue screen on its way to the Dock icon at [to], where one unit is [size] of these. */
+    fun arrives(go: Float, to: Offset, size: Float) = shrinksToIcon(go, -1f, 0f, to, size)
+
+    // The other computer: a monitor, whose browser is all there is on it.
+    private val monitor = Rect(Offset(left + 41f, PICTURE_TOP), Size(308f, 198f))
+    private val browser = Rect(monitor.left + 15, monitor.top + 14, monitor.right - 15, monitor.bottom - 14)
+    private val page = Rect(browser.left, browser.top + 24, browser.right, browser.bottom)
+
+    /** The phone reads the code in a browser, and its O leaps into the page's C; [b] seconds into it. */
+    fun browser(b: Float) = with(on) {
         val look = CoLook.LOOKING
-        val since = go - MacFilm.START
-        val m = if (since < 0) -1f else since % MacFilm.LOOP
-        val dip = if (m < 0) 0f else prog(m, MacFilm.CLICK - 0.1f, MacFilm.CLICK) * (1 - prog(m, MacFilm.CLICK, MacFilm.CLICK + 0.12f))
-        drawRect(look.ground, size = Size(width, height))
-        translate(top = (1 - easeOut(prog(go, 0.2f, 0.6f))) * 420) { desk(look) }
-        if (m >= 0) macWindow(m, look)
-        shrinksToIcon(go, m, dip)
-        if (since > -0.1f) pointer(m, dip, prog(since, -0.1f, 0.15f))
+        val near = CoLook.CONNECTED
+        val middle = monitor.center.x
+        round(look.ink, Rect(middle - 21, monitor.bottom, middle + 21, PICTURE_BOTTOM - 8), 0f)
+        round(look.ink, Rect(middle - 62, PICTURE_BOTTOM - 13, middle + 62, PICTURE_BOTTOM), 6f)
+        round(look.ink, monitor.inflate(7f), 22f)
+        round(CoLook.PAUSED.ground, monitor, 15f)
+
+        val floods = easeIn(prog(b, AddFilm.READS + 0.1f, AddFilm.READS + 0.5f))
+        val back = easeIn(prog(b, AddFilm.BACK, AddFilm.BACK + 0.4f))
+        clipPath(Path().apply { addRoundRect(RoundRect(browser, CornerRadius(11f))) }) {
+            drawRect(Color.White, browser.topLeft, browser.size)
+            drawCircle(look.ink.copy(alpha = 0.3f), 4.5f, Offset(browser.left + 15, browser.top + 12))
+            round(look.ink.copy(alpha = 0.12f), Rect(browser.left + 28, browser.top + 5, browser.right - 12, browser.top + 19), 7f)
+            line(words.address, browser.left + 36, browser.top + 12, 8.5f, look.ink)
+            clipRect(page.left, page.top, page.right, page.bottom) {
+                drawRect(look.ground, page.topLeft, page.size)
+                scanned(page.center, look)
+                if (floods > 0) blob(CoShape.BURST, page.center.x, page.center.y, floods * 200, 1 - floods, b, near.ground)
+                word(words.touch, middle, page.bottom - 17, 19f, near.headline, easeOut(prog(b, AddFilm.JOINS + 0.1f, AddFilm.JOINS + 0.4f)), near.ink)
+            }
+        }
+
+        // It comes in from the edge of the screen, leaning, and stands straight to read.
+        val comes = spring(b - AddFilm.COMES, 0.9f, 6f)
+        val leaves = easeIn(prog(b, AddFilm.LEAVES, AddFilm.LEAVES + 0.5f))
+        val away = width + PHONE_WIDTH - middle
+        val phone = Offset(middle + mix(mix(away, READS_AT.x, comes), away, leaves), page.center.y + READS_AT.y + 30 * leaves)
+        if (b > AddFilm.COMES && leaves < 1) phoneReads(b, phone, 14 * (1 - comes) + 10 * leaves, floods)
+
+        val drawn = easeInOut(prog(b, AddFilm.READS + 0.4f, AddFilm.LEAPS + 0.1f))
+        if (drawn > 0 && back < 1) clipRect(page.left, page.top, width + PHONE_WIDTH, page.bottom + 40) {
+            val at = Offset(middle - HALF_X * PAGE_MARK, page.top + 17)
+            val leap = easeInOut(prog(b, AddFilm.LEAPS, AddFilm.JOINS))
+            val from = (phone - at) / PAGE_MARK - O_IN_MARK
+            val click = b - AddFilm.JOINS
+            co(
+                near.ink, PAGE_MARK, at.x, at.y, drawn,
+                away = Offset(from.x * (1 - leap), from.y * (1 - leap) - 26 * sin(leap * PI.toFloat())),
+                grown = spring(b - AddFilm.READS - 0.45f, 2f, 9f).coerceAtLeast(0f) *
+                    (if (click > 0) 1 + 0.2f * exp(-9 * click) * sin(TAU * 2.6f * click) else 1f),
+                turn = 90 * leap,
+            )
+        }
+        // The page starts again, over the mark.
+        if (back > 0) clipPath(Path().apply { addRoundRect(RoundRect(browser, CornerRadius(11f))) }) {
+            clipRect(page.left, page.top, page.right, page.bottom) {
+                clipPath(CoShape.FLOWER.path(page.center.x, page.center.y, back * 200, 1 - back, b)) {
+                    drawRect(look.ground, page.topLeft, page.size)
+                    scanned(page.center, look)
+                }
+            }
+        }
+    }
+
+    private fun scanned(at: Offset, look: CoLook) = code(at.x - 38, at.y - 38, 76f, look.ink)
+
+    /** The phone and what its camera sees: the code, until it has read it. */
+    private fun phoneReads(b: Float, at: Offset, lean: Float, floods: Float) = with(on) {
+        val look = CoLook.LOOKING
+        val body = Rect(at - Offset(PHONE_WIDTH / 2, PHONE_HEIGHT / 2), Size(PHONE_WIDTH, PHONE_HEIGHT))
+        val screen = body.deflate(5f)
+        rotate(lean, at) {
+            // An edge in the ground's colour keeps it off the monitor behind it.
+            round(look.ground, body.inflate(3f), 17f)
+            round(look.ink, body, 14f)
+            clipPath(Path().apply { addRoundRect(RoundRect(screen, CornerRadius(9f))) }) {
+                drawRect(CoLook.NEEDS_YOU.ground, screen.topLeft, screen.size)
+                code(at.x - 17, at.y - 17, 34f, look.ink)
+                // The corners close in on it, and hold.
+                val holds = spring(b - AddFilm.READS + 0.4f, 1.6f, 9f)
+                val side = mix(29.5f, 26f, holds)
+                for ((x, y) in listOf(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f)) {
+                    val corner = Path().apply {
+                        moveTo(at.x + x * side, at.y + y * (side - 9))
+                        lineTo(at.x + x * side, at.y + y * side)
+                        lineTo(at.x + x * (side - 9), at.y + y * side)
+                    }
+                    drawPath(corner, look.ink, style = Stroke(2.8f, join = StrokeJoin.Round))
+                }
+                if (floods > 0) blob(CoShape.BURST, at.x, at.y, floods * 100, 1 - floods, b, CoLook.CONNECTED.ground)
+            }
+        }
+    }
+
+    /** One small line from [x], its middle at [y]. */
+    private fun line(text: String, x: Float, y: Float, size: Float, color: Color) = with(on) {
+        val laid = laid(text, TextStyle(fontWeight = FontWeight.Medium, fontSize = size.sp))
+        val k = 1 / density / fontScale
+        withTransform({
+            translate(x, y - laid.size.height * k / 2)
+            scale(k, k, Offset.Zero)
+        }) { drawText(laid, color) }
     }
 
     private fun desk(look: CoLook) = with(on) {
@@ -297,20 +433,20 @@ internal class Film(
     }
 
     /** The opening's whole blue screen, on its way to being the icon it always was; then the icon. */
-    private fun shrinksToIcon(go: Float, m: Float, dip: Float) = with(on) {
+    private fun shrinksToIcon(go: Float, m: Float, dip: Float, to: Offset, size: Float) = with(on) {
         val p = easeInOut(prog(go, 0.05f, MacFilm.LANDS))
         val after = go - MacFilm.LANDS
         val land = if (after > 0) 1 + 0.16f * exp(-9 * after) * sin(TAU * 2.6f * after) else 1f
         val hops = if (m < 0) 0f else prog(m, MacFilm.CLICK + 0.06f, MacFilm.CLICK + 0.62f)
         val hop = -13 * abs(sin(hops * TAU)) * (1 - hops * 0.5f)
         val give = land * (1 - 0.12f * dip)
-        val w = mix(width, ICON, p)
-        val h = mix(height, ICON, 1 - (1 - p).pow(1.5f))
-        val x = mix(width / 2, icon.x, p)
-        val y = mix(height / 2, icon.y, p) + hop
+        val w = mix(width, ICON * size, p)
+        val h = mix(height, ICON * size, 1 - (1 - p).pow(1.5f))
+        val x = mix(width / 2, to.x, p)
+        val y = mix(height / 2, to.y, p) + hop
         val look = CoLook.CONNECTED
-        round(look.ground, Rect(Offset(x - w * give / 2, y - h * give / 2), Size(w * give, h * give)), mix(0f, 8.5f, p))
-        val unit = mix(markUnit * w / width, 0.245f, easeIn(p)) * give
+        round(look.ground, Rect(Offset(x - w * give / 2, y - h * give / 2), Size(w * give, h * give)), mix(0f, 8.5f * size, p))
+        val unit = mix(markUnit * w / width, 0.245f * size, easeIn(p)) * give
         val stays = w / width * (1 - p)
         co(
             look.ink, unit,
@@ -404,16 +540,30 @@ internal class Film(
         }
     }
 
-    private companion object {
-        const val ICON = 34f
-        const val DROP = 30f
+    companion object {
+        private const val ICON = 34f
+        private const val DROP = 30f
 
+        /** Add a computer's pictures: how tall each is, and where its computer begins and ends. */
+        const val PICTURE_HEIGHT = 262f
+        private const val PICTURE_TOP = 9f
+        private const val PICTURE_BOTTOM = 248f
+        private const val PAGE_MARK = 0.95f
+        private const val PHONE_WIDTH = 72f
+        private const val PHONE_HEIGHT = 136f
+        private val READS_AT = Offset(92f, 34f)
+
+        /** Where the Mac's Dock keeps Contigua's icon, in a picture [width] wide. */
+        fun dockIcon(width: Float) = Offset(width / 2 + 20.5f, PICTURE_TOP + 191f)
+
+        /** The O's middle, in the mark's own units. */
+        private val O_IN_MARK = Offset(58f, 35f)
 
         /** The middle of the joined mark, in its own units. */
-        const val HALF_X = 39f
-        const val HALF_Y = 29f
+        private const val HALF_X = 39f
+        private const val HALF_Y = 29f
 
-        val arrow = Path().apply {
+        private val arrow = Path().apply {
             moveTo(0f, 0f)
             for ((x, y) in listOf(0f to 17f, 4.2f to 13.2f, 7f to 19.4f, 10f to 18f, 7.3f to 12f, 13f to 12f)) lineTo(x, y)
             close()
