@@ -18,7 +18,9 @@ import app.contigua.proto.Crypto
 import app.contigua.e2ee.AndroidTlsExporter
 import app.contigua.proto.Json
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLSocket
 
 /**
@@ -193,10 +195,13 @@ class DeckService internal constructor(
     private var hotspot: HotspotControl? = null
 
     /** The window streams and their virtual device, while the server runs. */
-    private var display: AndroidDisplayLayer? = null
+    private var display: AndroidWindowDisplays? = null
 
-    /** The live state watcher of the current session, if any. */
-    @Volatile private var stateWatcher: AndroidDeviceState? = null
+    /** The state watchers of the live sessions, one each. */
+    private val stateWatchers = CopyOnWriteArrayList<AndroidDeviceState>()
+
+    /** Clipboard images' ids towards the app: every Mac numbers its own from 1. */
+    private val clipOffers = AtomicInteger()
 
     /**
      * One `UiAutomation` connection per process, shared by every session and
@@ -291,7 +296,7 @@ class DeckService internal constructor(
             return -1
         }
         val shell = ShellContext(base)
-        val display = AndroidDisplayLayer(shell, ::log)
+        val display = AndroidWindowDisplays(shell, ::log)
         this.display = display
         val clip = ShellClipboard(
             shell, ::log,
@@ -302,6 +307,9 @@ class DeckService internal constructor(
         val launcher = AndroidLauncher(shell, ::log)
         val power = AndroidPower(base, ::log)
         this.power = power
+        // One phone, a seat for each connected Mac's session (#558).
+        val powerSeats = PowerSeats(power)
+        val sharedClip = SharedClipboard(clip)
         // One zen memory for the whole service: a session ending must not make
         // Contigua forget that it owns the phone's DND.
         val zenControl = ZenControl(AndroidZenSettings(base, ::log), ShellZenSetter(::log), ::log)
@@ -325,7 +333,11 @@ class DeckService internal constructor(
         hotspot = hotspotControl
         val titles = AndroidWindowObserver(shell, ::log)
         val uids = AppUids(base, ::log)
-        val audio = AudioCapture(shell, ::log, uids::uidOf)
+        val audio = AudioSeats(
+            make = { alone, refused -> AudioCapture(shell, ::log, uids::uidOf, alone, refused) },
+            uidOf = uids::uidOf,
+            log = ::log,
+        )
         val taskMove = AndroidTaskMove(shell, ::log)
         this.taskMove = taskMove
         // SHARE-25/24: one assist reader per process; a phone without the call
@@ -340,20 +352,21 @@ class DeckService internal constructor(
         // ui.* refusal of a secure display (MCP-120) read the same window manager.
         val factory = SessionFactory { socket, plain, hello ->
             val secureProbe = AndroidSecureProbe(base, ::log)
+            val sound = audio.seat()
             Session(
                 socket = socket,
                 plainSocket = plain,
-                display = display,
+                display = display.seat(),
                 catalog = launcher,
                 launcher = launcher,
                 injector = injector,
-                power = power,
+                power = powerSeats.seat(),
                 device = this,
                 store = this,
                 callback = this,
                 titleObserver = titles,
                 taskPresence = titles,
-                clipboard = clip,
+                clipboard = sharedClip,
                 clipImages = clip,
                 clipImageHost = this,
                 packages = ShellPackages(shell, ::log),
@@ -379,7 +392,8 @@ class DeckService internal constructor(
                 pairCooldown = pairCooldown,
                 selfCertProvider = ::servedCertPem,
                 gateProvider = { gates },
-                audioCapture = audio,
+                audioCapture = sound,
+                onUsed = sound::used,
                 notifyAccess = { listenerAccessStore },
                 notifyGrant = { runListenerGrant() },
                 // The gate's answer for the app: the bridge's push gate and the
@@ -459,7 +473,7 @@ class DeckService internal constructor(
         name?.let { staging.open(it) }
 
     override fun offer(id: Int, mime: String, bytes: ByteArray, done: (Boolean) -> Unit) =
-        clipBridge.offer(id.toString(), mime, bytes, done)
+        clipBridge.offer(clipOffers.incrementAndGet().toString(), mime, bytes, done)
 
     override fun clipImageDone(id: String?, ok: Boolean) {
         id?.let { clipBridge.answer(it, ok) }
@@ -732,11 +746,11 @@ class DeckService internal constructor(
     override fun subscribeState(onChange: (DeviceState) -> Unit): AutoCloseable? {
         val base = appContext ?: return null
         val watcher = AndroidDeviceState(base, { batteryPercent to batteryCharging }, ::log)
-        stateWatcher = watcher
+        stateWatchers.add(watcher)
         // Every state build reads zen_mode: the state the person sees always
         // names the DND as it is at that moment.
         return runCatching {
-            watcher.start { state ->
+            val handle = watcher.start { state ->
                 val level = volume?.read()
                 onChange(state.copy(
                     dnd = zen?.current(),
@@ -746,8 +760,12 @@ class DeckService internal constructor(
                     hotspot = hotspot?.status(),
                 ))
             }
+            AutoCloseable {
+                stateWatchers.remove(watcher)
+                handle.close()
+            }
         }
-            .onFailure { stateWatcher = null }
+            .onFailure { stateWatchers.remove(watcher) }
             .getOrNull()
     }
 
@@ -755,12 +773,12 @@ class DeckService internal constructor(
     override fun setBatteryState(percent: Int, charging: Boolean) {
         batteryPercent = percent
         batteryCharging = charging
-        stateWatcher?.onBatteryEvent(percent, charging)
+        for (watcher in stateWatchers) watcher.onBatteryEvent(percent, charging)
     }
 
     /** Keyguard relay from the app process, used when the shell has no listener. */
     override fun setLockedState(locked: Boolean) {
-        stateWatcher?.onLockEvent(locked)
+        for (watcher in stateWatchers) watcher.onLockEvent(locked)
     }
 
     // ---- DeckCallback (to the app process) ----------------------------

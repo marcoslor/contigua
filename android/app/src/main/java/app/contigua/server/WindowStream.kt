@@ -33,6 +33,11 @@ internal class WindowStream(
     private val macCodecs: () -> Set<VideoCodec> = { setOf(VideoCodec.Avc) },
     /** The service's one virtual device, the app window's own display group (WIN-74/75). */
     private val devices: WindowDevices<AndroidWindowDevice>? = null,
+    /**
+     * This stream among the device's holders: its own on the whole phone, where
+     * [stream] is not (every Mac numbers its streams from 1).
+     */
+    private val holder: Int = stream,
 ) {
 
     private companion object {
@@ -1013,7 +1018,7 @@ internal class WindowStream(
         }
         EncoderAction.ReleaseDisplay -> {
             runCatching { vd?.release() }
-            if (vd != null && lastRoute == WindowRoute.DEVICE) devices?.release(stream)
+            if (vd != null && lastRoute == WindowRoute.DEVICE) devices?.release(holder)
             vd = null
             displayIdValue = -1
             null
@@ -1388,18 +1393,18 @@ internal class WindowStream(
      * association went), so one new device is tried before the plain route.
      */
     private fun fromDevice(w: Int, h: Int, dpi: Int, surface: Surface, rate: Float?): Created? {
-        val holder = devices ?: return null
+        val windowDevices = devices ?: return null
         repeat(2) {
-            val device = holder.acquire(stream) ?: return null
+            val device = windowDevices.acquire(holder) ?: return null
             val config = buildConfig(w, h, dpi, surface, rate, WindowDisplayFlags.requested(WindowRoute.DEVICE))
                 as? android.hardware.display.VirtualDisplayConfig
             if (config == null) {
-                holder.release(stream)
+                windowDevices.release(holder)
                 return null
             }
             val display = runCatching { device.createDisplay(config) }.getOrElse {
                 log("stream $stream device display refused (${failureClasses(it)})")
-                holder.lost()
+                windowDevices.lost()
                 null
             }
             if (display != null) {
@@ -1820,7 +1825,7 @@ internal class StreamTable<V> {
 }
 
 /**
- * Owns every [WindowStream] and exposes them to the session as a [DisplayLayer].
+ * Owns one session's [WindowStream]s and exposes them to it as a [DisplayLayer].
  *
  * The `streams` lock only ever guards the map itself: an open build, an encoder
  * or VD start/stop and a close take seconds, and holding the map across them
@@ -1831,22 +1836,11 @@ internal class StreamTable<V> {
 internal class AndroidDisplayLayer(
     private val ctx: Context,
     private val log: (String) -> Unit,
-    /** Contigua's companion association, the virtual device's (PHONE-24). */
-    associations: ShellAssociations = ShellAssociations(
-        user = android.os.Process.myUid() / PER_USER_RANGE,
-        run = ShellAssociations::runCommand,
-        log = log,
-    ),
+    private val devices: WindowDevices<AndroidWindowDevice>,
+    private val nextHolder: () -> Int,
 ) : DisplayLayer {
 
     private val streams = StreamTable<WindowStream>()
-
-    /** The one virtual device every app window's display comes from (WIN-75). */
-    private val devices = WindowDevices(
-        make = { AndroidWindowDevice.make(ctx, associations, log) },
-        close = { it.close() },
-        log = log,
-    )
     @Volatile private var statsOn = false
     /** The codecs the Mac's hello said it decodes; HEVC only arrives here on request. */
     @Volatile private var macCodecs: Set<VideoCodec> = setOf(VideoCodec.Avc)
@@ -1857,7 +1851,7 @@ internal class AndroidDisplayLayer(
 
     override fun open(stream: Int, w: Int, h: Int, dpi: Int, sink: VideoSink): Int {
         take(stream)?.close()
-        val ws = WindowStream(ctx, stream, sink, log, macCodecs = { macCodecs }, devices = devices)
+        val ws = WindowStream(ctx, stream, sink, log, macCodecs = { macCodecs }, devices = devices, holder = nextHolder())
             .also { it.setStatsWanted(statsOn) }
         // start() can throw after it created the persistent surface and an
         // encoder; close what it built before the session sees the failure.
@@ -1948,6 +1942,33 @@ internal class AndroidDisplayLayer(
     override fun totalsLine(stream: Int): String? = get(stream)?.totalsLine()
 
     private fun take(stream: Int): WindowStream? = streams.take(stream)
+}
+
+/**
+ * The phone's window displays, shared by the sessions of several Macs (#558):
+ * each session's [seat] has its own streams, codecs and statistics switch, and
+ * all of them take their displays from one virtual device.
+ */
+internal class AndroidWindowDisplays(
+    private val ctx: Context,
+    private val log: (String) -> Unit,
+    /** Contigua's companion association, the virtual device's (PHONE-24). */
+    associations: ShellAssociations = ShellAssociations(
+        user = android.os.Process.myUid() / PER_USER_RANGE,
+        run = ShellAssociations::runCommand,
+        log = log,
+    ),
+) {
+
+    /** The one virtual device every app window's display comes from (WIN-75). */
+    private val devices = WindowDevices(
+        make = { AndroidWindowDevice.make(ctx, associations, log) },
+        close = { it.close() },
+        log = log,
+    )
+    private val holders = AtomicInteger()
+
+    fun seat(): DisplayLayer = AndroidDisplayLayer(ctx, log, devices, holders::incrementAndGet)
 
     /** The server stops (its sessions closed their streams): the device goes too. */
     fun shutdown() {

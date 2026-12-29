@@ -42,6 +42,10 @@ internal class AudioCapture(
     private val log: (String) -> Unit,
     /** Package name → app UID for the follow mix rules (shell PackageManager). */
     private val uidOf: (String) -> Int? = { null },
+    /** Whether no other Mac's capture runs, so this one may take the whole phone's sound. */
+    private val alone: () -> Boolean = { true },
+    /** The phone refused a per-app capture beside another Mac's (docs/design/audio.md "Several Macs"). */
+    private val refused: () -> Unit = {},
 ) : AudioCaptureLayer {
 
     private companion object {
@@ -157,6 +161,11 @@ internal class AudioCapture(
         if (requestedPlan is FollowPlan.PerApp) {
             rec = openPolicyRecord(requestedPlan.uids)
             if (rec == null) {
+                if (!alone()) {
+                    runCatching { enc.release() }
+                    refused()
+                    return
+                }
                 // One log line inside openPolicyRecord; degrade to today's path.
                 effective = FollowPlan.AllAudio
             }
