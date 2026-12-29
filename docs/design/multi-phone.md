@@ -806,10 +806,9 @@ recommendation is the one the plan assumes.
   again, offline, a missing permission): a row in Settings, a badge on the
   phone switcher, or a second banner? Recommended: a badge on the switcher and
   the phone's Settings row; the one Deck banner stays the current phone's.
-- [NEEDS CLARIFICATION] May one phone be connected to two Macs at the same time?
-  Recommended: no for this feature; the phone's one-slot rule stays. It would be
-  a separate L change to the phone's shared audio, panel, clipboard and notify
-  owners.
+- May one phone be connected to two Macs at the same time? **Decided by the maintainer
+  (2026-12-29): yes,** as its own change, not part of this feature. The plan is
+  [web-client.md](web-client.md) §5.
 - [NEEDS CLARIFICATION] May a second pairing run while a phone is live?
   Recommended: yes, one sheet at a time, and the live phone keeps its session.
 
@@ -821,7 +820,7 @@ recommendation is the one the plan assumes.
 - **Finder:** one Mac-wide switch shows every paired phone's location.
 - **Pairing:** a second pairing may run while a phone is live, one sheet at a time.
 
-**For the person** (product calls; slice 1 depends on none of them): the privacy boundary on a shared Mac; the Deck and panel shape (visual, so a prototype round before slice 3); whether a background phone's copy reaches the clipboard; audio mixing and the Now Playing winner; one phone on two Macs.
+**For the person** (product calls; slice 1 depends on none of them): the privacy boundary on a shared Mac; the Deck and panel shape (visual, so a prototype round before slice 3); whether a background phone's copy reaches the clipboard; audio mixing and the Now Playing winner.
 
 ## 11. Spec notes
 
