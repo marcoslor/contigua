@@ -2256,12 +2256,14 @@ def encoder_transition(state, event, resume=True):
 
 # --- one encoder-backed window stream -------------------------------------
 class WindowStream(object):
-    def __init__(self, phone, stream_id, w, h, dpi, mode, pkg=None, activity=None):
+    def __init__(self, phone, stream_id, w, h, dpi, mode, pkg=None, activity=None, session=None):
         self.phone = phone
+        # The Mac whose window this is: its frames go to that Mac alone (WIN-95).
+        self.session = session
         self.stream_id = stream_id
         # `--codec hevc` is the bench arm; the Mac's hello decides whether it
         # may run, exactly as the real phone's choice does.
-        self.codec = phone.stream_codec()
+        self.codec = phone.stream_codec(session)
         # An app stream is snapped to the encoder's own alignment (ISS-39): the
         # Mac asks for the window's exact pixels and the phone keeps all of
         # them. The mirror keeps its screen-aspect rule.
@@ -2320,6 +2322,10 @@ class WindowStream(object):
         # (PHONE-21) and a key request reaches no input frame to encode.
         self._still = False
         self._lock = threading.Lock()
+
+    @property
+    def sender(self):
+        return self.session.sender if self.session is not None else self.phone.sender
 
     @property
     def streaming(self):
@@ -2567,7 +2573,7 @@ class WindowStream(object):
     def _power_locked(self):
         """--power-locked-after: the phone's own power press with streams up."""
         self.phone.events.power_locked(self.stream_id)
-        self.phone.sender.send_json({"t": "power.locked"})
+        self.sender.send_json({"t": "power.locked"})
 
     def _resume_after_stall(self):
         self._handle(EncoderEvent.STALL_ENDED, "stall-for")
@@ -2591,7 +2597,7 @@ class WindowStream(object):
             time.sleep(1.0)
             while self._still and self._state in (EncoderState.RUNNING, EncoderState.PAUSED):
                 self.phone.events.still(self.stream_id)
-                self.phone.sender.send_json({"t": "window.still", "stream": self.stream_id})
+                self.sender.send_json({"t": "window.still", "stream": self.stream_id})
                 time.sleep(1.0)
 
         threading.Thread(target=run, name="fake-still-%d" % self.stream_id,
@@ -2630,10 +2636,10 @@ class WindowStream(object):
             # The real phone's onConfig sends the picture rect on the config's
             # same lane first; the Mac refuses a config without it.
             x, y, cw, ch = self._picture()
-            self.phone.sender.send_in_order(proto.pack_json(
+            self.sender.send_in_order(proto.pack_json(
                 {"t": "window.content", "stream": self.stream_id, "x": x, "y": y, "w": cw, "h": ch},
                 self.stream_id))
-            self.phone.sender.send_config(self.stream_id, wire, self.w, self.h, self._csd)
+            self.sender.send_config(self.stream_id, wire, self.w, self.h, self._csd)
             self.phone.events.video_config(self.stream_id, self.w, self.h, codec)
 
     def _read_loop(self, proc):
@@ -2689,10 +2695,10 @@ class WindowStream(object):
             if not same:
                 # Same lane as the config, so the Mac has the picture rect when the config lands.
                 x, y, cw, ch = self._picture()
-                self.phone.sender.send_in_order(proto.pack_json(
+                self.sender.send_in_order(proto.pack_json(
                     {"t": "window.content", "stream": self.stream_id, "x": x, "y": y, "w": cw, "h": ch},
                     self.stream_id))
-                self.phone.sender.send_config(self.stream_id, wire_codec, self.w, self.h, sets)
+                self.sender.send_config(self.stream_id, wire_codec, self.w, self.h, sets)
                 self.phone.events.video_config(self.stream_id, self.w, self.h, codec)
             if self.phone.args.config_every > 0 and self._config_thread is None:
                 self._config_thread = threading.Thread(
@@ -2728,7 +2734,7 @@ class WindowStream(object):
         # capture->receive estimate is meaningful for this fake too.
         pts = self.phone.clock_us()
         self._au_index += 1
-        self.phone.sender.send_frame(self.stream_id, pts, flags, access_unit)
+        self.sender.send_frame(self.stream_id, pts, flags, access_unit)
         self._frames_sent += 1
         self._stats_frames += 1
         self._stats_bytes += len(access_unit)
@@ -2757,11 +2763,16 @@ class AudioTone(object):
     CODEC = 3  # AAC-LC
     ASC = b"\x11\x90"
 
-    def __init__(self, phone):
+    def __init__(self, phone, session=None):
         self.phone = phone
+        self.session = session
         self._thread = None
         self._stop = threading.Event()
         self._proc = None
+
+    @property
+    def sender(self):
+        return self.session.sender if self.session is not None else self.phone.sender
 
     @property
     def running(self):
@@ -2800,7 +2811,7 @@ class AudioTone(object):
         except OSError as exc:
             sys.stderr.write("fakephone: audio ffmpeg failed: %s\n" % exc)
             return
-        sender = self.phone.sender
+        sender = self.sender
         if sender is None:
             return
         sender.send_audio_config(self.CODEC, self.SAMPLE_RATE, self.CHANNELS,
@@ -2817,7 +2828,7 @@ class AudioTone(object):
         started = None
         sent = 0
         while not self._stop.is_set():
-            if self.phone.sender is not sender:
+            if self.sender is not sender:
                 break
             try:
                 chunk = proc.stdout.read(4096)
@@ -2827,7 +2838,7 @@ class AudioTone(object):
                 break
             buf += chunk
             for frame in self._split_adts(buf):
-                if self._stop.is_set() or self.phone.sender is not sender:
+                if self._stop.is_set() or self.sender is not sender:
                     break
                 if started is None:
                     started = time.monotonic()
@@ -2902,7 +2913,7 @@ class Session(object):
         # from, so an adopt can answer and a move-to-phone can close it.
         self._report_source = None
         self._unknown_types = set()
-        self.audio = AudioTone(phone)
+        self.audio = AudioTone(phone, self)
         self._fs_jobs = {}              # id -> {"cancel": Event, "thread": Thread}
         self._fs_write = None           # the one fs.write in flight
         self._fs_lock = threading.Lock()
@@ -3033,7 +3044,7 @@ class Session(object):
         self.hub.start(transport)
         self._path_conns[self.path_id] = PathConn(self, self.path_id, transport)
         self._path_conns[self.path_id].start()
-        self.sender = Sender(self.hub.send, self.phone.on_backlog_cleared,
+        self.sender = Sender(self.hub.send, lambda stream: self.phone.on_backlog_cleared(self, stream),
                              events=self.phone.events)
         self.sender.video_chunks = self.mac_video_chunks
         self.phone.sender = self.sender
@@ -3223,6 +3234,8 @@ class Session(object):
                 self._path_down(item[1])
             elif kind == "tick":
                 self._tick_paths()
+            elif kind == "call":
+                item[1]()
             elif kind == "ack_above":
                 sys.stderr.write("fakephone: paths: ack above what was sent\n")
                 self._end_session()
@@ -3407,6 +3420,10 @@ class Session(object):
         self._send({"t": "pair.ok", "phoneFP": self.phone.fp_hex, "macFP": self.mac_fp_hex})
         dbg("pair.ok sent")
         self.phone.events.session("paired")
+        if not self.phone.take_place(self):
+            # PAIR-45: the places filled while the prompt waited. The pin stays.
+            return self._refuse("full", "refused_full", "already connected to %d Macs" % self.phone.args.max_macs,
+                                max=self.phone.args.max_macs)
         return self.greet()
 
     def exporter(self):
@@ -3569,6 +3586,9 @@ class Session(object):
         # Mirror is a separate encoder and is not counted.
         if self.phone.args.max_windows is not None:
             state["maxWindows"] = self.phone.args.max_windows
+        others = self.phone.others_of(self)
+        if others:
+            state["others"] = others
         if self.phone.secure_state is not None:
             state["secure"] = self.phone.secure_state
         if self.phone.zen.supported:
@@ -3776,7 +3796,7 @@ class Session(object):
 
     def _person_changes_dnd(self, seconds):
         time.sleep(seconds)
-        if self.phone.sender is not self.sender:
+        if self._ending:
             return
         self.phone.zen.person_sets(self.phone.args.dnd_person_mode)
         self.phone.events.dnd(self.phone.zen.name(), False)
@@ -4669,6 +4689,10 @@ class Session(object):
 
     def _on_clip_set(self, msg):
         self.phone.events.clip("rx", msg.get("text"))
+        # SHARE-38: a copy on one Mac reaches the others whose switch is on.
+        for other in self.phone.other_sessions(self):
+            if other.clip_gate is True:
+                other._send({"t": "clip.set", "text": msg.get("text")})
 
     def _on_clip_enable(self, msg):
         """The Mac's own clipboard switch: the phone honours it from here on."""
@@ -5254,12 +5278,12 @@ class Session(object):
             self._send_error("no_stream", "unknown stream %r" % (stream_id,), stream_id)
         return window
 
-    def _refuse(self, code, state, message=None):
+    def _refuse(self, code, state, message=None, **fields):
         """Send a gate refusal and hold the socket until the Mac reads it and
         closes (the same write-then-close shape the real phone uses)."""
         self.phone.events.session(state)
         self._send_error(code, message or ("the phone is not accepting %s" %
-                         ("connections" if code == "connections_off" else "new pairings")))
+                         ("connections" if code == "connections_off" else "new pairings")), **fields)
         while True:
             try:
                 if proto.recv_frame(self.sock) is None:
@@ -5268,8 +5292,8 @@ class Session(object):
                 break
         return False
 
-    def _send_error(self, code, message=None, stream=None):
-        obj = {"t": "error", "code": code}
+    def _send_error(self, code, message=None, stream=None, **fields):
+        obj = dict({"t": "error", "code": code}, **fields)
         if message:
             obj["message"] = message
         if stream is not None:
@@ -5352,13 +5376,23 @@ class Session(object):
             self._send_error(self.phone.args.window_refuse,
                              "the phone refused this app's window", stream_id)
             return
+        taken = None
         if mode == "app":
-            # Past the phone's cap no app window opens (WIN-32). The switch
-            # forces the same refusal below the cap, for the Mac's banner.
+            # An app that runs once, on another Mac: it moves here (WIN-92),
+            # unless nobody asked for it just now (WIN-94).
+            taken = self.phone.window_elsewhere(self, msg.get("pkg"))
+            if taken is not None and msg.get("take") is False:
+                sys.stderr.write("fakephone: window.open refused (in_use)\n")
+                self.phone.events.window("refused", stream_id, "in_use")
+                self._send({"t": "error", "code": "in_use", "message": "another Mac has this app",
+                            "stream": stream_id, "name": self.phone.mac_name(taken.session)})
+                return
+            # Past the phone's cap no app window opens (WIN-32), whichever Mac
+            # asks; an app that moves is not one more. The switch forces the
+            # same refusal below the cap, for the Mac's cover.
             cap = self.phone.args.max_windows
-            app_windows = [w for w in self.windows.values() if w.mode == "app"]
             forced = self.phone.args.force_too_many_windows and bool(msg.get("newInstance"))
-            if forced or (cap is not None and len(app_windows) >= cap):
+            if forced or (cap is not None and taken is None and self.phone.app_window_count() >= cap):
                 sys.stderr.write("fakephone: window.open refused (too_many_windows)\n")
                 self.phone.events.window("refused", stream_id, "too_many_windows")
                 self._send_error("too_many_windows", "the phone is at its window cap", stream_id)
@@ -5370,8 +5404,12 @@ class Session(object):
             self._send_error("mirror_unavailable", "this phone can't mirror its screen", stream_id)
             return
         window = WindowStream(self.phone, stream_id, w, h, dpi, mode,
-                              pkg=msg.get("pkg"), activity=msg.get("activity"))
+                              pkg=msg.get("pkg"), activity=msg.get("activity"), session=self)
+        if taken is not None:
+            window.task_id = taken.task_id
         self.windows[stream_id] = window
+        if taken is not None:
+            taken.session.lose_window(taken, self.phone.mac_name(self))
         self.phone.known_tasks.add(window.task_id)
         if (mode == "app" and self.phone.args.report_task_after > 0
                 and not self.phone.report_task_done):
@@ -5383,6 +5421,7 @@ class Session(object):
         self._send({"t": "window.opened", "stream": stream_id,
                     "displayId": window.display_id, "w": window.w, "h": window.h,
                     "taskId": window.task_id})
+        self.phone.tell_the_others(self)
         if announce and window.mode == "app":
             # The display's app is on top: one `window.title` with the app and
             # the task, the way the real phone's watcher sends it. The mirror
@@ -5467,15 +5506,14 @@ class Session(object):
             self._send_error("cannot_adopt", "the task could not be moved", stream_id)
             return
         cap = self.phone.args.max_windows
-        app_windows = [w for w in self.windows.values() if w.mode == "app"]
-        if cap is not None and len(app_windows) >= cap:
+        if cap is not None and self.phone.app_window_count() >= cap:
             self.phone.events.window("refused", stream_id, "cannot_adopt")
             self._send_error("cannot_adopt", "the phone is at its window cap", stream_id)
             return
         w = msg.get("w", SCREEN_W)
         h = msg.get("h", SCREEN_H)
         dpi = msg.get("dpi", SCREEN_DPI)
-        window = WindowStream(self.phone, stream_id, w, h, dpi, "app", pkg=pkg)
+        window = WindowStream(self.phone, stream_id, w, h, dpi, "app", pkg=pkg, session=self)
         window.task_id = task_id
         # The adopted task keeps the label the report named, so its
         # window.title does not overwrite the Mac's task title with the app's.
@@ -5574,7 +5612,7 @@ class Session(object):
         w = msg.get("w", SCREEN_W)
         h = msg.get("h", SCREEN_H)
         dpi = msg.get("dpi", SCREEN_DPI)
-        window = WindowStream(self.phone, stream_id, w, h, dpi, "app", pkg=pkg)
+        window = WindowStream(self.phone, stream_id, w, h, dpi, "app", pkg=pkg, session=self)
         self.windows[stream_id] = window
         self.phone.events.task_continue(stream_id, mode, started)
         self._send({"t": "window.opened", "stream": stream_id, "displayId": window.display_id,
@@ -6265,6 +6303,23 @@ class Session(object):
                     "w": msg.get("w"), "h": msg.get("h"), "dpi": msg.get("dpi"),
                     "outcome": "resized"})
 
+    def lose_window(self, window, mac):
+        """WIN-92: `window`'s app went to the Mac called `mac`. Called on that
+        Mac's thread; this session's own thread says so to its Mac."""
+        self.windows.pop(window.stream_id, None)
+
+        def finish():
+            window.stop()
+            self.sender.forget_stream(window.stream_id)
+            self.phone.events.window("moved", window.stream_id, "moved_to_computer")
+            self._send({"t": "window.closed", "stream": window.stream_id,
+                        "reason": "moved_to_computer", "name": mac})
+            if not self.windows:
+                self.audio.stop()
+            self.phone.tell_the_others(self)
+
+        self._inbound.put(("call", finish))
+
     def _on_window_close(self, msg):
         window = self._stream_or_error(msg)
         if window is None:
@@ -6276,6 +6331,7 @@ class Session(object):
         del self.windows[msg["stream"]]
         self.sender.forget_stream(msg["stream"])
         self._send({"t": "window.closed", "stream": msg["stream"], "reason": "requested"})
+        self.phone.tell_the_others(self)
         if not self.windows:
             self.audio.stop()
 
@@ -6557,8 +6613,11 @@ class FakePhone(object):
         # The fake /sdcard (docs/design/files.md §6): the e2e check builds a
         # tree here and the fs.* handlers serve it with the phone's rules.
         self.fs = FsFake(args.fs_root) if args.fs_root else None
-        self.sender = None            # active session's sender
-        self._session = None          # the one live (or pairing) session
+        self.sender = None            # the newest session's sender
+        # The Macs on the phone (PAIR-43): every session that holds a place, in
+        # the order they came, and the one that is still pairing (PAIR-45).
+        self._sessions = []
+        self._pairing = None
         self._slot_lock = threading.Lock()
         self._stop = threading.Event()
         self._srvs = []
@@ -6600,21 +6659,79 @@ class FakePhone(object):
         """The packages `--browser-pkg` lists with `browser: true` (WIN-84)."""
         return set(getattr(self.args, "browser_pkg", None) or [])
 
-    def mac_codecs(self):
-        """The codecs the live session's hello said this Mac decodes. A hello
-        without the list is an older Mac: AVC only."""
-        hello = getattr(self._session, "hello", None) or {}
+    @property
+    def _session(self):
+        """The Mac that came last: what the ctl file and the switches act on."""
+        with self._slot_lock:
+            return self._sessions[-1] if self._sessions else self._pairing
+
+    def other_sessions(self, session):
+        """The other Macs that have had their welcome."""
+        with self._slot_lock:
+            return [s for s in self._sessions if s is not session and s._welcomed and not s._ending]
+
+    def mac_name(self, session):
+        """The Mac's paired name; of two with one name the later one is
+        numbered (PAIR-46)."""
+        name = (self.store.clients.get(session.client_id) or {}).get("name") or session.client_name or "Mac"
+        same = [cid for cid, entry in list(self.store.clients.items()) if entry.get("name") == name]
+        place = same.index(session.client_id) if session.client_id in same else 0
+        return name if place == 0 else "%s %d" % (name, place + 1)
+
+    def others_of(self, session):
+        """`state.others` for one Mac (PAIR-46)."""
+        return [{"name": self.mac_name(other),
+                 "windows": len([w for w in list(other.windows.values()) if w.mode == "app"])}
+                for other in self.other_sessions(session)]
+
+    def tell_the_others(self, session):
+        """A Mac came, left, or changed its windows: the others hear it."""
+        for other in self.other_sessions(session):
+            if other.sender is not None:
+                other.send_state()
+
+    def app_window_count(self):
+        """Every Mac's app windows: the cap is the phone's (WIN-32)."""
+        with self._slot_lock:
+            sessions = list(self._sessions)
+        return len([w for s in sessions for w in list(s.windows.values()) if w.mode == "app"])
+
+    def window_elsewhere(self, session, pkg):
+        """The other Mac's window that holds `pkg`'s one task, or None. An app
+        that runs twice, and a link's target, are never taken (WIN-92)."""
+        if not pkg or pkg == "link" or any(a["pkg"] == pkg and a.get("multi") for a in APPS):
+            return None
+        for other in self.other_sessions(session):
+            for window in list(other.windows.values()):
+                if window.mode == "app" and window.pkg == pkg:
+                    return window
+        return None
+
+    def take_place(self, session):
+        """A Mac that just paired takes one of the places, or finds them full."""
+        with self._slot_lock:
+            if self._pairing is session:
+                self._pairing = None
+            if len(self._sessions) >= self.args.max_macs:
+                return False
+            self._sessions.append(session)
+            return True
+
+    def mac_codecs(self, session=None):
+        """The codecs the session's hello said that Mac decodes (the newest
+        Mac's, without one). A hello without the list is an older Mac: AVC only."""
+        hello = getattr(session or self._session, "hello", None) or {}
         offered = hello.get("codecs")
         if not isinstance(offered, list):
             return ["avc"]
         return [name for name in offered if name in ("avc", "hevc")] or ["avc"]
 
-    def stream_codec(self):
+    def stream_codec(self, session=None):
         """`--codec hevc` runs only when the Mac listed HEVC, as the real phone
         does; otherwise the one fallback line names the Mac."""
         if self.args.codec != "hevc":
             return "avc"
-        if "hevc" not in self.mac_codecs():
+        if "hevc" not in (self.mac_codecs() if session is None else self.mac_codecs(session)):
             sys.stderr.write("fakephone: codec=hevc unsupported: mac\n")
             return "avc"
         return "hevc"
@@ -6730,13 +6847,10 @@ class FakePhone(object):
         return ans.strip().lower() in ("y", "yes")
 
     # called from the sender thread when a stalled stream caught up
-    def on_backlog_cleared(self, stream_id):
+    def on_backlog_cleared(self, session, stream_id):
         # --no-backlog-restart: the stats rig needs a steady encoder; a real
         # phone never rebuilds its encoder for a cleared socket queue.
         if self.args.no_backlog_restart:
-            return
-        session = self._session
-        if session is None:
             return
         window = session.windows.get(stream_id)
         if window is not None:
@@ -6966,9 +7080,59 @@ class FakePhone(object):
             threading.Thread(target=self.handle_connection, args=(conn, addr, port),
                              daemon=True).start()
 
-    def _refuse_conn(self, conn, code, message=None):
+    def _is_pinned(self, client_id, mac_fp):
+        pinned = self.store.pinned_for(client_id)
+        return pinned is not None and hmac.compare_digest(pinned, mac_fp)
+
+    def _admit(self, msg, mac_fp, conn):
+        """Who gets in (docs/specs/pairing.md, PAIR-43, PAIR-45), the slot lock
+        held: `(decision, the same Mac's drained session or None)`."""
+        join = msg.get("join")
+        client = msg.get("clientId")
+        busy = ("busy", "busy", "one session at a time")
+        if join:
+            live = next((s for s in self._sessions if s.session_id == join), None)
+            # Another Mac's id is no session of this one (PATH-11).
+            if live is None or live.client_id != client:
+                return ("error", "no_session", None), None
+            if not live._welcomed:
+                return busy, None
+            if self.args.no_rejoin and live._grace_deadline is not None:
+                # The phone has no route back either: its own grace is running,
+                # so a join gets no answer at all and the connection closes
+                # (pathgrace waits the Mac's whole 30 s grace; a `busy` reply
+                # would end it at once, RR-12).
+                return ("silent",), None
+            pinned = self.store.pinned_for(client)
+            if pinned is not None and not hmac.compare_digest(pinned, mac_fp):
+                return ("error", "bad_pin", None), None
+            result = live.attach_conn(conn, msg)
+            if result == "attached":
+                return ("attached",), None
+            if result == "too_many":
+                return ("error", "too_many_paths", None), None
+            return busy, None
+        own = next((s for s in self._sessions if s.client_id == client), None)
+        if own is not None:
+            # No path is left (the session is in its grace) and this is its own
+            # pinned Mac: adopt the new connection, waiting at most 2 s for the
+            # old teardown (docs/PROTOCOL.md §4). A live one keeps its slot here
+            # and answers busy.
+            pinned = self.store.pinned_for(client)
+            same_mac = pinned is None or hmac.compare_digest(pinned, mac_fp)
+            drained = own.hub is None or own.hub.path_count == 0
+            if own._welcomed and same_mac and drained:
+                return ("founder",), own
+            return busy, None
+        if len(self._sessions) >= self.args.max_macs:
+            return ("error", "full", "already connected to %d Macs" % self.args.max_macs), None
+        if self._pairing is not None and not self._is_pinned(client, mac_fp):
+            return ("busy", "busy", "another Mac is pairing"), None
+        return ("founder",), None
+
+    def _refuse_conn(self, conn, code, message=None, **fields):
         try:
-            obj = {"t": "error", "code": code}
+            obj = dict({"t": "error", "code": code}, **fields)
             if message:
                 obj["message"] = message
             conn.sendall(proto.pack_json(obj))
@@ -7034,74 +7198,38 @@ class FakePhone(object):
             decision = ("founder",)
             stale = None
             with self._slot_lock:
-                live = self._session
-                if live is not None and not live._welcomed:
-                    decision = ("busy", "busy", "one session at a time")
-                elif live is not None:
-                    join = msg.get("join")
-                    if join:
-                        if join != live.session_id:
-                            decision = ("error", "no_session", None)
-                        elif self.args.no_rejoin and live._grace_deadline is not None:
-                            # The phone has no route back either: its own grace
-                            # is running, so a join gets no answer at all and
-                            # the connection closes (pathgrace waits the Mac's
-                            # whole 30 s grace; a `busy` reply would end it at
-                            # once, RR-12).
-                            decision = ("silent",)
-                        elif msg.get("clientId") != live.client_id:
-                            decision = ("busy", "busy", "one session at a time")
-                        else:
-                            pinned = self.store.pinned_for(live.client_id)
-                            if pinned is not None and not hmac.compare_digest(pinned, mac_fp):
-                                decision = ("error", "bad_pin", None)
-                            else:
-                                result = live.attach_conn(conn, msg)
-                                if result == "attached":
-                                    decision = ("attached",)
-                                elif result == "too_many":
-                                    decision = ("error", "too_many_paths", None)
-                                else:
-                                    decision = ("busy", "busy", "one session at a time")
+                decision, stale = self._admit(msg, mac_fp, conn)
+                if decision[0] == "founder":
+                    session = Session(self, conn, addr, self.session_ended)
+                    session.hello = msg
+                    session.client_id = msg.get("clientId")
+                    # --join fixes the served id so a second fake can be told it.
+                    session.session_id = self.args.join or os.urandom(16).hex()
+                    path_id = msg.get("path")
+                    if not isinstance(path_id, str) or not path_id:
+                        path_id = paths_random_id(set())
+                    session.path_id = path_id
+                    if stale is not None:
+                        self._sessions.remove(stale)
+                    if self._is_pinned(msg.get("clientId"), mac_fp) or self.args.legacy_phone:
+                        self._sessions.append(session)
                     else:
-                        # No path is left (the session is in its grace) and
-                        # this is its own pinned Mac: adopt the new connection,
-                        # waiting at most 2 s for the old teardown
-                        # (docs/PROTOCOL.md §4, the slot's adopt row).
-                        pinned = self.store.pinned_for(live.client_id)
-                        same_mac = (msg.get("clientId") == live.client_id and
-                                    (pinned is None or hmac.compare_digest(pinned, mac_fp)))
-                        # Only a session with no path left is stale enough to
-                        # adopt; a live one keeps its slot and answers busy.
-                        drained = live.hub is None or live.hub.path_count == 0
-                        if same_mac and drained:
-                            stale = live
-                            self._session = None
-                        else:
-                            decision = ("busy", "busy", "one session at a time")
-                elif msg.get("join"):
-                    decision = ("error", "no_session", None)
+                        self._pairing = session
             if decision[0] == "attached":
                 handed_off = True
                 return
             if decision[0] == "silent":
                 return
             if decision[0] in ("busy", "error"):
-                self._refuse_conn(conn, decision[1], decision[2] if len(decision) > 2 else None)
+                fields = {"max": self.args.max_macs} if decision[1] == "full" else {}
+                if decision[1] == "full":
+                    self.events.session("refused_full")
+                self._refuse_conn(conn, decision[1], decision[2] if len(decision) > 2 else None, **fields)
                 return
             if stale is not None:
                 stale.close()
                 stale._end_session()
                 stale._ended.wait(2.0)
-            session = Session(self, conn, addr, self.session_ended)
-            session.hello = msg
-            # --join fixes the served id so a second fake can be told it.
-            session.session_id = self.args.join or os.urandom(16).hex()
-            path_id = msg.get("path")
-            if not isinstance(path_id, str) or not path_id:
-                path_id = paths_random_id(set())
-            session.path_id = path_id
-            self._session = session
             handed_off = True
             session.start()
         except proto.ProtocolError as exc:
@@ -7135,15 +7263,15 @@ class FakePhone(object):
                 pass
 
     def session_welcomed(self, session):
-        with self._slot_lock:
-            if self._session is session:
-                # The slot is live from the welcome's write onward.
-                pass
+        self.tell_the_others(session)
 
     def session_ended(self, session):
         with self._slot_lock:
-            if self._session is session:
-                self._session = None
+            if self._pairing is session:
+                self._pairing = None
+            if session in self._sessions:
+                self._sessions.remove(session)
+        self.tell_the_others(session)
 
     def shutdown(self):
         self._stop.set()
@@ -7157,9 +7285,11 @@ class FakePhone(object):
         if self._mdns is not None:
             self._mdns.stop()
             self._mdns = None
-        session = self._session
-        if session is not None:
+        with self._slot_lock:
+            sessions = self._sessions + ([self._pairing] if self._pairing is not None else [])
+        for session in sessions:
             session.close()
+        for session in sessions:
             session._thread.join(timeout=5)
         self.events.close()
         if self.label_dir:
@@ -7541,6 +7671,8 @@ def build_parser():
                         "deltas that follow reference the pre-config chain")
     p.add_argument("--max-windows", type=int, default=4, metavar="N",
                    help="state.maxWindows: the most app windows at once (WIN-32)")
+    p.add_argument("--max-macs", type=int, default=3, metavar="N",
+                   help="how many Macs the phone serves at once; one more hears `full` (PAIR-43)")
     p.add_argument("--lock-source", choices=["keyguard_listener", "broadcast",
                                              "app_relay", "initial_read"],
                    default="initial_read", metavar="SOURCE",

@@ -289,6 +289,8 @@ final class RemoteWindowHost: StreamWindowHosting {
     func closeFocusDidClose(_ stream: UInt32) {}
     func recordClose(_ stream: UInt32, cause: MCPWindowLedger.Cause) {}
     func macClosed(_ stream: UInt32, by client: MCPClientID?) {}
+    /// A window in a shim is never parked: its host ends it instead (window-host.md).
+    func streamReopens(_ stream: UInt32) {}
     func remove(stream: UInt32) { driver.windowRemoved(stream: stream) }
 
     // MARK: Person and agent (MCP-84, MCP-126, WIN-90)
