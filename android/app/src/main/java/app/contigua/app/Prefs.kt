@@ -25,6 +25,7 @@ object Prefs {
      */
     private const val KEY_FORGET_ASSOCIATION = "forget_association"
     private const val KEY_ONBOARDING_DONE = "onboarding_done"
+    private const val KEY_NOTIFY_HELD = "notify_held"
     private const val KEY_BATTERY_REQUESTED = "battery_requested"
     /** ISS-100: the process was restarted for a binder since the last Ready. */
     private const val KEY_SHELL_RESTARTED = "shell_restarted_for_binder"
@@ -92,6 +93,14 @@ object Prefs {
 
     fun setOnboardingDone(ctx: Context, value: Boolean) =
         sp(ctx).edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
+
+    /**
+     * Whether Contigua has ever had notification access here (NOTIFY-2). Without
+     * it now, the person took it away, and it is theirs to give again.
+     */
+    fun isNotifyHeld(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_NOTIFY_HELD, false)
+
+    fun setNotifyHeld(ctx: Context) = sp(ctx).edit().putBoolean(KEY_NOTIFY_HELD, true).apply()
 
     fun isBatteryRequested(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_BATTERY_REQUESTED, false)
 
@@ -194,6 +203,7 @@ object Prefs {
                 "self" to self,
                 // PHONE-24: rides every push until one is delivered (pushState).
                 "forgetAssociation" to sp(ctx).getBoolean(KEY_FORGET_ASSOCIATION, false),
+                "notifyHeld" to isNotifyHeld(ctx),
             ),
         )
     }

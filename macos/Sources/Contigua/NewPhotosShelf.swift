@@ -41,6 +41,10 @@ final class NewPhotosShelf {
     var preview: URL?
     /// The photo under the pointer: Space looks at it.
     @ObservationIgnored var pointed: NewPhoto?
+    /// The photo the keyboard is on.
+    @ObservationIgnored var focused: NewPhoto?
+    /// What Space looks at and Return opens: the keyboard's own, before the pointer's.
+    var underHand: NewPhoto? { focused ?? pointed }
     @ObservationIgnored var now: @MainActor () -> Date = { Date() }
 
     /// One folder as the last look found it.

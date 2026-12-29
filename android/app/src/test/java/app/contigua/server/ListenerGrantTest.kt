@@ -21,6 +21,7 @@ class ListenerGrantTest {
         var reads = 0
         val granted = ListenerGrant.attempt(
             component,
+            held = false,
             run = { argv ->
                 calls.add(argv.toList())
                 if (argv[0] == "settings" && ++reads >= 2) component else ""
@@ -41,6 +42,7 @@ class ListenerGrantTest {
         var pauses = 0
         val granted = ListenerGrant.attempt(
             component,
+            held = false,
             run = { "" },
             log = { logs.add(it) },
             pause = { pauses++ },
@@ -50,5 +52,15 @@ class ListenerGrantTest {
         assertEquals(15, pauses)
         assertFalse("log carried the component", logs.joinToString("\n").contains("com.test.loggrant"))
         assertEquals(listOf("notify: listener grant=false"), logs)
+    }
+
+    /** [NOTIFY-2] access the person took away is asked for, not taken back. */
+    @Test
+    fun accessThatWasHeldIsNeverTakenBack() {
+        val granted = ListenerGrant.attempt(component, held = true, run = { calls.add(it.toList()); component }, log = { logs.add(it) })
+
+        assertFalse(granted)
+        assertTrue(calls.isEmpty())
+        assertEquals(listOf("notify: listener grant=asks"), logs)
     }
 }

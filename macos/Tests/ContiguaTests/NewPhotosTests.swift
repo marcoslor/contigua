@@ -495,6 +495,21 @@ final class NewPhotosShelfTests: XCTestCase {
     }
 
     /// [PHOTOS-12] The menu's click reaches the menu under the view that drags.
+    /// Space went to the button under the keyboard, which opened the photo's app.
+    func testTheKeyboardsPhotoComesBeforeThePointers() {
+        let shelf = makeRig().shelf
+        func photo(_ name: String) -> NewPhoto {
+            NewPhoto(path: "\(camera)/\(name).jpg", etag: "e", size: 1, takenAt: now, kind: .photo)
+        }
+        XCTAssertNil(shelf.underHand, "[PHOTOS-12]")
+        shelf.pointed = photo("pointed")
+        XCTAssertEqual(shelf.underHand, photo("pointed"), "[PHOTOS-12]")
+        shelf.focused = photo("focused")
+        XCTAssertEqual(shelf.underHand, photo("focused"), "[PHOTOS-12]")
+        shelf.focused = nil
+        XCTAssertEqual(shelf.underHand, photo("pointed"), "[PHOTOS-12]")
+    }
+
     func testASecondaryClickIsTheMenus() throws {
         func event(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
             try XCTUnwrap(NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
