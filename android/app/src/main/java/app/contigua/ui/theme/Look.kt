@@ -335,7 +335,7 @@ fun CoMark(
                     finger = if (joined) way * HOLD else way
                     // Held in the C it strains, more the further it is pulled.
                     if (ribs.passes(by.getDistance())) {
-                        feeling.feels(Feel.RIB, if (joined) (way.getDistance() * HOLD / SNAP).coerceIn(0.2f, 1f) else 0.4f)
+                        feeling.feels(Feel.RIB, if (joined) (way.getDistance() * HOLD / SNAP).coerceIn(0.4f, 1f) else 0.6f)
                     }
                     if (joined && pulledOff != null && way.getDistance() * HOLD > SNAP) {
                         done = true

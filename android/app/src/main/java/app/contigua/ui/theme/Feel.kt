@@ -32,27 +32,34 @@ enum class Manner { CUTS_IN, WAITS, GIVES_WAY }
 /**
  * Everything the app can be felt doing (PHONE-34, docs/DESIGN.md §2 Haptics).
  * Each has the motor to itself for [holds] milliseconds: a vibration that comes
- * too soon cuts the last one off, and a click cut off is no click. [plain] is
- * for a phone whose motor cannot play the [beats].
+ * too soon cuts the last one off, and a click cut off is no click. Two clicks
+ * with nothing between them are one that hits harder than the motor's hardest.
+ * [plain] is for a phone whose motor cannot play the [beats].
  */
 enum class Feel(val manner: Manner, val holds: Long, val plain: Int, vararg val beats: Beat) {
     /** A finger lands on something that gives; [RELEASE] is the other half of the click. */
-    PRESS(Manner.CUTS_IN, 40, VibrationEffect.EFFECT_CLICK, Beat(PRIMITIVE_CLICK, 1f)),
-    RELEASE(Manner.WAITS, 30, VibrationEffect.EFFECT_TICK, Beat(PRIMITIVE_CLICK, 0.45f)),
+    PRESS(
+        Manner.CUTS_IN, 55, VibrationEffect.EFFECT_HEAVY_CLICK,
+        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 0.8f),
+    ),
+    RELEASE(Manner.WAITS, 30, VibrationEffect.EFFECT_TICK, Beat(PRIMITIVE_CLICK, 0.75f)),
     ON(
-        Manner.WAITS, 110, VibrationEffect.EFFECT_DOUBLE_CLICK,
-        Beat(PRIMITIVE_TICK, 0.7f), Beat(PRIMITIVE_CLICK, 1f, 40),
+        Manner.WAITS, 130, VibrationEffect.EFFECT_DOUBLE_CLICK,
+        Beat(PRIMITIVE_TICK, 1f), Beat(PRIMITIVE_CLICK, 1f, 40), Beat(PRIMITIVE_CLICK, 0.8f),
     ),
     OFF(
         Manner.WAITS, 90, VibrationEffect.EFFECT_CLICK,
-        Beat(PRIMITIVE_CLICK, 0.7f), Beat(PRIMITIVE_LOW_TICK, 0.7f, 30),
+        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_LOW_TICK, 1f, 30),
     ),
 
     /** Past here, letting go does it. */
-    THRESHOLD(Manner.CUTS_IN, 40, VibrationEffect.EFFECT_CLICK, Beat(PRIMITIVE_CLICK, 0.8f)),
+    THRESHOLD(
+        Manner.CUTS_IN, 55, VibrationEffect.EFFECT_HEAVY_CLICK,
+        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 0.8f),
+    ),
     DONE(
-        Manner.WAITS, 140, VibrationEffect.EFFECT_DOUBLE_CLICK,
-        Beat(PRIMITIVE_CLICK, 0.6f), Beat(PRIMITIVE_CLICK, 1f, 60),
+        Manner.WAITS, 160, VibrationEffect.EFFECT_DOUBLE_CLICK,
+        Beat(PRIMITIVE_CLICK, 0.8f), Beat(PRIMITIVE_CLICK, 1f, 60), Beat(PRIMITIVE_CLICK, 1f),
     ),
 
     /** What is dragged runs over a fine rib. */
@@ -62,47 +69,47 @@ enum class Feel(val manner: Manner, val holds: Long, val plain: Int, vararg val 
 
     /** The O out of the C, and back in: the best click there is, and the weight behind it. */
     FREED(
-        Manner.CUTS_IN, 90, VibrationEffect.EFFECT_CLICK,
-        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_QUICK_FALL, 0.8f),
+        Manner.CUTS_IN, 140, VibrationEffect.EFFECT_HEAVY_CLICK,
+        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_QUICK_FALL, 1f),
     ),
     SNAP(
-        Manner.CUTS_IN, 130, VibrationEffect.EFFECT_HEAVY_CLICK,
-        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_THUD, 1f),
+        Manner.CUTS_IN, 240, VibrationEffect.EFFECT_HEAVY_CLICK,
+        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_THUD, 1f),
     ),
 
     // The first run's film, as it plays (PHONE-35).
-    FALLS(Manner.CUTS_IN, 0, VibrationEffect.EFFECT_TICK, Beat(PRIMITIVE_QUICK_RISE, 0.7f, 50)),
+    FALLS(Manner.CUTS_IN, 0, VibrationEffect.EFFECT_TICK, Beat(PRIMITIVE_QUICK_RISE, 1f, 50)),
     LANDS(
         Manner.CUTS_IN, 0, VibrationEffect.EFFECT_HEAVY_CLICK,
-        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_THUD, 1f),
+        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_THUD, 1f),
     ),
     POPS(
         Manner.CUTS_IN, 0, VibrationEffect.EFFECT_CLICK,
-        Beat(PRIMITIVE_CLICK, 0.9f), Beat(PRIMITIVE_SPIN, 0.7f), Beat(PRIMITIVE_LOW_TICK, 0.5f, 20),
+        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_SPIN, 1f), Beat(PRIMITIVE_LOW_TICK, 0.8f, 20),
     ),
 
     /** The C is drawn like a zip closing, up to the click. */
     DRAWS(
         Manner.CUTS_IN, 0, VibrationEffect.EFFECT_TICK,
-        *Array(10) { Beat(PRIMITIVE_TICK, 0.25f + 0.07f * it, 34 - 2 * it) },
+        *Array(10) { Beat(PRIMITIVE_TICK, 0.46f + 0.06f * it, 34 - 2 * it) },
     ),
 
     /** The O drops in, and the stickers fly out of it, one tick each. */
     JOINS(
         Manner.CUTS_IN, 330, VibrationEffect.EFFECT_HEAVY_CLICK,
         Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 1f),
-        *Array(8) { Beat(PRIMITIVE_TICK, 0.95f - 0.08f * it, 8 + 2 * it) },
+        *Array(8) { Beat(PRIMITIVE_TICK, 1f - 0.05f * it, 8 + 2 * it) },
     ),
-    ARRIVES(Manner.GIVES_WAY, 40, VibrationEffect.EFFECT_TICK, Beat(PRIMITIVE_LOW_TICK, 0.8f)),
+    ARRIVES(Manner.GIVES_WAY, 40, VibrationEffect.EFFECT_TICK, Beat(PRIMITIVE_LOW_TICK, 1f)),
 
     /** They go back into the O, faster and faster. */
     SWALLOWS(
         Manner.WAITS, 300, VibrationEffect.EFFECT_CLICK,
-        *Array(6) { Beat(PRIMITIVE_TICK, 0.5f + 0.1f * it, 20 - 4 * it) }, Beat(PRIMITIVE_QUICK_RISE, 0.9f),
+        *Array(6) { Beat(PRIMITIVE_TICK, 0.65f + 0.07f * it, 20 - 4 * it) }, Beat(PRIMITIVE_QUICK_RISE, 1f),
     ),
     OPENS(
         Manner.GIVES_WAY, 180, VibrationEffect.EFFECT_TICK,
-        Beat(PRIMITIVE_QUICK_RISE, 0.5f), Beat(PRIMITIVE_CLICK, 0.6f),
+        Beat(PRIMITIVE_QUICK_RISE, 0.8f), Beat(PRIMITIVE_CLICK, 0.9f),
     ),
 }
 

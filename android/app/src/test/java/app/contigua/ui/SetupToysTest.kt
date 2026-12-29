@@ -78,7 +78,7 @@ class SetupToysTest {
         }
         val bumps = felt.filter { it.feel == Feel.BUMP }
         assertTrue(bumps.size > 1)
-        assertTrue(bumps.maxOf { it.strength } > 2 * bumps.minOf { it.strength })
+        assertTrue(bumps.maxOf { it.strength } > 1.5f * bumps.minOf { it.strength })
         assertTrue(bumps.all { it.strength in 0f..1f })
     }
 

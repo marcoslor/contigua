@@ -219,7 +219,7 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
                 feel(Feel.FREED)
             } else if (strain.passes((o - before).getDistance())) {
                 // Held in the C it strains, more the further it is pulled; out of it, it only runs.
-                feel(Feel.RIB, if (oIsOut) 0.4f else 0.2f + 0.8f * o.getDistance() / O_COMES_OUT)
+                feel(Feel.RIB, if (oIsOut) 0.6f else 0.4f + 0.6f * o.getDistance() / O_COMES_OUT)
             }
         } else {
             oSpeed += (o * -260f - oSpeed * (if (oIsOut && !calm) 9f else 20f)) * h
@@ -247,11 +247,11 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
         mark += markSpeed * h
         val far = mark.getDistance()
         if (by != null) {
-            if (strain.passes(abs(far - before) * 2)) feel(Feel.RIB, 0.2f + far / 60)
+            if (strain.passes(abs(far - before) * 2)) feel(Feel.RIB, 0.45f + far / 60)
         } else {
             // Let go, it is felt at the end of each swing, softer and softer.
             val leaves = far > before
-            if (outward && !leaves && far > 1 && touched) feel(Feel.WOBBLE, 0.3f + far / 25)
+            if (outward && !leaves && far > 1 && touched) feel(Feel.WOBBLE, 0.5f + far / 30)
             outward = leaves
         }
     }
@@ -263,7 +263,7 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
             at += (finger - by.grip - at) * (1 - exp(-45 * h))
             speed += ((at - before) / h - speed) * min(1f, h * 30)
             turning += (3 - turning) * h * 6
-            if (ribs.passes((at - before).getDistance())) feel(Feel.RIB, 0.25f + speed.getDistance() / 1500)
+            if (ribs.passes((at - before).getDistance())) feel(Feel.RIB, 0.5f + speed.getDistance() / 1500)
         } else {
             // First they burst into place, then they float about it.
             val loose = age > LOOSE && !calm
@@ -356,7 +356,7 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
 
     /** Felt only once a finger has set things going, and as hard as they meet. */
     private fun knock(speed: Float) {
-        if (touched && abs(speed) > KNOCK_FELT) feel(Feel.BUMP, 0.25f + abs(speed) / 1200)
+        if (touched && abs(speed) > KNOCK_FELT) feel(Feel.BUMP, 0.4f + abs(speed) / 900)
     }
 
     private fun feel(feel: Feel, strength: Float = 1f) {
