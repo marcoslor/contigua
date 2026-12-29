@@ -314,6 +314,8 @@ object NotifyEvents {
         channel: Channel? = null,
         /** The person marked its conversation as a priority one (NOTIFY-35). */
         priority: Boolean = false,
+        /** The phone's Do Not Disturb kept it silent (NOTIFY-36). */
+        held: Boolean = false,
     ): Map<String, Any?>? {
         val validPkg = validPackage(pkg) ?: return null
         if (id.isEmpty() || id.length > 64) return null
@@ -343,6 +345,7 @@ object NotifyEvents {
                 put("channelName", it.name)
             }
             if (priority) put("priority", true)
+            if (held) put("held", true)
             val wire = actionWire(actions)
             if (wire.isNotEmpty()) put("actions", wire)
         }

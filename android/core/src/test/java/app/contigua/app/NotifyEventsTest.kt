@@ -46,11 +46,12 @@ class NotifyEventsTest {
     }
 
     @Test
-    fun `NOTIFY-35 priority is said only when it is so`() {
+    fun `NOTIFY-35 NOTIFY-36 priority and held are said only when they are so`() {
         val plain = NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true)!!
-        assertTrue(listOf("priority", "channel", "channelName").none(plain::containsKey))
-        val marked = NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true, priority = true)!!
-        assertEquals(true, marked["priority"])
+        assertTrue(listOf("priority", "held", "channel", "channelName").none(plain::containsKey))
+        val both = NotifyEvents.notificationEvent("a", "com.a", "t", "x", 1, alert = true, priority = true, held = true)!!
+        assertEquals(true, both["priority"])
+        assertEquals(true, both["held"])
     }
 
     @Test

@@ -143,6 +143,13 @@ class NotifyImportanceTest {
     }
 
     @Test
+    fun `NOTIFY-36 what Do Not Disturb holds back is marked, and still says it would alert`() {
+        val post = ranked(8, PostRanking(NotifyEvents.IMPORTANCE_DEFAULT, held = true))
+        assertEquals(true, post["held"])
+        assertEquals(true, post["alert"])
+    }
+
+    @Test
     fun `an unreadable ranking keeps today's rules`() {
         val listener = start(null)
         listener.onNotificationPosted(sbn(5, "Chat", "five"))

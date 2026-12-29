@@ -319,6 +319,12 @@ struct PhoneSettingsPage: View {
         }
         .disabled(!shareOn)
         .help("What a click on this phone's notification does.")
+        Toggle(DevicesTabModel.labels.followDnd, isOn: Binding(
+            get: { controller.followsPhoneDnd(deviceId: phone.id) },
+            set: { controller.setFollowsPhoneDnd($0, deviceId: phone.id) },
+        ))
+        .disabled(!shareOn)
+        .help("While it is on, what the phone keeps silent waits in the Mac window and shows no banner.")
         Button {
             mutedOpen.toggle()
             if mutedOpen { loadMutedApps() }
@@ -552,6 +558,7 @@ struct PhoneSettingsPage: View {
         lines.append("notificationsHint=\(denied ?? "")")
         lines.append("click=\(clickLabel(controller.notifyClickTarget(deviceId: phone.id)))")
         lines.append("mutedCount=\(DevicesTabModel.mutedCountText(mutedCount(phone)))")
+        lines.append("followDnd=\(controller.followsPhoneDnd(deviceId: phone.id) ? 1 : 0)")
         lines.append("mutedOpen=\(mutedOpen ? 1 : 0)")
         lines.append("query=\(query)")
         lines.append("focused=\(searchFocused ? "search" : "none")")

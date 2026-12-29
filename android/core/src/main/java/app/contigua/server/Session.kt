@@ -3792,6 +3792,7 @@ class Session(
             message["channelName"] = channelName
         }
         if (Json.bool(obj["priority"]) == true) message["priority"] = true
+        if (Json.bool(obj["held"]) == true) message["held"] = true
         if (actions.isNotEmpty()) message["actions"] = actions
         sendJson(message)
     }
