@@ -510,7 +510,7 @@ struct BannerView: View {
         case .tryNow: controller.tryNow()
         case .pairAgain: controller.pairAgain(source: .deck)
         case .openSettings: Banner.openLocalNetworkSettings()
-        case .undoMute(let pkg, let deviceId): controller.undoMute(pkg: pkg, deviceId: deviceId)
+        case .undoMute(let pkg, let deviceId, let kind): controller.undoMute(pkg: pkg, deviceId: deviceId, kind: kind)
         case nil: break
         }
     }

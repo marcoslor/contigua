@@ -62,9 +62,16 @@ struct WaitingItem: Identifiable, Equatable {
     let clears: Bool
     /// The picture its app gave it, in memory only (NOTIFY-30).
     let face: NSImage?
+    /// What its app sorts it under (NOTIFY-33).
+    let channel: NotifyChannel?
+    /// The person marked its conversation as a priority one on the phone (NOTIFY-35).
+    let priority: Bool
+    /// When the phone posted it, on the phone's clock.
+    let when: Date?
 
     init(id: String, pkg: String, phoneId: String, label: String?, title: String?, text: String?,
-         action: WaitingAction?, code: String?, live: NotifyLiveItem?, kind: NotifyKind? = nil, quiet: Bool = false, chat: String? = nil, clears: Bool = true, face: NSImage? = nil) {
+         action: WaitingAction?, code: String?, live: NotifyLiveItem?, kind: NotifyKind? = nil, quiet: Bool = false, chat: String? = nil, clears: Bool = true, face: NSImage? = nil,
+         channel: NotifyChannel? = nil, priority: Bool = false, when: Date? = nil) {
         let app = label ?? pkg
         let heading = title.flatMap { $0.isEmpty ? nil : $0 } ?? app
         self.id = id
@@ -80,6 +87,9 @@ struct WaitingItem: Identifiable, Equatable {
         self.chat = chat
         self.clears = clears && live == nil
         self.face = face
+        self.channel = channel
+        self.priority = priority
+        self.when = when
     }
 
     /// Whether a person would reach for the phone over it. The rest is one
@@ -91,6 +101,7 @@ struct WaitingItem: Identifiable, Equatable {
 
     /// Someone, or the person's own reminder, is behind it, silenced or not.
     var isPersonal: Bool {
+        if priority { return true }
         switch kind {
         case .message, .call, .reminder: return true
         case .mail: return false
@@ -153,6 +164,14 @@ struct WaitingRowItem: Identifiable, Equatable {
     /// Whether the row's menu can mute its app: what still runs keeps its row
     /// until it ends, and several apps have no one name.
     var mutes: Bool { !isOther && item.live == nil }
+    /// The kinds its menu can mute alone, the newest first (NOTIFY-33).
+    var kinds: [NotifyChannel] {
+        guard mutes else { return [] }
+        var seen = Set<NotifyChannel>()
+        return items.compactMap(\.channel).filter { seen.insert($0).inserted }
+    }
+    /// What **Remind Me** puts away: a code runs out, and noise has no later (NOTIFY-34).
+    var snoozable: [WaitingItem] { isOther || item.action == .copyCode ? [] : clearable }
     /// A circle is at rest: nothing in there waits for anyone.
     var shape: CoShape { isOther ? .circle : item.shape }
 
@@ -198,7 +217,9 @@ struct WaitingBoard: Equatable {
         }
         // A code runs out and a live one moves: neither waits behind the button.
         let urgent = people.filter { $0.item.live != nil || $0.item.action == .copyCode }
-        let ordered = urgent + people.filter { row in !urgent.contains { $0.id == row.id } }
+        let others = people.filter { row in !urgent.contains { $0.id == row.id } }
+        // The phone's own mark, never a list of the Mac's (NOTIFY-35).
+        let ordered = urgent + others.filter(\.item.priority) + others.filter { !$0.item.priority }
         // DECK-47: a tool of the phone's or a silent post is not worth a row of
         // its own; one app's still is, under its name, and so is a silenced chat.
         let left = known.filter { !$0.needsPerson }
@@ -208,6 +229,22 @@ struct WaitingBoard: Equatable {
         if folds { rest.append(WaitingRowItem(id: "other", item: noise[0], items: noise, isApp: false, isOther: true)) }
         return WaitingBoard(first: Array(ordered.prefix(shown)), more: Array(ordered.dropFirst(shown)) + rest)
     }
+
+    /// The phone's "screenshot saved" says again what **Just taken** shows
+    /// (DECK-48). Told by no words: a tool no launcher lists posted a picture
+    /// right after one of those screenshots was taken.
+    static func withoutShownScreenshots(_ items: [WaitingItem], iconless: Set<String>, photos: [NewPhoto]) -> [WaitingItem] {
+        let taken = photos.filter { $0.kind == .screenshot }.map(\.takenAt)
+        guard !taken.isEmpty else { return items }
+        return items.filter { item in
+            guard let when = item.when, item.face != nil, item.live == nil, !item.isPersonal, iconless.contains(item.pkg)
+            else { return true }
+            return !taken.contains { (-2...Self.screenshotNotice).contains(when.timeIntervalSince($0)) }
+        }
+    }
+
+    /// How long after the picture its notice can still be about it.
+    static let screenshotNotice: TimeInterval = 15
 
     private static func grouped(_ items: [WaitingItem], isApp: Bool,
                                 key: (WaitingItem) -> String) -> [WaitingRowItem] {

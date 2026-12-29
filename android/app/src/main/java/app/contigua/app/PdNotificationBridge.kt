@@ -62,6 +62,10 @@ class PdNotificationBridge {
         @Volatile
         var dismissSink: ((String) -> Unit)? = null
 
+        /** `notify.snooze` (id, milliseconds) from the Mac. */
+        @Volatile
+        var snoozeSink: ((String, Long) -> Unit)? = null
+
         /** `media.choose` (session key) from the Mac. */
         @Volatile
         var chooseSink: ((String) -> Unit)? = null

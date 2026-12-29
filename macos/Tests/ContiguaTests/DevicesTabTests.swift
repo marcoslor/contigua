@@ -143,6 +143,20 @@ final class DevicesTabTests: XCTestCase {
         XCTAssertEqual(rows.first { $0.pkg == "com.beta" }?.seen, false)
     }
 
+    /// [NOTIFY-33] An app's kinds stand under it: the muted ones and those that
+    /// posted this session; an app with a muted kind is with the muted ones.
+    func testAnAppsKindsAreListedUnderIt() {
+        let replies = NotifyChannel(id: "1", name: "Replies"), trending = NotifyChannel(id: "2", name: "Trending")
+        let gone = NotifyChannel(id: "3", name: "Offers")
+        let rows = DevicesTabModel.mutedRows(apps: [], seen: ["com.a", "com.b"], muted: [], names: ["com.a": "A", "com.b": "B"],
+                                             mutedKinds: ["com.b": [trending, gone]], seenKinds: ["com.b": [trending, replies]], query: "")
+        XCTAssertEqual(rows.map(\.pkg), ["com.b", "com.a"], "[NOTIFY-33]")
+        XCTAssertEqual(rows.first?.kinds.map(\.channel.name), ["Offers", "Replies", "Trending"], "[NOTIFY-33]")
+        XCTAssertEqual(rows.first?.kinds.map(\.muted), [true, false, true], "[NOTIFY-33]")
+        XCTAssertEqual(DevicesTabModel.mutedRows(apps: [], seen: ["com.a", "com.b"], muted: [], mutedKinds: ["com.b": [gone]],
+                                                 query: "offer").map(\.pkg), ["com.b"], "[NOTIFY-33] found by its kind")
+    }
+
     func testTheMutedColumnHasAHeaderAndEveryRowALabel() {
         XCTAssertEqual(DevicesTabModel.labels.mutedColumn, "Muted")
         XCTAssertEqual(DevicesTabModel.labels.searchField, "Search apps")

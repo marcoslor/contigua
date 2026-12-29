@@ -53,9 +53,11 @@ enum PreviewData {
     static func waiting(phoneId: String) -> [WaitingItem] {
         func item(_ id: String, _ app: String, _ title: String, _ text: String, action: WaitingAction? = nil,
                   code: String? = nil, live: NotifyLiveItem? = nil, kind: NotifyKind? = nil,
-                  quiet: Bool = false, chat: String? = nil, face: NSImage? = nil) -> WaitingItem {
+                  quiet: Bool = false, chat: String? = nil, face: NSImage? = nil, channel: String? = nil,
+                  priority: Bool = false) -> WaitingItem {
             WaitingItem(id: id, pkg: "preview.\(app.lowercased())", phoneId: phoneId, label: app, title: title,
-                        text: text, action: action, code: code, live: live, kind: kind, quiet: quiet, chat: chat, face: face)
+                        text: text, action: action, code: code, live: live, kind: kind, quiet: quiet, chat: chat, face: face,
+                        channel: channel.map { NotifyChannel(id: $0, name: $0) }, priority: priority)
         }
         // Nobody's: a sun over a hill.
         let face = NSImage(size: NSSize(width: 88, height: 88), flipped: false) { rect in
@@ -79,8 +81,8 @@ enum PreviewData {
                  action: .phone(index: 0, title: "Call back"), kind: .call),
             item("code", "Wallet", "Your code is 482 913", "", action: .copyCode, code: "482 913"),
             item("tom", "Telegram", "Tom", "Photos from Sunday", action: .reply(index: 0), kind: .message),
-            item("r1", "Reddit", "Trending today", "Something someone said"),
-            item("r2", "Reddit", "A post you may like", "Something else"),
+            item("r1", "Reddit", "Trending today", "Something someone said", channel: "Trending"),
+            item("r2", "Reddit", "A post you may like", "Something else", channel: "Recommendations"),
             item("mail", "Gmail", "Invoice for December", "Attached", action: .reply(index: 0), kind: .mail),
             item("up", "Play Store", "5 apps updated", "", quiet: true),
         ]

@@ -385,6 +385,10 @@ struct PhoneNotification: Equatable {
     var quiet: Bool = false
     /// The conversation it belongs to, as `share.ways` names it (NOTIFY-28).
     var chat: String? = nil
+    /// What its app sorts it under (NOTIFY-33), when it was posted on the phone,
+    /// and whether its conversation is a priority one there (NOTIFY-35).
+    var channel: NotifyChannel? = nil
+    var priority: Bool = false
 }
 
 /// One row of the menu bar's "Live on <phone>" section, updated in place.
@@ -831,6 +835,8 @@ final class NotifyCenter {
     var onLiveClosingChange: (([NotifyLiveItem]) -> Void)?
     /// The notifications on the phone now, newest first (DECK-40).
     var onWaitingChange: (([WaitingItem]) -> Void)?
+    /// The phone went away, and every banner with it.
+    var onCleared: (() -> Void)?
     /// Takes the ended rows away once their minute is over.
     private var closingPrune: Task<Void, Never>?
 
@@ -866,6 +872,8 @@ final class NotifyCenter {
         var chat: String?
         var requestId: String?
         var when: Date?
+        var channel: NotifyChannel?
+        var priority = false
     }
 
     /// A post that has not reached Notification Center yet: the `hold` window
@@ -1240,6 +1248,7 @@ final class NotifyCenter {
         knownOrder.removeAll()
         requestIds.removeAll()
         postCounts.removeAll()
+        onCleared?()
         publishWaiting()
     }
 
@@ -1452,7 +1461,7 @@ final class NotifyCenter {
         known[key] = Known(click: click, label: label, title: n.title, text: n.text,
                           actions: n.actions, code: code, link: link, ongoing: n.ongoing,
                           live: n.live, kind: n.kind, quiet: n.quiet, chat: n.chat, requestId: requestId,
-                          when: n.when)
+                          when: n.when, channel: n.channel, priority: n.priority)
         knownOrder.removeAll { $0 == key }
         knownOrder.append(key)
         while knownOrder.count > Self.maxKnown {
@@ -1479,7 +1488,8 @@ final class NotifyCenter {
                                action: .choose(actions: known.actions, hasCode: known.code != nil,
                                                hasLink: known.link != nil),
                                code: known.code, live: live, kind: known.kind, quiet: known.quiet, chat: known.chat,
-                               clears: !known.ongoing, face: faces[key])
+                               clears: !known.ongoing, face: faces[key],
+                               channel: known.channel, priority: known.priority, when: known.when)
         }
     }
 

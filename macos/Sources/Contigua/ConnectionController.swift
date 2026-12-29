@@ -195,6 +195,12 @@ final class ConnectionController {
     private(set) var notifyNames: [String: [String: String]] = [:]
     /// Moves with every mute, so the window's rows follow it at once (DECK-47).
     private var muteRevision = 0
+    /// The kinds each phone's apps posted this session, by package (NOTIFY-33).
+    /// In memory only: a name is stored for a kind the person mutes, no other.
+    private(set) var notifyKinds: [String: [String: Set<NotifyChannel>]] = [:]
+    /// **Remind Me** (NOTIFY-34).
+    @ObservationIgnored var remindMachine = RemindMachine()
+    @ObservationIgnored var remindTimer: Task<Void, Never>?
     /// Packages outside the app list whose icon this connection asked for.
     private var postIconAsked: Set<String> = []
     /// Phones whose listener access the Mac was told is missing
@@ -660,6 +666,8 @@ final class ConnectionController {
         var muted: Set<String>
         var seen: Set<String>
         var click: NotifyClickTarget = .mac
+        var kinds: [String: Set<NotifyChannel>] = [:]
+        var seenKinds: [String: Set<NotifyChannel>] = [:]
     }
     private(set) var previewNotify: [String: PreviewNotify] = [:]
     /// Per-attempt limits for user-driven sessions; tests shorten them.
@@ -805,6 +813,9 @@ final class ConnectionController {
         }
         notifyCenter.onLiveClosingChange = { [weak self] items in
             MainActor.assumeIsolated { self?.liveClosing = items }
+        }
+        notifyCenter.onCleared = { [weak self] in
+            MainActor.assumeIsolated { self?.remindStep(.gone) }
         }
         notifyCenter.onWaitingChange = { [weak self] items in
             MainActor.assumeIsolated {
@@ -1347,6 +1358,8 @@ final class ConnectionController {
         lowBatteryForgotten(phone.ref)
         newPhotosForgotten(phone.ref)
         shareChatsForgotten(phone.ref)
+        // Their names go with the phone (NOTIFY-33).
+        NotifyMute.forgetKinds(deviceId: phone.id, defaults: profile.defaults)
         DeckRecents.forget(deviceId: phone.id, in: profile.defaults)
         dockApps.forget(deviceId: phone.id)
         shortcutGeneration[phone.id, default: 0] += 1
@@ -1422,12 +1435,18 @@ final class ConnectionController {
         _ = muteRevision
         let id = activePhone?.id ?? ""
         let muted = mutedPackages(deviceId: id)
-        let shown = waiting.filter { $0.phoneId == id && ($0.live != nil || !muted.contains($0.pkg)) }
+        let kinds = mutedKinds(deviceId: id)
+        let heard = waiting.filter { item in
+            item.phoneId == id && (item.live != nil || !muted.contains(item.pkg)
+                && !(item.channel.map { kinds[item.pkg]?.contains($0) == true } ?? false))
+        }
+        let iconless = packagesWithoutLauncher(heard)
+        let shown = WaitingBoard.withoutShownScreenshots(heard, iconless: iconless, photos: newPhotos.photos)
         return .of(online: link.isOnline,
                    sharing: notificationsEnabled(deviceId: id),
                    accessMissing: notifyAccessMissing(deviceId: id),
                    items: shown,
-                   iconless: packagesWithoutLauncher(shown))
+                   iconless: iconless)
     }
 
     /// The posts' packages the phone's launcher does not list; none while the
@@ -1446,8 +1465,19 @@ final class ConnectionController {
                     action: .undoMute(pkg: item.pkg, deviceId: item.phoneId)), seconds: 8)
     }
 
-    func undoMute(pkg: String, deviceId: String) {
-        notifyMuteChanged(deviceId: deviceId, pkg: pkg, muted: false)
+    /// The same for one kind of its posts (NOTIFY-33).
+    func muteFromRow(_ item: WaitingItem, kind: NotifyChannel) {
+        notifyMuteChanged(deviceId: item.phoneId, pkg: item.pkg, kind: kind, muted: true)
+        show(Banner(text: "“\(kind.name)” from \(item.app) is muted on this Mac",
+                    action: .undoMute(pkg: item.pkg, deviceId: item.phoneId, kind: kind)), seconds: 8)
+    }
+
+    func undoMute(pkg: String, deviceId: String, kind: NotifyChannel? = nil) {
+        if let kind {
+            notifyMuteChanged(deviceId: deviceId, pkg: pkg, kind: kind, muted: false)
+        } else {
+            notifyMuteChanged(deviceId: deviceId, pkg: pkg, muted: false)
+        }
         transientBanner = nil
     }
 
@@ -4239,14 +4269,16 @@ final class ConnectionController {
                 notifyCenter.clearAll()
             }
         case .notifyPosted(let id, let pkg, let when, let title, let text, let actions, let ongoing, let live,
-                          let alert, let group, let kind, let quiet, let chat, let app):
+                          let alert, let group, let kind, let quiet, let chat, let app, let channel, let priority):
             let ref = link.phone?.id.isEmpty == false ? link.phone
                 : session?.phone.map { PhoneRef(id: $0.id, name: $0.name, model: $0.model) }
             guard let phone = ref, !phone.id.isEmpty else { break }
             if let app { notifyNames[phone.id, default: [:]][pkg] = app }
+            if let channel { notifyKinds[phone.id, default: [:]][pkg, default: []].update(with: channel) }
             // Part 2: a muted app's post is dropped here, before it is shown
             // (it still crossed the encrypted link; docs/design/notify.md).
-            if NotifyMute.isMuted(pkg, deviceId: phone.id, defaults: profile.defaults) {
+            let kindMuted = channel.map { mutedKinds(deviceId: phone.id)[pkg]?.contains($0) == true } ?? false
+            if kindMuted || NotifyMute.isMuted(pkg, deviceId: phone.id, defaults: profile.defaults) {
                 notifyCenter.recordMuted(pkg: pkg, phoneId: phone.id)
                 break
             }
@@ -4255,7 +4287,8 @@ final class ConnectionController {
             notifyCenter.post(
                 PhoneNotification(id: id, pkg: pkg, when: when, title: title, text: text,
                                   ongoing: ongoing, actions: actions, live: live,
-                                  alert: alert, group: group, kind: kind, quiet: quiet, chat: chat),
+                                  alert: alert, group: group, kind: kind, quiet: quiet, chat: chat,
+                                  channel: channel, priority: priority),
                 phoneId: phone.id,
                 phoneName: displayName(for: phone, fallback: "your phone"),
                 // NOTIFY-4: the name suffixes a banner title only with 2+
@@ -4268,6 +4301,7 @@ final class ConnectionController {
                                phoneId: currentPhoneId)
         case .notifyRemoved(let id):
             notifyCenter.remove(id: id, phoneId: currentPhoneId)
+            remindStep(.left(id: id))
         case .notifySnapshot(let ids):
             // NOTIFY-1: the active set after a rejoin. The posts before it
             // already added or updated the rows; this drops what it lacks.
@@ -4687,6 +4721,20 @@ final class ConnectionController {
             return
         }
         NotifyMute.setMuted(muted, pkg: pkg, deviceId: deviceId, defaults: profile.defaults)
+        muteStored(muted, deviceId: deviceId)
+    }
+
+    /// One kind of an app's posts (NOTIFY-33).
+    func notifyMuteChanged(deviceId: String, pkg: String, kind: NotifyChannel, muted: Bool) {
+        if isPreview, previewNotify[deviceId] != nil {
+            if muted { previewNotify[deviceId]?.kinds[pkg, default: []].insert(kind) } else { previewNotify[deviceId]?.kinds[pkg]?.remove(kind) }
+            return
+        }
+        NotifyMute.setMuted(muted, kind: kind, pkg: pkg, deviceId: deviceId, defaults: profile.defaults)
+        muteStored(muted, deviceId: deviceId)
+    }
+
+    private func muteStored(_ muted: Bool, deviceId: String) {
         muteRevision += 1
         // What the app posted meanwhile was dropped here: the phone's active
         // set (NOTIFY-1) brings it back, quietly.
@@ -4737,6 +4785,22 @@ final class ConnectionController {
     func mutedPackages(deviceId: String) -> Set<String> {
         if let preview = previewNotify[deviceId] { return preview.muted }
         return NotifyMute.muted(deviceId: deviceId, defaults: profile.defaults)
+    }
+
+    /// The kinds muted for this phone, by package (NOTIFY-33).
+    func mutedKinds(deviceId: String) -> [String: Set<NotifyChannel>] {
+        if let preview = previewNotify[deviceId] { return preview.kinds }
+        return NotifyMute.kinds(deviceId: deviceId, defaults: profile.defaults)
+    }
+
+    func seenKinds(deviceId: String) -> [String: Set<NotifyChannel>] {
+        if let preview = previewNotify[deviceId] { return preview.seenKinds }
+        return notifyKinds[deviceId] ?? [:]
+    }
+
+    /// `notify.snooze`; the phone answers by taking it away (NOTIFY-34).
+    func snoozeOnPhone(id: String, seconds: TimeInterval) {
+        session?.notifySnooze(id: id, seconds: seconds)
     }
 
     /// Whether this phone's notification sharing is on (Settings ▸ Phones).

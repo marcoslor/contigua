@@ -243,6 +243,62 @@ final class WaitingTests: XCTestCase {
         XCTAssertEqual(Banner(text: "x", action: .undoMute(pkg: "a", deviceId: "p")).actionTitle, "Undo", "[DECK-47]")
     }
 
+    /// [NOTIFY-33] Each kind in the row once, the newest first; none on Other or a live row.
+    func testARowNamesTheKindsItsMenuCanMute() {
+        let replies = NotifyChannel(id: "1", name: "Replies"), trending = NotifyChannel(id: "2", name: "Trending")
+        func post(_ id: String, _ kind: NotifyChannel?, pkg: String = "app", quiet: Bool = false) -> WaitingItem {
+            WaitingItem(id: id, pkg: pkg, phoneId: "p", label: pkg, title: id, text: "x", action: nil, code: nil, live: nil,
+                        quiet: quiet, channel: kind)
+        }
+        XCTAssertEqual(WaitingBoard.of([post("a", trending), post("b", replies), post("c", trending), post("d", nil)]).more.map(\.kinds),
+                       [[trending, replies]], "[NOTIFY-33]")
+        XCTAssertEqual(WaitingBoard.of([post("a", trending, quiet: true), post("b", replies, pkg: "other", quiet: true)]).more.map(\.kinds),
+                       [[]], "[NOTIFY-33] several apps")
+        XCTAssertEqual(Banner(text: "x", action: .undoMute(pkg: "a", deviceId: "p", kind: trending)).actionTitle, "Undo", "[NOTIFY-33]")
+    }
+
+    /// [NOTIFY-34] A code runs out, what runs stays, and noise has no later.
+    func testWhatRemindMePutsAway() {
+        XCTAssertEqual(WaitingBoard.of([note("1", kind: .message)]).first.first?.snoozable.map(\.id), ["1"], "[NOTIFY-34]")
+        XCTAssertEqual(WaitingBoard.of([note("1", action: .copyCode, code: "123456")]).first.first?.snoozable, [], "[NOTIFY-34]")
+        XCTAssertEqual(WaitingBoard.of([note("1", live: true)]).first.first?.snoozable, [], "[NOTIFY-34]")
+        XCTAssertEqual(WaitingBoard.of([note("1", pkg: "a", quiet: true), note("2", pkg: "b", quiet: true)]).more.last?.snoozable, [],
+                       "[NOTIFY-34]")
+    }
+
+    /// [NOTIFY-35] The phone's priority people come after what cannot wait and
+    /// before everyone else, however old their message is.
+    func testThePhonesPriorityPeopleComeFirst() {
+        func person(_ name: String, priority: Bool = false) -> WaitingItem {
+            WaitingItem(id: name, pkg: "chat", phoneId: "p", label: "Chat", title: name, text: "x", action: nil, code: nil,
+                        live: nil, kind: .message, priority: priority)
+        }
+        let items = ["Tom", "Eva", "Rui", "Leo"].map { person($0) } + [person("Ana", priority: true), note("run", pkg: "maps", live: true)]
+        let board = WaitingBoard.of(items)
+        XCTAssertEqual(board.first.map(\.item.id), ["run", "Ana", "Tom", "Eva"], "[NOTIFY-35]")
+        XCTAssertEqual(board.more.map(\.item.id), ["Rui", "Leo"], "[NOTIFY-35] nothing is lost")
+    }
+
+    /// [DECK-48] One screenshot, once: its notice goes while its picture shows.
+    func testAScreenshotIsNotListedTwice() {
+        let taken = Date(timeIntervalSince1970: 1_000)
+        func notice(_ pkg: String = "capture", after: TimeInterval = 2, face: Bool = true, kind: NotifyKind? = nil) -> WaitingItem {
+            WaitingItem(id: "n", pkg: pkg, phoneId: "p", label: nil, title: "Saved", text: "x", action: nil, code: nil, live: nil,
+                        kind: kind, face: face ? NSImage(size: NSSize(width: 4, height: 4)) : nil, when: taken.addingTimeInterval(after))
+        }
+        func left(_ item: WaitingItem, _ kind: NewPhoto.Kind? = .screenshot) -> Int {
+            let photos = kind.map { [NewPhoto(path: "a.png", etag: "1", size: 1, takenAt: taken, kind: $0)] } ?? []
+            return WaitingBoard.withoutShownScreenshots([item], iconless: ["capture"], photos: photos).count
+        }
+        XCTAssertEqual(left(notice()), 0, "[DECK-48]")
+        XCTAssertEqual(left(notice(), nil), 1, "[DECK-48] the picture is not shown")
+        XCTAssertEqual(left(notice(), .photo), 1, "[DECK-48] a photo is no screenshot")
+        XCTAssertEqual(left(notice("shop")), 1, "[DECK-48] an app with an icon")
+        XCTAssertEqual(left(notice(after: 60)), 1, "[DECK-48] about something else")
+        XCTAssertEqual(left(notice(face: false)), 1, "[DECK-48] no picture came with it")
+        XCTAssertEqual(left(notice(kind: .message)), 1, "[DECK-48] someone is behind it")
+    }
+
     /// [DECK-46] What runs on the phone is not the row's to clear.
     func testWhatARowClears() throws {
         let stays = WaitingItem(id: "2", pkg: "shop", phoneId: "p", label: nil, title: "B", text: "x", action: nil,

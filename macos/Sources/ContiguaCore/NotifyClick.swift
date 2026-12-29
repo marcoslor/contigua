@@ -104,5 +104,49 @@ public enum NotifyMute {
         if muted { set.insert(pkg) } else { set.remove(pkg) }
         defaults.set(set.sorted(), forKey: key(deviceId: deviceId))
     }
+
+    // MARK: One kind (NOTIFY-33)
+
+    public static func kindsKey(deviceId: String) -> String { "notify.muteKinds.\(deviceId)" }
+
+    /// The muted kinds of each app. Their names are kept, for the list in
+    /// Settings; only a kind the person muted is ever stored.
+    public static func kinds(deviceId: String, defaults: UserDefaults) -> [String: Set<NotifyChannel>] {
+        let stored = defaults.dictionary(forKey: kindsKey(deviceId: deviceId)) as? [String: [String: String]] ?? [:]
+        return stored.mapValues { Set($0.map { NotifyChannel(id: $0.key, name: $0.value) }) }
+    }
+
+    public static func setMuted(_ muted: Bool, kind: NotifyChannel, pkg: String, deviceId: String, defaults: UserDefaults) {
+        var all = defaults.dictionary(forKey: kindsKey(deviceId: deviceId)) as? [String: [String: String]] ?? [:]
+        all[pkg, default: [:]][kind.id] = muted ? kind.name : nil
+        if all[pkg]?.isEmpty == true { all[pkg] = nil }
+        defaults.set(all, forKey: kindsKey(deviceId: deviceId))
+    }
+
+    public static func forgetKinds(deviceId: String, defaults: UserDefaults) {
+        defaults.removeObject(forKey: kindsKey(deviceId: deviceId))
+    }
 }
 
+/// What an app sorts a notification under: its Android channel, as the phone
+/// names it. The id is one way and says nothing of the app's own (NOTIFY-33).
+public struct NotifyChannel: Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    /// The wire's pair; nil unless both parts have their shape.
+    public init?(id: String?, name: String?) {
+        guard let id, id.count == 16, id.allSatisfy({ "0123456789abcdef".contains($0) }),
+              let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        self.init(id: id, name: String(name.prefix(64)))
+    }
+
+    /// The same kind under a new name is the same kind.
+    public static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+    public func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}

@@ -728,4 +728,30 @@ final class NotifyMacTests: XCTestCase {
         NotifyMute.setMuted(false, pkg: "com.a", deviceId: "p1", defaults: defaults)
         XCTAssertFalse(NotifyMute.isMuted("com.a", deviceId: "p1", defaults: defaults))
     }
+
+    /// [NOTIFY-33] A muted kind is kept per phone and app with its name, and
+    /// leaves nothing behind when it is unmuted or its phone is forgotten.
+    func testMutedKindsArePerPhoneAndLeaveNoTrace() {
+        let defaults = makeIsolatedDefaults("notify-mute-kinds")
+        let kind = NotifyChannel(id: "00112233445566aa", name: "Trending")
+        NotifyMute.setMuted(true, kind: kind, pkg: "com.a", deviceId: "p1", defaults: defaults)
+        XCTAssertEqual(NotifyMute.kinds(deviceId: "p1", defaults: defaults), ["com.a": [kind]], "[NOTIFY-33]")
+        XCTAssertEqual(NotifyMute.kinds(deviceId: "p1", defaults: defaults)["com.a"]?.first?.name, "Trending")
+        XCTAssertEqual(NotifyMute.kinds(deviceId: "p2", defaults: defaults), [:], "[NOTIFY-33]")
+        XCTAssertFalse(NotifyMute.isMuted("com.a", deviceId: "p1", defaults: defaults), "[NOTIFY-33] the app itself is heard")
+        NotifyMute.setMuted(false, kind: kind, pkg: "com.a", deviceId: "p1", defaults: defaults)
+        XCTAssertEqual(NotifyMute.kinds(deviceId: "p1", defaults: defaults), [:], "[NOTIFY-33]")
+        NotifyMute.setMuted(true, kind: kind, pkg: "com.a", deviceId: "p1", defaults: defaults)
+        NotifyMute.forgetKinds(deviceId: "p1", defaults: defaults)
+        XCTAssertNil(defaults.object(forKey: NotifyMute.kindsKey(deviceId: "p1")), "[NOTIFY-33]")
+    }
+
+    /// [NOTIFY-33] The pair is read whole or not at all.
+    func testAKindIsReadAsTheWireHasIt() {
+        let id = "00112233445566aa"
+        XCTAssertEqual(NotifyChannel(id: id, name: " Trending ")?.name, "Trending", "[NOTIFY-33]")
+        for (id, name) in [(nil, "a"), (id, nil), (id, " "), ("trending", "a"), (id.uppercased(), "a")] as [(String?, String?)] {
+            XCTAssertNil(NotifyChannel(id: id, name: name), "[NOTIFY-33]")
+        }
+    }
 }

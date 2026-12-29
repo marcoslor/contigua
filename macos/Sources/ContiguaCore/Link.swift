@@ -339,7 +339,7 @@ public enum NearbyWords {
 public struct Banner: Equatable {
     public enum Action: Equatable { case tryNow, pairAgain, openSettings
         /// [DECK-47] Takes back the mute the banner tells of.
-        case undoMute(pkg: String, deviceId: String)
+        case undoMute(pkg: String, deviceId: String, kind: NotifyChannel? = nil)
     }
     public var text: String
     public var action: Action?

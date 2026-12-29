@@ -151,7 +151,8 @@ banner.
   the banner. A chat's picture is on the banner too.
 - Android 16 **Live Updates** (a ride's ETA, a delivery, a timer) stay in the
   menu bar's **Live on <phone>** section and update in place while they run.
-- **Muted apps** per phone drop those apps' notifications before they appear,
+- **Muted apps** per phone drop those apps' notifications before they appear, or only
+  one kind of them, such as an app's "Trending". **Remind Me** puts one away for later,
   and a sign-in code gets a **Copy code** button that copies it concealed for
   90 seconds.
 - Media on the phone shows up in **Now Playing** on the Mac with its

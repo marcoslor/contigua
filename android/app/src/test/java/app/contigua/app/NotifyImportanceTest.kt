@@ -50,6 +50,7 @@ class NotifyImportanceTest {
         NotifyIntents.clear()
         PdNotificationBridge.recordForTest = null
         notifyImportanceForTest = null
+        notifyRankingForTest = null
         DeckState.notifyForward = false
         DeckState.notifyChanged()
     }
@@ -116,6 +117,29 @@ class NotifyImportanceTest {
         listener.onNotificationPosted(sbn(4, "Chat", "four"))
         settle(listener)
         assertEquals(true, alert(1))
+    }
+
+    private fun ranked(id: Int, ranking: PostRanking): Map<String, Any?> {
+        val listener = start(null)
+        notifyRankingForTest = { ranking }
+        listener.onNotificationPosted(sbn(id, "Chat", "words"))
+        settle(listener)
+        return pushed.last { it["t"] == "notify.post" }
+    }
+
+    @Test
+    fun `NOTIFY-33 the post names its channel`() {
+        val post = ranked(6, PostRanking(NotifyEvents.IMPORTANCE_DEFAULT, "trend/1", "Trending"))
+        assertEquals("Trending", post["channelName"])
+        assertTrue("trend" !in post["channel"].toString())
+    }
+
+    @Test
+    fun `NOTIFY-35 a priority conversation is never a silent one`() {
+        val post = ranked(7, PostRanking(NotifyEvents.IMPORTANCE_LOW, "c", "Ana", conversationChannel = true, priority = true))
+        assertEquals(true, post["priority"])
+        assertEquals(true, post["alert"])
+        assertTrue(listOf("quiet", "channel", "channelName").none(post::containsKey))
     }
 
     @Test

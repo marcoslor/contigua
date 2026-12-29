@@ -42,6 +42,8 @@ class NotifyWireParityTest {
     /** What the phone calls its apps, launcher icon or not (NOTIFY-31). */
     private val names = HashMap<String, String>()
 
+    private val snoozed = java.util.concurrent.LinkedBlockingQueue<Pair<String, Long>>()
+
     val logs = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /**
@@ -90,6 +92,7 @@ class NotifyWireParityTest {
                 notifyGrant = { false },
                 notifyState = { _, _, _ -> },
                 notifyOpen = { _, _ -> },
+                notifySnooze = { id, ms -> snoozed.add(id to ms) },
             )
             session = sess
             sess.run()
@@ -281,6 +284,44 @@ class NotifyWireParityTest {
         assertEquals("k-odd", odd["id"])
         assertFalse(odd.containsKey("kind"))
         assertFalse(odd.containsKey("quiet"))
+    }
+
+    @Test
+    fun `NOTIFY-33 a kind crosses whole or not at all, and is never logged`() {
+        forwarding()
+        val kind = NotifyEvents.channel("com.chat", "trend", "Trending", false, false, emptyList())!!
+        val built = post("k-kind", alert = true) + mapOf("channel" to kind.id, "channelName" to kind.name)
+        push(built)
+        assertCarried(built, readUntil("notify.post"))
+        for (bad in listOf(mapOf("channel" to kind.id), mapOf("channelName" to "Trending"),
+                           mapOf("channel" to "Trending", "channelName" to "Trending"),
+                           mapOf("channel" to kind.id, "channelName" to "  "))) {
+            push(post("k-bad", alert = true) + bad)
+            val got = readUntil("notify.post")
+            assertFalse("$bad", got.containsKey("channel") || got.containsKey("channelName"))
+        }
+        assertFalse(logs.any { "Trending" in it })
+    }
+
+    @Test
+    fun `NOTIFY-34 a snooze reaches the app with a sane time only`() {
+        forwarding()
+        for (bad in listOf<Any?>(null, 0, NotifyEvents.MIN_SNOOZE_MS - 1, NotifyEvents.MAX_SNOOZE_MS + 1, "soon")) {
+            send(mapOf("t" to "notify.snooze", "id" to "k-1", "ms" to bad))
+        }
+        send(mapOf("t" to "notify.snooze", "id" to "bad/id", "ms" to 900_000))
+        send(mapOf("t" to "notify.snooze", "id" to "k-1", "ms" to 900_000))
+        assertEquals("k-1" to 900_000L, snoozed.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(snoozed.isEmpty())
+    }
+
+    @Test
+    fun `NOTIFY-35 priority crosses as a boolean only`() {
+        forwarding()
+        push(post("k-marked", alert = true) + mapOf("priority" to true))
+        assertEquals(true, readUntil("notify.post")["priority"])
+        push(post("k-odd", alert = true) + mapOf("priority" to "Ana"))
+        assertFalse(readUntil("notify.post").containsKey("priority"))
     }
 
     @Test

@@ -1353,6 +1353,7 @@ Mac → phone:
 | `notify.open` | `id`, `target` (`window`/`phone`), `stream` (window only) | a banner click: run that forwarded notification's own action |
 | `notify.action` | `id`, `i`, `text`? | press that forwarded notification's advertised action; `text` only for a reply action |
 | `notify.dismiss` | `id` | clear that forwarded notification on the phone |
+| `notify.snooze` | `id`, `ms` | put that forwarded notification away on the phone for 60 000 to 172 800 000 ms; Android posts it again itself |
 | `media.command` | `action`: `play`/`pause`/`next`/`prev`/`seek`/`volume`, `key`?, `positionMs`?, `level`? | drive the phone's chosen media session |
 | `media.choose` | `key` | pick which phone session Now Playing follows |
 
@@ -1361,7 +1362,7 @@ Phone → Mac:
 | t | fields |
 |---|---|
 | `notify.state` | `on` — forwarding is live; `reason` — `no_access` when the Mac asked but the phone's listener grant is missing |
-| `notify.post` | `id`, `pkg`, `app`?, `when`, `title`?, `text`?, `alert`, `group`?, `kind`?, `quiet`?, `chat`?, `ongoing`?, `actions`?, `live`? — the shell server re-validates each field and forwards every one of them |
+| `notify.post` | `id`, `pkg`, `app`?, `when`, `title`?, `text`?, `alert`, `group`?, `kind`?, `quiet`?, `chat`?, `channel`?, `channelName`?, `priority`?, `ongoing`?, `actions`?, `live`? — the shell server re-validates each field and forwards every one of them |
 | `notify.image` | `id`, `mime`, `w`, `h`, `data` (base64) — re-validated by the shell server and forwarded unchanged |
 | `notify.remove` | `id` |
 | `notify.snapshot` | `ids`: the active set — up to 200 opaque ids the phone still holds, sent once after the quiet `notify.post` for each |
@@ -1444,13 +1445,23 @@ is the package itself. A value from the app process is ignored. It is never logg
 32 lowercase hex a chat has as its `id` in `share.ways` ("Drop Mac → phone"), so the Mac can tell that a row and a
 chat are one. It is one way: the app's own id for the conversation never crosses the wire.
 
+`channel` and `channelName` (**wire addition**, NOTIFY-33) are the kind the app sorts the post under, both or neither:
+16 lowercase hex characters, 64 bits of SHA-256 over the package and Android's channel id, and the channel's name, one
+line of at most 64 characters. The channel's own id never crosses the wire, and a channel that belongs to one
+conversation is never sent, because its name is a person's. Neither is ever logged.
+
+`priority` (**wire addition**, NOTIFY-35) is `true` while the person has marked the post's conversation as a priority
+one in Android, and absent otherwise; such a post is never `quiet`.
+
 `actions` is an array of up to 3 `{"i": <index in the phone's Notification.actions>, "title": "≤ 64 chars", "reply": true?}`; `reply` marks an action with a free-form RemoteInput.
 A Mac that does not know the field ignores it. `notify.action` names only an id the phone
 issued and an advertised index (0–2); its `text` is at most 4 KiB and is refused on a
 non-reply action or over the cap. The phone answers nothing: the app's own update/removal
 comes back as `notify.post`/`notify.remove`. An id or index it does not hold logs
 `notify.action unknown` without the text. `notify.dismiss` cancels the phone's notification
-(the listener calls `cancelNotification`), skipping ongoing and no-clear ones.
+(the listener calls `cancelNotification`), skipping ongoing and no-clear ones. `notify.snooze` (**wire addition**,
+NOTIFY-34) calls `snoozeNotification` under the same rule: the phone sends `notify.remove` at once and, when the time
+is up, a new `notify.post` that alerts. A refused snooze is logged and not answered; the Mac waits 3 s for the removal.
 
 `live` marks an Android 16 Live Update (a **promoted** ongoing notification:
 `Notification.FLAG_PROMOTED_ONGOING` set by the system) and carries

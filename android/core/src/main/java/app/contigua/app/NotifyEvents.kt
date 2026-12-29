@@ -188,6 +188,40 @@ object NotifyEvents {
 
     const val MAX_APP_NAME = 64
 
+    /**
+     * The kind of post its app sorts it under (NOTIFY-33): Android's channel, as
+     * a one-way id and its name. A chat's own channel is no kind: its name is a
+     * person's. Null then, and when it has no name to show.
+     */
+    data class Channel(val id: String, val name: String)
+
+    fun channel(
+        pkg: String,
+        channelId: String?,
+        name: String?,
+        /** Android tied the channel to one conversation. */
+        ofConversation: Boolean,
+        /** The post is a chat's: [names] are its title and its people. */
+        chat: Boolean,
+        names: List<String?>,
+    ): Channel? {
+        if (channelId.isNullOrEmpty() || ofConversation) return null
+        val clean = name?.let(::appName) ?: return null
+        if (chat && names.any { it != null && sameName(it, clean) }) return null
+        return Channel(digest("channel", pkg, channelId), clean)
+    }
+
+    /** An app that makes a channel per chat names it after the chat, more or less. */
+    private fun sameName(a: String, b: String): Boolean {
+        val x = a.trim()
+        val y = b.trim()
+        return x.isNotEmpty() && y.isNotEmpty() && (x.contains(y, ignoreCase = true) || y.contains(x, ignoreCase = true))
+    }
+
+    /** How long `notify.snooze` may put a notification away (NOTIFY-34). */
+    const val MIN_SNOOZE_MS = 60_000L
+    const val MAX_SNOOZE_MS = 48 * 60 * 60_000L
+
     val KINDS: Set<String> = setOf("message", "call", "mail", "reminder")
 
     /** 64 bits of SHA-256 over the content: updates are compared by this, never by text. */
@@ -277,6 +311,9 @@ object NotifyEvents {
         quiet: Boolean = false,
         /** The app's own id of the conversation; only its one-way [ChatId] leaves (NOTIFY-28). */
         shortcut: String? = null,
+        channel: Channel? = null,
+        /** The person marked its conversation as a priority one (NOTIFY-35). */
+        priority: Boolean = false,
     ): Map<String, Any?>? {
         val validPkg = validPackage(pkg) ?: return null
         if (id.isEmpty() || id.length > 64) return null
@@ -301,6 +338,11 @@ object NotifyEvents {
             kind?.let { put("kind", it) }
             if (quiet) put("quiet", true)
             shortcut?.takeIf { it.isNotEmpty() }?.let { put("chat", ChatId.of(validPkg, it)) }
+            channel?.let {
+                put("channel", it.id)
+                put("channelName", it.name)
+            }
+            if (priority) put("priority", true)
             val wire = actionWire(actions)
             if (wire.isNotEmpty()) put("actions", wire)
         }
