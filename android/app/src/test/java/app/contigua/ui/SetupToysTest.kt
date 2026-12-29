@@ -82,6 +82,28 @@ class SetupToysTest {
         assertTrue(bumps.all { it.strength in 0f..1f })
     }
 
+    /** The hotspot's sticker once sat for good between the O and the edge, its place straight below. */
+    @Test
+    fun `wherever a sticker is let go, it gets home`() {
+        val lost = mutableListOf<String>()
+        for (carries in Carries.entries) for (x in 40..350 step 62) for (y in 40..800 step 76) {
+            val toys = Toys(plan).apply {
+                burst()
+                run(2f)
+            }
+            assertTrue(toys.down(toys.sticker(carries).at))
+            toys.move(Offset(x.toFloat(), y.toFloat()))
+            toys.run(0.4f)
+            toys.up()
+            toys.run(7f)
+            for (it in Carries.entries) {
+                val far = (toys.sticker(it).at - home(it)).getDistance()
+                if (far > 25) lost += "$it by ${far.toInt()} after $carries from $x, $y"
+            }
+        }
+        assertEquals(emptyList<String>(), lost)
+    }
+
     @Test
     fun `the O comes out of the C and clicks back in`() {
         settled()

@@ -65,6 +65,13 @@ internal class Sticker(val carries: Carries, start: Offset) {
     var press = 0f
     var pressing = 0f
 
+    /** Where it was a step ago, and for how many seconds that has been nearly the same place. */
+    var was = start
+    var stuck = 0f
+
+    /** Stuck for long enough: it goes home over whatever is in the way. */
+    var ghost = false
+
     /** Neighbours turn opposite ways. */
     val idleTurn get() = if (carries.ordinal % 2 == 0) -IDLE_TURN else IDLE_TURN
 
@@ -156,6 +163,7 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
         held = when {
             sticker != null -> {
                 sticker.pressing += 9f
+                sticker.ghost = false
                 stickers.remove(sticker)
                 stickers.add(sticker)
                 Held.ASticker(sticker, at - sticker.at)
@@ -274,11 +282,25 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
                 at += speed * h
             }
             turning += ((if (calm) 0f else idleTurn) - turning) * h * 0.9f
-            if (age > LOOSE) staysIn(this)
+            if (age > LOOSE) {
+                staysIn(this)
+                haunts(this, h)
+            }
         }
         turn += turning * h
         pressing += (((if (by != null) 1 else 0) - press) * 420 - 22 * pressing) * h
         press += pressing * h
+    }
+
+    /** Between its place and here may be the mark, and the pull home alone would hold it there for good. */
+    private fun haunts(sticker: Sticker, h: Float) = with(sticker) {
+        val far = (home(this) - at).getDistance()
+        // Its speed would not tell: the pull adds to it in every step, and the wall takes it away again.
+        stuck = if (far > ASTRAY && (at - was).getDistance() < STILL * h) stuck + h else 0f
+        was = at
+        if (stuck > STUCK_FOR) ghost = true
+        // Not while a finger may be holding another in its place: it would only be pushed out again.
+        if (ghost && far < ASTRAY / 2 && !isHeld) ghost = false
     }
 
     private fun home(sticker: Sticker): Offset {
@@ -304,6 +326,7 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
     }
 
     private fun bump(a: Sticker, b: Sticker) {
+        if (a.ghost || b.ghost) return
         val apart = b.at - a.at
         val far = apart.getDistance().coerceAtLeast(0.01f)
         val over = a.carries.radius + b.carries.radius - far
@@ -323,7 +346,7 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
 
     /** A sticker against the mark, which does not give. */
     private fun bump(sticker: Sticker, wall: Offset, radius: Float, wallSpeed: Offset) {
-        if ((held as? Held.ASticker)?.sticker === sticker) return
+        if (sticker.ghost || (held as? Held.ASticker)?.sticker === sticker) return
         val apart = wall - sticker.at
         val far = apart.getDistance().coerceAtLeast(0.01f)
         val over = sticker.carries.radius + radius - far
@@ -372,6 +395,9 @@ internal class Toys(private val plan: OpeningPlan, private val calm: Boolean = f
         const val TOUCHABLE = 0.4f
         const val LOOSE = 1f
 
+        private const val ASTRAY = 24f
+        private const val STILL = 45f
+        private const val STUCK_FOR = 0.25f
         private const val LONGEST_STEP = 0.008f
         private const val FASTEST_THROW = 2600f
         private const val O_RADIUS = 19 * OpeningPlan.MARK_UNIT
