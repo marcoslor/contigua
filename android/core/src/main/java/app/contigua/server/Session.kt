@@ -223,9 +223,11 @@ class Session(
              * The real view: read both from the platform SSLSocket. [export]
              * is the platform's TLS exporter (`AndroidTlsExporter` on the
              * phone); null fails a v2 pairing closed with `pair_exporter`.
+             * A [PathSocket] has no TLS and brings both itself (PATH-56).
              */
             fun from(socket: Socket, export: (SSLSocket) -> ByteArray?): TlsView = TlsView(
                 peerFingerprint = {
+                    if (socket is PathSocket) return@TlsView socket.peerFingerprint
                     val s = socket as? SSLSocket ?: return@TlsView ByteArray(0)
                     runCatching {
                         val cert = s.session.peerCertificates.firstOrNull() as? X509Certificate
@@ -236,6 +238,7 @@ class Session(
                     }.getOrDefault(ByteArray(0))
                 },
                 exporter = {
+                    if (socket is PathSocket) return@TlsView socket.exporter
                     val s = socket as? SSLSocket ?: return@TlsView null
                     export(s)
                 },

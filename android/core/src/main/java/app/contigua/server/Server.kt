@@ -245,142 +245,174 @@ class Server(
             // A peer that connects and sends nothing must not hold this loop:
             // the handshake worker owns a 10 s read timeout (review H-1).
             runCatching { rawSocket.soTimeout = ACCEPT_TIMEOUT_MS }
-            try {
-                handshakes.execute { serve(rawSocket) }
-            } catch (_: RejectedExecutionException) {
-                // Every handshake worker is busy: refuse at once (never queue
-                // behind a silent peer). One line per saturation burst.
-                if (handshakeBusyLogged.compareAndSet(false, true)) {
-                    log("handshake slots busy: closing extra connections")
-                }
-                runCatching { rawSocket.close() }
-            }
+            onWorker(rawSocket) { serve(rawSocket) }
         }
     }
 
     /**
-     * A handshake worker: TLS first, then the master gate, then the Mac's
-     * place. Runs on the bounded pool, never on the accept thread.
+     * PATH-56: a connection the app made and proved, on something other than TCP.
+     * It meets the same gate, places and first message as a socket of this
+     * listener, after TLS. Never blocks the caller.
+     */
+    fun handOver(socket: PathSocket) {
+        if (!running.get()) {
+            runCatching { socket.close() }
+            return
+        }
+        onWorker(socket) { if (gateOpen(socket)) admit(socket, socket) }
+    }
+
+    private fun onWorker(socket: Socket, serve: () -> Unit) {
+        try {
+            handshakes.execute {
+                try {
+                    serve()
+                } finally {
+                    // A slot is free again: the next saturated burst logs once more.
+                    handshakeBusyLogged.set(false)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // Every handshake worker is busy: refuse at once (never queue
+            // behind a silent peer). One line per saturation burst.
+            if (handshakeBusyLogged.compareAndSet(false, true)) {
+                log("handshake slots busy: closing extra connections")
+            }
+            runCatching { socket.close() }
+        }
+    }
+
+    /**
+     * A handshake worker: TLS and the socket's options, then [admit]. Runs on
+     * the bounded pool, never on the accept thread.
      */
     private fun serve(rawSocket: Socket) {
-        try {
-            // N1: mark the traffic before any TLS byte: the DSCP is the socket's
-            // property, not the stream's, and the handshake itself should carry
-            // it too.
-            val tos = strategy().trafficClass
-            if (tos != 0) {
-                val applied = markTraffic(rawSocket, tos)
-                log("tos=0x%02x%s".format(tos, if (applied) "" else " unsupported"))
-            }
-            // TLS 1.3 only (docs/design/e2ee.md §2, fixed decision): every
-            // connection is wrapped before any byte of the session protocol is
-            // exchanged. A failed wrap is closed, never downgraded to plaintext.
-            val socket = completeHandshake(rawSocket) ?: return
-            // The master gate is checked before any session state exists: a
-            // known Mac gets the refusal even if the app never pushed a setting.
-            if (gateProvider()?.allowConnections != true) {
-                refuseConnectionsOff(socket)
+        // N1: mark the traffic before any TLS byte: the DSCP is the socket's
+        // property, not the stream's, and the handshake itself should carry
+        // it too.
+        val tos = strategy().trafficClass
+        if (tos != 0) {
+            val applied = markTraffic(rawSocket, tos)
+            log("tos=0x%02x%s".format(tos, if (applied) "" else " unsupported"))
+        }
+        // TLS 1.3 only (docs/design/e2ee.md §2, fixed decision): every
+        // connection is wrapped before any byte of the session protocol is
+        // exchanged. A failed wrap is closed, never downgraded to plaintext.
+        val socket = completeHandshake(rawSocket) ?: return
+        if (!gateOpen(socket)) return
+        // PAIR-22: the kernel ends a peer that vanished without a FIN, so the
+        // slot frees in seconds instead of at the retransmit give-up. A
+        // failure never fails the session.
+        val keepalive = applyKeepalive(rawSocket)
+        log(if (keepalive == 0) "keepalive on" else "keepalive failed errno=$keepalive")
+        // E-1/RRR-2: every path socket — the founder's and every join's —
+        // gets the same send buffer. Without it a joined path keeps the
+        // kernel's autotuned MiBs, so the lossy cap fires seconds late and
+        // video sits ahead of window.content after a failover.
+        val sendBuffer = runCatching {
+            rawSocket.sendBufferSize = Session.SEND_BUFFER_BYTES
+            rawSocket.sendBufferSize
+        }.getOrDefault(0)
+        log("send buffer $sendBuffer bytes")
+        // R4: keep the kernel's unsent queue at one 16 KiB chunk, so the
+        // app's audio-before-video order reaches the wire.
+        val notSentLowat = applyNotSentLowat(rawSocket)
+        log(if (notSentLowat == 0) "notsent lowat on" else "notsent lowat failed errno=$notSentLowat")
+        admit(socket, rawSocket)
+    }
+
+    /**
+     * The master gate, checked before any session state exists: a known Mac
+     * gets the refusal even if the app never pushed a setting.
+     */
+    private fun gateOpen(socket: Socket): Boolean {
+        if (gateProvider()?.allowConnections == true) return true
+        refuseConnectionsOff(socket)
+        return false
+    }
+
+    /**
+     * One proved connection: its first message, then a path of a live session or
+     * a place of its own. [plain] is what a drop cuts first (PAIR-20).
+     */
+    private fun admit(socket: Socket, plain: Socket) {
+        val peerMac = peerMacHex(socket)
+        val pinned = isPinned(peerMac)
+        // The hello decides a join (PATH-3): TLS is the only authentication,
+        // and the slots are the only record of who is connected. The frame
+        // reader reads exactly one frame, so the session's reader sees the
+        // next byte untouched. The accept timeout bounds a silent peer.
+        runCatching { socket.soTimeout = ACCEPT_TIMEOUT_MS }
+        val first = try {
+            FrameReader(socket.getInputStream()).readFrame()
+        } catch (e: Throwable) {
+            reject(socket, "protocol", "unreadable hello")
+            return
+        }
+        if (first == null) {
+            runCatching { socket.close() }
+            return
+        }
+        val hello = if (first.type == Frames.TYPE_JSON) {
+            runCatching { Json.parseObject(String(first.payload)) }.getOrNull()
+        } else null
+        if (hello == null || hello["t"] != "hello") {
+            reject(socket, "protocol", "expected hello")
+            return
+        }
+        val v = Json.int(hello["v"])
+        if (PathVersion.refused(v)) {
+            log("version: ${PathVersion.phoneSentence(v)}")
+            // RR-13: only a Mac the phone pins, and only while no live
+            // session owns the slot, may put the sentence on the card. A
+            // stray peer, or another Mac's old app, must not replace a
+            // connected session's card.
+            if (pinned && sessions.current() == null) runCatching { onVersionRefused(v) }
+            reject(socket, "version", "this phone speaks protocol ${PathVersion.CURRENT}",
+                mapOf("v" to PathVersion.CURRENT))
+            return
+        }
+        val pathId = Json.str(hello["path"])
+        if (pathId == null || !isHex(pathId, 8)) {
+            reject(socket, "protocol", "bad path id")
+            return
+        }
+        val join = Json.str(hello["join"])
+        if (join != null) {
+            if (!isHex(join, 32)) {
+                reject(socket, "protocol", "bad session id")
                 return
             }
-            // PAIR-22: the kernel ends a peer that vanished without a FIN, so the
-            // slot frees in seconds instead of at the retransmit give-up. A
-            // failure never fails the session.
-            val keepalive = applyKeepalive(rawSocket)
-            log(if (keepalive == 0) "keepalive on" else "keepalive failed errno=$keepalive")
-            // E-1/RRR-2: every path socket — the founder's and every join's —
-            // gets the same send buffer. Without it a joined path keeps the
-            // kernel's autotuned MiBs, so the lossy cap fires seconds late and
-            // video sits ahead of window.content after a failover.
-            val sendBuffer = runCatching {
-                rawSocket.sendBufferSize = Session.SEND_BUFFER_BYTES
-                rawSocket.sendBufferSize
-            }.getOrDefault(0)
-            log("send buffer $sendBuffer bytes")
-            // R4: keep the kernel's unsent queue at one 16 KiB chunk, so the
-            // app's audio-before-video order reaches the wire.
-            val notSentLowat = applyNotSentLowat(rawSocket)
-            log(if (notSentLowat == 0) "notsent lowat on" else "notsent lowat failed errno=$notSentLowat")
-            val peerMac = peerMacHex(socket)
-            val pinned = isPinned(peerMac)
-            // The hello decides a join (PATH-3): TLS is the only authentication,
-            // and the slots are the only record of who is connected. The frame
-            // reader reads exactly one frame, so the session's reader sees the
-            // next byte untouched. The accept timeout bounds a silent peer.
-            runCatching { socket.soTimeout = ACCEPT_TIMEOUT_MS }
-            val first = try {
-                FrameReader(socket.getInputStream()).readFrame()
-            } catch (e: Throwable) {
-                reject(socket, "protocol", "unreadable hello")
-                return
-            }
-            if (first == null) {
-                runCatching { socket.close() }
-                return
-            }
-            val hello = if (first.type == Frames.TYPE_JSON) {
-                runCatching { Json.parseObject(String(first.payload)) }.getOrNull()
-            } else null
-            if (hello == null || hello["t"] != "hello") {
-                reject(socket, "protocol", "expected hello")
-                return
-            }
-            val v = Json.int(hello["v"])
-            if (PathVersion.refused(v)) {
-                log("version: ${PathVersion.phoneSentence(v)}")
-                // RR-13: only a Mac the phone pins, and only while no live
-                // session owns the slot, may put the sentence on the card. A
-                // stray peer, or another Mac's old app, must not replace a
-                // connected session's card.
-                if (pinned && sessions.current() == null) runCatching { onVersionRefused(v) }
-                reject(socket, "version", "this phone speaks protocol ${PathVersion.CURRENT}",
-                    mapOf("v" to PathVersion.CURRENT))
-                return
-            }
-            val pathId = Json.str(hello["path"])
-            if (pathId == null || !isHex(pathId, 8)) {
-                reject(socket, "protocol", "bad path id")
-                return
-            }
-            val join = Json.str(hello["join"])
-            if (join != null) {
-                if (!isHex(join, 32)) {
-                    reject(socket, "protocol", "bad session id")
+            when (sessions.attach(peerMac, pinned, join, pathId, socket, plain)) {
+                AttachResult.ATTACHED -> return
+                AttachResult.NO_SESSION -> {
+                    reject(socket, "no_session", "no such session")
                     return
                 }
-                when (sessions.attach(peerMac, pinned, join, pathId, socket, rawSocket)) {
-                    AttachResult.ATTACHED -> return
-                    AttachResult.NO_SESSION -> {
-                        reject(socket, "no_session", "no such session")
-                        return
-                    }
-                    AttachResult.TOO_MANY -> {
-                        reject(socket, "too_many_paths", "at most three paths")
-                        return
-                    }
-                    AttachResult.BUSY -> {
-                        rejectBusy(socket)
-                        return
-                    }
+                AttachResult.TOO_MANY -> {
+                    reject(socket, "too_many_paths", "at most three paths")
+                    return
+                }
+                AttachResult.BUSY -> {
+                    rejectBusy(socket)
+                    return
                 }
             }
-            val session = sessions.adopt(peerMac, pinned, refused = { why ->
-                when (why) {
-                    AdoptRefusal.BUSY -> rejectBusy(socket)
-                    AdoptRefusal.FULL -> reject(socket, "full", "already connected to ${Admission.MAX_MACS} Macs",
-                        mapOf("max" to Admission.MAX_MACS))
-                }
-            }) { factory.create(socket, rawSocket, hello) } ?: return
-            Thread({
-                try {
-                    session.run()
-                } finally {
-                    sessions.finished(session)
-                }
-            }, "contigua-session").also { it.start() }
-        } finally {
-            // A slot is free again: the next saturated burst logs once more.
-            handshakeBusyLogged.set(false)
         }
+        val session = sessions.adopt(peerMac, pinned, refused = { why ->
+            when (why) {
+                AdoptRefusal.BUSY -> rejectBusy(socket)
+                AdoptRefusal.FULL -> reject(socket, "full", "already connected to ${Admission.MAX_MACS} Macs",
+                    mapOf("max" to Admission.MAX_MACS))
+            }
+        }) { factory.create(socket, plain, hello) } ?: return
+        Thread({
+            try {
+                session.run()
+            } finally {
+                sessions.finished(session)
+            }
+        }, "contigua-session").also { it.start() }
     }
 
     /** Wrap + handshake with the accept-time read timeout; null on any failure. */
