@@ -282,6 +282,9 @@ Do step 4 when the list asks for Shizuku.
 
 ## 4. Start Shizuku
 
+The steps with every setting's name, and what to do when one fails:
+[SHIZUKU.md](SHIZUKU.md). In short:
+
 Contigua's phone server runs as the adb shell user inside Shizuku's process.
 You need Shizuku installed and running, and you need to allow Contigua to use
 it. You do not need root.

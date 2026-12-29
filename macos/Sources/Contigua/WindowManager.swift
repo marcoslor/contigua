@@ -2114,12 +2114,13 @@ final class WindowManager {
 
     func handle(_ event: SessionEvent) {
         switch event {
-        case .windowTitle(let stream, let label, let pkg, let title, let browser):
+        case .windowTitle(let stream, let label, let pkg, let title, let browser, let over):
             // An app window names its task (`title`, falling back to the app's
             // own name, WIN-28); the phone, link and handoff windows name the
             // app the display shows (`label`), never the page it is on
             // (WIN-3), and a message that names no app leaves it standing.
-            if controller(for: stream) is AppWindowController {
+            if let app = controller(for: stream) as? AppWindowController {
+                app.setOverLabel(over)
                 let task = title ?? (label.isEmpty ? nil : label)
                 if task != nil { setTaskLabel(task, stream: stream) }
             } else if !label.isEmpty {
