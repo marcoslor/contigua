@@ -53,6 +53,8 @@ private final class PhotoChannel: FsChannel {
         MainActor.assumeIsolated { writes += 1 }
     }
     nonisolated func fsMkdir(id: UInt32, path: String) { MainActor.assumeIsolated { writes += 1 } }
+    private(set) var shares: [(id: UInt32, share: FsShare)] = []
+    nonisolated func fsShare(id: UInt32, _ share: FsShare) { MainActor.assumeIsolated { shares.append((id, share)) } }
     nonisolated func fsSetAttrs(id: UInt32, path: String, mtime: Int) { MainActor.assumeIsolated { writes += 1 } }
 }
 
@@ -446,6 +448,50 @@ final class NewPhotosShelfTests: XCTestCase {
         XCTAssertEqual(saved, 1, "[PHOTOS-12]")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["IMG_1.jpg"], "[PHOTOS-12]")
         XCTAssertEqual(rig.channel.writes, 0, "[PHOTOS-7]")
+    }
+
+    /// [SHARE-37] The phone sends its own original: nothing is fetched, and nothing is written there.
+    func testThePhoneSendsItsOwnPhoto() throws {
+        let rig = looking()
+        let photo = try onePhoto(rig)
+        var chosen: [NewPhoto] = []
+        rig.shelf.onSendFromPhone = { chosen.append($0) }
+        rig.shelf.run(.sendFromPhone, on: photo)
+        XCTAssertEqual(chosen, [photo], "[SHARE-37]")
+
+        var ends: [ShareSheetFailure?] = []
+        let pick = SharePick(way: "a.chat/.Pick", chat: "c1")
+        rig.shelf.send(photo, to: "a.chat", pick: pick) { ends.append($0) }
+        let asked = try XCTUnwrap(rig.channel.shares.last)
+        XCTAssertEqual(asked.share, FsShare(path: photo.path, etag: photo.etag, mime: "image/jpeg", target: "a.chat",
+                                            way: "a.chat/.Pick", chat: "c1"), "[SHARE-37]")
+        XCTAssertEqual(ends, [], "[SHARE-37] not before the phone says so")
+        rig.client.result(id: asked.id, ok: true, item: nil, code: nil, message: nil)
+        XCTAssertEqual(ends, [nil], "[SHARE-37]")
+        XCTAssertEqual(rig.channel.reads.count, 0, "[SHARE-37] no original")
+        XCTAssertEqual(rig.channel.writes, 0, "[PHOTOS-7]")
+    }
+
+    /// [SHARE-37] Every way it can fail is said, a phone that never answers included.
+    func testAPhotoThePhoneDidNotSendSaysWhy() async throws {
+        let rig = looking()
+        let photo = try onePhoto(rig)
+        let pick = SharePick(way: "a.chat/.Pick")
+        for (code, why) in [("chat_gone", ShareSheetFailure.gone), ("fs_not_found", .gone), ("fs_stale", .gone),
+                            ("fs_too_large", .tooBig), ("no_window", .notOpened), ("failed", .notOpened)] {
+            var end: ShareSheetFailure??
+            rig.shelf.send(photo, to: "a.chat", pick: pick) { end = $0 }
+            rig.client.result(id: try XCTUnwrap(rig.channel.shares.last?.id), ok: false, item: nil, code: code, message: nil)
+            XCTAssertEqual(end, .some(why), "[SHARE-37] \(code)")
+        }
+        let silent = await withCheckedContinuation { waiting in
+            rig.shelf.send(photo, to: "a.chat", pick: pick, wait: .milliseconds(20)) { waiting.resume(returning: $0) }
+        }
+        XCTAssertEqual(silent, .notOpened, "[SHARE-37] an older Contigua on the phone")
+        rig.shelf.stands(phone: "a", .offline)
+        var away: ShareSheetFailure??
+        rig.shelf.send(photo, to: "a.chat", pick: pick) { away = $0 }
+        XCTAssertEqual(away, .some(.offline), "[SHARE-37]")
     }
 
     /// [PHOTOS-12] The menu's click reaches the menu under the view that drags.

@@ -379,8 +379,7 @@ class Session(
             if (index >= count) noteShareTrigger(target)
             landing.land(file, mime, target, way, shortcut, index, count, dropDisplay(dropWindows(), target))
         }, ::sendJson, log, shortcutOf = { desk ->
-            // Read afresh: a chat that left the list must be refused.
-            shareChats?.of(desk.target, "*/*")?.firstOrNull { it.id == desk.chat && it.way == desk.way }?.shortcut
+            shortcutOf(desk.target, desk.way, desk.chat)
         })
     }
     /** Read-only phone files; absent on a platform without shared storage. */
@@ -1613,6 +1612,7 @@ class Session(
                 "fs.delete" -> onFsDelete(obj)
                 "fs.mkdir" -> onFsMkdir(obj)
                 "fs.setAttrs" -> onFsSetAttrs(obj)
+                "fs.share" -> onFsShare(obj)
                 "fs.watch" -> onFsWatch(obj, on = true)
                 "fs.unwatch" -> onFsWatch(obj, on = false)
                 "fs.cancel" -> (obj["id"] as? Number)?.toLong()?.let {
@@ -4039,6 +4039,45 @@ class Session(
             fsResult(id, null, FsFailure("internal", "the operation failed"))
         }
     }
+
+    /**
+     * SHARE-37: a file of the phone goes to an app or a chat from where it is,
+     * as a drop from the Mac would. The copy and the start are slow: off the reader.
+     */
+    private fun onFsShare(obj: Map<String, Any?>) {
+        val id = fsId(obj) ?: return
+        val view = files ?: return fsResult(id, null, FsPaths.denied("files are not served"))
+        val landing = dropLanding ?: return fsResult(id, null, FsPaths.denied("this phone can't share files"))
+        offReader {
+            try {
+                val share = FsShare.parse(obj)
+                val file = share.find(view.paths)
+                val shortcut = share.chat?.let {
+                    // Refused, not sent to the app's own list: the person named one chat.
+                    runCatching { shortcutOf(share.target, share.way, it) }.getOrNull()
+                        ?: throw FsFailure("chat_gone", "that chat is no longer on the phone")
+                }
+                val display = dropDisplay(dropWindows(), share.target)
+                    ?: throw FsFailure("no_window", "the app has no window")
+                // Before the start: the target's task can be listed first (ISS-51).
+                noteShareTrigger(share.target)
+                if (!landing.offer(file, share.mime, share.target, share.way, shortcut, display)) {
+                    throw FsFailure("failed", "the share did not start")
+                }
+                log("fs: share id=$id chat=${shortcut != null}")
+                fsResult(id, null)
+            } catch (e: FsFailure) {
+                fsResult(id, null, e)
+            } catch (e: Exception) {
+                log("fs: share id=$id failed: ${e.javaClass.simpleName}")
+                fsResult(id, null, FsFailure("internal", "the share failed"))
+            }
+        }
+    }
+
+    /** The app's own id of a chat, read afresh: one that left the list must be refused. */
+    private fun shortcutOf(pkg: String?, way: String?, chat: String?): String? =
+        shareChats?.of(pkg, "*/*")?.firstOrNull { it.id == chat && it.way == way }?.shortcut
 
     private fun onFsMove(obj: Map<String, Any?>) = fsMutation(obj) { ops ->
         ops.move(Json.str(obj["from"]), Json.str(obj["to"]), Json.str(obj["etag"]))

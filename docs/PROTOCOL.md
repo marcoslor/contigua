@@ -1232,6 +1232,7 @@ target's name. A write never replaces a directory.
 | `fs.delete` | `id`, `path`, `recursive`, `etag`? | a file always; a folder when empty or `recursive`; `etag` is checked right before the delete |
 | `fs.mkdir` | `id`, `path` | create one folder (`fs_exists` when taken, `fs_not_found` when the parent is gone) |
 | `fs.setAttrs` | `id`, `path`, `mtime`? | set the modification time, best effort |
+| `fs.share` | `id`, `path`, `mime`, `target`, `way`, `etag`?, `chat`? | (**wire addition**, SHARE-37) share this file, from where it is, in the open window of the app `target`; `way` and `chat` as on `drop.start`. It changes nothing: `ok` has no item and means the share has started |
 
 Phone → Mac:
 
@@ -1269,6 +1270,11 @@ Rules:
   etag is the folder's own (a child added or removed directly in it moves it);
   a recursive delete removes what is in the folder at that moment, deeper
   changes included.
+- `fs.share` takes one file of at most 200 MiB (`fs_too_large`), never a folder
+  (`fs_denied`); an `etag` that no longer matches is `fs_stale`. A chat that
+  left the phone's list is `chat_gone`, an app with no open window
+  `no_window`, a malformed field `bad_request`, and a share Android did not
+  start `failed`. Nothing is shared in any of these.
 - `fs.setAttrs` answers `fs.result` with the item; a platform that cannot set
   the time answers `ok: true` with the item's real metadata (best effort).
 

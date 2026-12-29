@@ -41,6 +41,16 @@ final class IconDropTests: XCTestCase {
         XCTAssertEqual(IconDrop(names: six.map(\.lastPathComponent), files: [], app: app).refusal, .tooMany, "[SHARE-35]")
     }
 
+    /// [SHARE-37] A photo of the phone hands no file over, and one too big for a share is refused at once.
+    func testAPhotoOfThePhoneHandsNoFileOver() throws {
+        func photo(_ size: Int) -> NewPhoto { NewPhoto(path: "DCIM/Camera/a.jpg", etag: "1", size: size, takenAt: .now, kind: .photo) }
+        let drop = IconDrop(photo: photo(4), picture: nil)
+        XCTAssertEqual(drop.names, ["a.jpg"], "[SHARE-37]")
+        XCTAssertTrue(try drop.open().isEmpty, "[SHARE-37]")
+        XCTAssertNil(drop.refusal)
+        XCTAssertEqual(IconDrop(photo: photo(DropLimits.maxBytes + 1), picture: nil).refusal, .tooBig, "[SHARE-37]")
+    }
+
     /// [SHARE-34] The panel stands by the icon, whole on the screen, and comes from its side.
     func testThePanelStandsByTheIcon() {
         let size = CGSize(width: 400, height: 500)

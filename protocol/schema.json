@@ -166,6 +166,7 @@
     "fs.delete":        {"direction": "mac_to_phone", "required": ["id", "path", "recursive"], "optional": ["etag"]},
     "fs.mkdir":         {"direction": "mac_to_phone", "required": ["id", "path"], "optional": []},
     "fs.setAttrs":      {"direction": "mac_to_phone", "required": ["id", "path"], "optional": ["mtime"]},
+    "fs.share":         {"direction": "mac_to_phone", "required": ["id", "path", "mime", "target", "way"], "optional": ["etag", "chat"]},
     "fs.watch":         {"direction": "mac_to_phone", "required": ["id", "paths"], "optional": []},
     "fs.unwatch":       {"direction": "mac_to_phone", "required": ["id", "paths"], "optional": []},
     "fs.progress":      {"direction": "phone_to_mac", "required": ["id", "bytes"], "optional": []},
@@ -232,7 +233,7 @@
       "cannot_return", "too_many_windows", "bad_url", "bad_size", "not_available", "nothing_to_continue",
       "bad_request", "dnd_on", "hotspot_failed", "hotspot_no_internet", "unavailable", "unsupported", "internal",
       "fs_not_found", "fs_denied", "fs_not_a_dir", "fs_stale", "fs_no_thumb", "fs_busy",
-      "fs_exists", "fs_too_large", "fs_unknown"
+      "fs_exists", "fs_too_large", "fs_unknown", "chat_gone", "no_window", "failed"
     ],
     "closesSession": [
       "busy", "no_session", "too_many_paths", "bad_pin", "not_paired", "pair_denied", "pair_cooldown",

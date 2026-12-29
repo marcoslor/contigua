@@ -34,6 +34,7 @@ final class NewPhotosShelf {
     @ObservationIgnored var makeClient: @MainActor () -> FsClient? = { nil }
     @ObservationIgnored var openFile: @MainActor (URL) -> Void = { _ = NSWorkspace.shared.open($0) }
     @ObservationIgnored var onFailedOriginal: @MainActor () -> Void = {}
+    @ObservationIgnored var onSendFromPhone: @MainActor (NewPhoto) -> Void = { _ in }
     @ObservationIgnored var onSaved: @MainActor () -> Void = {}
     @ObservationIgnored var downloads: @MainActor () -> URL = { .downloadsDirectory }
     /// The original Quick Look shows; nil closes it.
@@ -405,6 +406,37 @@ final class NewPhotosShelf {
         read(photo, to: file) { [weak self] error in
             if let error, error.code != "cancelled" { self?.onFailedOriginal() }
             completion(error)
+        }
+    }
+
+    /// The phone shares its own original with one of its apps (SHARE-37): nil once it did.
+    func send(_ photo: NewPhoto, to pkg: String, pick: SharePick, wait: Duration = .seconds(20),
+              completion: @escaping (ShareSheetFailure?) -> Void) {
+        guard let way = pick.way else { return completion(.gone) }
+        guard state.phase != .off, state.phase != .offline, let client = liveClient() else { return completion(.offline) }
+        let share = FsShare(path: photo.path, etag: photo.etag,
+                            mime: DropPreparation.commonMime([URL(fileURLWithPath: "/" + photo.fileName)]),
+                            target: pkg, way: way, chat: pick.chat)
+        let id = client.share(share) { result in
+            guard case .failure(let error) = result else { return completion(nil) }
+            Log.files.notice("photos: send failed code=\(error.code, privacy: .public)")
+            completion(Self.failure(error.code))
+        }
+        guard let id else { return }
+        // A phone with an older Contigua says nothing at all.
+        Task { [weak client] in
+            try? await Task.sleep(for: wait)
+            client?.cancel(id: id)
+        }
+    }
+
+    private static func failure(_ code: String) -> ShareSheetFailure {
+        switch code {
+        case "chat_gone", "fs_not_found", "fs_stale": .gone
+        case "fs_too_large": .tooBig
+        case "offline": .offline
+        case "busy": .busy
+        default: .notOpened
         }
     }
 

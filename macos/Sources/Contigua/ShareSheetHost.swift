@@ -359,11 +359,23 @@ final class ShareSheetHost {
                 DropScratch.remove(copied.folder)
                 return .busy
             }
-            let opened = await controller.shareFromSheet(copied.files, folder: copied.folder, pkg: entry.pkg, pick: entry.pick)
-            Log.app.notice("share sheet: sent files=\(files.count, privacy: .public) chat=\(entry.chat != nil, privacy: .public) opened=\(opened, privacy: .public)")  // log-ok: two states
-            return opened ? nil : .notOpened
+            let failure = await controller.shareFromSheet(copied.files, folder: copied.folder, pkg: entry.pkg, pick: entry.pick)
+            Log.app.notice("share sheet: sent files=\(files.count, privacy: .public) chat=\(entry.chat != nil, privacy: .public) opened=\(failure == nil, privacy: .public)")  // log-ok: two states
+            return failure
         }
     }
+
+    /// The phone's own photo (SHARE-37): nothing is copied, here or there.
+    func send(_ photo: NewPhoto, to target: ShareSheetTarget) async -> ShareSheetFailure? {
+        guard let controller, let entry = list.entry(target.id) else { return .gone }
+        guard controller.link.isOnline else { return .offline }
+        guard controller.canShareFromSheet else { return .busy }
+        let failure = await controller.shareFromSheet(photo, pkg: entry.pkg, pick: entry.pick)
+        Log.app.notice("share sheet: sent a photo of the phone chat=\(entry.chat != nil, privacy: .public) opened=\(failure == nil, privacy: .public)")  // log-ok: two states
+        return failure
+    }
+
+    func choose(for photo: NewPhoto, picture: NSImage?, at point: CGPoint) { show(IconDrop(photo: photo, picture: picture), at: point) }
 
     /// 96 px: a tile's 48 points on a Retina screen.
     private static func png(_ image: NSImage) -> Data? {
@@ -379,10 +391,10 @@ final class ShareSheetHost {
 }
 
 extension ConnectionController {
-    var canShareFromSheet: Bool { appDrop.state == .idle && !dropSender.isBusy }
+    var canShareFromSheet: Bool { appDrop.state == .idle && !dropSender.isBusy && sheetSettled == nil }
 
-    /// True once the app's window is open and the files are on their way to it.
-    func shareFromSheet(_ files: [URL], folder: URL, pkg: String, pick: SharePick) async -> Bool {
+    /// Nil once the app's window is open and the files are on their way to it.
+    func shareFromSheet(_ files: [URL], folder: URL, pkg: String, pick: SharePick) async -> ShareSheetFailure? {
         await withCheckedContinuation { waiting in
             appDropFiles = files
             sheetFolder = folder
@@ -391,12 +403,27 @@ extension ConnectionController {
         }
     }
 
+    /// Nil once the phone has started the share in the app's window.
+    func shareFromSheet(_ photo: NewPhoto, pkg: String, pick: SharePick) async -> ShareSheetFailure? {
+        await withCheckedContinuation { waiting in
+            appDropFiles = []
+            appDropPhoto = photo
+            sheetSettled = { waiting.resume(returning: $0) }
+            appDropped(.chosen(pkg: pkg, pick: pick))
+        }
+    }
+
+    /// The menu of a new photo ▸ Send from Phone.
+    func sendFromPhone(_ photo: NewPhoto, at point: CGPoint) {
+        shareSheet?.choose(for: photo, picture: newPhotos.thumbs[photo.id], at: point)
+    }
+
     /// The sheet hears once how its share went; what never left the Mac goes.
-    func settleSheet(_ opened: Bool) {
+    func settleSheet(_ failure: ShareSheetFailure?) {
         let settled = sheetSettled
         sheetSettled = nil
-        if !opened { removeSheetFiles() }
-        settled?(opened)
+        if failure != nil { removeSheetFiles() }
+        settled?(failure)
     }
 
     func removeSheetFiles() {

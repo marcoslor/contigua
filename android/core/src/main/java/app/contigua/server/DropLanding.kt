@@ -8,6 +8,12 @@ import java.io.File
  */
 fun interface DropLanding {
     fun land(file: File, mime: String, target: String?, way: String?, shortcut: String?, index: Int, count: Int, displayId: Int?)
+
+    /**
+     * Shares [file], which is the phone's own and stays as it is, with [target]
+     * in its window on [displayId] (SHARE-37); false when the share did not start.
+     */
+    fun offer(file: File, mime: String, target: String, way: String, shortcut: String?, displayId: Int): Boolean = false
 }
 
 /** One of an app's own screens that take a shared file: [id] is `package/class` (SHARE-27). */

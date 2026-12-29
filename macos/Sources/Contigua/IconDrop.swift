@@ -20,6 +20,9 @@ struct IconDrop {
     /// The files, open; a folder as its zip. Blocks: never on the main thread.
     let open: @Sendable () throws -> [FileHandle]
     var app: App?
+    /// A picture the phone has: there is nothing to send it (SHARE-37).
+    var photo: NewPhoto?
+    var picture: NSImage?
 
     /// Why it can go nowhere, before the phone is asked.
     let refusal: ShareSheetFailure?
@@ -29,6 +32,15 @@ struct IconDrop {
         names = files.map(ShareSheetFile.name(of:))
         open = { try files.map(ShareSheetFile.open) }
         refusal = files.count > ShareSheetWire.maxFiles ? .tooMany : nil
+    }
+
+    /// Not dropped at all: a new photo, from its menu.
+    init(photo: NewPhoto, picture: NSImage?) {
+        names = [photo.fileName]
+        open = { [] }
+        self.photo = photo
+        self.picture = picture
+        refusal = photo.size > DropLimits.current ? .tooBig : nil
     }
 
     /// On an app's icon: its Dock app opened them.
@@ -83,7 +95,8 @@ final class IconDropPanel: NSObject, NSWindowDelegate {
 
     func show(_ drop: IconDrop, files: [URL] = [], at point: CGPoint) {
         close(animated: false)
-        let model = drop.app.map { ShareSheetModel(names: drop.names, app: $0.label) } ?? ShareSheetModel(files: files)
+        let model = drop.photo.map { ShareSheetModel(onPhone: $0.fileName, picture: drop.picture) }
+            ?? drop.app.map { ShareSheetModel(names: drop.names, app: $0.label) } ?? ShareSheetModel(files: files)
         self.drop = drop
         self.model = model
         model.cancel = { [weak self] in self?.close() }
@@ -107,6 +120,10 @@ final class IconDropPanel: NSObject, NSWindowDelegate {
             }
         case .send(let target):
             Task {
+                if let photo = drop.photo {
+                    let failure = await host.send(photo, to: target)
+                    return model.handle(failure.map { .refused($0) } ?? .taken)
+                }
                 let open = drop.open
                 guard let files = await Task.detached(operation: { try? open() }).value else { return model.handle(.refused(.unreadable)) }
                 if let failure = await host.send(ShareSheetRequest(op: .send, names: drop.names, target: target.id), files) {

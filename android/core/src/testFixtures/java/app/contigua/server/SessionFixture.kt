@@ -52,6 +52,8 @@ abstract class SessionFixture {
         shareWays: ShareWays? = null,
         shareChats: ShareChats? = null,
         dropLanding: DropLanding? = null,
+        /** The phone's shared storage; none leaves `fs.*` refused. */
+        filesRoot: java.io.File? = null,
     ) {
         platform = FakePlatform()
         serverSocket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
@@ -99,6 +101,7 @@ abstract class SessionFixture {
                 shareWays = shareWays,
                 shareChats = shareChats,
                 dropLanding = dropLanding,
+                filesRoot = filesRoot,
             )
             session = sess
             sess.run()

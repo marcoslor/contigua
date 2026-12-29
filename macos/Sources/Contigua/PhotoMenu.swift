@@ -1,6 +1,7 @@
 // What a new photo can do besides a click (docs/specs/photos.md PHOTOS-11): the
 // Finder's own verbs, in the Finder's order. Each one fetches the original
-// first; nothing here changes the phone (PHOTOS-7).
+// first, but for the last: the phone sends that one itself. Nothing here changes
+// the phone (PHOTOS-7).
 
 import AppKit
 import ContiguaCore
@@ -15,6 +16,8 @@ enum PhotoVerb: Equatable {
     case copy
     case save
     case share
+    /// By an app of the phone, which has the picture (SHARE-37).
+    case sendFromPhone
 }
 
 /// The apps that open a kind of picture, the Mac's own choice first.
@@ -66,6 +69,8 @@ struct PhotoMenu: View {
         Button("Copy") { act(.copy) }
         Button("Save to Downloads") { act(.save) }
         Button("Share…") { act(.share) }
+        Divider()
+        Button("Send from Phone…") { act(.sendFromPhone) }
     }
 }
 
@@ -73,6 +78,8 @@ extension NewPhotosShelf {
     /// Fetches the original once and runs the verb on the file. `anchor` is
     /// where the share menu opens, in the window's own coordinates.
     func run(_ verb: PhotoVerb, on photo: NewPhoto, anchor: NSPoint? = nil) {
+        // Nothing to fetch: the phone sends its own.
+        if verb == .sendFromPhone { return onSendFromPhone(photo) }
         use(photo) { [weak self] file in
             guard let self else { return }
             switch verb {
@@ -91,6 +98,8 @@ extension NewPhotosShelf {
                 let point = view.convert(anchor ?? NSPoint(x: view.bounds.midX, y: view.bounds.midY), from: nil)
                 NSSharingServicePicker(items: [file])
                     .show(relativeTo: NSRect(origin: point, size: .zero), of: view, preferredEdge: .minY)
+            case .sendFromPhone:
+                break
             }
         }
     }
