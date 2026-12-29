@@ -5,7 +5,13 @@ The version follows [SemVer](https://semver.org/), 0.x, and lives in `VERSION`.
 
 ## 0.3.1 (unreleased)
 
-Fixes for the phone and the Mac, and a Waiting for you list you can open and clear. Update the phone and the Mac together.
+A new first run on the phone, haptics throughout, and a Waiting for you list you can open and clear. Update the phone and the Mac together.
+
+### A new first run
+
+- The phone app opens with a short animation of the logo coming together, and stickers for what Contigua does. Throw them around, or pull the O out of the logo and let it snap back.
+- The next page shows what to do on the Mac: open Contigua from the Dock and let it find your phone.
+- Everything you press or drag in the phone app can be felt: buttons click in and out, switches tell on from off, and the opening has its own. The strength follows your phone's touch vibration setting.
 
 ### Waiting for you
 
