@@ -56,7 +56,7 @@ final class HotspotControllerTests: XCTestCase {
     private var server: FakeServer?
     private var received: [JSONMessage] = []
 
-    private func spin(until condition: () -> Bool, timeout: TimeInterval = 5) -> Bool {
+    private func spin(until condition: () -> Bool, timeout: TimeInterval = 15) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition(), Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
         return condition()

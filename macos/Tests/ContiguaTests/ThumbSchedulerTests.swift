@@ -212,4 +212,28 @@ final class ThumbSchedulerTests: XCTestCase {
         _ = next.open(scheduler, ids: ["b0"], phone: phone)
         XCTAssertEqual("b0", phone.asks.last?.item, "the cancelled take kept the pool's only slot")
     }
+
+    /// [FILES-25] Answers that land at the same instant (the load test on a CI
+    /// runner: 49 of the live batch's 50): the batch completes after every one
+    /// of them reached Finder, never with one still on its way.
+    func testAnswersAtTheSameInstantAllReachFinderBeforeTheBatchCompletes() {
+        let size = 8
+        for round in 0..<2_000 {
+            let scheduler = FilesThumbScheduler(limit: size)
+            let lock = NSLock()
+            var completions: [(Data?, Error?) -> Void] = []
+            var answered = 0
+            var answeredAtDone: Int?
+            scheduler.open(items: (0..<size).map(String.init),
+                           start: { _, _, completion in completions.append(completion) },
+                           per: { _, _, _ in lock.withLock { answered += 1 } },
+                           done: { _ in lock.withLock { answeredAtDone = answered } })
+            let asks = completions
+            DispatchQueue.concurrentPerform(iterations: size) { asks[$0](Data([1]), nil) }
+            let seen = lock.withLock { answeredAtDone }
+            guard seen == size else {
+                return XCTFail("round \(round): the batch completed after \(seen ?? -1) of \(size) answers")
+            }
+        }
+    }
 }

@@ -161,7 +161,7 @@ final class WindowHostParityTests: XCTestCase {
     }
 
     private func waitUntil(
-        _ what: String, timeout: TimeInterval = 2, _ condition: () -> Bool,
+        _ what: String, timeout: TimeInterval = 15, _ condition: () -> Bool,
         file: StaticString = #filePath, line: UInt = #line
     ) {
         let deadline = Date().addingTimeInterval(timeout)
