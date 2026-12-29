@@ -54,14 +54,9 @@ final class PhoneWindowSingleTests: XCTestCase {
         defer { window.close() }
         window.orderFront(nil)
         window.performMiniaturize(nil)
-        pump(0.2)
-        XCTAssertTrue(window.isMiniaturized)
+        XCTAssertTrue(settles { window.isMiniaturized })
         let again = manager.openPhoneWindow()
         XCTAssertTrue(again === phone)
         XCTAssertFalse(window.isMiniaturized, "the open mirror stayed in the Dock")
-    }
-
-    private func pump(_ seconds: TimeInterval) {
-        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 }

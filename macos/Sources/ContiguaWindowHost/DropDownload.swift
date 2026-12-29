@@ -150,7 +150,8 @@ final class DropDownloader: NSObject, URLSessionDataDelegate, DropDownloading {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard !finished else { return }
-        if error != nil { return finish(.failure(.failed)) }
+        // URLSession's own timeout has the same length as ours and may win.
+        if let error { return finish(.failure((error as? URLError)?.code == .timedOut ? .timedOut : .failed)) }
         guard !responseMime.isEmpty, let kind = DropImageSniff.kind(data) else {
             return finish(.failure(.notImage))
         }

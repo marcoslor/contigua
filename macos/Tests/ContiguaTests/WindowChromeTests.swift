@@ -299,14 +299,11 @@ final class StreamChromeWindowTests: XCTestCase {
         let window = try XCTUnwrap(controller.window)
         window.orderFront(nil)
         window.performMiniaturize(nil)
-        pump(0.2)
-        XCTAssertTrue(window.isMiniaturized)
+        XCTAssertTrue(settles { window.isMiniaturized })
         window.deminiaturize(nil)
-        pump(0.2)
-        XCTAssertFalse(window.isMiniaturized)
+        XCTAssertTrue(settles { !window.isMiniaturized })
         window.performClose(nil)
-        pump(0.2)
-        XCTAssertFalse(window.isVisible, "⌘W closes the window")
+        XCTAssertTrue(settles { !window.isVisible }, "⌘W closes the window")
     }
 
     func testTheDebugStateFileReportsTheStyleAndLights() throws {
@@ -565,10 +562,9 @@ final class StreamChromeStyleTests: XCTestCase {
         XCTAssertFalse(trafficLightsShown(window), "no chrome at rest")
 
         controller.pointerMoved(toWindowPoint: NSPoint(x: 20, y: 580))
-        pump(0.45)
-        XCTAssertTrue(controller.dwell.shown)
+        XCTAssertTrue(settles { controller.dwell.shown })
         XCTAssertTrue(controller.chrome.showsPill)
-        XCTAssertTrue(trafficLightsShown(window), "the pill carries the lights")
+        XCTAssertTrue(settles { trafficLightsShown(window) }, "the pill carries the lights")
         let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
         let frame = close.convert(close.bounds, to: nil)
         XCTAssertEqual(frame.midX, DwellChrome.pillLightInset + ChromeBar.trafficLightButtonSide / 2,
@@ -813,14 +809,15 @@ final class StreamChromeStyleTests: XCTestCase {
         controller.present()
         controller.noteFirstFrame()
         controller.pointerMoved(toWindowPoint: NSPoint(x: 20, y: 580))
-        pump(0.3)
+        let rested = try XCTUnwrap(controller.dwell.restStart)
         // The finger lands in the hot zone before the dwell is up: the touch is
         // the app's and the rest starts again from it.
         controller.touchInHotZone(TouchEvent(action: .down, nx: 0.02, ny: 0.02))
-        pump(0.2)
+        let touched = try XCTUnwrap(controller.dwell.restStart)
+        XCTAssertGreaterThan(touched, rested, "the rest starts again from the touch")
         XCTAssertFalse(controller.chrome.showsPill, "the rest is younger than the dwell")
-        pump(0.3)
-        XCTAssertTrue(controller.chrome.showsPill, "350 ms of quiet after the tap is a rest")
+        XCTAssertTrue(settles { controller.chrome.showsPill }, "quiet after the tap is a rest")
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - touched, controller.dwell.dwell)
     }
 
     func testSwitchingStylesKeepsTheStreamAndIsRemembered() throws {
