@@ -16,3 +16,5 @@ python = "3.12"
 just = "1.59.0"
 # Must match GITLEAKS_VERSION in .github/workflows/ci.yml and release.yml.
 gitleaks = "8.21.2"
+# The web client's types and tests; the major CI uses in .github/workflows/web.yml.
+node = "26"
