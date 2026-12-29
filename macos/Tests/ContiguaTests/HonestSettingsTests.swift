@@ -286,6 +286,8 @@ final class HonestSettingsTests: XCTestCase {
                            "while off no socket exists at \(path)")
         }
         XCTAssertEqual(automation.clientCount, 0)
+        XCTAssertFalse(automation.readsNotifications, "[SET-WIN-15] agents read no notification by default")
+        XCTAssertFalse(automation.readsClipboard, "[SET-WIN-15] agents read no clipboard by default")
     }
 
     /// Settings ▸ Input "Secondary click" offers the three

@@ -145,7 +145,7 @@ extension MCPToolHost {
                                              deadline: Self.navigateDeadline, env: env, client: client,
                                              call: callID)
         switch outcome {
-        case .fail(let code):
+        case .fail(let code), .refused(let code, _):
             throw env.error(for: code)
         case .answer(let result):
             return openAnswer(stream, kind: .link, opened: .navigated, result: result, lastFrame: env.lastFrame,
@@ -188,7 +188,7 @@ extension MCPToolHost {
         let outcome = await MCPActRunner.run(MCPActMachine(opening: wait, observe: observe), window: stream,
                                              queue: nil, deadline: openRemaining, env: env, client: client)
         switch outcome {
-        case .fail(let code):
+        case .fail(let code), .refused(let code, _):
             switch code {
             case "no_window": throw noWindow(id)
             case "phone_offline": throw MCPToolError.phoneOffline(phoneName)

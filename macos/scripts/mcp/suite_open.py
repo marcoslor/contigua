@@ -40,7 +40,7 @@ def suite(args):
 
         # [MCP-41] a new window: first frame, settle, tree.
         start = time.time()
-        first = client.tool("open_app", {"app": "com.android.settings"}, timeout=30)
+        first = client.tool("open_app", {"app": "com.android.settings", "observe": "tree"}, timeout=30)
         took = time.time() - start
         body = first.get("structuredContent") or {}
         settle = body.get("settle") or {}
@@ -83,7 +83,8 @@ def suite(args):
         after = sorted(r.get("id") for r in client.text("list_windows").get("windows") or [])
         report(not nav.get("isError") and body5.get("window") == window
                and body5.get("opened") == "navigated" and body5.get("kind") == "link"
-               and (body5.get("settle") or {}).get("state") == "settled" and after == ids,
+               and (body5.get("settle") or {}).get("state") == "settled" and after == ids
+               and bool(body5.get("text")) and "tree" not in body5,
                "[MCP-114] MCP send_link with window navigates that window and opens none (%r, windows %r -> %r)"
                % ({k: body5.get(k) for k in ("window", "kind", "opened", "settle", "state")}, ids, after))
         # [MCP-114] window with shape is an argument error; an unknown window is no_window.

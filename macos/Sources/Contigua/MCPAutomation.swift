@@ -50,10 +50,16 @@ enum AutomationCopy {
 @MainActor
 @Observable
 final class MCPAutomation {
-    static let enabledKey = "automation.allowAgents"
+    static let enabledKey = MCPProtocol.enabledKey
+    static let notificationsKey = "automation.readNotifications"
+    static let clipboardKey = "automation.readClipboard"
 
     /// "Allow AI agents to control your phone".
     private(set) var enabled = false
+    /// "Let agents read notifications" and "Let agents read the phone's
+    /// clipboard" (SET-WIN-15): off until the person turns each on.
+    private(set) var readsNotifications = false
+    private(set) var readsClipboard = false
     private(set) var clientCount = 0
     /// MCP-126: how many windows a hand-over waits on (the window manager
     /// sets it); the menu bar's waiting marker and the card's row follow it.
@@ -83,6 +89,8 @@ final class MCPAutomation {
         defaults = profile.defaults
         if forced { defaults.set(true, forKey: Self.enabledKey) }
         enabled = defaults.bool(forKey: Self.enabledKey)
+        readsNotifications = defaults.bool(forKey: Self.notificationsKey)
+        readsClipboard = defaults.bool(forKey: Self.clipboardKey)
     }
 
     /// Start listening if the setting is on. Called once at launch; the toggle
@@ -131,19 +139,31 @@ final class MCPAutomation {
         if on {
             start()
         } else {
-            stop()
+            stop(.automationOff)
         }
     }
 
-    func stop() {
-        server?.stop()
+    func setReadsNotifications(_ on: Bool) {
+        readsNotifications = on
+        defaults.set(on, forKey: Self.notificationsKey)
+    }
+
+    func setReadsClipboard(_ on: Bool) {
+        readsClipboard = on
+        defaults.set(on, forKey: Self.clipboardKey)
+    }
+
+    /// Every client hears `reason` before it is closed (MCP-129).
+    func stop(_ reason: MCPClosingReason) {
+        server?.stop(reason)
         server = nil
         clientCount = 0
         lastError = nil
     }
 
     /// The menu bar's "Disconnect agent": every client goes, the listener stays
-    /// so a person can turn the setting off from Settings without a race.
+    /// so a person can turn the setting off from Settings without a race. Each
+    /// one's shim stays disconnected until its session restarts it (MCP-128).
     func disconnectAgents() {
         server?.disconnectClients()
     }

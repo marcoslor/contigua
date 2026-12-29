@@ -73,7 +73,7 @@ final class ControlsHost {
     func stop() {
         timer?.invalidate()
         timer = nil
-        server?.stop()
+        server?.stop(.quitting)
         server = nil
     }
 

@@ -66,7 +66,7 @@ def suite(args):
                "[WIN-79] MCP a ref before the window's first ui_tree fails stale_ref, presses nothing")
 
         # [MCP-86] A ref from read 1 still presses after read 2.
-        first = client.text("ui_tree", {"window": window})
+        first = client.text("ui_tree", {"window": window, "format": "tree"})
         client.text("ui_tree", {"window": window})
         label = row(first, 1) or {}
         since = time.time()
@@ -86,13 +86,37 @@ def suite(args):
         # [MCP-86] A ref whose node is gone presses nothing.
         mode(args, "tree-variant")
         client.text("ui_tree", {"window": window})
-        second = client.text("ui_tree", {"window": window})
+        second = client.text("ui_tree", {"window": window, "format": "tree"})
         since = time.time()
         gone = tap("e2")
         time.sleep(0.5)
         report(row(second, 2) is None and error_of(gone).get("code") == "stale_ref"
                and not downs_since(args.events, window, since),
                "[MCP-86] MCP a ref whose node is gone fails stale_ref and presses nothing")
+
+        # [MCP-131] Asked for the screen, the refusal carries it, read after the
+        # refusal: the ref it names is gone from the text too.
+        since = time.time()
+        gone = client.tool("tap", {"window": window, "ref": "e2"}, timeout=30)
+        time.sleep(0.5)
+        failure = error_of(gone)
+        report(failure.get("code") == "stale_ref" and bool(failure.get("text"))
+               and "[e2 " not in failure["text"] and not downs_since(args.events, window, since),
+               "[MCP-131] MCP a stale ref fails with the screen as text and presses nothing")
+
+        # [MCP-133] A target is found and pressed in one call; no match presses
+        # nothing.
+        since = time.time()
+        reply = client.tool("tap", {"window": window, "target": {"text": "accept offer"}, "observe": "none"},
+                            timeout=30)
+        report(error_of(reply).get("code") == "covered" and not downs_since(args.events, window, since),
+               "[MCP-133] MCP a target is pressed as its ref is: a covered one fails covered")
+        since = time.time()
+        reply = client.tool("tap", {"window": window, "target": {"text": "No such words"}, "observe": "none"},
+                            timeout=30)
+        time.sleep(0.5)
+        report(error_of(reply).get("code") == "not_found" and not downs_since(args.events, window, since),
+               "[MCP-133] MCP a target nothing matches fails not_found and presses nothing")
 
         # [MCP-89] The covered button is not pressed; the answer names its cover.
         since = time.time()

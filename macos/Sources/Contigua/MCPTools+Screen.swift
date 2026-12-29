@@ -242,6 +242,14 @@ struct ScreenshotRender: Sendable {
 
 @MainActor
 enum Screenshot {
+    /// `picture: false` (MCP-117): the answer without the PNG or its `image`
+    /// size; `ocr`'s lines are in the window's own space, so they need neither.
+    static func withoutPicture(_ result: MCPToolResult) -> MCPToolResult {
+        guard case .image(_, var answer) = result else { return result }
+        answer["image"] = nil
+        return .answer(answer)
+    }
+
     /// The bound for a keyframe to arrive (MCP-61).
     static let timeout = ScreenshotWait.bound
 

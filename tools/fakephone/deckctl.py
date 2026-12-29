@@ -1657,8 +1657,12 @@ def cmd_ui_press(client, args):
     rows = {n.get("k"): n for n in tree.get("nodes", [])}
     for seq, k in enumerate(args.k, start=2):
         row = rows.get(k, {})
-        msg = {"t": "ui.press", "stream": stream, "seq": seq, "k": k,
-               "expect": args.expect if args.expect is not None else (row.get("text") or row.get("desc") or "")}
+        # Item 8's label: a field's description or view id, never its text.
+        label = (row.get("desc") or row.get("id")) if row.get("edit") else (row.get("text") or row.get("desc"))
+        expect = args.expect if args.expect is not None else label
+        msg = {"t": "ui.press", "stream": stream, "seq": seq, "k": k}
+        if expect:
+            msg["expect"] = expect
         if args.hold_ms:
             msg["holdMs"] = args.hold_ms
         client.send_json(msg)

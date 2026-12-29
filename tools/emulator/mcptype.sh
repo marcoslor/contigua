@@ -197,7 +197,7 @@ def code_of(reply):
         return "unparsed"
 
 def tree_of(client, window):
-    reply = client.tool("ui_tree", {"window": window, "wait": "settle"}, timeout=30)
+    reply = client.tool("ui_tree", {"window": window, "wait": "settle", "format": "tree"}, timeout=30)
     return {} if reply.get("isError") else reply.get("structuredContent") or {}
 
 def until(fn, seconds):

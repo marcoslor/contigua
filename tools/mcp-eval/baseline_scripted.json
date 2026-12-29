@@ -4,15 +4,15 @@
   "provider": "scripted",
   "schema_version": 1,
   "summary": {
-    "avg_tool_calls": 3.86,
+    "avg_tool_calls": 3.33,
     "pass_rate": 1.0,
-    "passed": 7,
-    "total": 7,
-    "total_input_tokens": 4618,
-    "total_output_tokens": 417,
-    "total_tokens": 5035,
-    "total_tool_calls": 27,
-    "total_wall_ms": 279
+    "passed": 9,
+    "total": 9,
+    "total_input_tokens": 7585,
+    "total_output_tokens": 495,
+    "total_tokens": 8080,
+    "total_tool_calls": 30,
+    "total_wall_ms": 1234
   },
   "tasks": [
     {
@@ -20,7 +20,7 @@
       "errors": [],
       "final_answer": "Dark theme is on.",
       "id": "settings_toggle",
-      "input_tokens": 410,
+      "input_tokens": 511,
       "output_tokens": 44,
       "passed": true,
       "reason": "Dark theme is on (check: true, desc On)",
@@ -28,16 +28,16 @@
       "title": "Switch a Settings toggle and prove the phone changed",
       "token_source": "estimated",
       "tool_calls": 3,
-      "total_tokens": 454,
+      "total_tokens": 555,
       "turns": 3,
-      "wall_ms": 41
+      "wall_ms": 122
     },
     {
       "error_codes": [],
       "errors": [],
       "final_answer": "Searched for café — naïve résumé.",
       "id": "unicode_search_type",
-      "input_tokens": 436,
+      "input_tokens": 526,
       "output_tokens": 51,
       "passed": true,
       "reason": "the results row and the field both read 'café — naïve résumé'",
@@ -45,9 +45,9 @@
       "title": "Type a unicode query and submit it",
       "token_source": "estimated",
       "tool_calls": 3,
-      "total_tokens": 487,
+      "total_tokens": 577,
       "turns": 3,
-      "wall_ms": 40
+      "wall_ms": 124
     },
     {
       "error_codes": [
@@ -57,13 +57,13 @@
         {
           "code": "covered",
           "expected": true,
-          "message": "e3 is covered by e4, so nothing was pressed. Close or move what covers it, then call ui_tree.",
+          "message": "e3 is covered by e4, so nothing was pressed. Close or move what covers it, then call ui_tree. text is the screen as it is now: no need to read it again.",
           "tool": "tap"
         }
       ],
       "final_answer": "Dismissed the banner and checked out.",
       "id": "recover_covered_control",
-      "input_tokens": 576,
+      "input_tokens": 928,
       "output_tokens": 55,
       "passed": true,
       "reason": "the banner is gone and Checkout placed the order",
@@ -71,9 +71,9 @@
       "title": "Dismiss an overlay that covers the button, then press it",
       "token_source": "estimated",
       "tool_calls": 4,
-      "total_tokens": 631,
+      "total_tokens": 983,
       "turns": 4,
-      "wall_ms": 41
+      "wall_ms": 129
     },
     {
       "error_codes": [
@@ -83,23 +83,23 @@
         {
           "code": "stale_ref",
           "expected": true,
-          "message": "e3 now reads \"Monday 18°\", not \"Monday 12°\". Call ui_tree and use the ref it gives.",
+          "message": "e3 now reads \"Monday 18°\", not \"Monday 12°\". Call ui_tree and use the ref it gives. text is the screen as it is now: no need to read it again.",
           "tool": "tap"
         }
       ],
-      "final_answer": "Re-read the tree and opened the relabelled Monday row.",
+      "final_answer": "Opened the relabelled Monday row.",
       "id": "recover_stale_ref",
-      "input_tokens": 951,
-      "output_tokens": 68,
+      "input_tokens": 959,
+      "output_tokens": 56,
       "passed": true,
-      "reason": "the relabelled row opened its detail after a fresh ui_tree",
+      "reason": "the relabelled row opened its detail from the refusal's screen",
       "stopped": "done",
       "title": "Recover from a screen that changed after the read",
       "token_source": "estimated",
-      "tool_calls": 5,
-      "total_tokens": 1019,
-      "turns": 5,
-      "wall_ms": 39
+      "tool_calls": 4,
+      "total_tokens": 1015,
+      "turns": 4,
+      "wall_ms": 122
     },
     {
       "error_codes": [
@@ -109,13 +109,13 @@
         {
           "code": "off_screen",
           "expected": true,
-          "message": "e23 is off screen: scroll it into view and read the tree again.",
+          "message": "e23 is off screen: scroll it into view and read the tree again. text is the screen as it is now: no need to read it again.",
           "tool": "tap"
         }
       ],
       "final_answer": "Opened Item 21.",
       "id": "scroll_offscreen_item",
-      "input_tokens": 1638,
+      "input_tokens": 3478,
       "output_tokens": 118,
       "passed": true,
       "reason": "Item 21 opened after the list was swiped into view",
@@ -123,9 +123,9 @@
       "title": "Reach an item below the fold and open it",
       "token_source": "estimated",
       "tool_calls": 7,
-      "total_tokens": 1756,
+      "total_tokens": 3596,
       "turns": 7,
-      "wall_ms": 41
+      "wall_ms": 123
     },
     {
       "error_codes": [
@@ -141,7 +141,7 @@
       ],
       "final_answer": "Opened Calendar (com.example.calendar).",
       "id": "disambiguate_app_open",
-      "input_tokens": 171,
+      "input_tokens": 228,
       "output_tokens": 30,
       "passed": true,
       "reason": "com.example.calendar opened and shows Today",
@@ -149,16 +149,16 @@
       "title": "Resolve an ambiguous app name to one package",
       "token_source": "estimated",
       "tool_calls": 2,
-      "total_tokens": 201,
+      "total_tokens": 258,
       "turns": 2,
-      "wall_ms": 38
+      "wall_ms": 160
     },
     {
       "error_codes": [],
       "errors": [],
       "final_answer": "Read 'How Contigua works' and closed the window.",
       "id": "send_link_and_close",
-      "input_tokens": 436,
+      "input_tokens": 519,
       "output_tokens": 51,
       "passed": true,
       "reason": "the heading was read and the window closed by this connection",
@@ -166,10 +166,44 @@
       "title": "Open a link, read its heading, close the window",
       "token_source": "estimated",
       "tool_calls": 3,
-      "total_tokens": 487,
+      "total_tokens": 570,
       "turns": 3,
-      "wall_ms": 39
+      "wall_ms": 134
+    },
+    {
+      "error_codes": [],
+      "errors": [],
+      "final_answer": "Dark theme is on.",
+      "id": "tap_by_label",
+      "input_tokens": 211,
+      "output_tokens": 39,
+      "passed": true,
+      "reason": "Dark theme is on (check: true, desc On)",
+      "stopped": "done",
+      "title": "Tap a control whose words are known, without reading first",
+      "token_source": "estimated",
+      "tool_calls": 2,
+      "total_tokens": 250,
+      "turns": 2,
+      "wall_ms": 149
+    },
+    {
+      "error_codes": [],
+      "errors": [],
+      "final_answer": "Searched for café — naïve résumé.",
+      "id": "type_by_label",
+      "input_tokens": 225,
+      "output_tokens": 51,
+      "passed": true,
+      "reason": "the results row and the field both read 'café — naïve résumé'",
+      "stopped": "done",
+      "title": "Type into a field named by its hint, in one call",
+      "token_source": "estimated",
+      "tool_calls": 2,
+      "total_tokens": 276,
+      "turns": 2,
+      "wall_ms": 171
     }
   ],
-  "timestamp": "2026-11-30T14:59:44+00:00"
+  "timestamp": "2026-12-27T00:01:06+00:00"
 }

@@ -736,4 +736,14 @@ final class ScreenshotSourceTests: XCTestCase {
         let frame = try XCTUnwrap(answer["frame"] as? [String: Any])
         XCTAssertGreaterThanOrEqual(frame["ageMs"] as? Int ?? -1, 650)
     }
+
+    /// [MCP-117] `picture: false` leaves out the PNG and its size, nothing else.
+    func testAnAnswerWithoutThePictureKeepsItsLines_MCP117() throws {
+        let result = Screenshot.withoutPicture(.image(Data([1]), [
+            "window": 3, "size": [1080, 2400], "image": [576, 1280], "ocr": [["text": "Buy"]],
+        ]))
+        guard case .answer(let answer) = result else { return XCTFail("a picture was answered") }
+        XCTAssertEqual(answer as NSDictionary,
+                       ["window": 3, "size": [1080, 2400], "ocr": [["text": "Buy"]]] as NSDictionary)
+    }
 }

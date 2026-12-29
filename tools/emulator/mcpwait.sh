@@ -150,6 +150,9 @@ if [ $? -ne 0 ]; then tail -30 "$WORK/start.log"; bad "start.sh --no-build faile
 ok "booted the real server"
 
 rm -rf "$SUPPORT"
+# #218: a fresh run starts from no remembered phone: the profile's defaults
+# (its clientId, remembered phone and cached address) go with its keys.
+defaults delete "app.contigua.mac.$PROFILE" >/dev/null 2>&1 || true
 mkdir -p "$SUPPORT"
 PAIRED=0
 for attempt in 1 2; do
@@ -190,7 +193,7 @@ def node(tree, want):
 def tree_of(client, window, seconds=15):
     deadline = time.time() + seconds
     while True:
-        reply = client.tool("ui_tree", {"window": window}, timeout=30)
+        reply = client.tool("ui_tree", {"window": window, "format": "tree"}, timeout=30)
         if not reply.get("isError"):
             return reply.get("structuredContent") or {}
         code = json.loads(reply["content"][0]["text"]).get("error", {}).get("code")

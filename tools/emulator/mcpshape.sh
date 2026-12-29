@@ -228,7 +228,7 @@ try:
         sys.exit(1)
     package = pick[0]["package"]
 
-    reply = client.tool("open_app", {"app": package}, timeout=60)
+    reply = client.tool("open_app", {"app": package, "observe": "tree"}, timeout=60)
     explain("open_app", reply)
     body = reply.get("structuredContent") or {}
     size = body.get("size") or [0, 0]
@@ -240,7 +240,7 @@ try:
         # the tree's root size, so read once more instead of treating the
         # first read's deadline as the shape's verdict.
         time.sleep(1)
-        again = client.tool("ui_tree", {"window": window}, timeout=30)
+        again = client.tool("ui_tree", {"window": window, "format": "tree"}, timeout=30)
         tree = again.get("structuredContent") or {}
     root = tree.get("size") or [0, 0]
     report(not reply.get("isError") and body.get("opened") == "new"

@@ -60,6 +60,11 @@ let package = Package(
             // define for an e2e bundle (sec L-6).
             swiftSettings: [.define("PD_TEST_HOOKS", .when(configuration: .debug))]
         ),
+        // The MCP stdio shim (docs/design/mcp.md "Transport"): bundle.sh copies
+        // it to Contents/Helpers. Shim/main.swift is the Dock shim, which
+        // bundle.sh compiles alone.
+        .executableTarget(name: "contigua-mcp", dependencies: ["ContiguaCore"], path: "Shim",
+                          exclude: ["main.swift"], sources: ["mcp.swift"]),
         .testTarget(name: "ContiguaCoreTests", dependencies: ["ContiguaCore"], path: "Tests/ContiguaCoreTests"),
         // IconReferenceTests reads its fixtures through #filePath, so they are
         // test data on disk, not bundle resources: exclude them from SwiftPM's

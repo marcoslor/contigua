@@ -37,7 +37,8 @@ def suite(args):
                "[MCP-96] MCP wait ms 1000 returns in %.2f s (%s)" % (elapsed, answer.get("waitedMs")))
 
         # [MCP-97] Text already on screen: met, with the Continue button's ref.
-        reply, elapsed = call(client, {"window": window, "text": "Continue", "timeoutMs": 3000})
+        reply, elapsed = call(client, {"window": window, "text": "Continue", "timeoutMs": 3000,
+                                       "observe": "tree"})
         answer = reply.get("structuredContent") or {}
         # The Continue row of the wait's own read: a ref names its read's snapshot.
         tree = answer.get("tree") or {}
@@ -66,7 +67,8 @@ def suite(args):
                    {k: answer.get(k) for k in ("until", "waitedMs", "reason")}))
 
         # [MCP-112] A view id matches as a substring, and the match names it.
-        reply, elapsed = call(client, {"window": window, "id": "contin", "timeoutMs": 3000})
+        reply, elapsed = call(client, {"window": window, "id": "contin", "timeoutMs": 3000,
+                                       "observe": "tree"})
         answer = reply.get("structuredContent") or {}
         tree = answer.get("tree") or {}
         button = next((n for n in tree.get("nodes") or [] if n.get("text") == "Continue"), {})

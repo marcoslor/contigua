@@ -198,6 +198,11 @@ class Session(
     private val appsPushTiming: AppsPush.Timing = AppsPush.Timing(),
     /** SHARE-26: how long a burst of task callbacks is gathered before one page read; the tests shorten it. */
     private val pageWatchDebounceMs: Long = PageWatch.DEBOUNCE_MS,
+    /**
+     * The person opened a window from this Mac, or clicked, typed or scrolled in
+     * one: it is the Mac used last (#558). A pointer passing over says nothing.
+     */
+    private val onUsed: () -> Unit = {},
 ) : VideoSink, AudioSink, ServedSession {
 
     /** What the TLS layer knows about this connection (§1/§4b). */
@@ -2882,6 +2887,7 @@ class Session(
         refreshStall(stream)
         runCatching { callback.onSessionChanged(true, clientId, currentMacName ?: clientName, windowCount()) }
         startStreamWatch()
+        onUsed()
         notifyAudioWindowsChanged()
     }
 
@@ -3146,6 +3152,8 @@ class Session(
     private fun startClipboardSync() {
         val port = clipboard ?: return
         clipRegistration = port.listen {
+            // A dropped session's teardown can still be on its way here.
+            if (isClosed) return@listen
             // The signal is not the clip: read only while the Mac's gate is on,
             // so sharing off never touches the primary clip (ISS-27, SHARE-19).
             if (clipGateState == ClipGate.OFF) return@listen
@@ -4256,13 +4264,17 @@ class Session(
                 val size = display.size(state.stream)
                 val t = bumpTime(state)
                 val downTime = if (p.action == Frames.TOUCH_DOWN) t else state.gestureDownTime
-                if (p.action == Frames.TOUCH_DOWN) state.gestureDownTime = t
+                if (p.action == Frames.TOUCH_DOWN) {
+                    state.gestureDownTime = t
+                    onUsed()
+                }
                 injector.touch(state.displayId, p.action, p.pointerId, p.nx, p.ny, size, downTime, t)
                 if (state.content != WindowContent.Phone) power.onInput(state.displayId)
             }
             Frames.TYPE_SCROLL -> {
                 val p = Frames.decodeScroll(frame.payload)
                 val state = requireState(frame.stream) ?: return
+                onUsed()
                 injector.scroll(state.displayId, p.nx, p.ny, p.hscroll, p.vscroll, display.size(state.stream))
                 if (state.content != WindowContent.Phone) power.onInput(state.displayId)
             }
@@ -4288,7 +4300,10 @@ class Session(
                 val state = requireState(frame.stream) ?: return
                 val t = bumpTime(state)
                 val downTime = if (p.action == Frames.ACTION_DOWN) t else state.keyDownTime
-                if (p.action == Frames.ACTION_DOWN) state.keyDownTime = t
+                if (p.action == Frames.ACTION_DOWN) {
+                    state.keyDownTime = t
+                    onUsed()
+                }
                 // ISS-51: the Mac's paste key is what makes an app start its
                 // share screen; the arrival it causes is this window's.
                 if (p.action == Frames.ACTION_DOWN && p.keycode == KEYCODE_PASTE) {

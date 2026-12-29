@@ -20,6 +20,8 @@ struct MCPToolHost {
     var callID: MCPCallID?
     /// When the call's line was read: its MCP-8 bound counts from here (MCP-123).
     var started = ContinuousClock.now
+    /// MCP-135: what is left of `run_steps`' bound for the step this host runs.
+    var stepBound: Duration?
     /// MCP-8: `open_app`'s and `send_link`'s bound, 20 s (tests shorten it).
     var openBound: Duration = MCPToolHost.openDeadline
     /// MCP-126: the clock `ask_person`'s 50 s bound sleeps on; the tests
@@ -48,7 +50,44 @@ struct MCPToolHost {
         // The window is resolved before the call: one that closes during it
         // still answers `state: "closed"` and the frame it last had.
         let window = call.window.flatMap { controller.windows.controller(for: UInt32($0)) }
-        return host.stamped(await host.run(call), for: call, window: window)
+        return host.shown(host.stamped(await host.run(call), for: call, window: window), for: call)
+    }
+
+    /// MCP-136: every whole screen an answer or a refusal carries is the last
+    /// one this connection was given for that window; with `observe:
+    /// "changes"` the answer keeps only what differs from the one before it.
+    private func shown(_ result: MCPToolResult, for call: MCPCall) -> MCPToolResult {
+        guard let client else { return result }
+        // Part of a screen is nothing to compare the next one with.
+        if case .uiTree(_, _, _, let find, let root) = call, find != nil || root != nil { return result }
+        switch result {
+        case .image: return result
+        case .failure(let error):
+            if let text = error.extra["text"] as? String, let id = error.extra["window"] as? Int {
+                _ = controller.uiTreeShown(UITreeShown(text: text, snapshot: error.extra["snapshot"] as? Int),
+                                           client: client, stream: UInt32(id))
+            }
+            return result
+        case .answer(var answer):
+            guard let id = answer["window"] as? Int else { return result }
+            let tree = answer["tree"] as? [String: Any] ?? answer
+            let text: String
+            if let answered = answer["text"] as? String {
+                text = answered
+            } else if tree["nodes"] != nil {
+                text = UITreeText.text(answer: tree)
+            } else {
+                return result
+            }
+            let before = controller.uiTreeShown(UITreeShown(text: text, snapshot: tree["snapshot"] as? Int),
+                                                client: client, stream: UInt32(id))
+            guard call.observe == .changes, let before, let since = before.snapshot,
+                  let changes = UITreeChanges.text(from: before.text, to: text) else { return result }
+            answer["text"] = nil
+            answer["changes"] = changes
+            answer["since"] = since
+            return .answer(answer)
+        }
     }
 
     /// MCP-20/21: the tree and every input answer carry the window's `state`
@@ -63,16 +102,17 @@ struct MCPToolHost {
             return .answer(MCPFreshness.stamp(answer, state: open ? stateToken(for: window) : "closed",
                                               frame: frameObject(for: window)))
         case .phoneStatus, .listApps, .openApp, .listWindows, .screenshot, .closeWindow,
-             .sendLink, .sendFile, .wait, .askPerson:
+             .sendLink, .sendFile, .wait, .askPerson, .runSteps,
+             .listNotifications, .readClipboard:
             return result
-        case .tap, .tapRef, .swipe, .swipeDirection, .swipeShow, .typeText, .pressKey:
+        case .tap, .tapRef, .tapTarget, .swipe, .swipeDirection, .swipeShow, .typeText, .pressKey:
             // The envelope stamps itself: a window that closed during the call
             // keeps `state: closed` and the frame it last had (MCP-83).
             return result
         }
     }
 
-    private func run(_ call: MCPCall) async -> MCPToolResult {
+    func run(_ call: MCPCall) async -> MCPToolResult {
         do {
             switch call {
             case .phoneStatus:
@@ -84,8 +124,9 @@ struct MCPToolHost {
                                                  wait: wait, observe: observe))
             case .listWindows:
                 return .answer(listWindows())
-            case .screenshot(let window, let ref, let wait, let ocr, let grid):
-                return try await screenshot(window, ref: ref, wait: wait, ocr: ocr, grid: grid)
+            case .screenshot(let window, let ref, let wait, let ocr, let grid, let picture):
+                let shot = try await screenshot(window, ref: ref, wait: wait, ocr: ocr, grid: grid)
+                return picture ? shot : Screenshot.withoutPicture(shot)
             case .uiTree(let window, let wait, let format, let find, let root):
                 return .answer(try await uiTree(window, wait: wait, format: format, find: find, root: root))
             case .wait(let window, let mode, let timeoutMs, let observe):
@@ -96,6 +137,9 @@ struct MCPToolHost {
                                              wait: wait, observe: observe))
             case .tapRef(let window, let ref, let holdMs, let wait, let observe):
                 return .answer(try await tap(window: window, ref: ref, holdMs: holdMs,
+                                             wait: wait, observe: observe))
+            case .tapTarget(let window, let target, let holdMs, let wait, let observe):
+                return .answer(try await tap(window: window, target: target, holdMs: holdMs,
                                              wait: wait, observe: observe))
             case .swipe(let window, let x1, let y1, let x2, let y2, let ms, let until, let wait, let observe):
                 return .answer(try await swipe(window: window, x1: x1, y1: y1, x2: x2, y2: y2, ms: ms,
@@ -110,11 +154,13 @@ struct MCPToolHost {
                                                until: until, wait: wait, observe: observe))
             case .swipeShow(let window, let toRef, let wait, let observe):
                 return .answer(try await swipeShow(window: window, toRef: toRef, wait: wait, observe: observe))
-            case .typeText(let window, let text, let clear, let submit, let ref, let wait, let observe):
-                return .answer(try await typeText(window: window, text: text, ref: ref, clear: clear,
+            case .typeText(let window, let text, let clear, let submit, let ref, let target, let wait, let observe):
+                return .answer(try await typeText(window: window, text: text, ref: ref, target: target, clear: clear,
                                                   submit: submit, wait: wait, observe: observe))
             case .pressKey(let window, let key, let wait, let observe):
                 return .answer(try await pressKey(window: window, key: key, wait: wait, observe: observe))
+            case .runSteps(let window, let steps, let observe):
+                return .answer(try await runSteps(window: window, steps: steps, observe: observe))
             case .inputProbe(let window, let x, let y, let width, let height):
                 return .answer(try await inputProbe(window: window, x: x, y: y,
                                                     width: width, height: height))
@@ -129,6 +175,10 @@ struct MCPToolHost {
                 return .answer(try await sendLink(url, shape: shape, hidden: hidden, wait: wait, observe: observe))
             case .sendFile(let path):
                 return .answer(try await sendFile(path))
+            case .listNotifications(let query, let limit):
+                return .answer(try listNotifications(query: query, limit: limit))
+            case .readClipboard:
+                return .answer(try await readClipboard())
             }
         } catch {
             return .failure(MCPToolError.mapping(error, phone: phoneName))

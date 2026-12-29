@@ -2648,7 +2648,10 @@ final class Session {
     func clipImageEnd(id: UInt32, size: Int, sha256: String) { sendJSON(["t": "clip.image.end", "id": Int(id), "size": size, "sha256": sha256]) }
     func clipImageAbort(id: UInt32) { sendJSON(["t": "clip.image.abort", "id": Int(id)]) }
     /// Paste from Phone (SHARE-21): one read of the phone's clipboard, text or image.
-    func clipPull(seq: Int) { sendJSON(["t": "clip.pull", "seq": seq, "text": true, "image": true]) }
+    /// An agent's `read_clipboard` asks for text alone (MCP-138).
+    func clipPull(seq: Int, image: Bool = true) {
+        sendJSON(["t": "clip.pull", "seq": seq, "text": true, "image": image])
+    }
     func sendClipData(id: UInt32, bytes: [UInt8], sent: @escaping @Sendable (Bool) -> Void) { sendData(.clipData, id: id, bytes: bytes, sent: sent) }
 
     // MARK: Phone files (read-only, docs/design/files.md)
