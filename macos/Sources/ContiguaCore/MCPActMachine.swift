@@ -18,9 +18,10 @@ public enum MCPWait: String, Equatable, CaseIterable {
 }
 
 /// `observe`: the screen an action returns after its settle (MCP-82): the
-/// `ui_tree` answer, its text view (MCP-74), or none.
+/// `ui_tree` answer, its text view (MCP-74), the text view's lines that differ
+/// from the last screen this connection was given (MCP-136), or none.
 public enum MCPObserve: String, Equatable, CaseIterable {
-    case tree, text, none
+    case tree, text, changes, none
 }
 
 /// `swipe`'s `until` (MCP-118): the on-screen element a repeated swipe stops

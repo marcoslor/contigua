@@ -97,7 +97,7 @@ final class MCPCoreTests: XCTestCase {
         let tools = try XCTUnwrap(result["tools"] as? [[String: Any]])
         XCTAssertEqual(tools.compactMap { $0["name"] as? String }, [
             "phone_status", "list_apps", "open_app", "list_windows", "screenshot", "ui_tree",
-            "wait", "tap", "swipe", "type_text", "press_key",
+            "wait", "tap", "swipe", "type_text", "press_key", "run_steps",
             "close_window", "ask_person", "send_link", "send_file",
         ])
         for tool in tools {
@@ -129,9 +129,9 @@ final class MCPCoreTests: XCTestCase {
                            "description": "Hold the press this many milliseconds (1 to 3000): a long press."],
                 // MCP-81, MCP-82 (T5; `text` T9).
                 "wait": ["type": "string", "enum": ["settle", "none"],
-                         "description": "settle (the default for an action) waits until the window's accessibility tree has not changed for 300 ms and nothing on it is loading, at most 2 s; none answers at once."],
-                "observe": ["type": "string", "enum": ["tree", "text", "none"],
-                            "description": "text (the default) returns the screen read after the settle, as ui_tree's text; tree returns it as ui_tree's nodes; none returns no screen."],
+                         "description": "settle (the default for an action) waits until the screen stops changing and loading, at most 2 s; none answers at once."],
+                "observe": ["type": "string", "enum": ["tree", "text", "changes", "none"],
+                            "description": "text (the default) returns the screen read after the settle, as ui_tree's text; changes returns only its lines that differ from the last screen you were given for this window; tree returns ui_tree's nodes; none returns no screen."],
             ],
         ]
         var schema = tap.schema
@@ -151,6 +151,32 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3]))
         XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3, "x": 0.5]))
         XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3, "ref": ""]))
+    }
+
+    /// [MCP-135] Every step is its own tool's call, checked before any runs.
+    func testStepsAreCheckedAsTheirOwnCalls_MCP135() throws {
+        XCTAssertEqual(try MCPArguments.call("run_steps", ["window": 3, "observe": "changes", "steps": [
+            ["tool": "tap", "target": ["text": "Buy"]], ["tool": "wait", "text": "Done"],
+        ]]), .runSteps(window: 3, steps: [
+            .tapTarget(window: 3, target: .text("Buy"), observe: .none),
+            .wait(window: 3, mode: .text("Done", gone: false), timeoutMs: 10000, observe: .none),
+        ], observe: .changes))
+        let key: [String: Any] = ["tool": "press_key", "key": "back"]
+        let refused: [(Any, String)] = [
+            ([Any](), "“steps” must hold 1 to 10 steps"), (Array(repeating: key, count: 11), "“steps” must hold 1 to 10 steps"),
+            ("tap", "“steps” must be an array of steps"), (["tap"], "step 1 must be an object"),
+            ([key, ["tool": "close_window"]], "step 2: “tool” must be one of tap, type_text, press_key, swipe, wait"),
+            ([key, ["tool": "run_steps", "steps": [key]]], "step 2: “tool” must be one of tap, type_text, press_key, swipe, wait"),
+            ([key.merging(["window": 4]) { _, new in new }], "step 1 takes no window: it goes beside steps"),
+            ([key.merging(["observe": "text"]) { _, new in new }], "step 1 takes no observe: it goes beside steps"),
+            ([key, ["tool": "press_key", "key": "volume"]],
+             "step 2: “key” must be one of \(MCPKey.allCases.map(\.rawValue).joined(separator: ", "))"),
+        ]
+        for (steps, message) in refused {
+            XCTAssertThrowsError(try MCPArguments.call("run_steps", ["window": 3, "steps": steps]), message) {
+                XCTAssertEqual(($0 as? MCPArgumentError)?.message, message)
+            }
+        }
     }
 
     /// [MCP-133] `target` names one element by text or by id, instead of a
@@ -210,6 +236,8 @@ final class MCPCoreTests: XCTestCase {
              .swipeDirection(window: 3, direction: .down, ref: "e2", ms: 300)),
             ("type_text", ["window": 3, "text": "hello"], .typeText(window: 3, text: "hello")),
             ("press_key", ["window": 3, "key": "enter"], .pressKey(window: 3, key: .enter)),
+            ("run_steps", ["window": 3, "steps": [["tool": "press_key", "key": "back"]]],
+             .runSteps(window: 3, steps: [.pressKey(window: 3, key: .back, observe: .none)])),
             ("input_probe", ["window": 3, "x": 0.5, "y": 0.5],
              .inputProbe(window: 3, x: 0.5, y: 0.5, width: nil, height: nil)),
             ("input_probe", ["window": 3, "x": 0.5, "y": 0.5, "w": 0.4, "h": 0.4],
@@ -732,6 +760,10 @@ final class MCPCoreTests: XCTestCase {
             .wait: waited.object(window: 3).merging(["state": state, "frame": frame]) { a, _ in a },
             .tap: tapped, .swipe: swiped, .pressKey: keyed,
             .typeText: typed,
+            .runSteps: ["window": 3, "finished": 1, "of": 3, "state": state, "frame": frame,
+                        "steps": [["action": "tap", "ref": "e3"]],
+                        "stopped": ["step": 2, "reason": "failed", "error": ["code": "not_found", "message": "…"]],
+                        "alsoActed": ["person"], "changes": "+ Menu", "since": 7, "snapshot": 8],
             .inputProbe: ["ok": true, "window": 3, "frames": 4, "sent_ms": 1823344.2,
                           "changed_ms": 48.1, "state": state, "frame": frame],
             .closeWindow: ["window": 3, "closed": ["reason": "closed", "closedBy": "you"]],

@@ -533,6 +533,14 @@ public final class UITreeBroker {
     /// The label each client was last answered per window and key: the
     /// `expect` of its next press (MCP-86, #188).
     private var answered: [MCPClientID: [UInt32: [Int: String]]] = [:]
+    /// The last whole screen each client was given per window, what `observe:
+    /// "changes"` compares with (MCP-136). Screen text: it goes when `answered` does.
+    private var shown: [MCPClientID: [UInt32: UITreeShown]] = [:]
+
+    /// [client] was given this screen of [stream]; answers the one before it.
+    public func show(_ screen: UITreeShown, client: MCPClientID, stream: UInt32) -> UITreeShown? {
+        shown[client, default: [:]].updateValue(screen, forKey: stream)
+    }
 
     /// A tree went to [client]: remember its labels for that client's presses.
     /// With [only], just those keys: a `find` answer showed the client only
@@ -594,6 +602,7 @@ public final class UITreeBroker {
     public func fail(_ error: UITreeError) {
         refs.forgetAll()
         answered.removeAll()
+        shown.removeAll()
         let waiting = Array(waiters.values)
         waiters.removeAll()
         for waiter in waiting { waiter.resume(throwing: error) }
@@ -602,12 +611,14 @@ public final class UITreeBroker {
     public func forget(stream: UInt32) {
         refs.forget(stream: stream)
         for client in answered.keys { answered[client]?[stream] = nil }
+        for client in shown.keys { shown[client]?[stream] = nil }
     }
 
     /// An MCP connection closed: the labels it was answered are screen text
     /// and go with it (MCP-86). Other connections' labels stay.
     public func forget(client: MCPClientID) {
         answered[client] = nil
+        shown[client] = nil
     }
 
     public func latestSnapshot(stream: UInt32) -> Int? { refs.latestSnapshot(for: stream) }

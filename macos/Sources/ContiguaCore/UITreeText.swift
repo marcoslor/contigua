@@ -290,12 +290,13 @@ public enum UITreeText {
 
     /// What an observed read says of itself beside its text view (MCP-82): a
     /// tree the phone cut, or a screen still loading, must not read as whole.
-    public static let noteKeys = ["note", "truncated", "loading"]
+    /// `snapshot` names the read, for `changes`' `since` (MCP-136).
+    public static let noteKeys = ["note", "truncated", "loading", "snapshot"]
 
     /// [answer]'s [noteKeys], the flags only when true.
     public static func notes(_ answer: [String: Any]) -> [String: Any] {
         var out: [String: Any] = [:]
-        if let note = answer["note"] { out["note"] = note }
+        for key in ["note", "snapshot"] { if let value = answer[key] { out[key] = value } }
         for key in ["truncated", "loading"] where answer[key] as? Bool == true { out[key] = true }
         return out
     }
@@ -322,7 +323,7 @@ public enum UITreeText {
     /// node cap, a loading screen). No rows.
     public static func textAnswer(_ answer: [String: Any], text: String) -> [String: Any] {
         var out: [String: Any] = ["format": "text", "text": text]
-        for key in ["window", "snapshot", "settle", "matched", "total"] {
+        for key in ["window", "settle", "matched", "total"] {
             if let value = answer[key] { out[key] = value }
         }
         return out.merging(notes(answer)) { mine, _ in mine }

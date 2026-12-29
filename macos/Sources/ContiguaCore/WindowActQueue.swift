@@ -29,6 +29,30 @@ public final class WindowActQueue {
     private var holders: [UInt32: Holder] = [:]
     private var waiting: [UInt32: [Waiter]] = [:]
     private var nextWaiter = 0
+    private var runs: [Run] = []
+
+    /// One `run_steps` call (MCP-135): between two steps it holds no turn, so
+    /// the end of its call or its connection is kept here.
+    public final class Run {
+        fileprivate let client: MCPClientID?
+        fileprivate let call: MCPCallID?
+        public fileprivate(set) var ended = false
+
+        fileprivate init(client: MCPClientID?, call: MCPCallID?) {
+            self.client = client
+            self.call = call
+        }
+    }
+
+    public func beginRun(client: MCPClientID?, call: MCPCallID?) -> Run {
+        let run = Run(client: client, call: call)
+        runs.append(run)
+        return run
+    }
+
+    public func endRun(_ run: Run) {
+        runs.removeAll { $0 === run }
+    }
 
     /// Wait for the window's turn. False: the client left, or cancelled the
     /// call, while it queued, and the call must send nothing (MCP-84, MCP-123).
@@ -142,6 +166,7 @@ public final class WindowActQueue {
     /// A connection closed: its queued calls leave without sending, and its
     /// running ones end with no answer (MCP-84).
     public func clientGone(_ client: MCPClientID) {
+        for run in runs where run.client == client { run.ended = true }
         for window in Array(waiting.keys) {
             remove(window: window, where: { $0.client == client }, with: .gone)
         }
@@ -154,6 +179,7 @@ public final class WindowActQueue {
     /// connection's calls do (MCP-84). Queued, it leaves without sending;
     /// holding a turn, it ends with no answer and drains any input still out.
     public func cancel(_ call: MCPCallID) {
+        for run in runs where run.call == call { run.ended = true }
         for window in Array(waiting.keys) {
             remove(window: window, where: { $0.call == call }, with: .gone)
         }

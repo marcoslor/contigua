@@ -633,6 +633,115 @@ final class MCPToolHostTests: XCTestCase {
         XCTAssertEqual(fixture.sent("ui.press").map { $0.string("expect") }, ["Skip"])
     }
 
+    private static func button(_ i: Int, _ text: String) -> [String: Any] {
+        ["i": i, "k": 12 + i, "role": "Button", "text": text, "click": true,
+         "box": [0, 100 * i, 100, 100 * i + 100], "at": [0.5, 0.5]]
+    }
+
+    /// [MCP-135] Steps run in order through their own tools, and the screen is
+    /// read once, at the end.
+    @MainActor
+    func testStepsRunInOneCall_MCP135() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        fixture.treeNodes = [Self.button(0, "Next"), Self.button(1, "Skip")]
+        let (answer, log) = await fixture.call("run_steps", ["window": id, "steps": [
+            ["tool": "tap", "target": ["text": "Next"]], ["tool": "type_text", "text": "secret"],
+        ]])
+        XCTAssertNil(error(answer))
+        let body = try XCTUnwrap(answer["structuredContent"] as? [String: Any])
+        XCTAssertEqual(body["finished"] as? Int, 2)
+        XCTAssertEqual(body["of"] as? Int, 2)
+        XCTAssertNil(body["stopped"])
+        let steps = try XCTUnwrap(body["steps"] as? [[String: Any]])
+        XCTAssertEqual(steps.map { $0["action"] as? String }, ["tap", "type"])
+        XCTAssertEqual(steps.first?["ref"] as? String, "e12")
+        XCTAssertTrue((body["text"] as? String)?.contains("Skip [e13 Button]") == true)
+        XCTAssertEqual(fixture.sentTypes().filter { $0.hasPrefix("ui.") },
+                       ["ui.tree", "ui.press", "ui.settle", "ui.type", "ui.settle", "ui.tree"])
+        XCTAssertEqual(MCPCoreTests.schemaProblems(body, MCPOutputSchemas.schema(for: .runSteps)), [])
+        XCTAssertEqual(log.count, 1, "one line per call")
+        for line in log { XCTAssertFalse(line.contains("secret") || line.contains("Next"), line) }
+    }
+
+    /// [MCP-135] A step that fails ends the run: nothing after it is sent, and
+    /// the answer says which step, why, and what the screen shows.
+    @MainActor
+    func testAFailedStepSendsNoLaterOne_MCP135() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        fixture.treeNodes = [Self.button(0, "Next")]
+        let (answer, _) = await fixture.call("run_steps", ["window": id, "steps": [
+            ["tool": "tap", "target": ["text": "Next"]], ["tool": "tap", "target": ["text": "Pay"]],
+            ["tool": "type_text", "text": "x"],
+        ]])
+        let body = try XCTUnwrap(answer["structuredContent"] as? [String: Any])
+        XCTAssertEqual(body["finished"] as? Int, 1)
+        let stopped = try XCTUnwrap(body["stopped"] as? [String: Any])
+        XCTAssertEqual(stopped["step"] as? Int, 2)
+        XCTAssertEqual(stopped["reason"] as? String, "failed")
+        XCTAssertEqual((stopped["error"] as? [String: Any])?["code"] as? String, "not_found")
+        XCTAssertNotNil(body["text"])
+        XCTAssertEqual(fixture.sent("ui.press").count, 1)
+        XCTAssertTrue(fixture.sent("ui.type").isEmpty)
+    }
+
+    /// [MCP-135] A cancel between or during steps sends none after it.
+    @MainActor
+    func testACancelledRunSendsNoLaterStep_MCP135() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        fixture.treeNodes = [Self.button(0, "Next")]
+        fixture.hold("ui.settle")
+        fixture.clearSent()
+        let host = MCPToolHost(controller: fixture.controller)
+        let steps: [MCPCall] = [.tapTarget(window: id, target: .text("Next"), observe: .none),
+                                .typeText(window: id, text: "x", observe: .none)]
+        let run = Task { await host.perform(.runSteps(window: id, steps: steps), client: MCPClientID(1), id: MCPCallID(7)) }
+        let settling = await fixture.wait { !fixture.sent("ui.settle").isEmpty }
+        XCTAssertTrue(settling)
+        fixture.controller.windowActs.cancel(MCPCallID(7))
+        fixture.release("ui.settle")
+        _ = await run.value
+        XCTAssertTrue(fixture.sent("ui.type").isEmpty, "a cancelled call types nothing")
+    }
+
+    /// [MCP-136] `changes` compares with the last screen this connection was
+    /// given; another connection, or none before, gets the text.
+    @MainActor
+    func testChangesAreAgainstTheLastScreenGiven_MCP136() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let id = Int(try await fixture.liveWindow().stream)
+        let rows = ["Next", "Skip", "Another long row that stays"]
+        fixture.treeNodes = rows.enumerated().map { Self.button($0, $1) }
+        func key(_ client: Int) async throws -> [String: Any] {
+            let (answer, _) = await fixture.call("press_key", ["window": id, "key": "down", "observe": "changes"],
+                                                 client: MCPClientID(client))
+            return try XCTUnwrap(answer["structuredContent"] as? [String: Any], "\(answer)")
+        }
+        let first = try await key(1)
+        XCTAssertNotNil(first["text"], "nothing to compare with yet")
+        XCTAssertNil(first["changes"])
+        fixture.treeNodes[1] = Self.button(1, "Continue")
+        let second = try await key(1)
+        XCTAssertNil(second["text"])
+        XCTAssertEqual(second["changes"] as? String, "~ Continue [e13 Button]")
+        XCTAssertEqual(second["since"] as? Int, first["snapshot"] as? Int)
+        XCTAssertEqual(MCPCoreTests.schemaProblems(second, MCPOutputSchemas.schema(for: .pressKey)), [])
+        let third = try await key(1)
+        XCTAssertEqual(third["changes"] as? String, "")
+        let other = try await key(2)
+        XCTAssertNotNil(other["text"], "another connection was given no screen")
+        // A `find` shows part of a screen: it is not what the next one is compared with.
+        _ = await fixture.call("ui_tree", ["window": id, "find": "Next"])
+        let afterFind = try await key(1)
+        XCTAssertEqual(afterFind["changes"] as? String, "")
+    }
+
     /// [MCP-132] A tap that changed nothing says so; one that changed the
     /// screen, or had no read before it, says nothing.
     @MainActor

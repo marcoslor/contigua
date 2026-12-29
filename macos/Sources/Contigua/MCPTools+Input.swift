@@ -190,8 +190,10 @@ extension MCPToolHost {
         let env = MCPHostActEnvironment(host: self, id: id, ref: ref, target: target, holdMs: holdMs, typing: typing,
                                         scroll: scroll, client: client, did: did, input: input)
         // MCP-8: one step's bound, or `until`'s steps × that, at most 60 s (MCP-118).
-        let deadline = until.map { Duration.milliseconds($0.boundMs(gestureMs: gestureMs)) }
+        let own = until.map { Duration.milliseconds($0.boundMs(gestureMs: gestureMs)) }
             ?? Self.actDeadline(gestureMs: gestureMs)
+        // A step of `run_steps` also ends inside that call's bound (MCP-135).
+        let deadline = stepBound.map { min($0, own) } ?? own
         let outcome = await MCPActRunner.run(MCPActMachine(path: path, wait: wait, observe: observe, until: until,
                                                            target: target != nil),
                                              window: UInt32(id), queue: acts,
@@ -725,7 +727,7 @@ enum MCPObserved {
     static func add(_ tree: [String: Any], observe: MCPObserve, to answer: inout [String: Any]) {
         switch observe {
         case .tree: answer["tree"] = tree
-        case .text:
+        case .text, .changes:
             answer["text"] = UITreeText.text(answer: tree)
             answer.merge(UITreeText.notes(tree)) { mine, _ in mine }
         case .none: break
@@ -754,7 +756,8 @@ extension MCPToolError {
         guard let answer = MCPObserved.object(tree) else { return self }
         var fields = extra
         fields["text"] = UITreeText.text(answer: answer)
-        fields.merge(UITreeText.notes(answer)) { mine, _ in mine }
+        // `snapshot` is now that screen's, not the one the ref was refused by.
+        fields.merge(UITreeText.notes(answer)) { _, fresh in fresh }
         return MCPToolError(code, message + " text is the screen as it is now: no need to read it again.", fields)
     }
 
