@@ -178,7 +178,9 @@ would reach the phone's screen, input and shell. The app already vouches for pee
 - `Server` and `PathHub.Transport` take a `java.net.Socket` today. A small `PathIo` interface (streams, close,
   timeouts) replaces it. That refactor changes no behaviour.
 - **Backpressure stays the shell's.** When WebRTC's send buffer passes a small limit, `WebGate` stops reading the
-  pair, the pair fills, and `SendQueue` and `RateControl` react as they do to a slow TCP link.
+  pair, the pair fills, and `SendQueue` and `RateControl` react as they do to a slow TCP link. The library's default
+  send buffer hides the backlog: in the spike it reported 0 bytes waiting while frames were a second late. It
+  must be set small, as `TCP_NOTSENT_LOWAT` is for TCP.
 - With no browser paired there is no `WebGate`, no server connection and no loaded library.
 - With one paired, the app holds one idle connection to our server. This is a **third exception** to "no
   session, no work" in ARCHITECTURE; its battery cost is a spike gate.
@@ -239,22 +241,33 @@ Each is a pure `(state, event) -> (state, actions)` with every transition tested
 | Channel | Setting | Carries |
 |---|---|---|
 | `ctl` | ordered, reliable | a byte stream of today's frames: JSON, input, files, `RELIABLE`, `ACK` |
-| `video` | unordered, lifetime about 150 ms | `VIDEO_CONFIG`, `VIDEO_CHUNK` |
-| `audio` | unordered, lifetime about 60 ms | `AUDIO_CONFIG`, `AUDIO_FRAME` |
+| `video` | ordered, reliable | `VIDEO_CONFIG`, `VIDEO_CHUNK` |
+| `audio` | unordered, lifetime about 60 ms (not yet tried) | `AUDIO_FRAME`; `AUDIO_CONFIG` goes on `ctl` |
 
-A lost connection is a lost path: the browser joins the same session again inside the 30 s grace.
+Separate channels so that a late picture never holds back a key press. A lost connection is a lost path: the browser
+joins the same session again inside the 30 s grace.
 
-**This departs from #41's lean of no resends** (`maxRetransmits: 0`). #48 measured that case: at 0.5 % loss a
-delta breaks about every 0.3 s and the picture stays broken until the next keyframe. A short lifetime allows a resend
-while it can still help. The spike compares both, and an RTP track.
+**Why video is ordered and reliable.** #41 leaned towards no resends and the first draft of this page towards a 150 ms
+limit. The spike's first round, 2026-12-29, tried all three from a locked, sleeping phone to Chrome 159 on a Mac over
+Wi-Fi: made-up frames, 8 Mbit/s, 60 a second, loss added by a relay, 7 to 8 s a run, two runs each.
+
+| Loss | Channel | Frames shown a second | Broken pictures | Delay, median / 95th |
+|---|---|---|---|---|
+| none | 150 ms limit | 60 | 0 | 11 / 22 ms |
+| 0.5 % | no resends | 21, 24 | 15, 9 | 26–36 / 191–388 ms |
+| 0.5 % | 150 ms limit | 57, 60 | 1, 0 | 18–20 / 125–127 ms |
+| 0.5 % | **ordered, reliable** | 60, 60 | 0, 0 | 17 / 117–121 ms |
+| 2 % | 150 ms limit | 28, 24 | 4, 7 | 45–76 / 214–251 ms |
+| 2 % | **ordered, reliable** | 51, 51 | 0, 0 | 517–609 / 1116–1245 ms |
+
+The delay is from sending to a complete frame, without encoding or drawing. At 2 % the reliable channel carried 6.8 of
+the 8 Mbit/s and fell behind, because this sender never lowers its bitrate. The phone's `RateControl` does; whether it
+keeps the delay down here is the next round. It also means the browser gets today's video rules as they are.
 
 ### Wire changes
 
 | Change | Why |
 |---|---|
-| `VIDEO_CHUNK` gains `u32 frame`, +1 per access unit per stream | on an unordered channel a frame can vanish whole; without a number the receiver would decode past the gap |
-| chunks may arrive in any order on `video` | today's rule promises index order |
-| `VIDEO_CONFIG` and `AUDIO_CONFIG` also carry the frame number they precede | a lossy, unordered config must be placed, and asked for again if lost |
 | `hello` gains `client: "mac" \| "web"` | the phone's list of computers |
 | `window.closed` gains `reason: "moved_to_computer"` with `name` | "On Studio Mac" |
 | `error busy` means the phone is full, never "someone else is here" | §5 |
@@ -271,7 +284,9 @@ Everything lands in PROTOCOL.md, `schema.json`, the vectors and the fake phone i
 2. The QR is `https://<site>/p#i=<invitation>&k=<128-bit key>`. The phone's **own camera** opens it in Contigua
    as an app link: no camera permission and no scanner library, which is what #384 removed. What follows
    `#` never reaches a server when a browser opens it.
-3. Both sides exchange WebRTC offers through the server, sealed with `k`.
+3. Both sides exchange WebRTC descriptions through the server, sealed with `k`. **The browser makes the offer**, so the phone
+   takes the DTLS client role: Chrome's first message as a client is split over several packets, and Mbed TLS 3.6.4
+   as the server refuses that.
 4. DTLS comes up with certificates made for this connection only. Each side sends `web.auth`: its identity
    public key and a signature over `"contigua-web-auth-v1" || role || browser DTLS fingerprint || phone DTLS
    fingerprint`.
@@ -353,7 +368,7 @@ the spec review before any product code.
 |---|---|---|---|
 | 0 | **Spike**, thrown away after | M | the gates below have numbers |
 | 1 | Spec, threat model, rule changes | S | reviewed and accepted |
-| 2 | `PathIo`; frame numbers in chunks and configs | M | every existing check passes, with Mac and phone changed together |
+| 2 | `PathIo` | S | every existing check passes, with no behaviour changed |
 | 3 | Several computers at once (§5), phone and Mac | L | two computers use different apps together, and one leaving disturbs nothing on the other |
 | 4 | The server: invitations and sealed notes | M | it holds up against malformed and flooding clients |
 | 5 | `WebGate`, pairing, the browser in the phone's list | L | a browser pairs, reconnects and is forgotten |
@@ -372,13 +387,17 @@ already use, so it lands before any browser code depends on it.
 - At 0.5 % loss: no more than one broken picture in 30 s.
 - First picture within `first_frame_ms` (1500 ms).
 - With the phone locked and idle for an hour: still reachable, and the battery cost of the open connection measured.
-- The phone app grows by at most 5 MB for arm64.
+- The phone app grows by at most 5 MB for arm64. **Met:** libdatachannel 0.25.0 with Mbed TLS 3.6.4 is 3.95 MB stripped,
+  1.4 MB compressed.
+- At 2 % loss with the phone's own rate control: the median delay stays under 100 ms.
 - Two computers with two moving windows each: frame rate, heat, and whether each can have its own sound.
 - One phone app installed on Windows and on Linux, opened with no other Contigua window; then the carrier closed under load.
 - What each browser asks before it lets a page reach the local network. Chrome plans to put WebRTC behind its
   local-network prompt; the public pages do not say whether it has shipped.
 
-If the first three fail for every channel setting, try the RTP track before giving up on WebRTC.
+The first round (§7) ran on macOS, with made-up frames and a Mac as the other end, so it settles the channel and the
+library, not Windows, Linux, Firefox, real video or battery. If the picture gates then fail, try the RTP track before
+giving up on WebRTC.
 
 ## 12. Open questions
 
