@@ -731,7 +731,10 @@ final class ConnectionController {
         // SHARE-18: one drag resolves at a time; its folder lives until the
         // gesture's last result, a cancel or a session end.
         dropFlow.onFiles = { [weak self] files, folder in
-            MainActor.assumeIsolated { self?.beginResolvedDrop(files, folder: folder) }
+            MainActor.assumeIsolated {
+                self?.syncWindowPill()
+                self?.beginResolvedDrop(files, folder: folder)
+            }
         }
         dropFlow.onRefuse = { [weak self] failure in
             MainActor.assumeIsolated { self?.refuseDrop(failure) }
@@ -739,7 +742,7 @@ final class ConnectionController {
         dropFlow.onHide = { [weak self] in
             MainActor.assumeIsolated {
                 self?.deckDrop = nil
-                self?.windows.setDropPill(nil)
+                self?.syncWindowPill()
             }
         }
         dropSender.onSettled = { [weak self] in
@@ -3403,10 +3406,8 @@ final class ConnectionController {
             // The drag resolves before a byte moves; the pill says so and can
             // still be stopped (FILES-14).
             deckDrop = DeckDrop(line: "Sending…", fraction: nil, running: true)
-            windows.setDropPill(.sending("Sending…") { [weak self] in
-                MainActor.assumeIsolated { self?.cancelDrop() }
-            })
             dropFlow.start(drag)
+            syncWindowPill()
         }
     }
 
@@ -3453,16 +3454,27 @@ final class ConnectionController {
         switch dropSender.phase {
         case .idle:
             deckDrop = nil
-            windows.setDropPill(nil)
         case .sending(let name, let fraction):
             let line = DropPillText.line(name: name, fraction: fraction, notice: dropSender.busyNotice)
             deckDrop = DeckDrop(line: line, fraction: fraction, running: true)
+        case .finished(let text, _):
+            deckDrop = DeckDrop(line: text, fraction: nil, running: false)
+        }
+        syncWindowPill()
+    }
+
+    /// The app windows' pill, always read from what runs now. A line set by
+    /// hand outlived its drop, and every window opened later wore it.
+    private func syncWindowPill() {
+        let pill = WindowDropPill.of(sender: dropSender.phase, notice: dropSender.busyNotice,
+                                     resolving: dropFlow.phase == .resolving, deck: pendingDropDeck)
+        switch pill {
+        case nil: windows.setDropPill(nil)
+        case .outcome(let line)?: windows.setDropPill(.outcome(line))
+        case .sending(let line)?:
             windows.setDropPill(.sending(line) { [weak self] in
                 MainActor.assumeIsolated { self?.cancelDrop() }
             })
-        case .finished(let text, _):
-            deckDrop = DeckDrop(line: text, fraction: nil, running: false)
-            windows.setDropPill(.outcome(text))
         }
     }
 
