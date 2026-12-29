@@ -1,6 +1,6 @@
 # Web client: requirements
 
-> **Status: proposed, not built** (2026-12-29, #560). The requirements of the web client's release 1, in the shape of a surface
+> **Status: accepted, not built** (2026-12-29, #560). The requirements of the web client's release 1, in the shape of a surface
 > spec. [docs/specs/](../specs/README.md) describes the app as it is, so each row moves from here to `docs/specs/web.md` in the commit
 > that builds it, with the test that names it.
 
@@ -89,7 +89,7 @@ A person at a Windows or Linux computer opens a page, points their phone at it o
 | ID | Requirement (EARS) | Proof |
 |---|---|---|
 | WEB-35 | THE server SHALL do three things: hold a phone's registration, give invitations, and pass sealed notes. It SHALL store nothing on disk, keep an invitation 2 minutes, and never see a note's content, an app, a name or a session's bytes. Its log SHALL hold counts, durations and error codes only. | untested (#562) |
-| WEB-36 | THE server SHALL refuse a note over 8 KiB, more than 10 invitations a minute or 30 notes a minute from one address, more than 30 notes a minute to one phone, and an invitation used twice; a refusal SHALL cost the phone nothing. THE phone SHALL try at most 3 connections at once and end one that has not proved itself in 15 s. | untested (#562, #563) |
+| WEB-36 | THE server SHALL refuse a note over 8 KiB, more than 10 invitations a minute or 30 notes a minute from one address, more than 30 notes a minute to one phone, and an invitation used twice; a refusal SHALL cost the phone nothing (the wire: [MEET.md](../MEET.md)). THE phone SHALL try at most 3 connections at once and end one that has not proved itself in 15 s. | untested (#562, #563) |
 | WEB-37 | THE page SHALL load no code, font or image from another site, SHALL be sent with a content policy that allows its own files and the server alone and with a refusal to be framed, and SHALL be published only from a tagged release the maintainer approves, whose files anyone can build again and compare. | untested (#565) |
 | WEB-39 | WHERE the browser has them THE page SHALL ask it to keep the pairing when space runs low, once a phone is paired; SHALL keep the computer's screen on while the phone plays sound in a visible pane; and, installed, SHALL draw its header in the title bar, focus the open window when opened again and offer Phone Mirror and Search in its icon's menu. | untested (#565) |
 | WEB-38 | THE page SHALL report nothing about its use. Its own log SHALL stay in the page, follow the rules for logs (AGENTS.md) and leave only when the person exports it. | untested (#565) |
@@ -209,10 +209,10 @@ Reviewed 2026-12-29 against [design/e2ee.md](e2ee.md) §4, before any code. "E" 
 - Pairing without the phone's own check, or by a code typed into the page.
 - A copy on the computer leaving by itself (WEB-32): a page cannot see the mark a password manager puts on a secret.
 
-## Open questions
+## Decisions
 
-Three rules in AGENTS.md, PROTOCOL.md and ARCHITECTURE.md do not allow this surface. Each needs the maintainer's yes before #562 and #563 start:
+Accepted by the maintainer, 2026-12-29, each for this surface alone:
 
-- [NEEDS CLARIFICATION] **"Mutual TLS with pinned keys".** A browser's connection is DTLS 1.2 or later, as the browser negotiates, with one-time certificates, and the pinned keys are proved inside it (WEB-6). Recommended: yes, for browsers alone; the Mac's path stays as it is.
-- [NEEDS CLARIFICATION] **"LAN only".** The page comes from the internet and our server introduces the two; the session stays on the Wi-Fi. Recommended: yes, only once a person has scanned a browser's QR.
-- [NEEDS CLARIFICATION] **"No session, no work".** With a browser paired, the phone holds one idle connection to our server (WEB-10). Recommended: yes, on condition that #563 measures its battery cost before release.
+- **"Mutual TLS with pinned keys".** A browser's connection is DTLS 1.2 or later, as the browser negotiates, with one-time certificates, and the pinned keys are proved inside it (WEB-6). The Mac's path stays as it is.
+- **"LAN only".** The page comes from the internet and our server introduces the two, only once a person has scanned a browser's QR; the session stays on the Wi-Fi.
+- **"No session, no work".** With a browser paired, the phone holds one idle connection to our server (WEB-10), on condition that #563 measures its battery cost before release.

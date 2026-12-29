@@ -175,9 +175,9 @@ This also lets two Macs share a phone, so it is its own issue, ahead of the brow
 ## 6. Architecture
 
 ```
- Browser (web/)                 Contigua server (relay/)         Phone
+ Browser (web/)                 Contigua server (meet/)          Phone
 ┌─────────────────────────┐    ┌──────────────────────┐    ┌──────────────────────────────┐
-│ page: home, panes       │wss │ introduces the two   │TLS │ app process                  │
+│ page: home, panes       │https introduces the two │https app process                  │
 │ RTCPeerConnection ──────┼───►│ passes sealed notes  │◄───┼─ WebGate: WebRTC, pairing,   │
 │ shared worker: v4, paths│    │ (release 3: TURN)    │    │  checks the browser's key    │
 │ workers: decode → canvas│    └──────────────────────┘    │      │ socket pair (AIDL fd) │
@@ -215,9 +215,9 @@ shell's own runs over the hand-over.
 - When the last window closes, the session ends as if the Mac app had quit.
 - The look is [one-look.md](one-look.md): the same colours, words, shapes and home.
 
-**The server** is the rendezvous of [REMOTE.md](../REMOTE.md), extended: a `wss` door for browsers and a
-`signal` message that passes sealed notes. It stores nothing. The same binary can serve the page, so
-someone can host all of it at home.
+**The server** (`meet/`, [MEET.md](../MEET.md)) passes sealed notes over plain HTTPS: a held request for each answer and one long response for
+the phone, so no side needs a WebSocket library. It stores nothing. The same binary can serve the page, so someone can host all of
+it at home. It is not the relay of [REMOTE.md](../REMOTE.md), which would carry a session's bytes.
 
 ### States
 
@@ -333,7 +333,7 @@ Each layer has one job, so a failure in one does not open another:
 The phone stays locked, and nothing here wakes or unlocks it. Logs keep to ids, counts, sizes, states,
 durations and codes; an invitation, a key, an address or a browser's name is never logged.
 
-**Rules this changes,** proposed word for word with the spec (#560), for the maintainer to accept or refuse:
+**Rules this changes,** accepted by the maintainer (2026-12-29):
 
 - AGENTS "Mutual TLS with pinned keys" and PROTOCOL "TLS 1.3 only": the browser's path is **DTLS at the version the
   browser negotiates**, with pinned keys proved inside it. The Mac's path does not change.
@@ -361,7 +361,7 @@ there is a decision on who pays.
 | libdatachannel, with libjuice, usrsctp and Mbed TLS | phone | C++, MPL 2.0; the repo's first native code, so the NDK joins the toolchain |
 | TypeScript, esbuild | `web/` | build only; the page ships no third-party code |
 | Playwright | tests | Chromium, Firefox and WebKit in CI |
-| Go, and pion/turn in release 3 | `relay/` | one static binary, as the roadmap has it |
+| Go, standard library only; pion/turn in release 3 | `meet/` | one static binary |
 
 ## 10. How it is proved
 

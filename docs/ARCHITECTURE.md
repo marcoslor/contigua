@@ -260,6 +260,8 @@ android/                 Gradle project: :core (pure Kotlin/JVM) and :app
                          (AndroidScreenState, AndroidEncoderReport,
                          AndroidTlsExporter, TcpKeepalive, TcpNotSentLowat)
   app/src/test/          Robolectric/device-state unit tests + screenshot tests
+meet/                    the server that introduces a browser and a phone (MEET.md):
+                         Go, standard library only; nothing uses it yet
 macos/                   SwiftPM package (macOS 26+) → Contigua.app
   Sources/ContiguaCore/  pure library, Foundation-level imports only (no
                          AppKit, SwiftUI, media frameworks or NIO): Protocol
