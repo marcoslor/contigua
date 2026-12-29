@@ -25,6 +25,7 @@ A new first run on the phone, haptics throughout, and a Waiting for you list you
 - When an app opens another app's screen on top of itself, like a file picker, its window's title says which one.
 - A guide to [starting Shizuku](docs/SHIZUKU.md), with what to try when it won't start.
 - Click the logo on the menu bar card to open Contigua.
+- The panel for sharing to your phone shows almost twice as many apps at once.
 
 ### Fixed
 
