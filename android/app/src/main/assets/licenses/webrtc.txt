@@ -1,6 +1,6 @@
 libcontigua_rtc.so, the phone's end of a browser's connection, contains these libraries. Their exact sources are named in
 android/webrtc/versions.txt of https://github.com/marcoslor/contigua; they are used unchanged, but for one build option of
-Mbed TLS (MBEDTLS_SSL_DTLS_SRTP).
+Mbed TLS (MBEDTLS_SSL_DTLS_SRTP) and a change to libjuice, which is android/webrtc/juice-lite.patch there.
 
   libdatachannel   Mozilla Public License 2.0   https://github.com/paullouisageneau/libdatachannel
   libjuice         Mozilla Public License 2.0   https://github.com/paullouisageneau/libjuice

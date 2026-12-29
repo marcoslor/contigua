@@ -175,14 +175,15 @@ This also lets two Macs share a phone, so it is its own issue, ahead of the brow
 ## 6. Architecture
 
 ```
- Browser (web/)                 Contigua server (meet/)          Phone
+ Browser (web/)                 Server (web/server/)             Phone
 ┌─────────────────────────┐    ┌──────────────────────┐    ┌──────────────────────────────┐
-│ page: home, panes       │https introduces the two │https app process                  │
-│ RTCPeerConnection ──────┼───►│ passes sealed notes  │◄───┼─ WebGate: WebRTC, pairing,   │
-│ shared worker: v4, paths│    │ (release 3: TURN)    │    │  checks the browser's key    │
+│ page: home, panes       │https sends the page and  │https app process                  │
+│ RTCPeerConnection ──┐   │───►│ keeps one sealed card│◄───┼─ leaves its card             │
+│ shared worker: v4, paths│    │ that says where the  │    │  WebGate: WebRTC, pairing,   │
+│                     │   │    │ phone is             │    │  checks the browser's key    │
 │ workers: decode → canvas│    └──────────────────────┘    │      │ socket pair (AIDL fd) │
 └───────────┬─────────────┘                                │ shell service (UID 2000)     │
-            └────────── WebRTC, direct on the Wi-Fi ──────►│  SessionSlot → Session → …   │
+            └─── WebRTC: the page calls the phone ────────►│  SessionSlot → Session → …   │
                                                            └──────────────────────────────┘
 ```
 
@@ -199,9 +200,9 @@ shell's own runs over the hand-over.
   pair, the pair fills, and `SendQueue` and `RateControl` react as they do to a slow TCP link. The library's default
   send buffer hides the backlog: in the spike it reported 0 bytes waiting while frames were a second late. It
   must be set small, as `TCP_NOTSENT_LOWAT` is for TCP: 64 KiB there and a 32 KiB limit in `WebGate` (§7, round 2).
-- With no browser paired there is no `WebGate`, no server connection and no loaded library.
-- With one paired, the app holds one idle connection to our server. This is a **third exception** to "no
-  session, no work" in ARCHITECTURE; its battery cost is a spike gate.
+- With no browser paired there is no `WebGate`, no open port and no loaded library.
+- With one paired, the app listens on one UDP port of its Wi-Fi address and holds no connection. This is a **third exception**
+  to "no session, no work" in ARCHITECTURE; its battery cost is still to be measured.
 
 **In the browser:** TypeScript, plain DOM, no framework.
 
@@ -219,9 +220,9 @@ shell's own runs over the hand-over.
 - When the last window closes, the session ends as if the Mac app had quit.
 - The look is [one-look.md](one-look.md): the same colours, words, shapes and home.
 
-**The server** (`meet/`, [MEET.md](../MEET.md)) passes sealed notes over plain HTTPS: a held request for each answer and one long response for
-the phone, so no side needs a WebSocket library. It stores nothing. The same binary can serve the page, so someone can host all of
-it at home. It is not the relay of [REMOTE.md](../REMOTE.md), which would carry a session's bytes.
+**The server** (`web/server/`, [MEET.md](../MEET.md)) sends the page and keeps, for each browser, one sealed card with the phone's
+address, which the phone writes when that changes. A page that finds the phone where it last was does not ask it. It is a Cloudflare
+Worker with one small object for each card, and runs on any computer with Cloudflare's own tool. It is not the relay of [REMOTE.md](../REMOTE.md), which would carry a session's bytes.
 
 ### States
 
@@ -290,26 +291,27 @@ and drawn, timed from the phone drawing it to the browser drawing it. No picture
 | `window.closed` gains `reason: "moved_to_computer"` with `name` | "On Studio Mac" |
 | `error busy` means the phone is full, never "someone else is here" | §5 |
 | `too_many_windows` also when other computers hold the windows | §5 |
-| new `web.auth`, both ways, before `hello` | proves each identity key on this connection; the phone's also carries the key for later notes when it is about to pair |
+| new `web.auth`, both ways, before `hello` | proves each identity key on this connection; the phone's also carries the key for later cards and calls when it is about to pair |
 | new `error pair_not_local` | §8 |
 
 Everything lands in PROTOCOL.md, `schema.json`, the vectors and the fake phone in the same change.
 
 ### Meeting and proving
 
-1. The page makes a P-256 key pair once and asks the server for a one-time invitation (2 minutes).
-2. The QR is `https://<site>/p#i=<invitation>&k=<128-bit key>`. The phone's **own camera** opens it in Contigua
+1. The page makes a P-256 key pair once, and for each invitation a 128-bit key, good for 2 minutes.
+2. The QR is `https://<site>/p#k=<that key>`. The phone's **own camera** opens it in Contigua
    as an app link: no camera permission and no scanner library, which is what #384 removed. What follows
    `#` never reaches a server when a browser opens it.
-3. Both sides exchange WebRTC descriptions through the server, sealed with `k`. **The browser makes the offer**, so the phone
-   takes the DTLS client role: Chrome's first message as a client is split over several packets, and Mbed TLS 3.6.4
+3. The phone leaves a card for the page: its address on the Wi-Fi, a port and its DTLS certificate's hash, sealed with a key that
+   comes from `k`. **The page then calls the phone**: it writes the phone's WebRTC answer itself from the card, and never sends its
+   own offer anywhere. The call's name proves that the caller knows `k`. The phone takes the DTLS client role: Chrome's first message as a client is split over several packets, and Mbed TLS 3.6.4
    as the server refuses that.
-4. DTLS comes up with certificates made for this connection only. Each side sends `web.auth`: its identity public key and a
+4. DTLS comes up, the page's certificate made for this connection only. Each side sends `web.auth`: its identity public key and a
    signature that covers both DTLS fingerprints, its role and who it is for (WEB-6).
 5. The app hands the proved connection to the shell service (PATH-56), and a new browser runs **today's code flow unchanged** there,
    with one input swapped: browsers do not expose the TLS exporter, so a hash of the two DTLS fingerprints takes its place (WEB-8).
-6. The phone pins the browser. Later notes are sealed with a key it sent in its own `web.auth`, never the QR's (WEB-9), so the
-   page reconnects with no QR and no prompt.
+6. The phone pins the browser. Later cards and calls use a key it sent in its own `web.auth`, never the QR's (WEB-9). The
+   page keeps the card, so it calls again with no QR, no prompt and no server.
 
 The exact values, and the review of what each one protects against, are in [web-client-spec.md](web-client-spec.md#security-review-of-the-exchange).
 
@@ -319,20 +321,20 @@ Each layer has one job, so a failure in one does not open another:
 
 | Layer | Job |
 |---|---|
-| Sealed notes (AES-256-GCM) | hide addresses from our server, and keep strangers' bytes away from the WebRTC library |
+| Sealed cards (AES-256-GCM) and a call's name | hide addresses from our server, and keep strangers' bytes away from the WebRTC library |
 | `web.auth` against the pin | decide who the peer is |
 | Six digits, Allow, fingerprint or PIN | decide who may become a peer |
 | DTLS | encrypt the session, end to end, relayed or not |
 
 | Threat | Answer |
 |---|---|
-| Our server, or someone who takes it over | sees who meets whom, when, and network addresses; cannot read or join a session |
+| Our server, or someone who takes it over | sees internet addresses, and when a card is written or waited for; never hears of a call, and cannot read or join a session |
 | **Whoever controls the page's code** | **not solved, only reduced.** Bad code from our site can do what the person can while a tab is connected. No third-party code, a strict content policy, builds that can be reproduced from the public source, publishing only from a tagged release the maintainer approves, and self-hosting |
 | A stranger tricks someone into scanning the stranger's QR | **pairing works only on a direct path to a local address, judged by the phone.** Then the digits, Allow and the fingerprint. The cost: networks that keep devices apart cannot pair |
 | A shared or borrowed computer | **Forget when I close this** keeps the key in memory only, and the phone forgets the browser when that session ends |
 | A stolen laptop | Forget on the phone, as for a Mac; it takes effect at once |
 | Malware in the browser or on that computer | as on a Mac: it can act as that computer. "Not extractable" stops page code from copying the key, not malware from reading the profile |
-| Flooding the phone with notes | the server limits per phone and per address; the phone drops what does not open, before WebRTC |
+| Flooding the phone's port | from the Wi-Fi alone; what names no call is dropped before WebRTC, unanswered, and 3 calls at most are tried at once |
 
 The phone stays locked, and nothing here wakes or unlocks it. Logs keep to ids, counts, sizes, states,
 durations and codes; an invitation, a key, an address or a browser's name is never logged.
@@ -341,12 +343,12 @@ durations and codes; an invitation, a key, an address or a browser's name is nev
 
 - AGENTS "Mutual TLS with pinned keys" and PROTOCOL "TLS 1.3 only": the browser's path is **DTLS at the version the
   browser negotiates**, with pinned keys proved inside it. The Mac's path does not change.
-- ARCHITECTURE "LAN only": introductions need the internet, even with both on one Wi-Fi.
-- ARCHITECTURE "No session, no work": one idle connection to our server while a browser is paired.
+- ARCHITECTURE "LAN only": pairing, and finding a phone whose address changed, need the internet even with both on one Wi-Fi.
+- ARCHITECTURE "No session, no work": one listening UDP port while a browser is paired.
 
-**Where the page lives.** `web.contigua.app` for the page and `meet.contigua.app` for the server, apart from any future
-site on `contigua.app`, so a flaw there cannot reach a phone. Cloudflare Pages hosts the page, since the domain's DNS is
-already there; Vercel would do as well. Whichever it is joins the parties trusted with the page's code. The
+**Where the page lives.** `web.contigua.app` for the page and its server, apart from any future
+site on `contigua.app`, so a flaw there cannot reach a phone. Cloudflare Workers hosts both, since the domain's DNS is
+already there. Cloudflare joins the parties trusted with the page's code. The
 host must send our response headers: only a header can stop other sites from framing the page, and GitHub Pages sends
 none of ours, which rules out that idea from #41.
 
@@ -365,7 +367,7 @@ there is a decision on who pays.
 | libdatachannel, with libjuice, usrsctp and Mbed TLS | phone | C++, MPL 2.0; the repo's first native code, so the NDK joins the toolchain |
 | TypeScript, esbuild | `web/` | build only; the page ships no third-party code |
 | Playwright | tests | Chromium, Firefox and WebKit in CI |
-| Go, standard library only; pion/turn in release 3 | `meet/` | one static binary |
+| wrangler | `web/` | Cloudflare's own tool: runs the server in the tests, and publishes it |
 
 ## 10. How it is proved
 
@@ -387,7 +389,7 @@ the spec review before any product code.
 | 1 | Spec, threat model, rule changes | S | reviewed and accepted |
 | 2 | `PathSocket` and `Server.handOver` (#561) | S | every existing check passes unedited, and a session runs over something that is not TCP |
 | 3 | Several computers at once (§5), phone and Mac | L | two computers use different apps together, and one leaving disturbs nothing on the other |
-| 4 | The server: invitations and sealed notes | M | it holds up against malformed and flooding clients |
+| 4 | The server | M | it holds up against malformed and flooding clients |
 | 5 | `WebGate`, pairing, the browser in the phone's list | L | a browser pairs, reconnects and is forgotten |
 | 6 | `web/core` and the bridge | L | vectors and fault arms pass |
 | 7 | The page: home, panes, pop-out, installed apps, input, sound, paste, drop | L | release 1 on a real Windows and Linux machine |
@@ -424,8 +426,8 @@ picture fails there, try the RTP track before giving up on WebRTC.
 ## 12. Open questions
 
 Decided by the maintainer, 2026-12-29: one tab with Pop out; several computers at once, ahead of the browser; single phone
-apps installable; the native WebRTC library in the phone app; TypeScript, esbuild and Playwright for the page, Go for the
-server; `contigua.app`, on Cloudflare Pages or Vercel.
+apps installable; the native WebRTC library in the phone app; TypeScript, esbuild and Playwright for the page;
+`contigua.app`, on Cloudflare; the page calls the phone, with a card kept by a Worker in place of a server that introduces the two (#602).
 
 - `[NEEDS CLARIFICATION]` **Web Push**, for release 3.
 - `[NEEDS CLARIFICATION]` **Self-hosted pages:** app links work only for our domain. Another host needs a second way in,

@@ -1,16 +1,15 @@
 /** The page against the phone's real app on an emulator; tools/emulator/web.sh runs it. One phone, so each test goes on from the last. */
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile, type ChildProcess } from "node:child_process";
 import { createSocket, type RemoteInfo, type Socket } from "node:dgram";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { networkInterfaces } from "node:os";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
-import { readQr } from "./rig.ts";
+import { readQr, serve } from "./rig.ts";
 
-const { ADB, SERIAL, WORK, HERE, PYTHON, CONTIGUA_MEET_PORT: PORT } = process.env as Record<string, string>;
+const { ADB, SERIAL, WORK, HERE, PYTHON, CONTIGUA_WEB_PORT: PORT } = process.env as Record<string, string>;
 const run = promisify(execFile);
 const HOME = `http://localhost:${PORT}/home/`;
 const T = { timeout: 180_000 };
@@ -43,53 +42,65 @@ const app = (command: string): Promise<string> => sh(`run-as app.contigua sh -c 
 /** How many pieces of native code the app's process has mapped from its APK, which is where its libraries are loaded from. */
 const libraries = async (): Promise<number> => (await app("cat /proc/$(pidof app.contigua)/maps")).split("\n").filter((l) => / r-xp .*base\.apk/.test(l)).length;
 let atFirst = 0;
+/** Whether the phone still holds the port the page called. */
+const listens = async (): Promise<boolean> => (await sh("cat /proc/net/udp")).includes(`:${Number(called.split(" ")[1]).toString(16).toUpperCase().padStart(4, "0")} 00000000:0000`);
 /** The browsers in the phone's own list of paired computers. */
-const browsers = async (): Promise<{ noteKey: string; temporary: boolean }[]> => {
+const browsers = async (): Promise<{ webKey: string; temporary: boolean }[]> => {
   const list = /<string name="paired">(.*?)<\/string>/s.exec(await app("cat shared_prefs/contigua.xml"))?.[1] ?? "[]";
-  return JSON.parse(list.replaceAll("&quot;", '"').replaceAll("&amp;", "&")).filter((c: { noteKey?: string }) => c.noteKey);
+  return JSON.parse(list.replaceAll("&quot;", '"').replaceAll("&amp;", "&")).filter((c: { webKey?: string }) => c.webKey);
 };
 
 let browser: Browser;
 let context: BrowserContext;
-let server: ReturnType<typeof spawn>;
+let server: ChildProcess | undefined;
 let sockets: Socket[] = [];
 
 /**
- * The emulator's network is 10.0.2.0/24 with this Mac at 10.0.2.2, which is its loopback; Chrome offers its real address
- * alone. So a relay there passes the packets on, and the phone finds the browser on its own network.
+ * Nothing outside the emulator can call into it. So the page calls this Mac in the phone's place, a program in the guest
+ * fetches the packets here and passes them on to where the phone listens (udpvia.c), and the answers go the same way back.
  */
 const RELAY = 47891;
-let target: { address: string; port: number } | null = null;
-function relay(): Socket[] {
-  const front = createSocket("udp4").bind(RELAY, "127.0.0.1");
-  const back = createSocket("udp4").bind(0);
-  let phone: RemoteInfo | null = null;
+const mac = Object.values(networkInterfaces()).flat().find((a) => a!.family === "IPv4" && !a!.internal)!.address;
+let front: Socket;
+let frontPort = 0;
+async function relay(): Promise<Socket[]> {
+  front = createSocket("udp4");
+  await new Promise<void>((done) => { front.bind(0, () => { done(); }); });
+  frontPort = front.address().port;
+  const back = createSocket("udp4").bind(RELAY, "127.0.0.1");
+  let page: RemoteInfo | null = null;
+  let guest: RemoteInfo | null = null;
   front.on("message", (m, from) => {
-    phone = from;
-    if (target) back.send(m, target.port, target.address);
+    page = from;
+    if (guest) back.send(m, guest.port, guest.address);
   });
-  back.on("message", (m) => { if (phone) front.send(m, phone.port, phone.address); });
+  back.on("message", (m, from) => {
+    guest = from;
+    if (page && m.length > 0) front.send(m, page.port, page.address);
+  });
   return [front, back];
 }
+/** Where the page last called the phone. */
+let called = "";
+async function through(near: boolean, address: string, port: string): Promise<string> {
+  called = `${address} ${port}`;
+  // The phone finds the browser on its own network, or at an address that is on none.
+  await sh(`pkill udpvia; nohup /data/local/tmp/udpvia 10.0.2.2 ${RELAY} ${near ? address : "127.0.0.1"} ${called} >/dev/null 2>&1 &`);
+  return `${mac} ${frontPort}`;
+}
 
-/** `near`: the phone finds the browser on its own network. Otherwise at this Mac's address, which is on another. */
 async function person(near: boolean): Promise<BrowserContext> {
   const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
-  await c.exposeFunction("relayTo", (address: string, port: number) => { target = { address, port }; });
-  await c.addInitScript(({ near, relay }) => {
-    const { get } = Object.getOwnPropertyDescriptor(RTCPeerConnection.prototype, "localDescription")!;
-    Object.defineProperty(RTCPeerConnection.prototype, "localDescription", {
-      get() {
-        const d = get!.call(this) as RTCSessionDescription | null;
-        const at = d && /^(a=candidate:\S+ 1 udp \d+) (\d+(?:\.\d+){3}) (\d+) (typ host.*)$/m.exec(d.sdp);
-        if (!d || !at) return d;
-        if (near) void (window as any).relayTo(at[2], Number(at[3]));
-        const others = d.sdp.split("\r\n").filter((l) => !l.startsWith("a=candidate"));
-        others.splice(-1, 0, near ? `${at[1]} 10.0.2.2 ${relay} ${at[4]!.trim()}` : at[0].trim());
-        return { type: d.type, sdp: others.join("\r\n") };
-      },
-    });
-  }, { near, relay: RELAY });
+  await c.exposeFunction("through", (address: string, port: string) => through(near, address, port));
+  await c.addInitScript(() => {
+    const { setRemoteDescription: set, addIceCandidate: add } = RTCPeerConnection.prototype;
+    const via = async (text: string): Promise<string> => {
+      const [, address, port] = /candidate:\S+ 1 udp \d+ (\S+) (\d+) typ host/.exec(text)!;
+      return text.replace(`${address} ${port}`, await (window as any).through(address, port));
+    };
+    RTCPeerConnection.prototype.setRemoteDescription = async function (d: any) { return set.call(this, { type: d.type, sdp: await via(d.sdp) }); } as any;
+    RTCPeerConnection.prototype.addIceCandidate = async function (i: any) { return add.call(this, { ...i, candidate: await via(i.candidate) }); } as any;
+  });
   return c;
 }
 async function open(c: BrowserContext): Promise<Page> {
@@ -115,12 +126,19 @@ async function pair(page: Page, pin?: string): Promise<void> {
   assert.match(stdout, new RegExp(`shows code ${digits}\\b`), "WEB-8: the same six digits on both");
   if (pin !== undefined) {
     // PAIR-42: with a screen lock set, Allow counts only once the phone has checked who is there.
-    await page.waitForTimeout(3_000);
+    const asked = async (): Promise<boolean> => /password="true"/.test(await screen());
+    await until("the phone asks for its PIN", asked, 30_000);
     assert.equal(await page.getByRole("heading", { name: "Same code on your phone?" }).count(), 1, "nothing before the PIN");
-    await sh(`input text ${pin}; input keyevent KEYCODE_ENTER`);
+    // The field may be there before it takes a key: as a person would, once more.
+    await until("the phone took its PIN", async () => {
+      await sh(`input text ${pin}; input keyevent KEYCODE_ENTER; sleep 3`);
+      return !(await asked());
+    }, 40_000);
   }
   await inTouch(page);
 }
+/** What the person sees: a cover that has faded still holds its last words. */
+const reaching = (page: Page) => page.getByText(/^Reaching/).filter({ visible: true });
 /** Two pictures of a pane that differ mean that it moves; a flat one means that nothing came. */
 async function picture(page: Page): Promise<string> {
   await page.locator(".pane .cover.clear").waitFor({ state: "attached", timeout: 60_000 });
@@ -128,12 +146,9 @@ async function picture(page: Page): Promise<string> {
 }
 
 before(async () => {
-  const meet = join(await mkdtemp(join(tmpdir(), "contigua-web-")), "meet");
-  await run("go", ["build", "-o", meet, "."], { cwd: new URL("../../meet", import.meta.url).pathname });
-  server = spawn(meet, ["--listen", `127.0.0.1:${PORT}`, "--site", new URL("../dist", import.meta.url).pathname], { stdio: "ignore" });
+  ({ server } = await serve(() => {}, Number(PORT)));
   browser = await chromium.launch({ channel: "chrome", args: ["--disable-features=WebRtcHideLocalIpsWithMdns"] });
-  sockets = relay();
-  await until("the server", () => fetch(HOME).then((r) => r.ok, () => false));
+  sockets = await relay();
 });
 after(async () => {
   await browser?.close();
@@ -141,9 +156,9 @@ after(async () => {
   for (const s of sockets) s.close();
 });
 
-step("WEB-10: with no browser paired the phone knows no server and loads no library", async () => {
+step("WEB-10: with no browser paired the phone listens for none and loads no library", async () => {
   atFirst = await libraries();
-  assert.doesNotMatch(await log(), /meet: /);
+  assert.doesNotMatch(await log(), /web: /);
 });
 
 step("WEB-7: a browser on another network is told to join this one, on both ends", async () => {
@@ -161,9 +176,9 @@ step("WEB-2, WEB-6, WEB-8, WEB-9: the camera's link pairs with the same digits o
   context = await person(true);
   const page = await open(context);
   await pair(page);
-  assert.match((await browsers()).map((b) => b.noteKey).join(), /^[0-9a-f]{64}$/);
+  assert.match((await browsers()).map((b) => b.webKey).join(), /^[0-9a-f]{64}$/);
   assert.equal(await libraries(), atFirst + 1, "WEB-10: the library came with the first browser");
-  await logged(/meet: connecting -> listening/);
+  assert.equal(await listens(), true);
 });
 
 step("WEB-19, WEB-22: an app of the phone's is on the screen, takes a click and keeps moving for a minute", async () => {
@@ -177,7 +192,7 @@ step("WEB-19, WEB-22: an app of the phone's is on the screen, takes a click and 
   await until("the click changed the picture", async () => (await picture(page)) !== first);
   for (let i = 0; i < 12; i++) {
     await page.waitForTimeout(5_000);
-    assert.equal(await page.getByText(/^Reaching/).count(), 0, `${i * 5} s`);
+    assert.equal(await reaching(page).count(), 0, `${i * 5} s`);
   }
   assert.equal(await page.locator(".pane").count(), 1);
 });
@@ -195,20 +210,22 @@ step("WEB-11: it comes back by itself while the phone is locked, and the phone s
 
 step("WEB-17: a link that drops comes back to the same app", async () => {
   const page = context.pages()[0]!;
-  await sh("svc wifi disable; sleep 8; svc wifi enable");
-  await inTouchOrPane(page);
+  await sh("svc wifi disable");
+  await until("the page noticed", async () => (await reaching(page).count()) === 1);
+  await sh("svc wifi enable");
+  await until("back", async () => (await reaching(page).count()) === 0, 60_000);
   await until("a picture again", async () => (await page.locator(".pane .cover.clear").count()) === 1, 60_000);
 });
-const inTouchOrPane = (page: Page): Promise<true> => until("back", async () => (await page.getByText(/^Reaching/).count()) === 0 || null, 60_000);
 
-step("WEB-13: the page forgets the phone, and the phone forgets the browser and leaves the server", async () => {
+step("WEB-13: the page forgets the phone, and the phone forgets the browser and listens no more", async () => {
   const page = context.pages()[0]!;
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Forget" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Forget" }).click();
   await until("no browser on the phone", async () => (await browsers()).length === 0);
-  await logged(/meet: listening -> off/);
+  await logged(/web: door open -> closed\n(?![^]*web: door)/);
+  assert.equal(await listens(), false);
   await context.close();
 });
 
@@ -226,7 +243,7 @@ step("WEB-14, WEB-8: with a PIN on the phone Allow asks for it; one that is to b
 });
 
 step("the log names no address, key or browser", async () => {
-  const mine = (await log()).split("\n").filter((l) => /\b(web|meet)\b/.test(l)).join("\n");
+  const mine = (await log()).split("\n").filter((l) => /\bweb\b/.test(l)).join("\n");
   assert.ok(mine.length > 0);
   assert.doesNotMatch(mine, /\d+\.\d+\.\d+\.\d+|[0-9a-f]{16}|Chrome|contigua\.app/);
 });

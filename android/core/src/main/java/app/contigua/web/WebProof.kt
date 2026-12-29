@@ -47,30 +47,30 @@ object WebProof {
     private val HEX130 = Regex("04[0-9a-f]{128}")
     private val HEX128 = Regex("[0-9a-f]{128}")
 
-    fun signed(role: String, ends: WebEnds, receiver: ByteArray?): ByteArray =
-        "contigua-web-auth-v1$role".toByteArray() + ends.browser + ends.phone + (receiver ?: ByteArray(32))
+    /** [to]: the receiver's fingerprint, or [WebKey.invitation] while the two do not know each other. */
+    fun signed(role: String, ends: WebEnds, to: ByteArray): ByteArray =
+        "contigua-web-auth-v1$role".toByteArray() + ends.browser + ends.phone + to
 
-    /** [receiver] is the pinned browser, or null while it is not known. [more] is the note key and the id an invited one gets. */
-    fun prove(me: WebIdentity, ends: WebEnds, receiver: ByteArray?, more: Map<String, Any?> = emptyMap()): Map<String, Any?> =
+    /** [more] is the key an invited browser gets. */
+    fun prove(me: WebIdentity, ends: WebEnds, to: ByteArray, more: Map<String, Any?> = emptyMap()): Map<String, Any?> =
         linkedMapOf<String, Any?>(
-            "t" to "web.auth", "point" to Crypto.toHex(me.point), "sig" to Crypto.toHex(me.sign(signed(PHONE, ends, receiver))),
+            "t" to "web.auth", "point" to Crypto.toHex(me.point), "sig" to Crypto.toHex(me.sign(signed(PHONE, ends, to))),
         ) + more
 
     /**
-     * The fingerprint of the browser that signed, or null. With [pin] only that key will do, and it has to know [me];
-     * without one it may not know me yet.
+     * The fingerprint of the browser that signed [to], or null. With [pin] only that key will do.
      */
-    fun check(message: Map<String, Any?>, ends: WebEnds, me: ByteArray, pin: ByteArray?): ByteArray? {
+    fun check(message: Map<String, Any?>, ends: WebEnds, to: ByteArray, pin: ByteArray?): ByteArray? {
         if (message["t"] != "web.auth" || message.keys != setOf("t", "point", "sig")) return null
         val point = Json.str(message["point"])?.takeIf(HEX130::matches)?.let(::unhex) ?: return null
         val sig = Json.str(message["sig"])?.takeIf(HEX128::matches)?.let(::unhex) ?: return null
         val fingerprint = KeyPin.digest(point)
         if (pin != null && !pin.contentEquals(fingerprint)) return null
         val key = publicKey(point) ?: return null
-        fun says(receiver: ByteArray?): Boolean = runCatching {
-            Signature.getInstance("SHA256withECDSA").run { initVerify(key); update(signed(BROWSER, ends, receiver)); verify(der(sig)) }
+        val good = runCatching {
+            Signature.getInstance("SHA256withECDSA").run { initVerify(key); update(signed(BROWSER, ends, to)); verify(der(sig)) }
         }.getOrDefault(false)
-        return fingerprint.takeIf { says(me) || (pin == null && says(null)) }
+        return fingerprint.takeIf { good }
     }
 
     /** Null for a point that is not on P-256: the platform's own check is not one to lean on. */

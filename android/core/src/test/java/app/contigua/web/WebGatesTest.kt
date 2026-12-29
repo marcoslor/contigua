@@ -36,21 +36,16 @@ class WebGatesTest {
     private val ends = WebEnds(browserEnd, phoneEnd)
 
     /** One connection as the browser sees it. */
-    private inner class Peer(val offer: String, val events: RtcEvents) : RtcPeer {
+    private inner class Peer(val name: String, val theirs: String, val password: String, val events: RtcEvents) : RtcPeer {
         val sent = LinkedBlockingQueue<Pair<Int, ByteArray>>()
         val closed = AtomicBoolean()
         val gone = CountDownLatch(1)
         val room = LinkedBlockingQueue<Unit>()
         @Volatile var full = false
 
-        fun describe() = events.described(
-            "a=ice-ufrag:aB3+\r\na=ice-pwd:${"p".repeat(22)}\r\na=fingerprint:sha-256 ${phoneEnd.joinToString(":") { "%02X".format(it) }}\r\n" +
-                "a=candidate:1 1 UDP 100 192.168.1.5 4000 typ host\r\na=candidate:2 1 UDP 90 10.1.1.1 4000 typ host\r\n",
-        )
-
         fun say(message: Map<String, Any?>) = events.data(WebGates.CTL, Frames.encodeJson(0, Json.encode(message)))
-        fun prove(who: WebIdentity, receiver: ByteArray?) = say(
-            mapOf("t" to "web.auth", "point" to Crypto.toHex(who.point), "sig" to Crypto.toHex(who.sign(WebProof.signed(WebProof.BROWSER, ends, receiver)))),
+        fun prove(who: WebIdentity, to: ByteArray) = say(
+            mapOf("t" to "web.auth", "point" to Crypto.toHex(who.point), "sig" to Crypto.toHex(who.sign(WebProof.signed(WebProof.BROWSER, ends, to)))),
         )
 
         fun hears(): Map<String, Any?>? = sent.poll(5, TimeUnit.SECONDS)?.let { (channel, bytes) ->
@@ -65,6 +60,8 @@ class WebGatesTest {
         override fun send(channel: Int, bytes: ByteArray, offset: Int, length: Int): Boolean =
             sent.add(channel to bytes.copyOfRange(offset, offset + length))
         override fun remoteAddress(): ByteArray = byteArrayOf(192.toByte(), 168.toByte(), 1, 9)
+        override fun certificate(): ByteArray? = shown
+        @Volatile var shown: ByteArray? = browserEnd
         override fun close() {
             closed.set(true)
             gone.countDown()
@@ -86,13 +83,27 @@ class WebGatesTest {
         override val library: RtcLibrary by lazy {
             loaded.incrementAndGet()
             object : RtcLibrary {
-                override fun answer(offer: String, events: RtcEvents): RtcPeer = Peer(offer, events).also(peers::add)
+                override fun listen(at: RtcDoor, calls: RtcCalls) {
+                    if (taken.getAndDecrement() > 0) throw java.io.IOException("webrtc")
+                    doors.add(at)
+                    call = calls
+                }
+                override fun hush() { call = null }
+                override fun answer(name: String, theirs: String, password: String, events: RtcEvents): RtcPeer =
+                    Peer(name, theirs, password, events).also(peers::add)
             }
         }
         override fun identity() = phone
-        override fun phoneId() = ID
+        val doors = LinkedBlockingQueue<RtcDoor>()
+        val taken = AtomicInteger()
+        @Volatile var call: RtcCalls? = null
+        val cards = LinkedBlockingQueue<String>()
+        val busy = LinkedBlockingQueue<Boolean>()
+        override fun certificate() = WebCertificate("cert", "key", phoneEnd)
         override fun browsers() = paired
-        override fun isOwn(address: String) = address.startsWith("192.168.")
+        override fun port(other: Boolean) = if (other) 5001 else 5000
+        override fun busy(on: Boolean) { busy.add(on) }
+        override fun door(card: WebCard?) { cards.add(card?.let { "${it.address}:${it.port}" } ?: "none") }
         override fun isLocal(address: ByteArray) = local
         override fun handOver(fingerprint: ByteArray, exporter: ByteArray?): PathIo? {
             if (!serving) return null
@@ -127,16 +138,26 @@ class WebGatesTest {
 
     private val host = Host()
     private val gates = WebGates(host)
-    private val invite = WebInvite("i".repeat(22), ByteArray(16) { 1 })
-    private val answers = LinkedBlockingQueue<ByteArray>()
-    private val offer = WebNote("aB3+", "p".repeat(22), browserEnd, listOf(WebCandidate("192.168.1.9", 5, 6)))
+    private val invite = WebKey(ByteArray(16) { 1 })
+    private val here = WebPlace("192.168.1.5", 9)
+    private var names = 0
+    private fun nameWith(key: WebKey): String = "%016d".format(++names).let { it + key.sign(it) }
 
+    /** What the library hears on its port. */
+    private fun packet(name: String, theirs: String = "aB3+") = host.call!!.called(name, theirs)
+    private fun open() {
+        gates.door(here)
+        assertEquals("192.168.1.5:5000", host.cards.poll(5, TimeUnit.SECONDS))
+    }
     private fun scan(): Peer {
-        gates.invited(invite, WebSeal.seal(invite.key, WebSeal.OFFER, WebSeal.INVITATION, offer), answers::add)
+        if (host.call == null) open()
+        gates.invited(invite)
+        packet(nameWith(invite))
         return host.peer()
     }
     private fun met(browser: PairedBrowser): Peer {
-        gates.arrived(WebSeal.seal(browser.noteKey, WebSeal.OFFER, ID, offer), answers::add)
+        if (host.call == null) open()
+        packet(nameWith(browser.key))
         return host.peer()
     }
     private fun nothing(queue: LinkedBlockingQueue<*>) = assertNull(queue.poll(200, TimeUnit.MILLISECONDS))
@@ -148,32 +169,29 @@ class WebGatesTest {
     fun aScannedBrowserIsProvedAndHandedOverToPair() {
         val browser = identity()
         val peer = scan()
-        assertTrue("192.168.1.9 5 typ host" in peer.offer)
-        peer.describe()
-        val answer = WebSeal.open(invite.key, WebSeal.ANSWER, WebSeal.INVITATION, answers.poll(5, TimeUnit.SECONDS)!!)!!
-        assertEquals("only the phone's own network", listOf("192.168.1.5"), answer.candidates.map { it.address })
-        assertArrayEquals(phoneEnd, answer.fingerprint)
+        assertEquals(invite.password(peer.name), peer.password)
+        assertEquals("aB3+", peer.theirs)
+        assertEquals("cert", host.doors.single().certificate)
+        assertEquals(true, host.busy.poll(5, TimeUnit.SECONDS))
         peer.events.opened()
         val proof = peer.hears()!!
-        assertEquals(setOf("t", "point", "sig", "note", "phone"), proof.keys)
-        assertEquals(ID, proof["phone"])
-        peer.prove(browser, null)
+        assertEquals(setOf("t", "point", "sig", "key"), proof.keys)
+        assertTrue(Json.str(proof["key"])!!.matches(Regex("[0-9a-f]{64}")))
+        peer.prove(browser, invite.invitation)
         val over = host.over()
         assertArrayEquals(browser.fingerprint, over.fingerprint)
         assertArrayEquals(ends.binding(), over.exporter)
         assertEquals(InviteEnd.CONNECTED, host.end())
-        assertEquals("WEB-9: the key it got, once", proof["note"], Crypto.toHex(gates.takeNoteKey(Crypto.toHex(browser.fingerprint))!!))
-        assertNull(gates.takeNoteKey(Crypto.toHex(browser.fingerprint)))
+        assertEquals("WEB-9: the key it got, once", proof["key"], Crypto.toHex(gates.takeKey(Crypto.toHex(browser.fingerprint))!!))
+        assertNull(gates.takeKey(Crypto.toHex(browser.fingerprint)))
     }
 
     @Test
     fun aPairedBrowserComesBackAndItsBytesArriveWholeBothWays() {
         val browser = identity()
-        val known = PairedBrowser(browser.fingerprint, ByteArray(32) { 7 })
-        host.paired = listOf(PairedBrowser(ByteArray(32), ByteArray(32) { 6 }), known)
+        val known = PairedBrowser(browser.fingerprint, WebKey(ByteArray(32) { 7 }))
+        host.paired = listOf(PairedBrowser(ByteArray(32), WebKey(ByteArray(32) { 6 })), known)
         val peer = met(known)
-        peer.describe()
-        assertNotNull(WebSeal.open(known.noteKey, WebSeal.ANSWER, ID, answers.poll(5, TimeUnit.SECONDS)!!))
         peer.events.opened()
         assertEquals("no key for one that has one", setOf("t", "point", "sig"), peer.hears()!!.keys)
         // The proof and the hello can come in one message, or in halves.
@@ -206,24 +224,98 @@ class WebGatesTest {
         over(peer)
     }
 
+    /** WEB-10: whoever is not known gets no answer, and costs no connection. */
     @Test
-    fun aNoteThatDoesNotOpenNeverReachesTheLibrary() {
-        host.paired = listOf(PairedBrowser(ByteArray(32), ByteArray(32) { 7 }))
-        gates.arrived(WebSeal.seal(ByteArray(32) { 8 }, WebSeal.OFFER, ID, offer), answers::add)
-        gates.arrived(ByteArray(100), answers::add)
-        gates.invited(invite, WebSeal.seal(ByteArray(16) { 2 }, WebSeal.OFFER, WebSeal.INVITATION, offer), answers::add)
-        assertEquals(InviteEnd.FAILED, host.end())
+    fun aPacketNobodyHereNamedNeverReachesAConnection() {
+        host.paired = listOf(PairedBrowser(ByteArray(32), WebKey(ByteArray(32) { 7 })))
+        assertEquals("nothing is loaded before the door opens", 0, host.loaded.get())
+        open()
+        val good = nameWith(WebKey(ByteArray(32) { 7 }))
+        packet(nameWith(WebKey(ByteArray(32) { 8 })))
+        packet(nameWith(invite)) // no QR of that key was scanned
+        packet("")
+        packet(good, "x\r\na=candidate")
+        packet(good, "")
         nothing(host.peers)
-        assertEquals("WEB-10", 0, host.loaded.get())
-        assertEquals(0, answers.size)
+        packet(good)
+        assertNotNull(host.peers.poll(5, TimeUnit.SECONDS))
+    }
+
+    /** WEB-5: a recorded call is none, also once its connection is over. */
+    @Test
+    fun aNameIsAnsweredOnce() {
+        val known = PairedBrowser(ByteArray(32), WebKey(ByteArray(32) { 7 }))
+        host.paired = listOf(known)
+        val peer = met(known)
+        packet(peer.name)
+        nothing(host.peers)
+        peer.events.closed()
+        over(peer)
+        packet(peer.name)
+        nothing(host.peers)
+    }
+
+    @Test
+    fun aScanIsGoodForOneCall() {
+        scan()
+        packet(nameWith(invite))
+        nothing(host.peers)
+    }
+
+    /** WEB-6: on the way between the two, without the QR: its own certificate, its own key, and nothing to sign with it. */
+    @Test
+    fun someoneInTheMiddleOfAScanIsClosedWithoutAWord() {
+        for (to in listOf(ByteArray(32), phone.fingerprint, WebKey(ByteArray(16) { 2 }).invitation)) {
+            val peer = scan()
+            peer.events.opened(); peer.hears()
+            peer.prove(identity(), to)
+            assertEquals(InviteEnd.FAILED, host.end())
+            over(peer)
+            assertEquals(0, peer.sent.size)
+        }
+        nothing(host.handed)
+    }
+
+    @Test
+    fun whatIsUpEndsWhenTheDoorMovesOrCloses() {
+        val known = PairedBrowser(ByteArray(32), WebKey(ByteArray(32) { 7 }))
+        host.paired = listOf(known)
+        val first = met(known)
+        gates.door(WebPlace("10.0.0.7", 9))
+        over(first)
+        assertEquals(listOf("none", "10.0.0.7:5000"), List(2) { host.cards.poll(5, TimeUnit.SECONDS) })
+        val second = met(known)
+        gates.invited(invite)
+        gates.door(null)
+        over(second)
+        assertEquals("none", host.cards.poll(5, TimeUnit.SECONDS))
+        assertNull("a scan waits for the network to come back", host.ends.poll(200, TimeUnit.MILLISECONDS))
+        assertEquals(listOf(true, false, true, false), host.busy.toList())
+    }
+
+    @Test
+    fun aTakenPortIsTriedAgain() {
+        host.taken.set(1)
+        gates.door(here)
+        assertEquals("none", host.cards.poll(5, TimeUnit.SECONDS))
+        assertEquals("192.168.1.5:5000", host.cards.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun aConnectionThatShowedNoCertificateIsNone() {
+        val peer = scan()
+        peer.shown = null
+        peer.events.opened()
+        over(peer)
+        assertEquals(0, peer.sent.size)
     }
 
     @Test
     fun aStrangerFromElsewhereIsToldAndNotHandedOver() {
         host.local = false
         val peer = scan()
-        peer.describe(); peer.events.opened(); peer.hears()
-        peer.prove(identity(), null)
+        peer.events.opened(); peer.hears()
+        peer.prove(identity(), invite.invitation)
         assertEquals(mapOf("t" to "error", "code" to "pair_not_local"), peer.hears())
         assertEquals(InviteEnd.NOT_LOCAL, host.end())
         nothing(host.handed)
@@ -233,15 +325,15 @@ class WebGatesTest {
     @Test
     fun aBadProofEndsWithoutAWord() {
         val browser = identity()
-        val known = PairedBrowser(browser.fingerprint, ByteArray(32) { 7 })
+        val known = PairedBrowser(browser.fingerprint, WebKey(ByteArray(32) { 7 }))
         host.paired = listOf(known)
         val attempts = listOf<(Peer) -> Unit>(
-            { it.prove(identity(), phone.fingerprint) }, { it.prove(browser, null) }, { it.say(mapOf("t" to "hello")) },
+            { it.prove(identity(), phone.fingerprint) }, { it.prove(browser, invite.invitation) }, { it.say(mapOf("t" to "hello")) },
             { it.events.data(WebGates.CTL, byteArrayOf(127, 0, 0, 0)) }, { it.events.data(WebGates.CTL, ByteArray(4)) },
         )
         for (attempt in attempts) {
             val peer = met(known)
-            peer.describe(); peer.events.opened(); peer.hears()
+            peer.events.opened(); peer.hears()
             attempt(peer)
             over(peer)
             assertEquals(0, peer.sent.size)
@@ -249,32 +341,23 @@ class WebGatesTest {
         nothing(host.handed)
     }
 
-    /** WEB-5: what a proof covers is the connection's for its whole life. */
-    @Test
-    fun aConnectionIsDescribedAndAnsweredOnce() {
-        val peer = scan()
-        peer.describe()
-        assertNotNull(answers.poll(5, TimeUnit.SECONDS))
-        peer.describe()
-        nothing(answers)
-    }
-
     @Test
     fun atMostThreeTryAtOnce() {
         val peers = List(3) { scan() }
-        gates.invited(invite, WebSeal.seal(invite.key, WebSeal.OFFER, WebSeal.INVITATION, offer), answers::add)
-        assertEquals(InviteEnd.FAILED, host.end())
+        gates.invited(invite)
+        packet(nameWith(invite))
         nothing(host.peers)
         peers[0].events.closed()
         assertEquals(InviteEnd.FAILED, host.end())
         over(peers[0])
-        assertFalse(scan().closed.get())
+        packet(nameWith(invite)) // the browser calls again
+        assertFalse(host.peer().closed.get())
     }
 
     @Test
     fun forgettingABrowserOrTurningConnectionsOffEndsIt() {
         val browser = identity()
-        val known = PairedBrowser(browser.fingerprint, ByteArray(32) { 7 })
+        val known = PairedBrowser(browser.fingerprint, WebKey(ByteArray(32) { 7 }))
         host.paired = listOf(known)
         val mine = met(known)
         val other = scan()
@@ -288,7 +371,7 @@ class WebGatesTest {
     @Test
     fun aCancelledScanEndsQuietlyAndLeavesPairedBrowsersAlone() {
         val browser = identity()
-        val known = PairedBrowser(browser.fingerprint, ByteArray(32) { 7 })
+        val known = PairedBrowser(browser.fingerprint, WebKey(ByteArray(32) { 7 }))
         host.paired = listOf(known)
         val returning = met(known)
         val scanned = scan()
@@ -302,10 +385,10 @@ class WebGatesTest {
     @Test
     fun whileTheLibraryIsFullThePhoneServerIsNotRead() {
         val browser = identity()
-        val known = PairedBrowser(browser.fingerprint, ByteArray(32) { 7 })
+        val known = PairedBrowser(browser.fingerprint, WebKey(ByteArray(32) { 7 }))
         host.paired = listOf(known)
         val peer = met(known)
-        peer.describe(); peer.events.opened(); peer.hears()
+        peer.events.opened(); peer.hears()
         peer.prove(browser, phone.fingerprint)
         val over = host.over()
         peer.full = true
@@ -324,8 +407,8 @@ class WebGatesTest {
     fun withNobodyServingTheBrowserIsLetGo() {
         host.serving = false
         val peer = scan()
-        peer.describe(); peer.events.opened(); peer.hears()
-        peer.prove(identity(), null)
+        peer.events.opened(); peer.hears()
+        peer.prove(identity(), invite.invitation)
         over(peer)
     }
 
@@ -333,11 +416,7 @@ class WebGatesTest {
     fun theLogNamesNobody() {
         aStrangerFromElsewhereIsToldAndNotHandedOver()
         val text = host.lines.joinToString("\n")
-        assertTrue("web 1: connecting:invited -> proving" in text)
-        assertFalse(Regex("[0-9a-f]{16}|\\d+\\.\\d+\\.\\d+|$ID|[A-Za-z0-9_-]{22}").containsMatchIn(text))
-    }
-
-    private companion object {
-        val ID = "p".repeat(21) + "w"
+        assertTrue("web 1: awaiting -> connecting:invited" in text)
+        assertFalse(Regex("[0-9a-f]{16}|\\d+\\.\\d+\\.\\d+|[A-Za-z0-9_-]{22}").containsMatchIn(text))
     }
 }

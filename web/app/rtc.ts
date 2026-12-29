@@ -7,7 +7,6 @@ const CHANNELS: readonly (readonly [Channel, RTCDataChannelInit])[] = [
   ["video", { negotiated: true, id: 1 }],
   ["audio", { negotiated: true, id: 2, ordered: false, maxPacketLifeTime: 60 }],
 ];
-const GATHER_MS = 1_500;
 const LAST_WORDS_MS = 200;
 /** Every browser takes a message this long. */
 const MESSAGE = 16 * 1024;
@@ -22,10 +21,13 @@ export class Rtc {
   heard(m: ToWindow): boolean {
     switch (m.t) {
       case "dial":
-        void this.dial(m.dial);
+        this.dial(m.dial).catch(() => this.closed(m.dial));
         return true;
       case "answer":
         if (this.now?.dial === m.dial) this.now.pc.setRemoteDescription({ type: "answer", sdp: m.sdp }).catch(() => this.closed(m.dial));
+        return true;
+      case "also":
+        if (this.now?.dial === m.dial) this.now.pc.addIceCandidate({ candidate: m.candidate, sdpMid: "0" }).catch(() => {}); // the first is still tried
         return true;
       case "send":
         if (this.now?.dial === m.dial) this.send(m.bytes);
@@ -61,16 +63,7 @@ export class Rtc {
       if (pc.connectionState === "failed" || pc.connectionState === "closed") this.closed(dial);
     };
     await pc.setLocalDescription();
-    if (pc.iceGatheringState !== "complete") {
-      await new Promise<void>((done) => {
-        const late = setTimeout(done, GATHER_MS);
-        pc.onicegatheringstatechange = () => {
-          if (pc.iceGatheringState !== "complete") return;
-          clearTimeout(late);
-          done();
-        };
-      });
-    }
+    // Our addresses are nobody's business: the phone learns where we are from the packets.
     if (this.now?.dial === dial) this.tell({ t: "offer", dial, sdp: pc.localDescription!.sdp });
   }
 

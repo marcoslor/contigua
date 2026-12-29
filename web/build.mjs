@@ -1,10 +1,10 @@
 // Builds web/dist, the whole page. The same source gives the same bytes.
-//   node build.mjs [--meet https://…]   the meeting server, when another machine than the page's own
+//   node build.mjs [--link https://…]   what the QR says, when the phone's app knows the page by another address than its own
 import { build } from "esbuild";
 import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 
-const at = process.argv.indexOf("--meet");
-const meet = at < 0 ? "" : new URL(process.argv[at + 1]).origin;
+const at = process.argv.indexOf("--link");
+const link = at < 0 ? "" : new URL(process.argv[at + 1]).origin;
 const out = new URL("dist/", import.meta.url).pathname;
 const from = (name) => new URL(`app/${name}`, import.meta.url).pathname;
 
@@ -14,7 +14,7 @@ const FILES = ["page.css", "icon.svg", "icon-192.png", "icon-512.png", "manifest
 await rm(out, { recursive: true, force: true });
 await mkdir(`${out}home`, { recursive: true });
 await mkdir(`${out}p`);
-const common = { bundle: true, minify: true, target: "es2024", legalComments: "none", logLevel: "warning", define: { MEET: JSON.stringify(meet) } };
+const common = { bundle: true, minify: true, target: "es2024", legalComments: "none", logLevel: "warning", define: { LINK: JSON.stringify(link) } };
 await build({ ...common, entryPoints: SCRIPTS.map((s) => from(`${s}.ts`)), outdir: out, format: "esm" });
 // Not a module: it has to run before the page is first drawn.
 await build({ ...common, entryPoints: [from("early.ts")], outdir: out, format: "iife" });
@@ -31,8 +31,7 @@ const APP = { namespace: "android_app", package_name: "app.contigua", sha256_cer
 await mkdir(`${out}.well-known`);
 await writeFile(`${out}.well-known/assetlinks.json`, JSON.stringify([{ relation: ["delegate_permission/common.handle_all_urls"], target: APP }], null, 2) + "\n");
 
-// The same headers as meet's own page server (meet/main.go).
 const policy = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src blob:; " +
-  `manifest-src 'self' blob:; connect-src ${meet === "" ? "'self'" : `'self' ${meet}`}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+  `manifest-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 await writeFile(`${out}_headers`, `/*\n  Content-Security-Policy: ${policy}\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  Cache-Control: no-cache\n`);
 await writeFile(`${out}_redirects`, "/ /home/ 302\n/a/* /home/ 200\n");

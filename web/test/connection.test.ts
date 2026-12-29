@@ -246,7 +246,8 @@ test("WEB-6, WEB-11: nobody is told of a new pairing until this browser has it s
   const states: Shake["phase"][] = [];
   let stored = (): void => {};
   let begun = 0;
-  const link = new Link(me, null, ends, { clientId: "c", name: "n", codecs: ["avc"], temporary: false, join: null }, {
+  const invitation = random(32);
+  const link = new Link(me, { invitation }, ends, { clientId: "c", name: "n", codecs: ["avc"], temporary: false, join: null }, {
     send: () => {}, close: () => {}, frame: () => {}, begin: () => { begun++; },
     state: (s) => { states.push(s.phase); },
     pin: () => new Promise<void>((done) => { stored = done; }),
@@ -257,7 +258,7 @@ test("WEB-6, WEB-11: nobody is told of a new pairing until this browser has it s
     assert.equal(link.phase, phase, states.join());
   };
   await link.open();
-  say({ ...(await prove(phone, "phone", ends, null)), note: hex(random(32)), phone: "a".repeat(22) });
+  say({ ...(await prove(phone, "phone", ends, invitation)), key: hex(random(32)) });
   await at("asking");
   const np = random(16);
   say({ t: "pair.commit", c: hex(await commitment(np, phone.fingerprint, me.fingerprint)) });
@@ -281,7 +282,7 @@ test("WEB-6: our proof is the first thing said, however long signing takes and h
   const slow = new Promise<void>((ok) => { sign = ok; });
   const said: string[] = [];
   const reader = new FrameReader();
-  const link = new Link({ ...mine, sign: async (b) => { await slow; return mine.sign(b); } }, phone.fingerprint, ends,
+  const link = new Link({ ...mine, sign: async (b) => { await slow; return mine.sign(b); } }, { pin: phone.fingerprint }, ends,
     { clientId: "c", name: "n", codecs: ["avc"], temporary: false, join: null }, {
       send: (b) => { for (const f of reader.push(b)) said.push(readJson(f.payload).t); },
       close: () => said.push("closed"), state: () => {}, pin: async () => {}, begin: () => {}, frame: () => {},

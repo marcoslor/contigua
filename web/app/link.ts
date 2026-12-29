@@ -12,14 +12,17 @@ export interface LinkHooks {
   close(): void;
   state(state: Shake): void;
   /**
-   * `noteKey` and `meet` come with the phone's proof when it was met by a scan. The session begins once this is stored: a
+   * `key` came with the phone's proof, after a scan. The session begins once this is stored: a
    * window closed on the word of "In touch" must not take the pairing with it.
    */
-  pin(phone: { fingerprint: Bytes; noteKey: Bytes; meet: string }): Promise<void>;
+  pin(phone: { fingerprint: Bytes; key: Bytes }): Promise<void>;
   begin(welcome: Message, path: string): void;
   frame(frame: Frame): void;
 }
 export interface Hello { readonly clientId: string; readonly name: string; readonly codecs: readonly string[]; readonly temporary: boolean; readonly join: string | null }
+
+/** The phone we pin, or what its invitation gave us both. */
+export type With = { readonly pin: Bytes } | { readonly invitation: Bytes };
 
 export class Link {
   private state: Shake = start;
@@ -29,18 +32,19 @@ export class Link {
   /** True from the start: the phone's proof waits until ours is sent, or our hello could go before it (WEB-6). */
   private checking = true;
   private phone: Bytes | null = null;
-  private noteKey: Bytes | null = null;
-  private meet = "";
+  private key: Bytes | null = null;
   private nonce: Bytes = random(16);
   private readonly me: Identity;
   private readonly pin: Bytes | null;
+  private readonly invitation: Bytes | null;
   private readonly ends: Ends;
   private readonly hello: Hello;
   private readonly hooks: LinkHooks;
 
-  constructor(me: Identity, pin: Bytes | null, ends: Ends, hello: Hello, hooks: LinkHooks) {
+  constructor(me: Identity, phone: With, ends: Ends, hello: Hello, hooks: LinkHooks) {
     this.me = me;
-    this.pin = pin;
+    this.pin = "pin" in phone ? phone.pin : null;
+    this.invitation = "pin" in phone ? null : phone.invitation;
     this.ends = ends;
     this.hello = hello;
     this.hooks = hooks;
@@ -50,7 +54,7 @@ export class Link {
 
   /** The channels are open. Signing takes a while: the key is in a window, and first read from its storage. */
   async open(): Promise<void> {
-    this.say(await prove(this.me, "browser", this.ends, this.pin));
+    this.say(await prove(this.me, "browser", this.ends, (this.pin ?? this.invitation)!));
     this.checking = false;
     this.guard(() => this.next());
   }
@@ -119,7 +123,7 @@ export class Link {
       case "refuse": return this.say({ t: "error", code: action.code });
       case "pin":
         this.checking = true;
-        return void this.hooks.pin({ fingerprint: this.phone!, noteKey: this.noteKey!, meet: this.meet }).finally(() => {
+        return void this.hooks.pin({ fingerprint: this.phone!, key: this.key! }).finally(() => {
           this.checking = false;
           this.guard(() => this.next());
         });
@@ -137,11 +141,9 @@ export class Link {
   }
 
   private async proof(message: Message): Promise<ShakeEvent> {
-    this.phone = await check(message, "phone", this.ends, this.me.fingerprint, this.pin);
+    this.phone = await check(message, "phone", this.ends, this.invitation ?? this.me.fingerprint, this.pin);
     if (this.pin !== null) return { type: "proved", known: true };
-    this.noteKey = unhex(message["note"], 32);
-    if (typeof message["phone"] !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(message["phone"])) throw new ProtocolError("no address");
-    this.meet = message["phone"];
+    this.key = unhex(message["key"], 32);
     return { type: "proved", known: false };
   }
 

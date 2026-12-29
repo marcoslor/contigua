@@ -75,7 +75,7 @@ test("WEB-1, WEB-8: scan, the same six digits on both, then home", T, async () =
   const r = await rig();
   const page = await r.page();
   const url = await readQr(page);
-  assert.match(url, /^http:\/\/localhost:\d+\/p#i=[\w-]{22}&k=[\w-]{22}$/);
+  assert.match(url, /^http:\/\/localhost:\d+\/p#k=[\w-]{22}$/);
   await r.phone.evaluate(() => { phone.answer = new Promise((ok) => { (globalThis as any).allow = () => ok("allow"); }); });
   await r.phone.evaluate((u) => phone.scan(u), url);
   await page.getByRole("heading", { name: "Same code on your phone?" }).waitFor({ timeout: 15_000 });
@@ -117,18 +117,56 @@ test("WEB-11: it comes back by itself, and says when the phone is away", T, asyn
   let page = await r.page();
   await pair(r, page);
   await page.close();
-  await r.phone.evaluate(() => phone.listen());
   page = await r.page();
   await inTouch(page);
   assert.equal((await r.phone.evaluate(() => phone.hello)).pair, undefined);
   await page.close();
-  await r.phone.evaluate(() => phone.away());
+  await r.phone.evaluate(() => { phone.here = false; });
   page = await r.page();
   await page.getByRole("heading", { name: "Reaching…" }).waitFor();
   await page.getByRole("heading", { name: "Out of reach" }).waitFor({ timeout: 30_000 });
-  await r.phone.evaluate(() => phone.listen());
+  await r.phone.evaluate(() => { phone.here = true; });
   await page.getByRole("button", { name: "Try Again" }).click();
   await inTouch(page);
+  await r.close();
+});
+
+test("WEB-11: it needs no server to find the phone where it was", T, async () => {
+  const r = await rig({ alone: true });
+  const page = await r.page();
+  await pair(r, page);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+  await page.close();
+  await r.stop();
+  await inTouch(await r.page());
+  await r.close();
+});
+
+test("WEB-11: a phone that moved is found by its new card, before the page opens and while it waits", T, async () => {
+  const r = await rig();
+  let page = await r.page();
+  await pair(r, page);
+  await page.close();
+  await r.phone.evaluate(() => phone.move("192.168.1.21"));
+  page = await r.page();
+  await inTouch(page);
+  // The new address was kept: the next time it is called at once, whatever the box says.
+  const calls = (): Promise<number> => r.phone.evaluate(() => phone.connections.length);
+  assert.equal(await calls(), 2);
+  await r.phone.evaluate(async () => { await phone.move("192.168.1.22", false); phone.cut(); });
+  await page.getByRole("heading", { name: "Out of reach" }).waitFor({ timeout: 30_000 });
+  await r.phone.evaluate(() => phone.tell());
+  await inTouch(page);
+  await r.close();
+});
+
+test("WEB-7: a scan with no call says to join the same Wi-Fi", T, async () => {
+  const r = await rig();
+  const page = await r.page();
+  await r.phone.evaluate(() => { phone.here = false; });
+  await r.phone.evaluate((u) => phone.scan(u), await readQr(page));
+  await page.getByText("Join the same Wi-Fi").first().waitFor({ timeout: 40_000 });
+  assert.equal(await page.getByRole("button").count(), 1);
   await r.close();
 });
 
@@ -187,7 +225,6 @@ test("WEB-17: a dropped link and a closed window both lose nothing", T, async ()
   const r = await rig();
   const first = await r.page();
   await pair(r, first);
-  await r.phone.evaluate(() => phone.listen());
   const second = await r.page();
   await inTouch(second);
   await open(second, "Notes");
@@ -378,7 +415,6 @@ test("WEB-14: Forget when I close this keeps nothing", T, async () => {
   await pair(r, page);
   assert.equal((await r.phone.evaluate(() => phone.hello)).temporary, true);
   await page.close();
-  await r.phone.evaluate(() => phone.listen());
   await readQr(await r.page());
   await r.close();
 });
@@ -409,7 +445,6 @@ test("WEB-11, WEB-21: a reload in touch draws the home once, whole, and nothing 
   const r = await rig();
   const page = await r.page();
   await pair(r, page);
-  await r.phone.evaluate(() => phone.listen());
   await page.addInitScript(() => {
     const seen: string[] = (globalThis as any).seen = [];
     const watch = (): unknown => {

@@ -3,32 +3,41 @@
  * (docs/design/web-client.md §6). Windows lend it a connection and show what it says.
  */
 import { Apps, type App } from "../core/apps.ts";
-import { base64url, hex, random } from "../core/bytes.ts";
+import { base64url, equal, hex, random } from "../core/bytes.ts";
+import * as cards from "../core/card.ts";
 import { GRACE_MS, initial, step, type Carrier, type CarrierAction, type CarrierEvent, type WindowId } from "../core/carrier.ts";
 import { ProtocolError, Type, type Bytes, type Frame, type Message } from "../core/frames.ts";
 import type { Shake } from "../core/handshake.ts";
 import { back } from "../core/input.ts";
-import * as notes from "../core/notes.ts";
 import { newIdentity, type Identity, type PublicIdentity } from "../core/proof.ts";
-import { fromNote, toNote } from "../core/sdp.ts";
+import { answer, candidate, fingerprint } from "../core/sdp.ts";
 import { Session, type Wire } from "../core/session.ts";
 import { Transfers } from "../core/transfers.ts";
+import * as box from "./box.ts";
 import { Link } from "./link.ts";
-import * as meet from "./meet.ts";
 import type { Answer, Ask, Can, Do, FromWindow, Link as Shown, PhoneApp, ToScreen, ToWindow, Vault, VaultAnswer, View, WindowKind } from "./messages.ts";
 import { store, type KnownPhone, type Settings } from "./store.ts";
 
 declare const self: { onconnect: ((e: MessageEvent) => void) | null };
+/** The address the phone's camera knows the app by, when it is not the page's own; set by the build. */
+declare const LINK: string;
 
 interface Win { readonly id: WindowId; readonly port: MessagePort; readonly kind: WindowKind; readonly can: Can; visible: boolean; canPlay: boolean }
-/** One try, from asking a window for an offer to its end. */
-interface Dial { readonly n: number; readonly window: WindowId; readonly join: boolean; readonly scan: Scan | null; readonly stop: AbortController; link: Link | null; answer: ((sdp: string) => void) | null }
+type Cards = readonly [cards.Card, ...cards.Card[]];
+/** One call, from asking a window for a connection to its end. */
+interface Dial {
+  readonly n: number; readonly window: WindowId; readonly join: boolean; readonly scan: Scan | null; readonly key: Bytes; readonly cards: Cards;
+  readonly stop: AbortController; link: Link | null; opened: boolean;
+}
 interface Scan { readonly temporary: boolean }
 
-/** The offer is made again before the server lets the invitation go. */
-const RENEW_BEFORE_MS = 20_000;
-const CONNECT_MS = 15_000;
-/** "Reaching…" turns into "Out of reach" when a try has failed and this long has gone by. */
+/** The phone keeps a QR's box for 2 minutes; a new one is up before that. */
+const RENEW_MS = 100_000;
+/** On one Wi-Fi a call is through in well under a second or two; a sleeping phone takes a little longer. */
+const CONNECT_MS = 8_000;
+/** No answer by then: the phone may have another address. */
+const SEEK_MS = 1_500;
+/** "Reaching…" turns into "Out of reach" when this long has gone by. */
 const AWAY_MS = 10_000;
 const KEY_MS = 500;
 const RECENT = 6;
@@ -59,6 +68,11 @@ class Hub {
   private stopBackoff = (): void => {};
   private stopGrace = (): void => {};
   private stopAway = (): void => {};
+  private reaching = false;
+  /** The wait before the box of the phone is asked, then the wait at it (WEB-11). */
+  private stopSeek: (() => void) | null = null;
+  /** A card the box gave, until the phone has been reached with it. */
+  private newer: cards.Card | null = null;
   private waitingForEyes = false;
 
   private device: View["device"] = { screen: null, encoder: null };
@@ -140,8 +154,10 @@ class Hub {
     if (!this.windows.delete(id)) return;
     if (this.player === id) this.player = null;
     this.feed({ type: "closed", window: id });
-    if (this.dial?.window === id) this.endDial();
-    if (this.scan && this.dial === null) this.invite();
+    if (this.dial?.window === id) {
+      this.endDial();
+      if (this.scan) this.invite();
+    }
     this.sound();
     this.changed();
   }
@@ -160,10 +176,13 @@ class Hub {
         win.canPlay = true;
         this.sound();
         return;
-      case "offer": return this.dial?.n === m.dial ? void this.meet(this.dial, m.sdp) : undefined;
+      case "offer": return this.dial?.n === m.dial ? void this.call(this.dial, m.sdp) : undefined;
       case "opened": {
         const { dial } = this;
-        if (dial?.n === m.dial) dial.link?.open().catch(() => this.dialEnded(dial));
+        if (dial?.n !== m.dial) return;
+        dial.opened = true;
+        this.found(dial);
+        dial.link?.open().catch(() => this.dialEnded(dial));
         return;
       }
       case "vault":
@@ -281,19 +300,43 @@ class Hub {
     this.changed();
   }
 
-  /** A new offer and QR, in a window someone is looking at. */
+  /** A new QR, while someone is looking. The phone that scans it leaves its card in the QR's own box. */
   private invite(): void {
     const { scan } = this;
     if (!scan) return;
-    this.showScan();
-    const window = [...this.windows.values()].find((w) => w.visible);
-    if (!window) {
-      this.waitingForEyes = true;
-      return;
-    }
+    scan.renew();
+    scan.url = null;
     scan.problem = null;
-    this.newDial(window.id, false, scan.how);
+    if (![...this.windows.values()].some((w) => w.visible)) {
+      this.waitingForEyes = true;
+      return this.showScan();
+    }
+    const key = random(16);
+    scan.url = `${LINK || location.origin}/p#k=${base64url(key)}`;
+    this.showScan();
+    let over = false;
+    let stop = (): void => {};
+    const late = after(RENEW_MS, () => this.invite());
+    scan.renew = () => {
+      over = true;
+      late();
+      stop();
+    };
+    void cards.box(key).then(({ id }) => {
+      if (over) return;
+      stop = box.watch(id, (sealed) => void cards.open(key, sealed).then((card) => {
+        if (over || this.scan !== scan) return;
+        scan.renew();
+        const window = [...this.windows.values()].find((w) => w.visible) ?? [...this.windows.values()][0];
+        if (window) this.newDial(window.id, false, key, [card], scan.how);
+      }).catch(this.badCard), () => { if (!over) this.scanFailed("server"); });
+    });
   }
+
+  private readonly badCard = (e: unknown): void => {
+    if (!(e instanceof ProtocolError)) throw e;
+    this.note("a card that is none");
+  };
 
   private showScan(): void {
     const { scan } = this;
@@ -311,31 +354,64 @@ class Hub {
     this.showScan();
   }
 
-  private newDial(window: WindowId, join: boolean, scan: Scan | null): void {
+  private newDial(window: WindowId, join: boolean, key: Bytes, to: Cards, scan: Scan | null): void {
     this.endDial();
-    this.dial = { n: ++this.dials, window, join, scan, stop: new AbortController(), link: null, answer: null };
-    this.note(`dial ${this.dial.n} ${scan ? "scan" : join ? "join" : "new"}`);
-    this.to(window, { t: "dial", dial: this.dial.n });
+    const dial: Dial = this.dial = { n: ++this.dials, window, join, scan, key, cards: to, stop: new AbortController(), link: null, opened: false };
+    this.note(`dial ${dial.n} ${scan ? "scan" : join ? "join" : "new"}`);
+    this.to(window, { t: "dial", dial: dial.n });
+    dial.stop.signal.addEventListener("abort", after(CONNECT_MS, () => { if (!dial.link || dial.link.phase === "proving") this.dialEnded(dial); }));
   }
 
-  private async meet(dial: Dial, sdp: string): Promise<void> {
+  /** Our side is ready. The phone's is written here, from its card and a new name: nothing has to be sent first (WEB-5). */
+  private async call(dial: Dial, sdp: string): Promise<void> {
     const { signal } = dial.stop;
     try {
-      const offer = toNote(sdp);
-      const answer = dial.scan ? await this.byScan(dial, offer) : await this.byNote(offer, signal);
+      const [call, invitation, me] = await Promise.all([cards.call(dial.key), cards.invitation(dial.key), this.identity(dial)]);
       if (signal.aborted) return;
-      const me = await this.identity(dial);
-      if (signal.aborted) return;
-      this.prepare(dial, me, { browser: offer.fingerprint, phone: answer.fingerprint });
-      this.to(dial.window, { t: "answer", dial: dial.n, sdp: fromNote(answer, "active") });
-      const slow = after(CONNECT_MS, () => { if (dial.link?.phase === "proving") this.dialEnded(dial); });
-      signal.addEventListener("abort", slow);
+      this.prepare(dial, me, { browser: fingerprint(sdp), phone: dial.cards[0].fingerprint }, invitation);
+      this.to(dial.window, { t: "answer", dial: dial.n, sdp: answer(call, dial.cards) });
     } catch (e) {
       if (signal.aborted) return;
-      if (!(e instanceof meet.MeetError) && !(e instanceof ProtocolError)) throw e;
-      this.note(`meet failed ${e instanceof meet.MeetError ? e.status : "note"}`);
-      this.dialEnded(dial, "server");
+      if (!(e instanceof ProtocolError)) throw e;
+      this.note("no call");
+      this.dialEnded(dial);
     }
+  }
+
+  /** The phone may have moved: its box has the newest card, now or when it is written (WEB-11). */
+  private seek(phone: KnownPhone): void {
+    if (this.stopSeek) return;
+    let over = false;
+    let stop = after(SEEK_MS, () => void cards.box(phone.key).then(({ id }) => {
+      if (over) return;
+      this.note("seek");
+      stop = box.watch(id, (sealed) => void cards.open(phone.key, sealed).then((card) => { if (!over) this.moved(phone, card); }).catch(this.badCard));
+    }));
+    this.stopSeek = () => {
+      over = true;
+      stop();
+      this.stopSeek = null;
+    };
+  }
+
+  private moved(phone: KnownPhone, card: cards.Card): void {
+    const last = this.newer ?? phone.card;
+    if (!equal(card.fingerprint, phone.card.fingerprint) || (card.address === last.address && card.port === last.port)) return;
+    this.note("moved");
+    this.newer = card;
+    if (this.dial) this.to(this.dial.window, { t: "also", dial: this.dial.n, candidate: candidate(card) });
+    else {
+      this.stopBackoff();
+      this.feed({ type: "backoffOver" });
+    }
+  }
+
+  /** The phone answered. If it took a newer card to find it, that is the one to keep. */
+  private found(dial: Dial): void {
+    this.stopSeek?.();
+    const { newer, phone } = this;
+    this.newer = null;
+    if (!dial.scan && newer && phone) void this.keep({ ...phone, card: newer }, this.temporary);
   }
 
   /** One that is to be forgotten is never stored, so it lives here, whichever window lends the connection. */
@@ -343,7 +419,7 @@ class Hub {
     if (dial.scan?.temporary) return newIdentity();
     if (!dial.scan && this.temporary) return this.passing!;
     const me = dial.scan ? await this.vault(dial.window, { do: "make" }) as PublicIdentity | null : this.phone!.me;
-    if (!me) throw new meet.MeetError(0);
+    if (!me) throw new ProtocolError("no key");
     return {
       ...me,
       sign: async (bytes) => {
@@ -360,27 +436,7 @@ class Hub {
     return new Promise((done) => this.vaulted.set(n, done));
   }
 
-  private async byNote(offer: notes.Note, signal: AbortSignal): Promise<notes.Note> {
-    const { noteKey, meet: address } = this.phone!;
-    const sealed = await notes.seal(noteKey, "offer", address, offer);
-    return notes.open(noteKey, "answer", address, await meet.note(address, sealed, signal));
-  }
-
-  private async byScan(dial: Dial, offer: notes.Note): Promise<notes.Note> {
-    const key = random(16);
-    const { signal } = dial.stop;
-    const { id, seconds } = await meet.invite(await notes.seal(key, "offer", "invitation", offer), signal);
-    const { scan } = this;
-    if (signal.aborted || !scan) throw new meet.MeetError(0);
-    scan.url = `${location.origin}/p#i=${id}&k=${base64url(key)}`;
-    this.showScan();
-    scan.renew = after(seconds * 1000 - RENEW_BEFORE_MS, () => this.invite());
-    const sealed = await meet.answerTo(id, signal);
-    scan.renew();
-    return notes.open(key, "answer", "invitation", sealed);
-  }
-
-  private prepare(dial: Dial, me: Identity, ends: { browser: Bytes; phone: Bytes }): void {
+  private prepare(dial: Dial, me: Identity, ends: { browser: Bytes; phone: Bytes }, invitation: Bytes): void {
     const can = this.windows.get(dial.window)!.can;
     const temporary = dial.scan ? dial.scan.temporary : this.temporary;
     const wire: Wire = {
@@ -388,12 +444,12 @@ class Hub {
       close: () => this.dialEnded(dial),
     };
     const hello = { clientId: this.settings.clientId, name: can.name, codecs: can.codecs, temporary, join: dial.join && this.session ? this.session.id : null };
-    dial.link = new Link(me, dial.scan ? null : this.phone!.pin, ends, hello, {
+    dial.link = new Link(me, dial.scan ? { invitation } : { pin: this.phone!.pin }, ends, hello, {
       send: wire.send,
       close: wire.close,
       state: (s) => { if (this.dial === dial) this.shook(dial, s); },
-      pin: ({ fingerprint, noteKey, meet: address }) => {
-        const phone: KnownPhone = { id: hex(fingerprint), name: "", pin: fingerprint, noteKey, meet: address, me: { point: me.point, fingerprint: me.fingerprint } };
+      pin: ({ fingerprint, key }) => {
+        const phone: KnownPhone = { id: hex(fingerprint), name: "", pin: fingerprint, key, card: dial.cards[0], me: { point: me.point, fingerprint: me.fingerprint } };
         this.passing = dial.scan!.temporary ? me : null;
         const kept = [this.keep(phone, dial.scan!.temporary), ...(dial.scan!.temporary ? [] : [this.vault(dial.window, { do: "keep", id: hex(me.fingerprint) })])];
         // Paired: from here on this is the known phone's connection, whatever comes of it.
@@ -414,11 +470,12 @@ class Hub {
     this.changed();
   }
 
-  /** A try or a connection is over. `code` is the phone's word, `server` ours for the way there, or none. */
+  /** A try or a connection is over. `code` is the phone's word, or `lost`. */
   private dialEnded(dial: Dial, code = "lost"): void {
     if (this.dial !== dial) return;
     this.endDial();
-    if (dial.scan && this.scan) return this.scanFailed(code);
+    // A phone that left its card and cannot be called is on another network.
+    if (dial.scan && this.scan) return this.scanFailed(code === "lost" && !dial.opened ? "pair_not_local" : code);
     if (NO_LONGER.has(code)) {
       this.forgotten();
       return;
@@ -427,7 +484,7 @@ class Hub {
       this.feed({ type: "graceOver" });
       if (this.dial) return; // the new try has begun
     }
-    if (code !== "lost" && code !== "server" && code !== "busy" && code !== "protocol" && code !== "no_session") this.shown = { at: "refused", code };
+    if (code !== "lost" && code !== "busy" && code !== "protocol" && code !== "no_session") this.shown = { at: "refused", code };
     else if (this.shown.at === "refused" || this.shown.at === "setup") this.shown = { at: "reaching" };
     this.feed({ type: "failed" });
     this.changed();
@@ -457,20 +514,17 @@ class Hub {
     switch (action.type) {
       case "dial":
         if (this.dial?.scan && this.dial.window === action.window) return; // the scan's own connection carries on
-        return this.newDial(action.window, action.join, null);
+        this.reach();
+        this.seek(this.phone!);
+        return this.newDial(action.window, action.join, this.phone!.key, this.newer ? [this.newer, this.phone!.card] : [this.phone!.card], null);
       case "backoff":
         this.stopBackoff = after(action.ms, () => {
           if ([...this.windows.values()].some((w) => w.visible)) this.feed({ type: "backoffOver" });
-          else this.waitingForEyes = true;
+          else {
+            this.waitingForEyes = true;
+            this.stopSeek?.();
+          }
         });
-        if (this.shown.at === "reaching") {
-          this.stopAway();
-          this.stopAway = after(AWAY_MS, () => {
-            if (this.shown.at !== "reaching" || this.session?.connected) return;
-            this.shown = { at: "away" };
-            this.changed();
-          });
-        }
         return;
       case "startGrace":
         this.stopGrace = after(GRACE_MS, () => this.feed({ type: "graceOver" }));
@@ -480,6 +534,9 @@ class Hub {
         this.stopBackoff();
         this.stopGrace();
         this.stopAway();
+        this.reaching = false;
+        this.stopSeek?.();
+        this.newer = null;
         return;
       case "resume": return this.apps.resumed();
       case "begin": return this.apps.began();
@@ -489,6 +546,18 @@ class Hub {
         return this.dropSession();
       case "wipe": return;
     }
+  }
+
+  /** From the first call on: "Reaching…" does not last for ever. */
+  private reach(): void {
+    if (this.reaching || this.shown.at !== "reaching") return;
+    this.reaching = true;
+    this.stopAway = after(AWAY_MS, () => {
+      this.reaching = false;
+      if (this.shown.at !== "reaching" || this.session?.connected) return;
+      this.shown = { at: "away" };
+      this.changed();
+    });
   }
 
   /** Someone looks at the page again: what waited for that goes on. */
@@ -725,6 +794,7 @@ class Hub {
     const { phone } = this;
     if (!phone) return;
     this.session?.send({ t: "web.forget" });
+    if (!this.temporary) void cards.box(phone.key).then(box.drop);
     this.drop(phone);
     // The word goes out before the connection does.
     after(this.session?.connected ? 300 : 0, () => {

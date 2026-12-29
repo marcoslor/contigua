@@ -14,7 +14,7 @@ CACHE="${CONTIGUA_WEBRTC_CACHE:-$HOME/.cache/contigua/webrtc}"
 JOBS="${CONTIGUA_WEBRTC_JOBS:-4}"
 
 hash() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -c1-16; }
-KEY="$(cat "$HERE/build.sh" "$HERE/versions.txt" "$HERE/rtc.cpp" "$HERE/exports.map" | hash)"
+KEY="$(cat "$HERE/build.sh" "$HERE/versions.txt" "$HERE/rtc.cpp" "$HERE/exports.map" "$HERE/juice-lite.patch" | hash)"
 
 fetch() { # name -> $WORK/name at its pinned commit, submodules at the commits it names
     local name="$1" repo commit
@@ -33,6 +33,7 @@ sources() {
     trap 'rm -rf "$WORK"' EXIT
     fetch mbedtls & local first=$!
     fetch libdatachannel
+    git -C "$WORK/libdatachannel/deps/libjuice" apply "$HERE/juice-lite.patch"
     wait "$first"
     python3 "$WORK/mbedtls/scripts/config.py" -f "$WORK/mbedtls/include/mbedtls/mbedtls_config.h" set MBEDTLS_SSL_DTLS_SRTP
 }
@@ -55,7 +56,7 @@ build() { # abi
             *) echo "webrtc: no ABI $abi" >&2; exit 1 ;;
         esac
         cxx=("$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin/clang++)" "--target=$triple" -static-libstdc++)
-        link=(-Wl,--gc-sections -Wl,--exclude-libs,ALL "-Wl,--version-script=$HERE/exports.map" -Wl,-z,max-page-size=16384 -Wl,--build-id=none -s)
+        link=(-Wl,--gc-sections -Wl,--exclude-libs,ALL "-Wl,--version-script=$HERE/exports.map" -Wl,-z,max-page-size=16384 -Wl,--build-id=none -s -landroid)
     fi
     cmake -S "$WORK/mbedtls" -B "$b/mbedtls" "${flags[@]}" "-DCMAKE_C_FLAGS=$hide" -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF "-DCMAKE_INSTALL_PREFIX=$b/inst" >/dev/null
     nice cmake --build "$b/mbedtls" -j"$JOBS" --target install >/dev/null

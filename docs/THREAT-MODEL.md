@@ -153,16 +153,20 @@ The docs describe no per-client authentication. See Open question 6.
 design/web-client-spec.md is the source; its "Security review of the exchange" goes attack by
 attack. In short:
 
-- **The server that introduces a browser and a phone** can see which phone meets
-  whom, when, and network addresses, and can refuse service. It cannot read a note,
-  join a session or pass as either end (WEB-3, WEB-6, WEB-35).
+- **The server that keeps a phone's card for a browser** can see the internet addresses
+  of who writes one and who waits for it, and when, and can refuse service. It cannot read a
+  card, never hears of a call, and cannot join a session or pass as either end (WEB-3, WEB-6,
+  WEB-35). A browser that finds the phone where it last was does not ask it.
 - **Whoever controls the page's code** can act as the person while the page is
   connected. That is a new party to trust, reduced and not removed (WEB-37).
 - **Someone on the Wi-Fi with the QR** can ask to pair in the browser's place for two
   minutes; the digits, Allow and the phone's own check stand as for a Mac (WEB-7, WEB-8).
-- **Anyone who finds the open port** can send ICE and DTLS packets to a C++ library.
-  It runs in the app's sandbox, never at shell UID, and only with a browser paired
-  or being paired (WEB-10).
+- **Anyone on the Wi-Fi** can send packets to the phone's open UDP port. A small check of
+  ours drops whatever does not name a call that only a paired browser, or one with the QR, can
+  name; nothing answers, and only then does a C++ library see a packet. That library runs in
+  the app's sandbox, never at shell UID, and only with a browser paired or being paired
+  (WEB-10, WEB-36). Someone who copies a real call's first packet gets no further than it: a name
+  is answered once, and the rest needs its password (WEB-5).
 - **Malware on the computer or in the browser** can act as that computer, as on a Mac.
 
 ### A relay operator

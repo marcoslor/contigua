@@ -4,7 +4,6 @@ import { ProtocolError, type Bytes, type Message } from "./frames.ts";
 
 const EC = { name: "ECDSA", namedCurve: "P-256" } as const;
 const SIGN = { name: "ECDSA", hash: "SHA-256" } as const;
-const NOBODY = new Uint8Array(32);
 
 export type Role = "browser" | "phone";
 /** The two DTLS certificates of one connection, read from the connection itself. */
@@ -23,19 +22,16 @@ export async function newIdentity(): Promise<OwnIdentity> {
   return { privateKey: pair.privateKey, point, fingerprint: await sha256(point), sign: signer(pair.privateKey) };
 }
 
-export const signed = (role: Role, ends: Ends, receiver: Bytes | null): Bytes =>
-  join(utf8("contigua-web-auth-v1"), utf8(role), ends.browser, ends.phone, receiver ?? NOBODY);
+/** `to`: the receiver's fingerprint, or what the invitation gives while the two do not know each other (card.ts). */
+export const signed = (role: Role, ends: Ends, to: Bytes): Bytes =>
+  join(utf8("contigua-web-auth-v1"), utf8(role), ends.browser, ends.phone, to);
 
-/** `receiver` is the pinned fingerprint, or null while this side does not know it. */
-export async function prove(me: Identity, role: Role, ends: Ends, receiver: Bytes | null): Promise<Message> {
-  return { t: "web.auth", point: hex(me.point), sig: hex(await me.sign(signed(role, ends, receiver))) };
+export async function prove(me: Identity, role: Role, ends: Ends, to: Bytes): Promise<Message> {
+  return { t: "web.auth", point: hex(me.point), sig: hex(await me.sign(signed(role, ends, to))) };
 }
 
-/**
- * The fingerprint of the key that signed, or a ProtocolError. With a `pin` only that key will do, and it has to know `me`;
- * without one the other side may not know me yet.
- */
-export async function check(message: Message, from: Role, ends: Ends, me: Bytes, pin: Bytes | null): Promise<Bytes> {
+/** The fingerprint of the key that signed `to`, or a ProtocolError. With a `pin` only that key will do. */
+export async function check(message: Message, from: Role, ends: Ends, to: Bytes, pin: Bytes | null): Promise<Bytes> {
   if (message.t !== "web.auth") throw new ProtocolError(`${message.t} before web.auth`);
   const point = unhex(message["point"], 65);
   const sig = unhex(message["sig"], 64);
@@ -47,8 +43,7 @@ export async function check(message: Message, from: Role, ends: Ends, me: Bytes,
   } catch {
     throw new ProtocolError("not a P-256 point");
   }
-  const says = (receiver: Bytes | null): Promise<boolean> => crypto.subtle.verify(SIGN, key, sig, signed(from, ends, receiver));
-  if (await says(me) || (pin === null && await says(null))) return fingerprint;
+  if (await crypto.subtle.verify(SIGN, key, sig, signed(from, ends, to))) return fingerprint;
   throw new ProtocolError("the proof fails");
 }
 

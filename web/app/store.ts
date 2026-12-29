@@ -1,4 +1,5 @@
 /** What this browser keeps: WEB-14 is the whole list. */
+import type { Card } from "../core/card.ts";
 import type { PublicIdentity } from "../core/proof.ts";
 import type { Bytes } from "../core/frames.ts";
 
@@ -7,9 +8,10 @@ export interface KnownPhone {
   readonly id: string;
   readonly name: string;
   readonly pin: Bytes;
-  readonly noteKey: Bytes;
-  /** Its address at the meeting server. */
-  readonly meet: string;
+  /** What the two of us share, for every call. */
+  readonly key: Bytes;
+  /** Where it was last reached. */
+  readonly card: Card;
   /** Its private key is in `keys`, which only a window can read (vault.ts). */
   readonly me: PublicIdentity;
 }
@@ -25,8 +27,9 @@ const done = <T>(request: IDBRequest<T>): Promise<T> => new Promise((ok, no) => 
 });
 
 function database(): Promise<IDBDatabase> {
-  const open = indexedDB.open("contigua", 1);
+  const open = indexedDB.open("contigua", 2);
   open.onupgradeneeded = () => {
+    for (const old of [...open.result.objectStoreNames]) open.result.deleteObjectStore(old);
     for (const t of TABLES) open.result.createObjectStore(t);
   };
   return done(open);

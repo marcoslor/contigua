@@ -24,8 +24,9 @@ object Prefs {
      * association (PHONE-24) until a push carried it to a bound shell service.
      */
     private const val KEY_FORGET_ASSOCIATION = "forget_association"
-    /** The phone's secret at the meeting server (docs/MEET.md); made when the first browser is met. */
-    private const val KEY_MEET_SECRET = "meet_secret"
+    /** The port browsers call (WEB-10); 0 before the first. */
+    private const val KEY_WEB_PORT = "web_port"
+    private const val KEY_WEB_CARDS = "web_cards"
     private const val KEY_ONBOARDING_DONE = "onboarding_done"
     private const val KEY_NOTIFY_HELD = "notify_held"
     private const val KEY_BATTERY_REQUESTED = "battery_requested"
@@ -38,12 +39,12 @@ object Prefs {
         val macFp: String,
         /** Local epoch millis of the last successful pairing, 0 if unknown. */
         val lastConnected: Long = 0,
-        /** What a browser seals its notes to this phone with, 64 hex (WEB-9); null for a Mac. */
-        val noteKey: String? = null,
+        /** What a browser and this phone share, 64 hex (WEB-9); null for a Mac. */
+        val webKey: String? = null,
         /** A browser to forget once its session is over (WEB-14). */
         val temporary: Boolean = false,
     ) {
-        val isBrowser: Boolean get() = noteKey != null
+        val isBrowser: Boolean get() = webKey != null
     }
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -150,7 +151,7 @@ object Prefs {
             val pin = Json.str(m["macFp"]) ?: return@mapNotNull null
             if (pin.length != 64) return@mapNotNull null
             PairedMac(id, Json.str(m["name"]) ?: "Mac", pin.lowercase(), Json.long(m["lastConnected"]) ?: 0,
-                Json.str(m["noteKey"])?.takeIf { it.length == 64 }, Json.bool(m["temporary"]) == true)
+                Json.str(m["webKey"])?.takeIf { it.length == 64 }, Json.bool(m["temporary"]) == true)
         }
     }
 
@@ -177,12 +178,30 @@ object Prefs {
     fun setTemporary(ctx: Context, macFp: String) =
         save(ctx, paired(ctx).map { if (it.macFp == macFp) it.copy(temporary = true) else it })
 
-    /** 32 random bytes that only the meeting server is told. */
+    fun webPort(ctx: Context): Int = sp(ctx).getInt(KEY_WEB_PORT, 0)
+
+    fun setWebPort(ctx: Context, port: Int) = sp(ctx).edit().putInt(KEY_WEB_PORT, port).apply()
+
+    /**
+     * The card a browser was last told, as a digest, with the key of its box, so that it can be taken away once the browser is
+     * forgotten. [at]: when it was written to the server; 0 for one the browser got by its scan (docs/MEET.md).
+     */
+    data class ToldCard(val key: String, val digest: String, val at: Long)
+
+    /** By the browser's fingerprint. */
+    fun toldCards(ctx: Context): Map<String, ToldCard> {
+        val all = runCatching { Json.parseObject(sp(ctx).getString(KEY_WEB_CARDS, null) ?: "{}") }.getOrNull().orEmpty()
+        return all.mapNotNull { (browser, entry) ->
+            val c = Json.asObject(entry) ?: return@mapNotNull null
+            val key = Json.str(c["key"])?.takeIf { it.length == 64 } ?: return@mapNotNull null
+            browser to ToldCard(key, Json.str(c["digest"]).orEmpty(), Json.long(c["at"]) ?: 0)
+        }.toMap()
+    }
+
     @Synchronized
-    fun meetSecret(ctx: Context): ByteArray {
-        val sp = sp(ctx)
-        sp.getString(KEY_MEET_SECRET, null)?.let { return java.util.Base64.getDecoder().decode(it) }
-        return Crypto.randomBytes(32).also { sp.edit().putString(KEY_MEET_SECRET, java.util.Base64.getEncoder().encodeToString(it)).apply() }
+    fun setToldCards(ctx: Context, change: (Map<String, ToldCard>) -> Map<String, ToldCard>) {
+        val next = change(toldCards(ctx)).mapValues { (_, c) -> mapOf("key" to c.key, "digest" to c.digest, "at" to c.at) }
+        sp(ctx).edit().putString(KEY_WEB_CARDS, Json.encode(next)).apply()
     }
 
     fun forget(ctx: Context, clientId: String) {
@@ -197,7 +216,7 @@ object Prefs {
                     "name" to it.name,
                     "macFp" to it.macFp,
                     "lastConnected" to it.lastConnected,
-                    "noteKey" to it.noteKey,
+                    "webKey" to it.webKey,
                     "temporary" to it.temporary,
                 )
             },
@@ -258,7 +277,7 @@ object Prefs {
      */
     fun forgetAll(ctx: Context) {
         app.contigua.e2ee.PhoneIdentity.rotate(ctx)
-        sp(ctx).edit().remove(KEY_PAIRED).remove(KEY_MEET_SECRET)
+        sp(ctx).edit().remove(KEY_PAIRED)
             .putBoolean(KEY_FORGET_ASSOCIATION, true).apply()
     }
 }

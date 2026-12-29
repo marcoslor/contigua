@@ -684,39 +684,66 @@ same way, ranked like any other. The phone publishes the Wi-Fi Aware service
 ## Browsers
 
 A browser is one more paired computer: from `hello` on it speaks this protocol to the same server, and every rule here for a
-Mac is a rule for it. It cannot open a TLS socket or listen, so it meets the phone through a server ([MEET.md](MEET.md)) and
-carries the session over WebRTC data channels, straight to the phone. The reasons and the review are in
+Mac is a rule for it. It cannot open a TLS socket or listen, so it calls the phone: a WebRTC connection straight to one UDP
+port on the phone's Wi-Fi, whose data channels carry the session. All it needs for that is the phone's address and a key the
+two share. [MEET.md](MEET.md) is how it gets the address. The reasons and the review are in
 [design/web-client-spec.md](design/web-client-spec.md), the rules in [specs/web.md](specs/web.md); `protocol/vectors/web.json` holds exact bytes for all of this section.
 
-### Notes
+### The key
 
-The browser sends one offer note and the phone one answer note. The server sees sealed bytes alone:
+The first time, the shared key is the QR's 16 bytes. From `pair.ok` on it is the 32 bytes the phone gave in `web.auth`. Everything
+a call needs comes from it:
 
 ```
-sealed = nonce (12 random bytes) ‖ AES-256-GCM(key, nonce, plain, aad)      // the 16-byte tag at the end
-key    = HKDF-SHA-256(note key, no salt, "contigua-web-note-v1 " + direction, 32 bytes)
-aad    = direction + " " + address                                          // direction: "offer" or "answer"
+derive(key, label) = HKDF-SHA-256(key, no salt, "contigua-web-v1 " + label, 32 bytes)
+
+box token = derive(key, "box")                 // what may write the phone's card
+box id    = base64url(SHA-256("contigua-box-v1" ‖ box token)[0..16])      // where it is read
+card key  = derive(key, "card")
 ```
 
-The first time, the note key is the QR's 16 bytes and the address the word `invitation`. Later the note key is the 32 bytes and the
-address the `phone` id of the phone's `web.auth`. The plain text is UTF-8 JSON of at most 4096 bytes with these fields and no other:
+### The card
+
+What the phone tells the browser, 1 KiB at most, sealed so that the server that holds it cannot read it:
+
+```
+sealed = nonce (12 random bytes) ‖ AES-256-GCM(card key, nonce, plain, "contigua-web-card-v1 " + box id)  // the tag at the end
+```
+
+The plain text is UTF-8 JSON of at most 512 bytes with these fields and no other:
 
 | Field | Value |
 |---|---|
 | `v` | 1 |
-| `ufrag`, `pwd` | the ICE name (4 to 256 characters of `A-Z a-z 0-9 + /`) and password (22 to 256) |
-| `fp` | the SHA-256 fingerprint of this side's DTLS certificate, 64 lowercase hex |
-| `c` | at most 16 candidates `[address, port, priority]`: UDP on the local network. The address is IPv4, IPv6, or `<uuid>.local` |
+| `a`, `p` | the phone's address on its Wi-Fi or Ethernet, IPv4 or IPv6, and the UDP port it listens on there |
+| `fp` | the SHA-256 fingerprint of the DTLS certificate the phone shows to browsers, 64 lowercase hex |
 
-A note that does not open or breaks a rule is dropped. Each side writes the other's SDP itself from these fields.
+A card that does not open or breaks a rule is dropped. The certificate lives as long as the phone's identity: a paired browser keeps
+`fp` with its pin and refuses a card or a connection with another.
+
+### The call
+
+The browser makes the offer and writes the answer itself; neither is ever sent. For each call it makes a new certificate, and a name:
+
+```
+nonce    = 16 random characters of A-Z a-z 0-9
+name     = nonce ‖ base64(derive(key, "name " + nonce))[0..8]        // 24 characters
+password = base64(derive(key, "password " + name))[0..32]
+```
+
+In the answer the phone's ICE name and password are these two, its fingerprint is `fp`, its one candidate is `a`:`p`, and it is
+`a=ice-lite` and `a=setup:active`. So the browser's first packet carries the name, and the phone finds the key by the last 8
+characters: the open invitation's, or a paired browser's. It answers no packet with any other name, nor a name it has seen before. ICE
+then checks the password, both ways, in every packet of its own. The phone is the DTLS client. It takes any certificate from the browser and
+judges it by the proof below. A connection is made once and is one path; its close is the path's end.
 
 ### Channels
 
-The browser makes the offer and the phone is the DTLS client. Both sides open three channels with fixed ids, so nothing is
+Both sides open three channels with fixed ids, so nothing is
 announced: `ctl` (0) and `video` (1), ordered and reliable, are byte streams of frames, cut anywhere; `audio` (2), unordered with
 a 60 ms lifetime, carries one frame a message. `VIDEO_CONFIG`, `VIDEO_FRAME` and `VIDEO_CHUNK` go on `video`, `AUDIO_FRAME` on
 `audio`, everything else on `ctl`. A message is at most 64 KiB. Order holds inside a channel only: a `VIDEO_CONFIG` can overtake
-its `window.content` or its `window.opened`. A connection is negotiated once and is one path; its close is the path's end.
+its `window.content` or its `window.opened`.
 
 ### `web.auth`
 
@@ -729,12 +756,12 @@ certificate's". `sig` is `r ‖ s` of an ECDSA SHA-256 signature over
 
 ```
 "contigua-web-auth-v1" ‖ "browser" or "phone" (the sender) ‖ browser's DTLS fingerprint ‖ phone's DTLS fingerprint
-                       ‖ the receiver's identity fingerprint, or 32 zero bytes while the sender does not know it
+                       ‖ the receiver's identity fingerprint, or derive(key, "invitation") on a call made by an invitation
 ```
 
-Each side takes the two DTLS fingerprints from its own connection. Zero bytes are good only on a connection made by an
-invitation. On such a connection the phone's message also has `"note":"<64 hex>"`, a fresh note key, and `"phone":"<22 base64url>"`, its id
-at the server; the browser keeps both with the pin, after `pair.ok`. A proof that fails closes the connection without a word. A
+Each side takes the two DTLS fingerprints from its own connection. On a call made by an
+invitation the phone's message also has `"key":"<64 hex>"`, a fresh key for later calls; the browser keeps it with the pin, after
+`pair.ok`. A proof that fails closes the connection without a word. A
 browser that is not pinned gets `{"t":"error","code":"pair_not_local"}` when the connection is not a direct one on the phone's own
 network.
 
