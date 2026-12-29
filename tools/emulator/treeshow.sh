@@ -232,7 +232,7 @@ def rows(tree):
 def tree_of(client, window, wait=None, seconds=20):
     deadline = time.time() + seconds
     while True:
-        arguments = {"window": window}
+        arguments = {"window": window, "format": "tree"}
         if wait:
             arguments["wait"] = wait
         reply = client.tool("ui_tree", arguments, timeout=30)

@@ -128,6 +128,9 @@ public struct MCPActMachine: Equatable {
         /// Answered (or abandoned) while sending: the turn is held until the
         /// input finishes (MCP-84), and nothing else is answered.
         case draining
+        /// The window's tree is being read to find the call's `target`
+        /// (MCP-133); nothing is on its way to the phone yet.
+        case resolving(Int)
         case pressing
         case typing
         /// `link.navigate` is out: the phone is starting the link on the
@@ -141,6 +144,9 @@ public struct MCPActMachine: Equatable {
         /// The settle found the display gone: up to 500 ms for the phone's
         /// close reason (MCP-83).
         case closing
+        /// The ref was refused with this code: the screen is read once for the
+        /// error to carry (MCP-131). Nothing was pressed, and nothing will be.
+        case refreshing(Int, String)
         case done
     }
 
@@ -216,6 +222,10 @@ public struct MCPActMachine: Equatable {
         /// S1: the ref was checked against the window's latest tree and
         /// refused (`stale_ref`, `off_screen`); nothing is pressed.
         case refused(String)
+        /// The target is one element: press it (MCP-133).
+        case resolved(req: Int)
+        /// None or several matched (`not_found`, `ambiguous`), or the read failed.
+        case unresolved(req: Int, String)
         case pressOK
         case pressFailed(String)
         case typeOK(entry: String, via: String)
@@ -255,6 +265,8 @@ public struct MCPActMachine: Equatable {
 
     public enum Action: Equatable {
         case sendInput
+        /// Read the tree and find the target (MCP-133).
+        case resolveTarget(req: Int)
         case sendPress
         case sendType
         case sendNavigate
@@ -265,10 +277,15 @@ public struct MCPActMachine: Equatable {
         case waitForClose(ms: Int)
         case answer(Answer)
         case fail(String)
+        /// `fail` with the screen as it is now, the `ui_tree` answer's JSON
+        /// text (MCP-131).
+        case refuse(String, tree: String)
     }
 
     public var state: State
     public let path: Path
+    /// The press names its element by `target`, not by a ref (MCP-133).
+    public let target: Bool
     public let wait: MCPWait
     public let observe: MCPObserve
     public var alsoActed: [String] = []
@@ -287,9 +304,11 @@ public struct MCPActMachine: Equatable {
     public var sawWindowOpened = false
     public var sawFirstFrame = false
 
-    public init(path: Path, wait: MCPWait, observe: MCPObserve, until: MCPSwipeUntil? = nil) {
+    public init(path: Path, wait: MCPWait, observe: MCPObserve, until: MCPSwipeUntil? = nil,
+                target: Bool = false) {
         self.state = .queued
         self.path = path
+        self.target = target
         self.wait = wait
         self.observe = observe
         self.until = until
@@ -315,7 +334,7 @@ public struct MCPActMachine: Equatable {
         case .opening: return .opening
         case .sending, .draining, .pressing, .typing, .navigating, .scrolling, .sent: return .input
         case .settling, .closing: return .settle
-        case .observing: return .read
+        case .resolving, .observing, .refreshing: return .read
         case .done: return nil
         }
     }
@@ -358,7 +377,7 @@ public struct MCPActMachine: Equatable {
             case .scrolling where steps > 0:
                 // A loop past its first step: what it did stands (MCP-118).
                 return finish(answer(settle: Settle(state: "interrupted"), state: "offline"))
-            case .queued, .opening, .pressing, .typing, .navigating, .scrolling:
+            case .queued, .opening, .resolving, .pressing, .typing, .navigating, .scrolling, .refreshing:
                 return finish(.fail("phone_offline"))
             case .sending, .sent, .settling, .observing:
                 return finish(answer(settle: Settle(state: "interrupted"), state: "offline"))
@@ -372,7 +391,7 @@ public struct MCPActMachine: Equatable {
             case .scrolling where steps > 0:
                 return finish(answer(settle: Settle(state: "window_closed"), state: "closed",
                                      closed: Closed(reason: reason, by: by)))
-            case .queued, .opening, .pressing, .typing, .navigating, .scrolling:
+            case .queued, .opening, .resolving, .pressing, .typing, .navigating, .scrolling, .refreshing:
                 return finish(.fail("no_window"))
             case .sending, .sent, .settling, .observing, .closing:
                 return finish(answer(settle: Settle(state: "window_closed"), state: "closed",
@@ -389,6 +408,10 @@ public struct MCPActMachine: Equatable {
             switch condition {
             case .live:
                 switch path {
+                case .press where target, .pressThenType where target:
+                    let req = takeReq()
+                    state = .resolving(req)
+                    return [.resolveTarget(req: req)]
                 case .press, .pressThenType:
                     state = .pressing
                     return [.sendPress]
@@ -410,6 +433,12 @@ public struct MCPActMachine: Equatable {
             case .phoneOffline: return finish(.fail("phone_offline"))
             }
         case (.queued, .refused(let code)):
+            return refuse(code)
+
+        case (.resolving(let req), .resolved(let got)) where got == req:
+            state = .pressing
+            return [.sendPress]
+        case (.resolving(let req), .unresolved(let got, let code)) where got == req:
             return finish(.fail(code))
 
         case (.pressing, .pressOK):
@@ -422,9 +451,10 @@ public struct MCPActMachine: Equatable {
             return []
         case (.pressing, .pressFailed(let why)):
             switch why {
-            case "gone", "not_visible", "changed": return finish(.fail("stale_ref"))
+            case "gone", "not_visible", "changed": return refuse("stale_ref")
+            case "off_screen", "covered": return refuse(why)
             // MCP-119/MCP-120: a locked mirror or a secure screen keeps its own code.
-            case "off_screen", "covered", "no_window", "timeout", "phone_offline", "locked", "secure":
+            case "no_window", "timeout", "phone_offline", "locked", "secure":
                 return finish(.fail(why))
             default: return finish(.fail("failed"))  // busy, failed
             }
@@ -463,7 +493,7 @@ public struct MCPActMachine: Equatable {
             // Nothing scrolled. The phone's own codes that are no closed MCP code
             // (busy) are failed (MCP-6); `gone` is the ref's node gone.
             switch why {
-            case "gone": return finish(.fail("stale_ref"))
+            case "gone": return refuse("stale_ref")
             // MCP-119/MCP-120: a locked mirror or a secure screen keeps its own code.
             case "not_supported", "no_window", "timeout", "phone_offline", "locked", "secure":
                 return finish(.fail(why))
@@ -528,6 +558,12 @@ public struct MCPActMachine: Equatable {
         case (.observing(let req), .treeFailed(let got, let code)) where got == req:
             return finish(answer(settle: settle ?? Settle(state: "not_waited"), treeError: code))
 
+        case (.refreshing(let req, let code), .treeReply(let got, let tree)) where got == req:
+            return finish(.refuse(code, tree: tree))
+        case (.refreshing(let req, let code), .treeFailed(let got, _)) where got == req:
+            // The refusal is what the client needs; the read was a courtesy.
+            return finish(.fail(code))
+
         default:
             // A late or early reply, or an event this state does not take.
             return []
@@ -536,7 +572,7 @@ public struct MCPActMachine: Equatable {
 
     private mutating func onDeadline(_ waitedMs: Int?) -> [Action] {
         switch state {
-        case .queued:
+        case .queued, .resolving:
             return finish(.fail("timeout"))
         case .pressing, .typing, .navigating:
             // The phone may still be pressing, typing or starting the link:
@@ -564,9 +600,24 @@ public struct MCPActMachine: Equatable {
         case .observing:
             return finish(answer(settle: settle ?? Settle(state: "not_waited"), treeError: "timeout",
                                  until: "limit"))
+        case .refreshing(_, let code):
+            return finish(.fail(code))
         case .draining, .done:
             return []
         }
+    }
+
+    /// MCP-131: the codes that say the client's picture of the screen is old.
+    public static let refreshed: Set<String> = ["stale_ref", "off_screen", "covered"]
+
+    /// Nothing was pressed. A ref the screen has moved on from is refused with
+    /// that screen, so the client's next call can act, unless it asked for no
+    /// screen; every other refusal stands alone.
+    private mutating func refuse(_ code: String) -> [Action] {
+        guard observe != .none, Self.refreshed.contains(code) else { return finish(.fail(code)) }
+        let req = takeReq()
+        state = .refreshing(req, code)
+        return [.sendTree(req: req)]
     }
 
     /// MCP-118: one step's read is in. Met ends the loop with its match; a

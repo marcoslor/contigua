@@ -1,16 +1,24 @@
-// The MCP stdio shim (docs/design/mcp.md): relays bytes between an MCP client's
-// stdin/stdout and Contigua's private UNIX socket. It never interprets the
-// JSON-RPC, so the app's MCPCore is the only implementation of the protocol.
+// The MCP stdio shim (docs/design/mcp.md "Transport"): what an MCP client runs.
+// It answers `initialize`, `ping` and, while unlinked, `tools/list` itself, and
+// links to Contigua's private socket on the first `tools/call`, so it outlives
+// the app and every failure is an answer the model can read. When it links,
+// when it gives up and what it answers is one pure machine, `MCPShimLink`
+// (ContiguaCore, MCP-128); this file is its stdin, stdout and socket.
 //
-// Built by macos/scripts/bundle.sh into Contents/Helpers/contigua-mcp.
+// It never opens Contigua and never sends a call twice. It logs nothing: the
+// lines carry on-screen content and typed text (MCP-14).
+//
+// Built by SwiftPM as `contigua-mcp`; bundle.sh copies it into Contents/Helpers.
 
+import ContiguaCore
 import Darwin
-import Dispatch
 import Foundation
+
+private let settingSentence = "Turn on Settings › AI agents in Contigua on this Mac."
 
 private func usage() -> String {
     let lines = [
-        "contigua-mcp — relays an MCP client's stdio to Contigua's automation socket.",
+        "contigua-mcp — connects an MCP client's stdio to Contigua's automation socket.",
         "",
         "usage: contigua-mcp [--profile NAME]",
         "",
@@ -26,22 +34,27 @@ private func usage() -> String {
         "  ~/Library/Application Support/Contigua/mcp.sock          (default profile)",
         "  ~/Library/Application Support/Contigua-<profile>/mcp.sock (any other profile)",
         "",
-        "Turn on Settings › AI agents in Contigua",
+        settingSentence,
     ]
     return lines.joined(separator: "\n")
 }
 
+private func writeAll(_ fd: Int32, _ data: Data) -> Bool {
+    data.withUnsafeBytes { raw in
+        guard let base = raw.baseAddress else { return true }
+        var offset = 0
+        while offset < raw.count {
+            let written = write(fd, base.advanced(by: offset), raw.count - offset)
+            if written < 0, errno == EINTR { continue }
+            guard written > 0 else { return false }
+            offset += written
+        }
+        return true
+    }
+}
+
 private func writeStderr(_ message: String) {
-    FileHandle.standardError.write(Data((message + "\n").utf8))
-}
-
-private func writeStdout(_ message: String) {
-    FileHandle.standardOutput.write(Data((message + "\n").utf8))
-}
-
-private func fail(_ message: String) -> Never {
-    writeStderr(message)
-    exit(1)
+    _ = writeAll(STDERR_FILENO, Data((message + "\n").utf8))
 }
 
 /// The reason, then the usage, on stderr (MCP-12).
@@ -50,128 +63,218 @@ private func failUsage(_ reason: String) -> Never {
     exit(1)
 }
 
-private func writeAll(_ fd: Int32, _ bytes: [UInt8], _ count: Int) -> Bool {
-    var offset = 0
-    while offset < count {
-        let written = bytes.withUnsafeBytes { raw -> Int in
-            guard let base = raw.baseAddress else { return 0 }
-            return write(fd, base.advanced(by: offset), count - offset)
-        }
-        if written < 0 {
-            if errno == EINTR { continue }
-            return false
-        }
-        guard written > 0 else { return false }
-        offset += written
-    }
-    return true
-}
-
-// --help / -h print the usage and exit 0 without connecting; an unknown
-// argument or a bad --profile prints the reason and usage to stderr and
-// exits 1 (MCP-12).
-var profile = "default"
-var index = 1
-while index < CommandLine.arguments.count {
-    let argument = CommandLine.arguments[index]
-    switch argument {
-    case "--help", "-h":
-        writeStdout(usage())
-        exit(0)
-    case "--profile":
-        index += 1
-        guard index < CommandLine.arguments.count else { failUsage("--profile needs a name") }
-        profile = CommandLine.arguments[index]
-    default:
-        failUsage("unknown argument \(argument)")
-    }
-    index += 1
-}
-let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
-guard (1...32).contains(profile.count), profile.allSatisfy({ allowed.contains($0) }) else {
-    failUsage("--profile takes 1-32 of a-z, 0-9 and -")
-}
-
-guard let base = FileManager.default.urls(for: .applicationSupportDirectory,
-                                          in: .userDomainMask).first else {
-    fail("contigua-mcp: no Application Support folder")
-}
-let folder = profile == "default" ? "Contigua" : "Contigua-\(profile)"
-let path = base.appendingPathComponent(folder, isDirectory: true)
-    .appendingPathComponent("mcp.sock").path
-
-let socketFD = socket(AF_UNIX, SOCK_STREAM, 0)
-guard socketFD >= 0 else { fail("contigua-mcp: socket: \(String(cString: strerror(errno)))") }
-var address = sockaddr_un()
-address.sun_family = sa_family_t(AF_UNIX)
-let nameBytes = Array(path.utf8)
-guard nameBytes.count < MemoryLayout.size(ofValue: address.sun_path) else {
-    fail("contigua-mcp: socket path is too long")
-}
-withUnsafeMutableBytes(of: &address.sun_path) { destination in
-    destination.copyBytes(from: nameBytes)
-}
-address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-let length = socklen_t(MemoryLayout<sockaddr_un>.size)
-let connected = withUnsafePointer(to: &address) {
-    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-        connect(socketFD, $0, length)
-    }
-}
-guard connected == 0 else {
-    // Missing (setting off) and refused (stale file) look the same to a client:
-    // there is no server to talk to.
-    fail("Turn on Settings › AI agents in Contigua")
-}
-signal(SIGPIPE, SIG_IGN)
-
-let stdinFD = FileHandle.standardInput.fileDescriptor
-let stdoutFD = FileHandle.standardOutput.fileDescriptor
-
-// Bytes relayed each way, guarded because the reader and writer run on
-// different threads. The exit decision is the transport table in
-// docs/design/mcp.md (MCP-11).
-let relayLock = NSLock()
-var halfClosed = false
-var wroteToSocket = 0
-var readFromSocket = 0
-
-// Socket → stdout. When the socket closes, leave per the table: exit 1 only
-// when the shim half-closed and relayed request bytes but got none back.
-DispatchQueue.global().async {
+/// Read `fd` to its end, handing over each line without its newline. A line
+/// over `cap` is dropped and handed over as nil.
+private func readLines(_ fd: Int32, cap: Int, _ each: (Data?) -> Void) {
     var bytes = [UInt8](repeating: 0, count: 65536)
+    var line = Data()
+    var tooLong = false
     while true {
-        let count = read(socketFD, &bytes, bytes.count)
-        if count <= 0 { break }
-        relayLock.lock(); readFromSocket += count; relayLock.unlock()
-        if !writeAll(stdoutFD, bytes, count) { break }
+        let count = read(fd, &bytes, bytes.count)
+        if count < 0, errno == EINTR { continue }
+        guard count > 0 else { return }
+        var rest = bytes[0..<count]
+        while let newline = rest.firstIndex(of: 0x0A) {
+            line.append(contentsOf: rest[rest.startIndex..<newline])
+            rest = rest[(newline + 1)...]
+            if line.last == 0x0D { line.removeLast() }
+            if tooLong || line.count > cap {
+                each(nil)
+            } else if !line.isEmpty {
+                each(line)
+            }
+            line = Data()
+            tooLong = false
+        }
+        if !tooLong { line.append(contentsOf: rest) }
+        if line.count > cap {
+            tooLong = true
+            line = Data()
+        }
     }
-    relayLock.lock()
-    let closed = halfClosed
-    let wrote = wroteToSocket
-    let readBack = readFromSocket
-    relayLock.unlock()
-    if closed && wrote > 0 && readBack == 0 {
-        fail("contigua-mcp: the app closed the connection with no reply")
-    }
-    exit(0)
 }
 
-// stdin → socket. On stdin EOF the shim half-closes its write side and keeps
-// relaying until the app closes, so a pending reply is drained (MCP-10).
-var bytes = [UInt8](repeating: 0, count: 65536)
-while true {
-    let count = read(stdinFD, &bytes, bytes.count)
-    if count <= 0 {
-        relayLock.lock(); halfClosed = true; relayLock.unlock()
-        shutdown(socketFD, SHUT_WR)
-        break
-    }
-    relayLock.lock(); wroteToSocket += count; relayLock.unlock()
-    if !writeAll(socketFD, bytes, count) {
-        // The socket is gone (setting off, Disconnect, quit) while stdin is
-        // still open: the app closed first, so relay what arrived and exit 0.
-        exit(0)
+/// How many lines the stdin thread has read, for the fence (MCP-128): a call
+/// counted before the loss was answered was written without knowing of it.
+private final class LineCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines = 0
+    var now: Int { lock.withLock { lines } }
+    func next() -> Int {
+        lock.withLock {
+            lines += 1
+            return lines
+        }
     }
 }
-dispatchMain()
+
+/// Runs `MCPShimLink`. Everything here happens on `queue`.
+private final class Shim: @unchecked Sendable {
+    let queue = DispatchQueue(label: "app.contigua.mcp.shim")  // gcd: one serial order for lines from two blocking reader threads
+    private let profile: Profile
+    private let count: LineCount
+    private var link = MCPShimLink()
+    private var tools = MCPShimTools()
+    private var socketFD: Int32 = -1
+    /// Which connection a socket thread reads for: a line from an old one is dropped.
+    private var generation = 0
+    /// The shim's own `tools/list` on each link, to compare with what the client was shown.
+    private let probeID = MCPID.string("contigua-mcp:tools")
+    private let bundle: [String: Any]?
+
+    init(profile: Profile, count: LineCount) {
+        self.profile = profile
+        self.count = count
+        // Contents/Helpers/contigua-mcp → Contents/Info.plist: a helper has no
+        // bundle of its own to name a version.
+        let contents = Bundle.main.executableURL?.resolvingSymlinksInPath()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        bundle = contents.flatMap { NSDictionary(contentsOf: $0.appendingPathComponent("Info.plist")) as? [String: Any] }
+    }
+
+    // MARK: Lines in
+
+    func client(_ line: Data?, seq: Int) {
+        guard let line else { return toClient(MCPDispatcher.oversizedLine) }
+        switch MCPDispatcher.route(line, version: MCPProtocol.appVersion(bundle)) {
+        case .ignore: break
+        case .answer(let reply): toClient(reply)
+        case .list(let id): feed(.list(id: id, line: line))
+        case .call(let id): feed(.call(MCPShimLink.Call(id: id, line: line, seq: seq)))
+        case .cancel(let id): feed(.cancel(id: id, line: line))
+        }
+    }
+
+    private func app(_ line: Data, generation: Int) {
+        guard generation == self.generation else { return }
+        switch MCPDispatcher.reply(line) {
+        case .closing(let reason): feed(.closing(reason))
+        case .reply(probeID):
+            if tools.isStale(line) { toClient(MCPShimTools.changedLine) }
+        case .reply(let id): feed(.reply(id: id, line: line + Data("\n".utf8)))
+        }
+    }
+
+    // MARK: The machine
+
+    func feed(_ event: MCPShimLink.Event) {
+        let (next, actions) = MCPShimLink.step(link, event)
+        link = next
+        for action in actions { run(action) }
+    }
+
+    private func run(_ action: MCPShimLink.Action) {
+        switch action {
+        case .connect: feed(connect().map { .connectFailed($0) } ?? .connected)
+        case .relay(let line):
+            // A failed write is the app gone: the socket thread's EOF says so.
+            _ = writeAll(socketFD, line + Data("\n".utf8))
+        case .write(let line):
+            tools.answered(line)
+            toClient(line)
+        case .answerList(let id):
+            let line = MCPDispatcher.list(id: id, devTools: false)
+            tools.answered(line)
+            toClient(line)
+        case .fail(let id, let code, let sent):
+            toClient(MCPDispatcher.failed(id: id, .link(code, sent)))
+        case .fence: feed(.fenced(upTo: count.now))
+        case .closeLink:
+            generation += 1
+            shutdown(socketFD, SHUT_RDWR)  // its reader thread sees EOF and closes it
+            socketFD = -1
+        case .exit(let sentence):
+            if let sentence { writeStderr("contigua-mcp: \(sentence)") }
+            exit(sentence == nil ? 0 : 1)
+        }
+    }
+
+    private func toClient(_ line: Data) {
+        // The client is gone: nobody is left to answer.
+        if !writeAll(STDOUT_FILENO, line) { exit(0) }
+    }
+
+    // MARK: The socket
+
+    /// nil when linked; otherwise why not.
+    private func connect() -> MCPErrorCode? {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return .appNotRunning }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let name = Array(profile.supportDirectoryUrl.appendingPathComponent("mcp.sock").path.utf8)
+        // A path too long is one the app could not listen on either.
+        guard name.count < MemoryLayout.size(ofValue: address.sun_path) else {
+            close(fd)
+            return .appNotRunning
+        }
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: name) }
+        let length = socklen_t(MemoryLayout<sockaddr_un>.size)
+        address.sun_len = UInt8(length)
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, length) }
+        }
+        guard connected == 0 else {
+            close(fd)
+            return isEnabled ? .appNotRunning : .automationOff
+        }
+        socketFD = fd
+        let generation = self.generation
+        Thread.detachNewThread { [self] in
+            readLines(fd, cap: .max) { line in
+                guard let line else { return }
+                queue.async { self.app(line, generation: generation) }
+            }
+            queue.async {
+                if generation == self.generation { self.feed(.eof) }
+                close(fd)
+            }
+        }
+        var probe: [String: Any] = ["jsonrpc": "2.0", "method": "tools/list"]
+        if case .string(let id) = probeID { probe["id"] = id }
+        _ = writeAll(fd, MCPJSON.data(probe) + Data("\n".utf8))
+        return nil
+    }
+
+    /// The profile's Settings › AI agents switch, as the app stores it.
+    private var isEnabled: Bool {
+        let domain = (profile.defaultsDomain ?? bundle?["CFBundleIdentifier"] as? String ?? Profile.bundleId) as CFString
+        CFPreferencesAppSynchronize(domain)
+        return CFPreferencesGetAppBooleanValue(MCPProtocol.enabledKey as CFString, domain, nil)
+    }
+}
+
+@main
+private enum Main {
+    static func main() {
+        // --help and -h exit 0 without connecting; an unknown argument or a bad
+        // --profile exits 1 with the usage (MCP-12).
+        var name = Profile.defaultName
+        var arguments = CommandLine.arguments.dropFirst()
+        while let argument = arguments.popFirst() {
+            switch argument {
+            case "--help", "-h":
+                _ = writeAll(STDOUT_FILENO, Data((usage() + "\n").utf8))
+                exit(0)
+            case "--profile":
+                guard let value = arguments.popFirst() else { failUsage("--profile needs a name") }
+                name = value
+            default:
+                failUsage("unknown argument \(argument)")
+            }
+        }
+        guard let profile = Profile(name: name) else { failUsage("--profile takes 1-32 of a-z, 0-9 and -") }
+        signal(SIGPIPE, SIG_IGN)
+
+        let count = LineCount()
+        let shim = Shim(profile: profile, count: count)
+        Thread.detachNewThread {
+            readLines(STDIN_FILENO, cap: MCPProtocol.maxLineBytes) { line in
+                let seq = count.next()
+                shim.queue.async { shim.client(line, seq: seq) }
+            }
+            shim.queue.async { shim.feed(.stdinEOF) }
+        }
+        dispatchMain()
+    }
+}

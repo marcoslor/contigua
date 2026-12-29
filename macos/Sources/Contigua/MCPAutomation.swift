@@ -50,7 +50,7 @@ enum AutomationCopy {
 @MainActor
 @Observable
 final class MCPAutomation {
-    static let enabledKey = "automation.allowAgents"
+    static let enabledKey = MCPProtocol.enabledKey
 
     /// "Allow AI agents to control your phone".
     private(set) var enabled = false
@@ -131,19 +131,21 @@ final class MCPAutomation {
         if on {
             start()
         } else {
-            stop()
+            stop(.automationOff)
         }
     }
 
-    func stop() {
-        server?.stop()
+    /// Every client hears `reason` before it is closed (MCP-129).
+    func stop(_ reason: MCPClosingReason) {
+        server?.stop(reason)
         server = nil
         clientCount = 0
         lastError = nil
     }
 
     /// The menu bar's "Disconnect agent": every client goes, the listener stays
-    /// so a person can turn the setting off from Settings without a race.
+    /// so a person can turn the setting off from Settings without a race. Each
+    /// one's shim stays disconnected until its session restarts it (MCP-128).
     func disconnectAgents() {
         server?.disconnectClients()
     }

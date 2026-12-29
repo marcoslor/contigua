@@ -193,7 +193,7 @@ def node(tree, want):
 def tree_of(client, window, seconds=15, wait=None):
     deadline = time.time() + seconds
     while True:
-        arguments = {"window": window}
+        arguments = {"window": window, "format": "tree"}
         if wait:
             arguments["wait"] = wait
         reply = client.tool("ui_tree", arguments, timeout=30)
@@ -250,7 +250,7 @@ try:
     tree = tree_of(client, window, wait="settle")
     alarm = node(tree, lambda r: label(r).lower() == "alarm")
     if alarm:
-        tree = client.text("tap", {"window": window, "ref": alarm["ref"]}).get("tree") or tree_of(client, window)
+        tree = client.text("tap", {"window": window, "ref": alarm["ref"], "observe": "tree"}).get("tree") or tree_of(client, window)
 
     # [MCP-71] Refs are keys, with no snapshot in them.
     first = tree_of(client, window)
@@ -266,7 +266,7 @@ try:
     second = tree_of(client, window)
     report(second.get("snapshot", 0) > first.get("snapshot", 0),
            "read 2 is a newer snapshot (%s > %s)" % (second.get("snapshot"), first.get("snapshot")))
-    answer = client.tool("tap", {"window": window, "ref": timer["ref"]}, timeout=30)
+    answer = client.tool("tap", {"window": window, "ref": timer["ref"], "observe": "tree"}, timeout=30)
     body = answer.get("structuredContent") or {}
     tree = body.get("tree") or tree_of(client, window)
     report(not answer.get("isError") and keypad(tree) is not None,
@@ -282,9 +282,9 @@ try:
     report(one is not None and alarm is not None, "the keypad's 1 and the Alarm tab are by ref")
     if one is None or alarm is None:
         sys.exit(1)
-    tree = client.text("tap", {"window": window, "ref": alarm["ref"]}).get("tree") or tree_of(client, window)
+    tree = client.text("tap", {"window": window, "ref": alarm["ref"], "observe": "tree"}).get("tree") or tree_of(client, window)
     report(keypad(tree) is None, "the Alarm tab shows: the keypad is gone")
-    refused = client.tool("tap", {"window": window, "ref": one["ref"]}, timeout=30)
+    refused = client.tool("tap", {"window": window, "ref": one["ref"], "observe": "tree"}, timeout=30)
     code = code_of(refused)
     after = tree_of(client, window)
     report(code == "stale_ref" and keypad(after) is None,

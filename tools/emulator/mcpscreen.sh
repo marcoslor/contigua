@@ -236,7 +236,7 @@ def tree_of(client, window, seconds=15):
     """ui_tree, waiting out not_ready (a display with nothing to read yet, MCP-70)."""
     deadline = time.time() + seconds
     while True:
-        reply = client.tool("ui_tree", {"window": window}, timeout=30)
+        reply = client.tool("ui_tree", {"window": window, "format": "tree"}, timeout=30)
         if not reply.get("isError"):
             return reply.get("structuredContent") or {}
         code = json.loads(reply["content"][0]["text"]).get("error", {}).get("code")

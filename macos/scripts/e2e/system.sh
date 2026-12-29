@@ -268,7 +268,7 @@ PY
 # check_mcp — the app's private socket, the stdio shim and the 15 tools (14, and
 # input_probe with --mcp-dev-tools): state,
 # open an app, a screenshot, input frames, a link and a 1 MiB file. With the
-# setting off the shim must print the Settings hint and fail. The peer-uid check
+# setting off a call must fail with the Settings hint. The peer-uid check
 # cannot be exercised without a second local account; the unit tests cover the
 # server, this run notes the skip.
 check_mcp() {
@@ -291,9 +291,10 @@ check_mcp() {
         bad "MCP a socket exists with the setting off"
     else
         local status=0
-        "$shim" --profile "$PROFILE" </dev/null > "$WORK/shim-off.out" 2> "$WORK/shim-off.err" || status=$?
-        if [ "$status" -ne 0 ] && grep -q "Turn on Settings › AI agents in Contigua" "$WORK/shim-off.err"; then
-            ok "MCP with the setting off the shim prints the Settings hint and exits non-zero"
+        printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phone_status","arguments":{}}}' \
+            | "$shim" --profile "$PROFILE" > "$WORK/shim-off.out" 2> "$WORK/shim-off.err" || status=$?
+        if [ "$status" -ne 0 ] && grep -q 'automation_off' "$WORK/shim-off.out" && grep -q "Turn on Settings › AI agents in Contigua" "$WORK/shim-off.err"; then
+            ok "[MCP-128] MCP with the setting off a call fails automation_off, the shim prints the Settings hint and exits non-zero"
         else
             bad "MCP off: status $status, stderr: $(head -1 "$WORK/shim-off.err")"
         fi
@@ -326,6 +327,7 @@ PY
     ! grep -qiE "fatal|protocol error" "$WORK/app.log" 2>/dev/null \
         && ok "MCP the app logged no fatal/protocol error" \
         || bad "MCP the app log has fatal/protocol lines"
+    mcp_relink "$shim" "$sock"
     stop_app
     stop_fakephone
     wait_until 5 no_fakephone
@@ -336,10 +338,31 @@ PY
 # inside check_mcp: `hidden` is check_mcp_hidden.
 MCP_OWN_CHECK="hidden"
 
+# mcp_relink <shim> <socket> — one agent session kept across a quit and a
+# relaunch of the app (MCP-128, relink.py).
+mcp_relink() {
+    local shim="$1" sock="$2" go="$WORK/relink" pid
+    rm -rf "$go"; mkdir -p "$go"
+    "$FAKE_PY" "$MACOS/scripts/mcp/relink.py" --shim "$shim" --profile "$PROFILE" \
+        --events "$WORK/events.jsonl" --go "$go" > "$WORK/mcp-relink.log" 2>&1 &
+    pid=$!
+    if wait_until 90 test -e "$go/inflight"; then
+        stop_app
+        wait_until 30 test -e "$go/down"
+        launch --mcp-enable --mcp-dev-tools --connect "127.0.0.1:$PORT" --quit-after 120
+        wait_until 30 test -S "$sock" || bad "[MCP-128] MCP the relaunched app made no socket"
+    else
+        bad "[MCP-128] MCP relink never had a call in flight"
+        kill "$pid" 2>/dev/null
+    fi
+    wait "$pid" || { say "mcp relink output:"; cat "$WORK/mcp-relink.log"; }
+    mcp_fold_report "$WORK/mcp-relink.log"
+}
+
 # mcp_run_suite <name> <shim> — one suite through the driver, against the app
 # and fake phone already running; its PASS/FAIL lines become ok/bad.
 mcp_run_suite() {
-    local name="$1" shim="$2" line
+    local name="$1" shim="$2"
     if "$FAKE_PY" "$MACOS/scripts/mcp/driver.py" --suite "$name" \
             --shim "$shim" --profile "$PROFILE" --events "$WORK/events.jsonl" \
             --file "$WORK/mcp-1mb.bin" --link "https://example.com/mcp" \
@@ -349,6 +372,12 @@ mcp_run_suite() {
     else
         say "mcp suite $name output:"; cat "$WORK/mcp-suite-$name.log"
     fi
+    mcp_fold_report "$WORK/mcp-suite-$name.log"
+}
+
+# mcp_fold_report <log> — a suite's PASS/FAIL lines as ok/bad.
+mcp_fold_report() {
+    local log="$1" line
     while IFS= read -r line; do
         case "$line" in
             PASS\ *) ok "${line#PASS }" ;;
@@ -356,9 +385,9 @@ mcp_run_suite() {
             DRIVER\ passed*) : ;;
             DRIVER\ *) say "MCP ${line#DRIVER }" ;;
         esac
-    done < "$WORK/mcp-suite-$name.log"
-    if ! grep -q '^DRIVER passed=' "$WORK/mcp-suite-$name.log"; then
-        bad "MCP the $name suite never completed"
+    done < "$log"
+    if ! grep -q '^DRIVER passed=' "$log"; then
+        bad "MCP $(basename "$log" .log) never completed"
     fi
 }
 

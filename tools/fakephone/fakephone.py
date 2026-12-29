@@ -2883,6 +2883,8 @@ class Session(object):
         self._tree_latest = {}
         # How many of the fake list's rows are scrolled above its top (MCP-118).
         self._list_top = 0
+        # What each window's search field holds, by stream (`ui.type`).
+        self._typed = {}
         self.sender = None
         self.client_id = None
         self.client_name = None
@@ -5791,8 +5793,11 @@ class Session(object):
              "box": box_password, "at": at(box_password)},
             # An empty search field shows its hint, never as text (MCP-104); it
             # holds the active layer's input focus (MCP-105).
-            {"k": 9, "pk": 1, "l": 0, "role": "EditText", "hint": True, "hintText": "Search",
-             "id": "search", "edit": True, "focus": True, "box": box_search, "at": at(box_search)},
+            # Text typed into it (`ui.type`) shows in the hint's place.
+            dict({"k": 9, "pk": 1, "l": 0, "role": "EditText",
+                  "id": "search", "edit": True, "focus": True, "box": box_search, "at": at(box_search)},
+                 **({"text": self._typed[stream]} if self._typed.get(stream)
+                    else {"hint": True, "hintText": "Search"})),
             # A list with rows below the display (MCP-106).
             {"k": 11, "pk": 1, "l": 0, "role": "RecyclerView", "scroll": True,
              "box": box_list, "at": at(box_list)},
@@ -5955,7 +5960,7 @@ class Session(object):
         text = node.get("text")
         if mode_on(self.phone.args, "relabel") and node.get("text") == "Continue":
             text = "Continue later"
-        now = text or node.get("desc") or ""
+        now = "Continue later" if text != node.get("text") else self._press_label(node)
         expect = msg.get("expect")
         if expect is not None and expect != now:
             refuse("changed", "That element now reads differently.", now=now)
@@ -5976,6 +5981,27 @@ class Session(object):
         if node.get("desc") is not None:
             body["desc"] = node["desc"]
         answer(body)
+
+    def _press_label(self, node):
+        """The label `expect` is checked against (item 8): a field's description,
+        else its view id, never its text; any other row's text, else its
+        description, else the first on-screen row under it with either, where a
+        field and the rows under it give none."""
+        if node.get("edit"):
+            return node.get("desc") or node.get("id") or ""
+        own = node.get("text") or node.get("desc")
+        if own:
+            return own
+        under, fields = {node["i"]}, set()
+        for row in sorted(self._tree_latest.values(), key=lambda n: n["i"]):
+            if row.get("p") not in under:
+                continue
+            under.add(row["i"])
+            if row.get("edit") or row.get("p") in fields:
+                fields.add(row["i"])
+            elif not row.get("off") and (row.get("text") or row.get("desc")):
+                return row.get("text") or row.get("desc")
+        return ""
 
     # -- ui.scroll (docs/PROTOCOL.md "UI tree" item 11): an accessibility scroll.
     LIST_ROWS = 8
@@ -6063,7 +6089,8 @@ class Session(object):
     def _on_ui_type(self, msg):
         """Type into the fake's focused field, which takes set text: printable
         ASCII goes as keys (one key input each), anything else as set text;
-        `clear` replaces. `--type-refuse CODE` answers that code and types
+        `clear` replaces, and `submit` sends it and empties the field.
+        `--type-refuse CODE` answers that code and types
         nothing. Logs `type` with the character count, `via` and `entry`,
         never the text, and touches no clipboard (MCP-110)."""
         seq = msg.get("seq")
@@ -6113,8 +6140,10 @@ class Session(object):
         # One input per key or set, counted as "type": the counters carry no keycode.
         for _ in (text if via == "keys" else "x"):
             self.phone.events.input("type")
-        if msg.get("submit") is True:
+        submit = msg.get("submit") is True
+        if submit:
             self.phone.events.input("type")
+        self._typed[stream] = "" if submit else (text if clear else self._typed.get(stream, "") + text)
         self.phone.events.ui_type(stream, characters, via=via, entry=entry)
         answer({"ok": True, "entry": entry, "via": via, "characters": characters})
 

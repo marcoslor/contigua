@@ -104,7 +104,7 @@ final class MCPServerTests: XCTestCase {
                 })
         }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: socketPath))
         let directoryMode = (try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? NSNumber)?.intValue ?? 0
@@ -137,11 +137,13 @@ final class MCPServerTests: XCTestCase {
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
 
-        server.stop()
+        server.stop(.automationOff)
         XCTAssertFalse(FileManager.default.fileExists(atPath: socketPath))
         await waitFor { server.clientCount == 0 }
 
-        // The accepted socket is closed by the server: the client sees EOF.
+        // The client hears why, then its socket is closed: EOF (MCP-129).
+        let closing = try await readLine(from: fd)
+        XCTAssertEqual(MCPDispatcher.reply(closing), .closing(.automationOff))
         let trailing = try await readLine(from: fd)
         XCTAssertTrue(trailing.isEmpty)
     }
@@ -164,7 +166,7 @@ final class MCPServerTests: XCTestCase {
             return await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer([:]) })
         }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let first = try connect(to: socketPath)
         let second = try connect(to: socketPath)
         defer {
@@ -188,7 +190,7 @@ final class MCPServerTests: XCTestCase {
             await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
         }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let first = try connect(to: socketPath)
         let second = try connect(to: socketPath)
         defer {
@@ -210,6 +212,39 @@ final class MCPServerTests: XCTestCase {
         await waitFor { server.clientCount == 1 }
     }
 
+    /// [MCP-3] [MCP-129] Sixteen agents connect; the next is told why it is
+    /// refused, and takes a place once one is free.
+    @MainActor
+    func testTheSeventeenthClientIsRefusedWithAReason_MCP129() async throws {
+        let socketPath = directory.appendingPathComponent("mcp.sock").path
+        let server = MCPSocketServer(path: socketPath) { line, client in
+            await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
+        }
+        try server.start()
+        defer { server.stop(.quitting) }
+        var fds: [Int32] = []
+        defer { fds.forEach { close($0) } }
+        for count in 1...16 {
+            fds.append(try connect(to: socketPath))
+            await waitFor { server.clientCount == count }
+        }
+        let extra = try connect(to: socketPath)
+        defer { close(extra) }
+        let line = try await readLine(from: extra)
+        XCTAssertEqual(MCPDispatcher.reply(line), .closing(.tooManyClients))
+        let trailing = try await readLine(from: extra)
+        XCTAssertTrue(trailing.isEmpty)
+        XCTAssertEqual(server.clientCount, 16)
+
+        close(fds.removeLast())
+        await waitFor { server.clientCount == 15 }
+        let next = try connect(to: socketPath)
+        fds.append(next)
+        try send(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"# + "\n", to: next)
+        let reply = try await readLine(from: next)
+        XCTAssertEqual(MCPDispatcher.reply(reply), .reply(.number(1)))
+    }
+
     @MainActor
     func testStartingTwiceKeepsOneSocket() throws {
         let socketPath = directory.appendingPathComponent("mcp.sock").path
@@ -217,7 +252,7 @@ final class MCPServerTests: XCTestCase {
             await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
         }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         try server.start()
         XCTAssertTrue(FileManager.default.fileExists(atPath: socketPath))
     }
@@ -233,7 +268,7 @@ final class MCPServerTests: XCTestCase {
             },
             peerIsOurs: { _ in false })
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
 
         // A foreign uid is closed at once: the client reads EOF with no byte,
         // and is never counted as an accepted client.
@@ -251,7 +286,7 @@ final class MCPServerTests: XCTestCase {
             await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
         }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let fd = try connect(to: socketPath)
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
@@ -278,7 +313,7 @@ final class MCPServerTests: XCTestCase {
             return await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
         }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let fd = try connect(to: socketPath)
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
@@ -300,7 +335,7 @@ final class MCPServerTests: XCTestCase {
             await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
         }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let fd = try connect(to: socketPath)
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
@@ -331,7 +366,7 @@ final class MCPServerTests: XCTestCase {
             return await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
         }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let fd = try connect(to: socketPath)
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
@@ -341,6 +376,8 @@ final class MCPServerTests: XCTestCase {
 
         let start = ContinuousClock.now
         server.disconnectClients()
+        let closing = try await readLine(from: fd)
+        XCTAssertEqual(MCPDispatcher.reply(closing), .closing(.disconnected))
         let data = try await readLine(from: fd)
         XCTAssertTrue(data.isEmpty, "disconnect closes with no reply")
         XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(500),
@@ -359,7 +396,7 @@ final class MCPServerTests: XCTestCase {
             return await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
         }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let fd = try connect(to: socketPath)
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
@@ -370,6 +407,8 @@ final class MCPServerTests: XCTestCase {
 
         let start = ContinuousClock.now
         server.disconnectClients()
+        let closing = try await readLine(from: fd)
+        XCTAssertEqual(MCPDispatcher.reply(closing), .closing(.disconnected))
         let data = try await readLine(from: fd)
         XCTAssertTrue(data.isEmpty, "the half-closed client is closed with no reply")
         XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(500))
@@ -382,7 +421,7 @@ final class MCPServerTests: XCTestCase {
             await MCPDispatcher.handle(line: line, client: client, perform: { _, _ in .answer(["ok": true]) })
         }
         try next.start()
-        defer { next.stop() }
+        defer { next.stop(.quitting) }
         for id in 1...40 {
             let client = try connect(to: quick)
             defer { close(client) }
@@ -433,7 +472,7 @@ final class MCPServerTests: XCTestCase {
         let socketPath = directory.appendingPathComponent("mcp.sock").path
         let server = slowServer(socketPath, slowMs: 1500)
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let fd = try connect(to: socketPath)
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
@@ -453,7 +492,7 @@ final class MCPServerTests: XCTestCase {
         let socketPath = directory.appendingPathComponent("mcp.sock").path
         let server = slowServer(socketPath, slowMs: 1500)
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let fd = try connect(to: socketPath)
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
@@ -480,7 +519,7 @@ final class MCPServerTests: XCTestCase {
         var cancelled: [(MCPClientID, MCPID)] = []
         server.onCallCancelled = { client, id in cancelled.append((client, id)) }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let fd = try connect(to: socketPath)
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
@@ -518,7 +557,7 @@ final class MCPServerTests: XCTestCase {
         var cancelled: [MCPID] = []
         server.onCallCancelled = { _, id in cancelled.append(id) }
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let fd = try connect(to: socketPath)
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }
@@ -540,7 +579,7 @@ final class MCPServerTests: XCTestCase {
         let socketPath = directory.appendingPathComponent("mcp.sock").path
         let server = slowServer(socketPath, slowMs: 400)
         try server.start()
-        defer { server.stop() }
+        defer { server.stop(.quitting) }
         let fd = try connect(to: socketPath)
         defer { close(fd) }
         await waitFor { server.clientCount == 1 }

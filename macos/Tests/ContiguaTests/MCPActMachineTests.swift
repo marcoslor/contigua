@@ -71,7 +71,7 @@ final class MCPActMachineTests: XCTestCase {
 
     func testARefusedRefPressesNothing_MCP108() {
         for code in ["stale_ref", "off_screen"] {
-            let (state, actions, _) = step(machine(.queued), .refused(code))
+            let (state, actions, _) = step(machine(.queued, observe: .none), .refused(code))
             XCTAssertEqual(state, .done)
             XCTAssertEqual(actions, [.fail(code)])
         }
@@ -94,7 +94,7 @@ final class MCPActMachineTests: XCTestCase {
                      ("timeout", "timeout"), ("phone_offline", "phone_offline"),
                      ("busy", "failed"), ("failed", "failed")]
         for (phone, code) in cases {
-            let (state, actions, _) = step(machine(.pressing), .pressFailed(phone))
+            let (state, actions, _) = step(machine(.pressing, observe: .none), .pressFailed(phone))
             XCTAssertEqual(state, .done, phone)
             XCTAssertEqual(actions, [.fail(code)], phone)
         }
@@ -172,7 +172,7 @@ final class MCPActMachineTests: XCTestCase {
                      ("changed", "stale_ref"), ("off_screen", "off_screen"),
                      ("covered", "covered"), ("failed", "failed")]
         for (phone, code) in cases {
-            var (state, actions, m) = step(machine(.queued, path: .pressThenType), .turn(.live))
+            var (state, actions, m) = step(machine(.queued, path: .pressThenType, observe: .none), .turn(.live))
             XCTAssertEqual(state, .pressing, phone)
             (state, actions, m) = step(m, .pressFailed(phone))
             XCTAssertEqual(state, .done, phone)
@@ -922,8 +922,127 @@ final class MCPActMachineTests: XCTestCase {
         let outcome = await MCPActRunner.run(MCPActMachine(path: .press, wait: .settle, observe: .tree),
                                              window: 3, queue: WindowActQueue(),
                                              deadline: .seconds(5), env: env, ref: true)
-        XCTAssertEqual(outcome, .fail("stale_ref"))
+        XCTAssertEqual(outcome, .refused("stale_ref", tree: "{}"))
         XCTAssertEqual(env.log, ["a.press"], "a gone ref sends no TOUCH and no settle")
+    }
+
+    // MARK: Refreshing (MCP-131)
+
+    /// [MCP-131] A refused ref reads the screen once and fails with it, from
+    /// every state that can refuse one, and nothing is pressed or typed.
+    func testARefusedRefReadsTheScreenOnce_MCP131() {
+        let refusals: [(M, M.Event, String)] = [
+            (machine(.queued, path: .press), .refused("stale_ref"), "stale_ref"),
+            (machine(.pressing, path: .press), .pressFailed("gone"), "stale_ref"),
+            (machine(.pressing, path: .press), .pressFailed("changed"), "stale_ref"),
+            (machine(.pressing, path: .pressThenType), .pressFailed("off_screen"), "off_screen"),
+            (machine(.pressing, path: .press, observe: .text), .pressFailed("covered"), "covered"),
+            (machine(.scrolling, path: .scroll), .scrollFailed("gone"), "stale_ref"),
+        ]
+        for (start, event, code) in refusals {
+            var (state, actions, m) = step(start, event)
+            XCTAssertEqual(state, .refreshing(1, code), code)
+            XCTAssertEqual(actions, [.sendTree(req: 1)], code)
+            (state, actions, m) = step(m, .treeReply(req: 9, "old"))
+            XCTAssertEqual(state, .refreshing(1, code), "another read's reply")
+            XCTAssertEqual(actions, [])
+            (state, actions, _) = step(m, .treeReply(req: 1, "T"))
+            XCTAssertEqual(state, .done, code)
+            XCTAssertEqual(actions, [.refuse(code, tree: "T")], code)
+        }
+    }
+
+    /// [MCP-131] Only a ref the screen moved on from is worth a read; the
+    /// person's window, a lock and a secure screen are never read.
+    func testOtherRefusalsReadNothing_MCP131() {
+        for code in ["person_has_it", "no_window", "locked", "secure"] {
+            let (state, actions, _) = step(machine(.queued, path: .press), .refused(code))
+            XCTAssertEqual(state, .done, code)
+            XCTAssertEqual(actions, [.fail(code)], code)
+        }
+        for code in ["locked", "secure", "timeout", "phone_offline", "failed"] {
+            let (state, actions, _) = step(machine(.pressing, path: .press), .pressFailed(code))
+            XCTAssertEqual(state, .done, code)
+            XCTAssertEqual(actions, [.fail(code)], code)
+        }
+    }
+
+    /// [MCP-131] Whatever ends the read, the call ends once: the refusal
+    /// stands when the read fails or runs out of time, and a window or a link
+    /// that goes meanwhile is the news.
+    func testRefreshingWalksItsRows_MCP131() {
+        let rows: [(M.Event, [M.Action])] = [
+            (.treeFailed(req: 1, code: "timeout"), [.fail("covered")]),
+            (.deadline(waitedMs: nil), [.fail("covered")]),
+            (.windowClosed(reason: "app_exited", by: "phone"), [.fail("no_window")]),
+            (.linkLost, [.fail("phone_offline")]),
+            (.clientGone, []),
+        ]
+        for (event, expected) in rows {
+            let (state, actions, _) = step(machine(.refreshing(1, "covered"), path: .press), event)
+            XCTAssertEqual(state, .done, "\(event)")
+            XCTAssertEqual(actions, expected, "\(event)")
+        }
+        let (state, actions, m) = step(machine(.refreshing(1, "covered"), path: .press), .otherInput("person"))
+        XCTAssertEqual(state, .refreshing(1, "covered"))
+        XCTAssertEqual(actions, [])
+        XCTAssertEqual(m.alsoActed, ["person"])
+        XCTAssertEqual(M.timeoutStage(.refreshing(1, "covered")), .read)
+    }
+
+    // MARK: Resolving (a target, MCP-133)
+
+    private func targeted(_ state: M.State, path: M.Path = .press, nextReq: Int = 1) -> M {
+        var m = M(path: path, wait: .settle, observe: .text, target: true)
+        m.state = state
+        m.nextReq = nextReq
+        return m
+    }
+
+    /// [MCP-133] A target is looked for in the call's own turn, and the one
+    /// element found is pressed as a ref is.
+    func testATargetIsFoundThenPressed_MCP133() {
+        for path in [M.Path.press, .pressThenType] {
+            var (state, actions, m) = step(targeted(.queued, path: path), .turn(.live))
+            XCTAssertEqual(state, .resolving(1))
+            XCTAssertEqual(actions, [.resolveTarget(req: 1)])
+            (state, actions, m) = step(m, .resolved(req: 9))
+            XCTAssertEqual(state, .resolving(1), "another search's answer")
+            XCTAssertEqual(actions, [])
+            (state, actions, m) = step(m, .unresolved(req: 9, "not_found"))
+            XCTAssertEqual(state, .resolving(1), "another search's answer")
+            XCTAssertEqual(actions, [])
+            (state, actions, m) = step(m, .resolved(req: 1))
+            XCTAssertEqual(state, .pressing)
+            XCTAssertEqual(actions, [.sendPress])
+            (_, actions, m) = step(m, .pressFailed("covered"))
+            XCTAssertEqual(actions, [.sendTree(req: 2)], "the press is refused as a ref's is (MCP-131)")
+        }
+    }
+
+    /// [MCP-133] Whatever else ends the search presses nothing, and no match
+    /// or several read no second screen.
+    func testResolvingWalksItsRows_MCP133() {
+        let rows: [(M.Event, [M.Action])] = [
+            (.unresolved(req: 1, "not_found"), [.fail("not_found")]),
+            (.unresolved(req: 1, "ambiguous"), [.fail("ambiguous")]),
+            (.unresolved(req: 1, "timeout"), [.fail("timeout")]),
+            (.unresolved(req: 1, "person_has_it"), [.fail("person_has_it")]),
+            (.deadline(waitedMs: nil), [.fail("timeout")]),
+            (.windowClosed(reason: "app_exited", by: "phone"), [.fail("no_window")]),
+            (.linkLost, [.fail("phone_offline")]),
+            (.clientGone, []),
+        ]
+        for (event, expected) in rows {
+            let (state, actions, _) = step(targeted(.resolving(1)), event)
+            XCTAssertEqual(state, .done, "\(event)")
+            XCTAssertEqual(actions, expected, "\(event)")
+        }
+        let (state, actions, m) = step(targeted(.resolving(1)), .otherInput("person"))
+        XCTAssertEqual(state, .resolving(1))
+        XCTAssertEqual(actions, [])
+        XCTAssertEqual(m.alsoActed, ["person"])
+        XCTAssertEqual(M.timeoutStage(.resolving(1)), .read)
     }
 
     // MARK: Navigating (send_link with window, MCP-114)
@@ -1048,7 +1167,7 @@ final class MCPActMachineTests: XCTestCase {
         let cases = ["gone": "stale_ref", "not_supported": "not_supported", "no_window": "no_window",
                      "timeout": "timeout", "phone_offline": "phone_offline", "busy": "failed", "failed": "failed"]
         for (phone, mcp) in cases {
-            let (state, actions, _) = step(machine(.scrolling, path: .scroll), .scrollFailed(phone))
+            let (state, actions, _) = step(machine(.scrolling, path: .scroll, observe: .none), .scrollFailed(phone))
             XCTAssertEqual(state, .done, phone)
             XCTAssertEqual(actions, [.fail(mcp)], phone)
         }

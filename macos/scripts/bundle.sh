@@ -542,12 +542,12 @@ fi
 swiftc -O -module-name ContiguaShim -target "$(uname -m)-apple-macos26.0" -swift-version 5 \
     Shim/main.swift -o "$APP/Contents/MacOS/ContiguaShim"
 
-# MCP stdio shim (docs/design/mcp.md): MCP clients launch this, and it relays to
-# the app's private socket. It is signed before the bundle so signing the app
-# seals its nested code.
+# MCP stdio shim (docs/design/mcp.md): MCP clients launch this, and it links to
+# the app's private socket. SwiftPM built it with the app, over the same
+# ContiguaCore. It is signed before the bundle so signing the app seals its
+# nested code.
 mkdir -p "$APP/Contents/Helpers"
-swiftc -O -module-name ContiguaMCP -target "$(uname -m)-apple-macos26.0" -swift-version 5 \
-    Shim/mcp.swift -o "$APP/Contents/Helpers/contigua-mcp"
+cp "$(dirname "$BIN")/contigua-mcp" "$APP/Contents/Helpers/contigua-mcp"
 codesign --force --sign "$SIGN_ID" "$APP/Contents/Helpers/contigua-mcp"
 # The stream-window library is nested code too: signed before the bundle. No
 # hardened runtime, like the shims that will load it (window-host.md §"Spike results").

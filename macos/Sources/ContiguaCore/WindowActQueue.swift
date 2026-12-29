@@ -203,6 +203,8 @@ public enum MCPTreeResult: Equatable {
 public enum MCPActOutcome: Equatable {
     case answer(MCPActMachine.Answer)
     case fail(String)
+    /// MCP-131: `fail` with the screen as it is now.
+    case refused(String, tree: String)
 }
 
 /// What one call's actions do: the window, the phone and the session.
@@ -216,6 +218,9 @@ public protocol MCPActEnvironment: AnyObject {
     /// call is refused `person_has_it` at its turn and nothing is sent.
     func personHasIt() -> Bool
     func sendInput() async
+    /// MCP-133: read the tree and find the call's `target`; nil when one
+    /// element is it (the press that follows is its), else why not.
+    func resolveTarget(until: ContinuousClock.Instant) async -> String?
     func sendPress() async -> MCPActMachine.Event
     func sendType() async -> MCPActMachine.Event
     /// MCP-114: `link.navigate` on the window's display; `navigateOK` or
@@ -237,6 +242,8 @@ public protocol MCPActEnvironment: AnyObject {
 extension MCPActEnvironment {
     /// An environment with no hand-over (the tests' fakes).
     public func personHasIt() -> Bool { false }
+    /// An environment whose calls name no target.
+    public func resolveTarget(until: ContinuousClock.Instant) async -> String? { "failed" }
     public func sendNavigate() async -> MCPActMachine.Event { .navigateFailed("failed") }
     /// An environment with no `ui.scroll` (a call that never scrolls).
     public func sendScroll() async -> MCPActMachine.Event { .scrollFailed("failed") }
@@ -349,6 +356,9 @@ public final class MCPActRunner {
                 await env.sendInput()
                 // Fed even after an answer: a draining call releases the turn here.
                 pending += feed(.inputSent)
+            case .resolveTarget(let req):
+                let refusal = await env.resolveTarget(until: deadlineAt)
+                pending += feed(refusal.map { .unresolved(req: req, $0) } ?? .resolved(req: req))
             case .sendPress:
                 pending += feed(await env.sendPress())
             case .sendType:
@@ -379,6 +389,8 @@ public final class MCPActRunner {
                 complete(.answer(answer))  // after the sends before it
             case .fail(let code):
                 complete(.fail(code))
+            case .refuse(let code, let tree):
+                complete(.refused(code, tree: tree))
             }
         }
     }
@@ -403,7 +415,7 @@ public final class MCPActRunner {
         // none) waits for `drive` to run them first; one alone answers now.
         let sends = actions.filter {
             switch $0 {
-            case .answer, .fail: return false
+            case .answer, .fail, .refuse: return false
             default: return true
             }
         }
@@ -412,6 +424,7 @@ public final class MCPActRunner {
             switch action {
             case .answer(let answer): complete(.answer(answer))
             case .fail(let code): complete(.fail(code))
+            case .refuse(let code, let tree): complete(.refused(code, tree: tree))
             default: break
             }
         }

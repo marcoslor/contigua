@@ -4,7 +4,7 @@
     python3 -m unittest discover -s tools/mcp-eval -p 'test_*.py' -v
 
 They cover the fake server's wire contract and its closed error codes, all
-seven tasks end to end through the stdio client, accurate scoring of a failed
+nine tasks end to end through the stdio client, accurate scoring of a failed
 or truncated run, and the JSON/Markdown scorecards with their baseline deltas.
 """
 
@@ -40,7 +40,7 @@ def _open(client, app):
 
 
 def _node(client, window, label):
-    answer = client.call("ui_tree", {"window": window, "find": label}).answer
+    answer = client.call("ui_tree", {"window": window, "find": label, "format": "tree"}).answer
     return answer["nodes"][0]
 
 
@@ -93,7 +93,7 @@ class FakeWireTest(unittest.TestCase):
 
     def test_ui_tree_answer_carries_freshness_size_and_rows(self):
         window = _open(self.client, "Settings")["window"]
-        answer = self.client.call("ui_tree", {"window": window}).answer
+        answer = self.client.call("ui_tree", {"window": window, "format": "tree"}).answer
         for key in ("window", "ok", "snapshot", "state", "frame", "size", "omitted",
                     "layers", "nodes"):
             self.assertIn(key, answer)
@@ -106,7 +106,7 @@ class FakeWireTest(unittest.TestCase):
         self.assertTrue(rows["Dark theme"]["click"])
         self.assertIn("at", rows["Dark theme"])
         # The text mirror is the same object serialised.
-        result = self.client.call("ui_tree", {"window": window})
+        result = self.client.call("ui_tree", {"window": window, "format": "tree"})
         self.assertEqual(json.loads(result.text), result.answer)
 
     def test_text_format_answers_a_text_view_and_no_nodes(self):
@@ -122,7 +122,8 @@ class FakeWireTest(unittest.TestCase):
     def test_find_reaches_an_off_screen_row_and_names_the_list(self):
         window = _open(self.client, "Browser")["window"]
         answer = self.client.call("ui_tree",
-                                  {"window": window, "find": "Item 21"}).answer
+                                  {"window": window, "find": "Item 21",
+                                   "format": "tree"}).answer
         self.assertEqual(answer["matched"], 1)
         self.assertGreater(answer["total"], 1)
         row = answer["nodes"][0]
@@ -130,7 +131,7 @@ class FakeWireTest(unittest.TestCase):
         self.assertNotIn("at", row)
         self.assertEqual(row["where"], "below")
         self.assertTrue(row["in"].startswith("e"))
-        full = self.client.call("ui_tree", {"window": window}).answer
+        full = self.client.call("ui_tree", {"window": window, "format": "tree"}).answer
         scrollable = next(node for node in full["nodes"] if node.get("scroll"))
         self.assertEqual(row["in"], scrollable["ref"])
         self.assertIn("hidden", scrollable)
@@ -147,7 +148,7 @@ class FakeWireTest(unittest.TestCase):
         self.assertIn("coveredBy", refused.error)
         self.assertEqual(refused.error["coveredBy"], checkout["covered"])
         # Nothing was pressed: the screen still shows the banner.
-        nodes = self.client.call("ui_tree", {"window": window}).answer["nodes"]
+        nodes = self.client.call("ui_tree", {"window": window, "format": "tree"}).answer["nodes"]
         self.assertTrue(any(node.get("text") == "Dismiss" for node in nodes))
 
     def test_a_gone_ref_says_the_screen_changed(self):
@@ -240,7 +241,8 @@ class FakeWireTest(unittest.TestCase):
         self.client.call("tap", {"window": window, "ref": field["ref"]})
         answer = self.client.call("type_text", {"window": window,
                                                 "text": tasks.UNICODE_QUERY,
-                                                "submit": True}).answer
+                                                "submit": True,
+                                                "observe": "tree"}).answer
         self.assertNotIn("text", answer["did"])
         self.assertEqual(answer["did"]["characters"], len(tasks.UNICODE_QUERY))
         self.assertEqual(answer["did"]["via"], "set_text")
@@ -262,13 +264,14 @@ class StdioTransportTest(unittest.TestCase):
             self.assertEqual(len(tools), 15)
             settings = process.call("open_app", {"app": "Settings"})
             self.assertTrue(settings.ok)
-            self.assertIn("nodes", settings.answer["tree"])
+            self.assertIn("Dark theme \u2014 Off [", settings.answer["text"])
+            self.assertNotIn("tree", settings.answer)
         finally:
             process.close()
 
 
 class TasksEndToEndTest(unittest.TestCase):
-    """All seven tasks, driven through stdio by the scripted policy."""
+    """All nine tasks, driven through stdio by the scripted policy."""
 
     def test_every_task_passes(self):
         agent = providers.ScriptedEvalAgent()
@@ -317,6 +320,64 @@ class TasksEndToEndTest(unittest.TestCase):
                 finally:
                     process.close()
                 self.assertIsInstance(run.ctx.get("window"), int)
+
+
+class ScreenAsTextTest(unittest.TestCase):
+    """The policy reads refs from the text view, the default (MCP-82)."""
+
+    def test_a_line_of_text_is_a_row(self):
+        rows = providers.text_rows("# Forecast\nMonday \u2014 cold [e7 Button]\nSearch (hint) [e9 EditText edit]\n"
+                                   "[e2 RecyclerView scroll, 0 before, 9 after]\n"
+                                   "Item 21 [e33 TextView off below, in e2]\nPlain")
+        self.assertTrue(rows[0]["heading"])
+        self.assertEqual((rows[1]["text"], rows[1]["desc"], rows[1]["ref"]), ("Monday", "cold", "e7"))
+        self.assertEqual((rows[2]["text"], rows[2]["ref"]), ("Search", "e9"))
+        self.assertTrue(rows[3]["scroll"])
+        self.assertEqual((rows[4]["ref"], rows[4]["off"]), ("e33", True))
+        self.assertNotIn("ref", rows[5])
+
+    def test_a_refused_ref_carries_the_screen(self):
+        client = _inprocess_client()
+        window = _open(client, "Shop")["window"]
+        checkout = _node(client, window, "Checkout")
+        refused = client.call("tap", {"window": window, "ref": checkout["ref"]})
+        self.assertIn("Dismiss [", refused.error["text"])
+        blind = client.call("tap", {"window": window, "ref": checkout["ref"], "observe": "none"})
+        self.assertNotIn("text", blind.error)
+
+    def test_an_action_that_changed_nothing_says_so(self):
+        client = _inprocess_client()
+        window = _open(client, "Settings")["window"]
+        self.assertIs(client.call("tap", {"window": window, "x": 0.0, "y": 1.0}).answer.get("treeChanged"), False)
+        switch = _node(client, window, "Dark theme")
+        self.assertNotIn("treeChanged", client.call("tap", {"window": window, "ref": switch["ref"]}).answer)
+
+
+class TargetTest(unittest.TestCase):
+    """MCP-133: one element by its words, or nothing is pressed."""
+
+    def test_a_target_is_pressed_or_nothing_is(self):
+        client = _inprocess_client()
+        window = _open(client, "Settings")["window"]
+        several = client.call("tap", {"window": window, "target": {"text": "Off"}})
+        self.assertEqual(several.error["code"], "ambiguous", "both switches read Off")
+        self.assertEqual([m["label"] for m in several.error["matches"]], ["Wi-Fi", "Dark theme"])
+        pressed = client.call("tap", {"window": window, "target": {"text": "dark theme"}})
+        self.assertEqual(pressed.answer["did"]["node"]["text"], "Dark theme")
+        missing = client.call("tap", {"window": window, "target": {"text": "Dark"}})
+        self.assertEqual(missing.error["code"], "not_found")
+
+
+class TokenAccountingTest(unittest.TestCase):
+    """The scripted agent counts the whole answer, not its first characters."""
+
+    def test_a_larger_answer_costs_more_tokens(self):
+        def tokens(observe):
+            task = tasks.Task("t", "t", "t", [
+                tasks.Step("open_app", {"app": "Browser", "observe": observe}),
+                tasks.Step("list_windows")], lambda client, run: (True, ""))
+            return providers.ScriptedEvalAgent().run(_inprocess_client(), task).input_tokens
+        self.assertGreater(tokens("tree"), tokens("none") + 500)
 
 
 class FailureAccountingTest(unittest.TestCase):

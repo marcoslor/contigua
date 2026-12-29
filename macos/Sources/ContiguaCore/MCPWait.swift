@@ -56,13 +56,17 @@ public struct MCPWaitAnswer {
     public var reason: String?
     public var tree: [String: Any]?
     public var text: String?
+    /// With `text`: what the read says of itself (`UITreeText.notes`).
+    public var notes: [String: Any] = [:]
     public var treeError: String?
 
     /// The observed read as [observe] shows it (MCP-82).
     public mutating func observed(_ read: [String: Any], _ observe: MCPObserve) {
         switch observe {
         case .tree: tree = read
-        case .text: text = UITreeText.text(answer: read)
+        case .text:
+            text = UITreeText.text(answer: read)
+            notes = UITreeText.notes(read)
         case .none: break
         }
     }
@@ -74,7 +78,10 @@ public struct MCPWaitAnswer {
         if let match { object["match"] = match }
         if let reason { object["reason"] = reason }
         if let tree { object["tree"] = tree }
-        if let text { object["text"] = text }
+        if let text {
+            object["text"] = text
+            object.merge(notes) { mine, _ in mine }
+        }
         if let treeError { object["treeError"] = treeError }
         return object
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # mcpact — one boot proves MCP-81 on the real shell server (emulator, plan
-# T5): digits tapped by ref with default arguments settle and observe, so no
+# T5): digits tapped by ref settle and observe (observe: "tree"), so no
 # ui_tree call is needed between taps.
 #
 #   bash tools/emulator/mcpact.sh --check    # rehearse: no device, no boot
@@ -195,7 +195,7 @@ def node(tree, want):
 def tree_of(client, window, seconds=15):
     deadline = time.time() + seconds
     while True:
-        reply = client.tool("ui_tree", {"window": window}, timeout=30)
+        reply = client.tool("ui_tree", {"window": window, "format": "tree"}, timeout=30)
         if not reply.get("isError"):
             return reply.get("structuredContent") or {}
         code = json.loads(reply["content"][0]["text"]).get("error", {}).get("code")
@@ -238,20 +238,20 @@ try:
     # A Stopwatch an earlier run left running never settles: pause and reset it.
     tab = node(tree, lambda r: label(r).lower() == "stopwatch")
     if tab:
-        tree = client.text("tap", {"window": window, "ref": tab["ref"]}).get("tree") or tree_of(client, window)
+        tree = client.text("tap", {"window": window, "ref": tab["ref"], "observe": "tree"}).get("tree") or tree_of(client, window)
         pause = node(tree, lambda r: label(r).lower() == "pause")
         if pause:
-            tree = client.text("tap", {"window": window, "ref": pause["ref"]}).get("tree") or tree_of(client, window)
+            tree = client.text("tap", {"window": window, "ref": pause["ref"], "observe": "tree"}).get("tree") or tree_of(client, window)
         reset = node(tree, lambda r: label(r).lower() == "reset")
         if reset:
-            tree = client.text("tap", {"window": window, "ref": reset["ref"]}).get("tree") or tree_of(client, window)
+            tree = client.text("tap", {"window": window, "ref": reset["ref"], "observe": "tree"}).get("tree") or tree_of(client, window)
         print("[mcpact] stopwatch: pause=%s reset=%s" % (pause is not None, reset is not None))
 
     timer = node(tree, lambda r: label(r).lower() == "timer")
     report(timer is not None, "the Clock's Timer tab is in the tree by ref")
     if timer is None:
         sys.exit(1)
-    answer = client.text("tap", {"window": window, "ref": timer["ref"]})
+    answer = client.text("tap", {"window": window, "ref": timer["ref"], "observe": "tree"})
     tree = answer.get("tree") or tree_of(client, window)
     shown = display_digits(tree)
     print("[mcpact] timer display before: %s digits" % (len(shown) if shown is not None else "no"))
@@ -260,7 +260,7 @@ try:
     print("[mcpact] timer tap: settle=%s rows=%d tree_from_answer=%s digit_rows=%s"
           % (json.dumps(answer.get("settle")), len(tree.get("nodes") or []), "tree" in answer, digits))
 
-    # [MCP-81] Digits by ref, default arguments, no ui_tree between taps.
+    # [MCP-81] Digits by ref, observing the tree, no ui_tree between taps.
     typed = ""
     reads_before = None
     for digit in "123":
@@ -269,7 +269,7 @@ try:
         if key is None:
             break
         started = time.time()
-        answer = client.text("tap", {"window": window, "ref": key["ref"]}, timeout=30)
+        answer = client.text("tap", {"window": window, "ref": key["ref"], "observe": "tree"}, timeout=30)
         elapsed = time.time() - started
         typed += digit
         settle = answer.get("settle") or {}
@@ -295,7 +295,7 @@ try:
         if delete is None:
             break
         deletes += 1
-        tree = client.text("tap", {"window": window, "ref": delete["ref"]}).get("tree") or tree_of(client, window)
+        tree = client.text("tap", {"window": window, "ref": delete["ref"], "observe": "tree"}).get("tree") or tree_of(client, window)
     print("[mcpact] delete key taps: %d" % deletes)
     shown = display_digits(tree)
     report(not shown, "the timer is cleared back to zero (%s)" % ("zero" if not shown else "digits left"))

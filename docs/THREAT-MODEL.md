@@ -107,8 +107,12 @@ See Open questions 3 and 4.
 ### An AI agent connected over MCP
 
 Gate: off by default. While off, the socket does not exist. While on, the menu
-bar shows an indicator and a "Disconnect agent" action. Up to four clients
-(mcp, "Gate and visibility", "Protocol").
+bar shows an indicator and a "Disconnect agent" action from an agent's first
+tool call. Up to 16 clients (mcp, "Gate and visibility", "Protocol"). After
+"Disconnect agent" that session's shim refuses to link again until its MCP
+server is restarted (mcp, "Transport"). That rule lives in the shim: it stops an
+agent that uses it, not another program running as the same user, which can open
+the socket while the setting is on. Turning the setting off stops both.
 
 Can do (mcp, "Threat model"):
 
