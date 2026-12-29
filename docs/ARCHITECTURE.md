@@ -260,6 +260,11 @@ android/                 Gradle project: :core (pure Kotlin/JVM) and :app
                          (AndroidScreenState, AndroidEncoderReport,
                          AndroidTlsExporter, TcpKeepalive, TcpNotSentLowat)
   app/src/test/          Robolectric/device-state unit tests + screenshot tests
+web/                     the web client (planned, design/web-client.md); only its
+                         core exists: TypeScript, no browser and no network
+  core/                  frames, the reliable stream each way, video fragments,
+                         the pairing code, and which window holds the connection
+  test/                  Node's own test runner, against protocol/vectors/
 meet/                    the server that introduces a browser and a phone (MEET.md):
                          Go, standard library only; nothing uses it yet
 macos/                   SwiftPM package (macOS 26+) → Contigua.app

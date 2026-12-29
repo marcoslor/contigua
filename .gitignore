@@ -20,6 +20,9 @@ __pycache__/
 /tmp/
 .work/
 
+# Web client
+web/node_modules/
+
 # Per-machine agent rules
 *.local.md
 

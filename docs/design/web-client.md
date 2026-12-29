@@ -192,8 +192,9 @@ would reach the phone's screen, input and shell. The app already vouches for pee
 (PAIR-19), so it hands over a socket pair plus the browser's checked fingerprint. Pairing needs no second copy in the app: the
 shell's own runs over the hand-over.
 
-- `Server` and `PathHub.Transport` take a `java.net.Socket` today. A small `PathIo` interface (streams, close,
-  timeouts) replaces it. That refactor changes no behaviour.
+- The browser's connection reaches the session as one more `java.net.Socket`: `PathSocket`, over a small `PathIo` (read with a
+  timeout, write, close). The session, its paths and its teardown are untouched, and `Server.handOver` gives it the gate, places and
+  first message of a TCP socket after TLS (PATH-56).
 - **Backpressure stays the shell's.** When WebRTC's send buffer passes a small limit, `WebGate` stops reading the
   pair, the pair fills, and `SendQueue` and `RateControl` react as they do to a slow TCP link. The library's default
   send buffer hides the backlog: in the spike it reported 0 bytes waiting while frames were a second late. It
@@ -381,7 +382,7 @@ the spec review before any product code.
 |---|---|---|---|
 | 0 | **Spike**, thrown away after | M | the gates below have numbers |
 | 1 | Spec, threat model, rule changes | S | reviewed and accepted |
-| 2 | `PathIo` | S | every existing check passes, with no behaviour changed |
+| 2 | `PathSocket` and `Server.handOver` (#561) | S | every existing check passes unedited, and a session runs over something that is not TCP |
 | 3 | Several computers at once (§5), phone and Mac | L | two computers use different apps together, and one leaving disturbs nothing on the other |
 | 4 | The server: invitations and sealed notes | M | it holds up against malformed and flooding clients |
 | 5 | `WebGate`, pairing, the browser in the phone's list | L | a browser pairs, reconnects and is forgotten |

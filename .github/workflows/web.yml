@@ -1,0 +1,35 @@
+# The web client's core, when it or the wire (protocol/) changes: types, then
+# unit tests in Node against the shared vectors. No browser yet.
+name: Web
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'protocol/**'
+      - '.github/workflows/web.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'protocol/**'
+      - '.github/workflows/web.yml'
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test
