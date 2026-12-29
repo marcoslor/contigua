@@ -705,7 +705,8 @@ the VM, with the reason.
 - **"Open on Phone" is missing from the Share menu.** Switch it on in System
   Settings, General, Login Items & Extensions.
 - **Keys seem ignored in a window.** Click the window first.
-- **A second Mac gets "busy".** One Mac at a time (see below).
+- **"… is already connected to 3 Macs."** Close Contigua on one of them, or
+  forget it under **Your Macs** on the phone.
 - **"This phone's identity changed. Pair again." or "This Mac's certificate
   changed; pair again".** Pair once more (step 6).
 - **`install.sh` says a check-e2e run is in progress.** Wait for it to finish,
@@ -727,7 +728,7 @@ the VM, with the reason.
   use **Chrome Dev** (`com.chrome.dev`) from the app list.
 - After about 20 min with no stream the phone can stop answering mDNS while
   fully dozing; wake its screen once and the Mac finds it again.
-- One Mac at a time (a second session gets "busy").
+- At most three Macs at a time, and four app windows between them.
 - Windows wider/taller than 2560 px of virtual display are scaled down (aspect
   kept), which lowers the density instead of letterboxing.
 - Mutual TLS 1.3 on the LAN, both certificates pinned at pairing

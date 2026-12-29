@@ -353,22 +353,27 @@ there is no estimate and capture→receive/capture→enqueue are `-`.
    Mac keep its 16 px / 2560 px rule. `session` is this
    session's id: 128 random bits as 32 lowercase hex, a new one for every new
    session, never reused and never derived from a device or peer id; a phone
-   answers the id it was asked to join with. The phone allows exactly one
-   session at a time:
-   - a hello carrying `"join"` for that live session's id, from the live
-     session's own pinned Mac, is a **join**: the connection becomes one more
+   answers the id it was asked to join with. The phone serves up to 3 paired
+   Macs at the same time, one session each (PAIR-43):
+   - a hello carrying `"join"` for the id of that Mac's own live
+     session is a **join**: the connection becomes one more
      path of the running session. The session is not dropped, nothing is
      re-paired, and the phone answers `welcome` with the same `session` on it;
-   - a hello carrying `"join"` for an id the phone does not serve answers
-     `{"t":"error","code":"no_session"}` and closes (the Mac then starts a new
-     session); only the live session's own pinned Mac ever hears that code;
-   - a second connection without `join` gets
-     `{"t":"error","code":"busy","message":"one session at a time"}` and a close —
-     unless it is the live session's own pinned Mac (a network drop the phone has
-     not noticed yet): the phone drops the stale session, waits for its teardown
-     to release the phone's shared state (at most 2 s) and adopts the new
-     connection; at the bound it answers `busy`. A different Mac, an unpinned
-     peer and a peer that has not authenticated always get `busy`.
+   - a hello carrying `"join"` for any other id, another Mac's session included,
+     answers `{"t":"error","code":"no_session"}` and closes (the Mac then starts a
+     new session); only a Mac the phone pins ever hears that code, and any other
+     peer's join gets `busy`;
+   - a connection without `join` from a Mac that already has a session (a network
+     drop the phone has not noticed yet) replaces that session and no other: the
+     phone drops the stale one, waits for its teardown (at most 2 s) and adopts
+     the new connection; at the bound it answers `busy`;
+   - a paired Mac with no session, while 3 are served, gets
+     `{"t":"error","code":"full","max":3}` and a close (**wire addition**); while
+     one of the 3 is ending the phone waits for it first, at most 2 s;
+   - a Mac that asks to pair holds none of the 3 places until `pair.ok`. One
+     pairing runs at a time: another gets `busy`. With 3 served it gets `full`
+     before any code; if they fill while the prompt waits, an Allow still pins
+     the Mac, and it gets `pair.ok`, then `full` (PAIR-45).
    A session has at most 3 paths; a join past that answers
    `{"t":"error","code":"too_many_paths"}` and closes.
 5. Every accepted path socket carries TCP keepalive (`SO_KEEPALIVE`,
@@ -741,7 +746,7 @@ Mac → phone (after `welcome`):
 | `direct.key` | `key` | the Wi-Fi Aware data-path key, 64 hex, sent inside TLS once; see "Direct link" |
 | `apps.list` | — | phone replies `apps` (the phone also sends `apps` unprompted after a package change, see the `apps` row below) |
 | `apps.icon` | `pkg`, optional `px` | phone replies `icon` (with `fg`/`bg`/`mono` layers when the icon is adaptive); `px` is the pixel side of the 108 dp layer it should render (default 216, clamped to 216…1296), an older phone ignores it |
-| `window.open` | `stream`, `w`, `h`, `dpi`, and `pkg` (+ optional `activity`) **or** `"mode":"phone"`, and `newInstance` (optional bool) | create VD + encoder, launch app on it; `mode: phone` mirrors display 0 instead (`window.opened` has `displayId` 0 and the frame's size, the codec's nearest size to the screen's aspect inside `w`×`h`, with the screen's picture in it as `window.content` says; a rotation sends a new VIDEO_CONFIG with the turned size; error `mirror_unavailable` if the phone can't). `newInstance: true` asks for another task of the app on this display: the phone adds `FLAG_ACTIVITY_NEW_DOCUMENT \| FLAG_ACTIVITY_MULTIPLE_TASK` to the launch Intent, so the activity's own `launchMode`/`documentLaunchMode` still decides whether a second task appears; past the phone's cap it answers error `too_many_windows` before a display exists (see "Several windows of one app") |
+| `window.open` | `stream`, `w`, `h`, `dpi`, and `pkg` (+ optional `activity`) **or** `"mode":"phone"`, and `newInstance` (optional bool) | create VD + encoder, launch app on it; `mode: phone` mirrors display 0 instead (`window.opened` has `displayId` 0 and the frame's size, the codec's nearest size to the screen's aspect inside `w`×`h`, with the screen's picture in it as `window.content` says; a rotation sends a new VIDEO_CONFIG with the turned size; error `mirror_unavailable` if the phone can't). `newInstance: true` asks for another task of the app on this display: the phone adds `FLAG_ACTIVITY_NEW_DOCUMENT \| FLAG_ACTIVITY_MULTIPLE_TASK` to the launch Intent, so the activity's own `launchMode`/`documentLaunchMode` still decides whether a second task appears; past the phone's cap it answers error `too_many_windows` before a display exists (see "Several windows of one app"). `take` (optional bool, **wire addition**, default true): `false` says no person asked for the app just now, so the phone answers error `in_use` rather than take it from another Mac's window (see "An app another Mac has") |
 | `window.adopt` | `stream`, `taskId`, `pkg`, `w`, `h`, `dpi` | create a display for a task the app started itself (or another app's task that arrived in a window, WIN-89; `pkg` is the task's app), like `window.open`, and move that task onto it with `startActivityFromRecents` (`setLaunchDisplayId` + fullscreen; permission `START_TASKS_FROM_RECENTS`), then `moveRootTaskToDisplay` when the task did not land there. `window.opened` answers as for any stream, with the adopted task's `taskId` and `started: "moved"`; a refusal or a task that is gone answers `error cannot_adopt` and leaves the task where it was (never a relaunch). See "Several windows of one app" |
 | `window.resize` | `stream`, `w`, `h`, `dpi` | resize VD + reconfigure encoder; phone sends new VIDEO_CONFIG, then `window.resize.ack`. A request equal to what the display already shows is a no-op; the same size at a new dpi changes the display's density and rebuilds no encoder (so no new VIDEO_CONFIG); one the phone cannot apply answers `refused` |
 | `window.close` | `stream` | tear down that VD/encoder, and with it that display's task: a task that still exists after the display went — running, or only a card in the phone's Recents — is removed by id, so a closed window leaves no card behind; its app's other tasks and the session stay up. It is the last message the Mac sends for that stream: anything later is answered `error no_stream` (the Mac gates it out, WIN-38) |
@@ -749,7 +754,7 @@ Mac → phone (after `welcome`):
 | `window.resume` | `stream` | resume; phone sends CONFIG + keyframe |
 | `window.keyframe` | `stream` | request IDR (decoder error recovery) |
 | `window.quality` | `stream`, `bitrate` (bps, optional), `maxFps` (optional) | live encoder quality; optional, the phone may ignore it |
-| `link.open` | `stream`, `w`, `h`, `dpi`, `url` | like `window.open`, but the phone starts `ACTION_VIEW` for `url` on the new display and Android picks the app; see "Links" |
+| `link.open` | `stream`, `w`, `h`, `dpi`, `url`, `take`? | like `window.open`, but the phone starts `ACTION_VIEW` for `url` on the new display and Android picks the app; `take` as on `window.open`, for the app Android would pick; see "Links" |
 | `link.navigate` | `stream`, `seq`, `url` | **wire addition:** start `ACTION_VIEW` for `url` on the display `stream` already has: no new display, no new encoder; the phone answers `link.navigate` with the same `seq`; see "Links" |
 | `window.launch` | `stream`, `pkg` (+`activity`) | launch an app onto an existing window's display (phone mode) |
 | `task.continue` | `stream`, `w`, `h`, `dpi` | "Open <App> on Mac" (docs/design/handoff.md): open a virtual display for [stream] like `window.open` and move the app that is in the foreground on the phone's own screen onto it, keeping the task. On success `window.opened` (see below) with `"started":"moved"`; when the move is refused the package is relaunched on the display instead and `started` is `"fresh"`; when nothing continuable runs in the foreground the phone answers `error code nothing_to_continue` and opens nothing |
@@ -807,7 +812,7 @@ Phone → Mac:
 | `icon` | `pkg`, `png` (base64, 96×96 px, or 2/3 of `px` when the request had one); for an adaptive icon also the whole 108 dp layers as base64 PNGs at the requested `px` (216×216 px by default): `fg`, `bg` and, when present (API 33+), `mono` — optional, so an old Mac ignores them. Mac ▸ docs/design/dock.md §Icons for how the icons are drawn |
 | `window.opened` | `stream`, `displayId`, `w`, `h`, `taskId` — the task the display shows (0 for the Phone Mirror, which has none, or when the phone could not read its task list); `started`: `"moved"` (default; the task the display shows was moved to it, state kept — the normal answer to `window.open` and the only answer to a successful `window.adopt`) or `"fresh"` (the phone couldn't move the task and relaunched the same package; the app's state may be lost; never sent for `window.adopt`) |
 | `window.task` | `stream`, `taskId`, `pkg`, `label`, `targetStream`? — the app started a task of its own while one of its apps was streamed (WIN-44): the new task's id, its package and its own label. Sent once per task, at most once a second per package, only for a fresh `onTaskCreated` that the phone itself did not launch or move; the only other stream message is `window.title`'s app/pkgs (WIN-48). **Wire addition** (WIN-89): `pkg` may be **another** app than `stream`'s — another launchable app's task arrived on that window's display (a link that opens another app); `label` is then the task's own label, else that app's, never the window's. Sent once while that task stays on the display, at most once a second per package. When that app already has an app window, the phone has moved the task there itself and adds `targetStream`, that window's stream; the Mac raises it and sends no `window.adopt`. `label` is phone content: never logged, never used as a file name. Without `targetStream` the Mac decides: the same app with the New-item rule (WIN-45), another app with its first window, or a raise of its window, or nothing at the cap or with the link down, and answers with `window.adopt` when it opens one (WIN-89) |
-| `window.closed` | `stream`, `reason` (`requested`/`app_exited`/`moved_to_phone`/`error`) — `moved_to_phone` is the person opening the streamed app on the phone's own screen: the display's task (same id) changed display and left the streamed display empty (WIN-49), or the Mac's `task.release` moved it there (WIN-83); `app_exited` stays for `onTaskRemoved` or a real exit |
+| `window.closed` | `stream`, `reason` (`requested`/`app_exited`/`moved_to_phone`/`moved_to_computer`/`error`), `name`? — `moved_to_computer` (**wire addition**) is the app's one task going to another Mac's window, `name` that Mac's paired name (WIN-92); `moved_to_phone` is the person opening the streamed app on the phone's own screen: the display's task (same id) changed display and left the streamed display empty (WIN-49), or the Mac's `task.release` moved it there (WIN-83); `app_exited` stays for `onTaskRemoved` or a real exit |
 | `window.resize.ack` | `stream`, `w`, `h`, `dpi` (the request echoed), `outcome`: `"resized"` (new size, new encoder), `"density"` (same size, new dpi, no encoder rebuild), `"same"` (the display already showed it) or `"kept"` (the encoder refused; the stream keeps its old size) or `"refused"` (the phone cannot apply it: no such stream, or a size of zero). Every `window.resize` is answered with one, the early returns included; the Mac keeps one resize in flight and sends the newest waiting value when this arrives, or when the stall limit passes without one |
 | `stream.stats` | `stream`, `windowMs`, `codec`, `frames`, `kf`, `keyIdr`, `keyNotIdr`, `kfReq`, `bytes`, `drop`, `dropEp`, `dropGapMs`, `skip`, `susp`, `suspMs`, `refine`, `targetBps`, optional `encP50`/`encP95`/`queueP50`/`queueP95` (µs), `qpP50`/`qpP95`/`qpAvg` (average QP), `retrans`/`rto`/`lost_retrans` (system-wide TCP counter deltas), optional `noFrame` (one no-frame episode state, see "Stream stats") — the stream's counters over the last `windowMs` (2 s since the previous message); optional fields are absent when there is no measurement; see "Stream stats" |
 | `window.still` | `stream` — the stream is live but its encoder has produced no output buffer for 1000 ms; sent again once a second while the silence lasts. A heartbeat for the Mac's picture rule (WIN-17), never a first frame; see "Video rules" |
@@ -818,7 +823,7 @@ Phone → Mac:
 | `page.front` | `seq` (the request echoed), `ok`; success: `url` (an `http`/`https` URL the phone checked, at most 8 KiB), `exact` (bool: `true` when the browser itself reported the page's address) and, for the phone's own screen only, an optional `title` (the browser task's own description, at most 120 characters, one line; absent when the phone has none or it is only the app's name); failure: `code` — `no_window`, `no_page`, `busy`, `disabled`, `locked`, `screen_off` or `not_available` ("Current webpage"). A read: the phone never sends it unasked |
 | `page.state` | `on`: bool — the phone's "Share open webpage" switch (**wire addition**, #367): sent right after `welcome`, whenever the person flips it on the phone, and as the answer to every `page.enable`. The Mac's own switch follows it. See "Current webpage" |
 | `page.seen` | `url`, `title`?, `stream`? (**wire addition**, #445) — a page the person viewed in a browser on the phone, pushed unasked: on the phone's own screen (no `stream`) only while the "Share open webpage" switch is on and the phone is unlocked and lit, and in a streamed app, link or handoff window (`stream`) without the switch. `url` passed the same check as `page.front`'s; `title` is the browser task's own description (at most 120 characters, one line). The Mac only adds it to Phone ▸ Recent Pages: it never opens it. See "Current webpage" item 7 |
-| `state` | `locked`: bool, `battery`: int, `charging`: bool, `dnd`: `"off"`/`"priority"`/`"alarms"`/`"none"`, `ringer`: `"normal"`/`"vibrate"`/`"silent"`, `volume`: int, `volumeMax`: int, `screen`: `"on"`/`"off"`, `secure`: bool, `panel`: `"on"`/`"off"`, `maxWindows`: int (the most app windows this phone allows at once; 4 today), `hotspot`: `"on"`/`"off"`, `hotspotShares`: what the phone can share, any of `"wifi"`/`"mobile"`, `hotspotMobile`?: why `"mobile"` is not in it, `"no_sim"`/`"off"`/`"no_signal"`, `hotspotShare`?: which one it shares, whoever turned it on (**wire additions**: all absent on a phone that cannot run a hotspot; `hotspotShare` also while it is off; see "Personal Hotspot"), `lockSource`: `"keyguard_listener"`/`"broadcast"`/`"app_relay"`/`"initial_read"` (**wire addition**: which source gave the current `locked`: the hidden window-manager keyguard listener, the screen broadcasts, the app process's relay, or the read at start that no event has replaced since; a change of source alone is a change) — sent on change; `dnd`/`ringer` are absent on a phone that does not support them (old builds), `volume`/`volumeMax` are both absent on one that cannot read its music stream, `secure` while no phone window is open; see "Phone screen", "Volume" and "Secure screens" |
+| `state` | `locked`: bool, `battery`: int, `charging`: bool, `dnd`: `"off"`/`"priority"`/`"alarms"`/`"none"`, `ringer`: `"normal"`/`"vibrate"`/`"silent"`, `volume`: int, `volumeMax`: int, `screen`: `"on"`/`"off"`, `secure`: bool, `panel`: `"on"`/`"off"`, `maxWindows`: int (the most app windows this phone allows at once; 4 today), `hotspot`: `"on"`/`"off"`, `hotspotShares`: what the phone can share, any of `"wifi"`/`"mobile"`, `hotspotMobile`?: why `"mobile"` is not in it, `"no_sim"`/`"off"`/`"no_signal"`, `hotspotShare`?: which one it shares, whoever turned it on (**wire additions**: all absent on a phone that cannot run a hotspot; `hotspotShare` also while it is off; see "Personal Hotspot"), `lockSource`: `"keyguard_listener"`/`"broadcast"`/`"app_relay"`/`"initial_read"` (**wire addition**: which source gave the current `locked`: the hidden window-manager keyguard listener, the screen broadcasts, the app process's relay, or the read at start that no event has replaced since; a change of source alone is a change) — sent on change; `dnd`/`ringer` are absent on a phone that does not support them (old builds), `volume`/`volumeMax` are both absent on one that cannot read its music stream, `secure` while no phone window is open; `others`? (**wire addition**): the other connected Macs, `[{"name","windows"}]`, the paired name and its count of app windows, absent while there is none (PAIR-46); see "Phone screen", "Volume" and "Secure screens" |
 | `hotspot.join` | `ssid`: hex of the name's bytes, `passphrase`? (absent = open) | **wire addition:** the saved hotspot, only as the answer to `phone.hotspot {on:true}`; see "Personal Hotspot" |
 | `audio.state` | `on`: bool, `codec`: int — audio capture on/off (for the UI dot) |
 | `ring.state` | `ringing`: bool — a `phone.ring` started (`true`) or ended (`false`) |
@@ -872,14 +877,22 @@ and what a window costs came from a spike that is not in the repo.
   change to `title` alone waits out the second (at most once a second; the newest
   label always goes out, a label that settles just after a send is not dropped),
   while a new app on top goes at once and its `title` counts as that send.
-- `maxWindows` is per phone and counts app streams only; the Phone Mirror is a
+- `maxWindows` is per phone and counts the app streams of every connected Mac
+  (`state.others` says how many are elsewhere); the Phone Mirror is a
   separate encoder and is not counted, and neither is a stream that has not named
   its content yet. Past it, `window.open` (with or without `newInstance`) answers
   `too_many_windows` before creating a display.
+- **An app another Mac has.** A `window.open` for an app whose only task is in
+  another Mac's window takes it: the phone moves the task to the new display and
+  closes the other Mac's stream with `reason: "moved_to_computer"` and `name`.
+  That is no extra window, so it works at the cap. An app that can run twice
+  (`multi`) gets another instance instead and nothing moves. With `take: false`
+  the phone moves nothing, creates no display and answers
+  `{"t":"error","code":"in_use","stream":N,"name":"<Mac>"}` (WIN-92, WIN-94).
 - Closing a window ends only that display's task. The display's
   `FLAG_DESTROY_CONTENT_ON_REMOVAL` usually takes the task with it; a task that
-  outlives its display is removed by id, and a task another window of the session
-  still shows is never removed. The app is never stopped, so its other windows
+  outlives its display is removed by id, and a task another window
+  still shows, this Mac's or another's, is never removed. The app is never stopped, so its other windows
   and the session keep running.
 - An app may start another task of its own — a browser's "New window" — while
   one of its apps is streamed. The phone registers
@@ -937,6 +950,10 @@ Plain text only, in both directions, while a session is ready
   whose text has that hash is not sent, so received text is never echoed back.
   On receiving `clip.set` a side records the hash first and then writes the
   text, so the change that write causes is not echoed back.
+- With several Macs connected the phone keeps that hash for each. A `clip.set` or
+  image from one Mac is a change for the others, so the phone sends it on to every
+  other Mac whose `clip.enable` is on. A clip that is on the phone only to be
+  pasted into a window, or was put back after one, goes to no other Mac (SHARE-38).
 - The Mac skips pasteboard items marked as secret by password managers
   (`org.nspasteboard.ConcealedType`, `TransientType`, `AutoGeneratedType`), and
   the phone skips a clip its system marks sensitive
@@ -2170,7 +2187,9 @@ mode (docs/design/focus.md):
 
 ## Error codes
 
-`{"t":"error","code":...}` codes: `busy` (another session is active), `no_session`
+`{"t":"error","code":...}` codes: `busy` (this Mac's own older session is still ending, or another Mac is
+pairing: try again in a moment), `full` (the phone serves its `max` Macs already;
+**wire addition**), `no_session`
 (a `hello`'s `join` names a session this phone does not serve: the Mac starts a new
 session), `too_many_paths` (a join past the session's 3 paths), `bad_pin` (the
 peer's certificate fingerprint is not the pinned one — the Mac shows "This phone's
@@ -2210,7 +2229,8 @@ foreground is our app, the launcher/home or SystemUI), `fs_not_found`,
 `fs_no_thumb` (the phone cannot make a thumbnail of that file: not an image or
 video, an unreadable or unsupported codec, or the answer did not fit 256 KiB)
 and `fs_busy` (more than 8 reads, or more than 3 thumbnail ids, in flight), `too_many_windows` (a `window.open` past
-the phone's `maxWindows`; no display is created). The sections above define the
+the phone's `maxWindows`; no display is created), `in_use` (an open with
+`take: false` for an app another Mac has; it carries the `stream` and that Mac's `name`). The sections above define the
 rest: `mirror_unavailable` (`window.open` `mode: phone`), `cannot_adopt`
 (`window.adopt`), `cannot_return` (`task.release` on the Phone Mirror, without a task id or
 task-manager access, or a move the system refused or did not land; it carries the `stream`,

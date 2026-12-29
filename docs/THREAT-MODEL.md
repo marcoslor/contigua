@@ -14,8 +14,8 @@ Sources: [PROTOCOL](PROTOCOL.md), [ARCHITECTURE](ARCHITECTURE.md),
 
 - A Mac app. A phone app. A phone server that runs as shell UID 2000 inside
   Shizuku and holds the TCP session (ARCHITECTURE, "The phone side").
-- One LAN session per phone: mutual TLS 1.3, both certificates pinned
-  (PROTOCOL, "Transport").
+- One LAN session for each connected Mac, at most three on a phone: mutual TLS
+  1.3, both certificates pinned (PROTOCOL, "Transport").
 - Optional pieces on the Mac: a local MCP socket (mcp, "Transport"), a File
   Provider extension, a Share extension for links (links), and one for files with
   its own local socket, which answers only the extension sealed in the app's
@@ -64,7 +64,11 @@ Can do:
   ephemeral port (code: `Server.kt`, `bind(InetSocketAddress(0))`).
 - Make the phone show a pairing prompt, if "Allow new pairings" is on. After a
   Deny or a 120 s timeout the phone refuses new requests from an unpaired Mac
-  for 30 s (PROTOCOL, "Code flow" step 7).
+  for 30 s (PROTOCOL, "Code flow" step 7). A request holds no place a paired Mac
+  needs, so it can delay another pairing but keep no paired Mac out
+  (specs/pairing PAIR-45).
+- Learn that a phone already serves three Macs, never which (specs/pairing
+  PAIR-46).
 - Try a man-in-the-middle at pairing. Each attempt needs a fresh handshake on
   both legs and shows a prompt on the phone. The chance per attempt is stated
   as 1 in 10^6 (e2ee §4).
@@ -159,6 +163,12 @@ See Open question 7.
 
 ## Known limits, stated plainly
 
+- Macs paired with one phone trust each other through it. While connected, each
+  learns the others' names and how many windows they have, can move an app out of
+  another's window, and with clipboard sharing on at both gets what the other
+  copies. The phone's one "Share open webpage" switch covers all of them
+  (specs/pairing PAIR-46; specs/app-windows WIN-92; specs/share-clipboard
+  SHARE-38). Pair only Macs whose users may use the phone.
 - Pairing is only as strong as the person comparing two six-digit codes and
   tapping Allow (PROTOCOL, "Pairing").
 - The phone's identity key is software-held, passed over AIDL, and held in
