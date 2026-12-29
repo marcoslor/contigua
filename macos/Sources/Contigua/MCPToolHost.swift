@@ -102,7 +102,8 @@ struct MCPToolHost {
             return .answer(MCPFreshness.stamp(answer, state: open ? stateToken(for: window) : "closed",
                                               frame: frameObject(for: window)))
         case .phoneStatus, .listApps, .openApp, .listWindows, .screenshot, .closeWindow,
-             .sendLink, .sendFile, .wait, .askPerson, .runSteps:
+             .sendLink, .sendFile, .wait, .askPerson, .runSteps,
+             .listNotifications, .readClipboard:
             return result
         case .tap, .tapRef, .tapTarget, .swipe, .swipeDirection, .swipeShow, .typeText, .pressKey:
             // The envelope stamps itself: a window that closed during the call
@@ -174,6 +175,10 @@ struct MCPToolHost {
                 return .answer(try await sendLink(url, shape: shape, hidden: hidden, wait: wait, observe: observe))
             case .sendFile(let path):
                 return .answer(try await sendFile(path))
+            case .listNotifications(let query, let limit):
+                return .answer(try listNotifications(query: query, limit: limit))
+            case .readClipboard:
+                return .answer(try await readClipboard())
             }
         } catch {
             return .failure(MCPToolError.mapping(error, phone: phoneName))

@@ -763,7 +763,7 @@ Mac → phone (after `welcome`):
 | `text` | `stream`, `text` | type text into the focused field of that display |
 | `clip.set` | `text` | plain-text clipboard, either direction; see "Clipboard sync" |
 | `clip.enable` | `on` | the Mac's clipboard switch for the background sync: while it is off the phone sends and applies no `clip.set` or unprompted `clip.image.*`; a `clip.image.start` with `paste:true` still applies (a person's ⌘V); see "Clipboard sync" |
-| `clip.pull` | `seq`, `text`?, `image`? | **wire addition:** one read of the phone's clipboard on the person's own Paste from Phone; the phone answers `clip.pull.result` once, whatever `clip.enable` says, and changes nothing; see "Paste from Phone" |
+| `clip.pull` | `seq`, `text`?, `image`? | **wire addition:** one read of the phone's clipboard on the person's own Paste from Phone or an agent's `read_clipboard` (MCP-138); the phone answers `clip.pull.result` once, whatever `clip.enable` says, and changes nothing; see "Paste from Phone" |
 | `apk.install` | `id`, `files`: `[{"name","size","sha256"}]` | start an APK install; `APK_DATA` frames follow; see "APK install" |
 | `apk.cancel` | `id` | abandon that install |
 | `drop.start` | `id`, `name`, `mime`, `size`, `sha256`, optional `resume`, optional `target`, optional `way`, optional `chat`, optional `index`, optional `count` | start a file drop (a Finder drag onto a phone window); `DROP_DATA` frames follow; `target` is the package of the window's app, so the finished batch is shared straight to it; `way` (**wire addition**, SHARE-27) is the screen of it the person picked, an `id` of `share.ways`; `chat` (**wire addition**, SHARE-28) is the chat of that screen, a chat's `id` there; `index`/`count` place this file in one gesture's batch; see "Drop Mac → phone" |
@@ -1500,7 +1500,9 @@ the sender may be either side:
 ## Paste from Phone
 
 One read of the phone's clipboard, on the person's own command (Phone ▸ Paste from Phone ⌥⌘V,
-or the Paste from Phone shortcut; docs/specs/share-clipboard.md SHARE-21). It is not the
+or the Paste from Phone shortcut; docs/specs/share-clipboard.md SHARE-21). An AI agent's
+`read_clipboard` (MCP-138) sends the same request with `image` false, only while the person's switch for
+it is on, and its answer goes to the agent, not to the Mac's pasteboard. It is not the
 background sync: it answers while `clip.enable` is off and leaves that switch where it is.
 
 - The Mac sends `{"t":"clip.pull","seq":N,"text":true,"image":true}`. `seq` is the Mac's own
