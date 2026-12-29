@@ -4,6 +4,7 @@ import XCTest
 
 /// macOS keeps one set of notification categories for the app, and setting it
 /// replaces it. A second place that sets it takes the others' buttons away (#516).
+/// [NOTIFY-29]
 final class NotifyCategorySetTests: XCTestCase {
     func testTheOneSetHoldsThePhonesButtonsAndTheMacsOwn_NOTIFY29() {
         let reply = UNTextInputNotificationAction(identifier: "reply.0", title: "Reply")
