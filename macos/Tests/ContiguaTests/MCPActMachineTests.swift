@@ -323,6 +323,15 @@ final class MCPActMachineTests: XCTestCase {
         XCTAssertEqual(m.settle, settled412)
     }
 
+    func testEveryScreenObservedIsOneTreeRead_MCP82_MCP136() {
+        for observe in [MCPObserve.tree, .text, .changes] {
+            let (state, actions, _) = step(machine(.settling(1), observe: observe, nextReq: 2),
+                                           .settleReply(req: 1, settled: true, waitedMs: 412, reason: nil))
+            XCTAssertEqual(state, .observing(2), "\(observe)")
+            XCTAssertEqual(actions, [.sendTree(req: 2)], "\(observe)")
+        }
+    }
+
     func testASettleWithNothingToObserveAnswers_MCP82() {
         let (state, actions, _) = step(machine(.settling(1), observe: .none, nextReq: 2),
                                        .settleReply(req: 1, settled: true, waitedMs: 412, reason: nil))

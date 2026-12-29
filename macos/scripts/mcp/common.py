@@ -325,7 +325,7 @@ def png_stats(data):
 TOOLS = [
     "phone_status", "list_apps", "open_app", "list_windows", "screenshot", "ui_tree",
     "wait", "tap", "swipe", "type_text", "press_key",
-    "input_probe", "close_window", "ask_person", "send_link", "send_file",
+    "run_steps", "input_probe", "close_window", "ask_person", "send_link", "send_file",
 ]
 
 

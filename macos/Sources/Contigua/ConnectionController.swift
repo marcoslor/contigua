@@ -1909,6 +1909,11 @@ final class ConnectionController {
         uiTreeBroker.expect(client: client, stream: stream, k: k)
     }
 
+    /// MCP-136: this client was given that screen; the one it had before.
+    func uiTreeShown(_ screen: UITreeShown, client: MCPClientID, stream: UInt32) -> UITreeShown? {
+        uiTreeBroker.show(screen, client: client, stream: stream)
+    }
+
     func uiTreeLatestSnapshot(stream: UInt32) -> Int? {
         uiTreeBroker.latestSnapshot(stream: stream)
     }

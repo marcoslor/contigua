@@ -64,7 +64,7 @@ public struct MCPWaitAnswer {
     public mutating func observed(_ read: [String: Any], _ observe: MCPObserve) {
         switch observe {
         case .tree: tree = read
-        case .text:
+        case .text, .changes:
             text = UITreeText.text(answer: read)
             notes = UITreeText.notes(read)
         case .none: break

@@ -97,7 +97,7 @@ final class MCPCoreTests: XCTestCase {
         let tools = try XCTUnwrap(result["tools"] as? [[String: Any]])
         XCTAssertEqual(tools.compactMap { $0["name"] as? String }, [
             "phone_status", "list_apps", "open_app", "list_windows", "screenshot", "ui_tree",
-            "wait", "tap", "swipe", "type_text", "press_key",
+            "wait", "tap", "swipe", "type_text", "press_key", "run_steps",
             "close_window", "ask_person", "send_link", "send_file",
         ])
         for tool in tools {
@@ -129,9 +129,9 @@ final class MCPCoreTests: XCTestCase {
                            "description": "Hold the press this many milliseconds (1 to 3000): a long press."],
                 // MCP-81, MCP-82 (T5; `text` T9).
                 "wait": ["type": "string", "enum": ["settle", "none"],
-                         "description": "settle (the default for an action) waits until the window's accessibility tree has not changed for 300 ms and nothing on it is loading, at most 2 s; none answers at once."],
-                "observe": ["type": "string", "enum": ["tree", "text", "none"],
-                            "description": "text (the default) returns the screen read after the settle, as ui_tree's text; tree returns it as ui_tree's nodes; none returns no screen."],
+                         "description": "settle (the default for an action) waits until the screen stops changing and loading, at most 2 s; none answers at once."],
+                "observe": ["type": "string", "enum": ["tree", "text", "changes", "none"],
+                            "description": "text (the default) returns the screen read after the settle, as ui_tree's text; changes returns only its lines that differ from the last screen you were given for this window; tree returns ui_tree's nodes; none returns no screen."],
             ],
         ]
         var schema = tap.schema
@@ -151,6 +151,32 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3]))
         XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3, "x": 0.5]))
         XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3, "ref": ""]))
+    }
+
+    /// [MCP-135] Every step is its own tool's call, checked before any runs.
+    func testStepsAreCheckedAsTheirOwnCalls_MCP135() throws {
+        XCTAssertEqual(try MCPArguments.call("run_steps", ["window": 3, "observe": "changes", "steps": [
+            ["tool": "tap", "target": ["text": "Buy"]], ["tool": "wait", "text": "Done"],
+        ]]), .runSteps(window: 3, steps: [
+            .tapTarget(window: 3, target: .text("Buy"), observe: .none),
+            .wait(window: 3, mode: .text("Done", gone: false), timeoutMs: 10000, observe: .none),
+        ], observe: .changes))
+        let key: [String: Any] = ["tool": "press_key", "key": "back"]
+        let refused: [(Any, String)] = [
+            ([Any](), "“steps” must hold 1 to 10 steps"), (Array(repeating: key, count: 11), "“steps” must hold 1 to 10 steps"),
+            ("tap", "“steps” must be an array of steps"), (["tap"], "step 1 must be an object"),
+            ([key, ["tool": "close_window"]], "step 2: “tool” must be one of tap, type_text, press_key, swipe, wait"),
+            ([key, ["tool": "run_steps", "steps": [key]]], "step 2: “tool” must be one of tap, type_text, press_key, swipe, wait"),
+            ([key.merging(["window": 4]) { _, new in new }], "step 1 takes no window: it goes beside steps"),
+            ([key.merging(["observe": "text"]) { _, new in new }], "step 1 takes no observe: it goes beside steps"),
+            ([key, ["tool": "press_key", "key": "volume"]],
+             "step 2: “key” must be one of \(MCPKey.allCases.map(\.rawValue).joined(separator: ", "))"),
+        ]
+        for (steps, message) in refused {
+            XCTAssertThrowsError(try MCPArguments.call("run_steps", ["window": 3, "steps": steps]), message) {
+                XCTAssertEqual(($0 as? MCPArgumentError)?.message, message)
+            }
+        }
     }
 
     /// [MCP-133] `target` names one element by text or by id, instead of a
@@ -182,8 +208,13 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertThrowsError(try MCPArguments.call("tap", ["window": 3, "target": ["text": long]]))
         for name in ["tap", "type_text"] {
             let properties = try XCTUnwrap(MCPTools.tool(name)?.schema["properties"] as? [String: Any])
-            XCTAssertEqual(properties["target"] as? NSDictionary, MCPTools.target as NSDictionary, name)
+            let own = try XCTUnwrap(properties["target"] as? [String: Any])
+            // The rules are the same; the words are on `tap` alone (MCP-5).
+            XCTAssertEqual(MCPCoreTests.wordless(own) as NSDictionary,
+                           MCPCoreTests.wordless(MCPTools.target) as NSDictionary, name)
         }
+        let tap = MCPTools.tool("tap")?.schema["properties"] as? [String: Any]
+        XCTAssertEqual(tap?["target"] as? NSDictionary, MCPTools.target as NSDictionary)
     }
 
     // MARK: argument validation, every tool
@@ -210,6 +241,8 @@ final class MCPCoreTests: XCTestCase {
              .swipeDirection(window: 3, direction: .down, ref: "e2", ms: 300)),
             ("type_text", ["window": 3, "text": "hello"], .typeText(window: 3, text: "hello")),
             ("press_key", ["window": 3, "key": "enter"], .pressKey(window: 3, key: .enter)),
+            ("run_steps", ["window": 3, "steps": [["tool": "press_key", "key": "back"]]],
+             .runSteps(window: 3, steps: [.pressKey(window: 3, key: .back, observe: .none)])),
             ("input_probe", ["window": 3, "x": 0.5, "y": 0.5],
              .inputProbe(window: 3, x: 0.5, y: 0.5, width: nil, height: nil)),
             ("input_probe", ["window": 3, "x": 0.5, "y": 0.5, "w": 0.4, "h": 0.4],
@@ -586,6 +619,26 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertNotNil(tree["omitted"])
     }
 
+    /// A schema without its descriptions, at every depth.
+    static func wordless(_ schema: [String: Any]) -> [String: Any] {
+        schema.filter { !($0.key == "description" && $0.value is String) }
+            .mapValues { ($0 as? [String: Any]).map(wordless) ?? $0 }
+    }
+
+    /// [MCP-5] [MCP-135] What `run_steps` declares by name alone is held to the
+    /// schema it names: a step to its tool's `did`, an error to MCP-6's shape.
+    func testARunsStepsAreHeldToTheirToolsSchemas_MCP135() throws {
+        let sample = try XCTUnwrap(MCPCoreTests.sampleAnswers()[.runSteps])
+        let tap = try XCTUnwrap(MCPOutputSchemas.schema(for: .tap)["properties"] as? [String: Any])
+        let did = try XCTUnwrap(tap["did"] as? [String: Any])
+        for step in try XCTUnwrap(sample["steps"] as? [[String: Any]]) {
+            XCTAssertEqual(MCPCoreTests.schemaProblems(step, did), [])
+        }
+        let error = try XCTUnwrap((sample["stopped"] as? [String: Any])?["error"] as? [String: Any])
+        XCTAssertNotNil((error["code"] as? String).flatMap(MCPErrorCode.init(rawValue:)))
+        XCTAssertTrue(error["message"] is String)
+    }
+
     /// A recursive check of one answer against its schema (the JSON Schema
     /// subset `tools/list` declares): the type, `required` and — since an
     /// `outputSchema` names every field a tool may answer — `properties`, so a
@@ -609,6 +662,8 @@ final class MCPCoreTests: XCTestCase {
             for (key, sub) in properties {
                 // An observed `tree` is declared by name only (MCP-5): it is
                 // held to `ui_tree`'s own rows and keys here.
+                // `run_steps`' error is too: testARunsStepsAreHeldToTheirToolsSchemas_MCP135.
+                if at == "answer.stopped", key == "error" { continue }
                 let nested = key == "tree" ? MCPOutputSchemas.nestedTree : sub as? [String: Any]
                 if let held = object[key], let declared = nested {
                     out += schemaProblems(held, declared, "\(at).\(key)")
@@ -616,6 +671,9 @@ final class MCPCoreTests: XCTestCase {
             }
         }
         if let rows = value as? [Any], let items = schema["items"] as? [String: Any] {
+            // `run_steps`' steps are declared by name (MCP-135) and held to
+            // their tools' schemas by a test of their own.
+            if at == "answer.steps", items["properties"] == nil { return out }
             for (row, item) in rows.enumerated() {
                 out += schemaProblems(item, items, "\(at)[\(row)]")
             }
@@ -732,6 +790,10 @@ final class MCPCoreTests: XCTestCase {
             .wait: waited.object(window: 3).merging(["state": state, "frame": frame]) { a, _ in a },
             .tap: tapped, .swipe: swiped, .pressKey: keyed,
             .typeText: typed,
+            .runSteps: ["window": 3, "finished": 1, "of": 3, "state": state, "frame": frame,
+                        "steps": [["action": "tap", "ref": "e3"]],
+                        "stopped": ["step": 2, "reason": "failed", "error": ["code": "not_found", "message": "…"]],
+                        "alsoActed": ["person"], "changes": "+ Menu", "since": 7, "snapshot": 8],
             .inputProbe: ["ok": true, "window": 3, "frames": 4, "sent_ms": 1823344.2,
                           "changed_ms": 48.1, "state": state, "frame": frame],
             .closeWindow: ["window": 3, "closed": ["reason": "closed", "closedBy": "you"]],
@@ -1040,6 +1102,31 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(line.count, 48 * 1024)
     }
 
+    /// [MCP-5] `wait`, `observe`, `shape` and `hidden` are explained on one tool;
+    /// the others point at it and say the default they really have.
+    func testASharedArgumentIsExplainedOnce_MCP5() throws {
+        for (name, home) in [("wait", "tap"), ("observe", "tap"), ("target", "tap"), ("shape", "open_app"), ("hidden", "open_app")] {
+            let source = try XCTUnwrap(MCPTools.tool(home)?.schema["properties"] as? [String: Any])
+            let full = try XCTUnwrap((source[name] as? [String: Any])?["description"] as? String)
+            for tool in MCPTools.all where tool.name.rawValue != home {
+                guard let own = (tool.schema["properties"] as? [String: Any])?[name] as? [String: Any] else { continue }
+                let short = try XCTUnwrap(own["description"] as? String, tool.name.rawValue)
+                XCTAssertTrue(short.hasPrefix("As \(home)'s"), "\(tool.name.rawValue).\(name): \(short)")
+                XCTAssertLessThan(short.count, full.count, tool.name.rawValue)
+            }
+        }
+        func described(_ tool: String) -> String? {
+            let properties = MCPTools.tool(tool)?.schema["properties"] as? [String: Any]
+            return (properties?["wait"] as? [String: Any])?["description"] as? String
+        }
+        XCTAssertEqual(described("ui_tree")?.contains("none is the default"), true)
+        XCTAssertEqual(described("screenshot")?.contains("none is the default"), true)
+        XCTAssertEqual(described("swipe")?.contains("settle is the default"), true)
+        XCTAssertEqual(try MCPArguments.call("swipe", ["window": 3, "direction": "up"]),
+                       .swipeDirection(window: 3, direction: .up, ref: nil, ms: 300, wait: .settle))
+        XCTAssertEqual(try MCPArguments.call("ui_tree", ["window": 3]), .uiTree(window: 3, wait: .none))
+    }
+
     /// [MCP-5] An observed `tree` is named, not spelled out; `ui_tree` spells it.
     func testTheObservedTreeIsDeclaredByName_MCP5() throws {
         for tool: MCPToolName in [.tap, .swipe, .typeText, .pressKey, .openApp, .sendLink, .wait] {
@@ -1255,7 +1342,7 @@ final class MCPCoreTests: XCTestCase {
     // [MCP-99] input_probe exists only while the app runs with --mcp-dev-tools.
     func testInputProbeIsListedOnlyWithDevTools() async throws {
         let without = try await listedTools(devTools: false).compactMap { $0["name"] as? String }
-        XCTAssertEqual(without.count, 15, "\(without)")
+        XCTAssertEqual(without.count, 16, "\(without)")
         XCTAssertFalse(without.contains("input_probe"))
         let probe = ["window": 3, "x": 0.5, "y": 0.5] as [String: Any]
         let refused = await MCPDispatcher.handle(line: callRequest("input_probe", probe), client: MCPClientID(1),
@@ -1265,7 +1352,7 @@ final class MCPCoreTests: XCTestCase {
         XCTAssertEqual(message, "Unknown tool: input_probe")
 
         let with = try await listedTools(devTools: true).compactMap { $0["name"] as? String }
-        XCTAssertEqual(with.count, 16, "\(with)")
+        XCTAssertEqual(with.count, 17, "\(with)")
         XCTAssertTrue(with.contains("input_probe"))
         let recorder = Recorder()
         let accepted = try decode(await MCPDispatcher.handle(

@@ -265,7 +265,7 @@ PY
 }
 
 # --- Automation server (MCP) -------------------------------------------------
-# check_mcp — the app's private socket, the stdio shim and the 15 tools (14, and
+# check_mcp — the app's private socket, the stdio shim and the 16 tools (15, and
 # input_probe with --mcp-dev-tools): state,
 # open an app, a screenshot, input frames, a link and a 1 MiB file. With the
 # setting off a call must fail with the Settings hint. The peer-uid check

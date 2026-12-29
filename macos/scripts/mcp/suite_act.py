@@ -170,6 +170,18 @@ def suite(args):
                % (json.dumps(settle), elapsed))
         mode(args)
 
+        # [MCP-135] Two steps in one call, and one that stops the run.
+        answer, _ = act(client, "run_steps", {"window": window, "steps": [
+            {"tool": "tap", "x": 0.5, "y": 0.65}, {"tool": "press_key", "key": "down"}]})
+        report(answer.get("finished") == 2 and "stopped" not in answer and bool(answer.get("text")),
+               "[MCP-135] MCP two steps run in one call and answer the screen once (%s)" % answer.get("finished"))
+        answer, _ = act(client, "run_steps", {"window": window, "observe": "none", "steps": [
+            {"tool": "tap", "target": {"text": "no such element"}}, {"tool": "press_key", "key": "down"}]})
+        stopped = answer.get("stopped") or {}
+        report(answer.get("finished") == 0 and stopped.get("step") == 1 and stopped.get("reason") == "failed"
+               and (stopped.get("error") or {}).get("code") == "not_found",
+               "[MCP-135] MCP a step that fails stops the run (%s)" % json.dumps(stopped.get("reason")))
+
         # [MCP-81] wait none, observe none: nothing waited, nothing read.
         answer, elapsed = act(client, "swipe", {"window": window, "x1": 0.5, "y1": 0.7,
                                                 "x2": 0.5, "y2": 0.3, "ms": 100,
