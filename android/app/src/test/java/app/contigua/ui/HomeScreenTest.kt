@@ -72,7 +72,6 @@ class HomeScreenTest {
         enabled: Boolean,
         allowConnections: Boolean = true,
         notifyNoAccess: Boolean = false,
-        pairNotifyMissing: Boolean = false,
         shizukuInstalled: Boolean = true,
         shizukuRunning: Boolean = true,
         batteryExempt: Boolean = true,
@@ -99,7 +98,6 @@ class HomeScreenTest {
                 connectedMac = null,
                 allowConnections = allowConnections,
                 notifyNoAccess = notifyNoAccess,
-                pairNotifyMissing = pairNotifyMissing,
                 shellRootFailed = shellRootFailed,
             ),
         ),
@@ -291,13 +289,6 @@ class HomeScreenTest {
     fun `a missing listener grant while the Mac asked shows the attention item`() {
         shoot(state(enabled = true, notifyNoAccess = true))
         compose.onNodeWithText("Can't read notifications").fetchSemanticsNode()
-        compose.onNodeWithText("Allow").fetchSemanticsNode()
-    }
-
-    @Test
-    fun `a pairing prompt with notifications denied shows the attention item`() {
-        shoot(state(enabled = true, pairNotifyMissing = true))
-        compose.onNodeWithText("Can't show pairing requests").fetchSemanticsNode()
         compose.onNodeWithText("Allow").fetchSemanticsNode()
     }
 

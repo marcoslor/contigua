@@ -1,5 +1,6 @@
 package app.contigua.ui
 
+import android.Manifest
 import android.app.Application
 import android.os.Binder
 import android.os.Looper
@@ -89,6 +90,18 @@ class DeckViewModelTest {
         assertEquals(StatusState.READY, vm.state.value.status.state)
         assertEquals(AttentionKind.NONE, vm.state.value.status.attention)
         assertNull(vm.state.value.connectedMac)
+    }
+
+    /** [PAIR-6] The card is the request; the home never complains about the notification it did not get. */
+    @Test
+    fun `a pairing prompt with notifications denied leaves the home as it was`() {
+        shadowOf(ctx).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        DeckState.pending = DeckState.PendingPairing("r1", "Studio Mac", "482913")
+
+        val vm = DeckViewModel(ctx)
+
+        assertFalse(vm.state.value.notificationsGranted)
+        assertEquals(DeckStatus(StatusState.READY, AttentionKind.NONE), vm.state.value.status)
     }
 
     /**

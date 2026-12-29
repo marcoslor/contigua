@@ -893,7 +893,6 @@ private fun statusTitle(state: DeckUiState): String = stringResource(
 
             AttentionKind.SHIZUKU_PERMISSION -> R.string.status_permission
             AttentionKind.NOTIFY_ACCESS -> R.string.status_notify_access
-            AttentionKind.PAIR_NOTIFY -> R.string.status_pair_notify
             AttentionKind.VERSION -> R.string.status_version
             AttentionKind.SHELL_NOT_ANSWERING -> R.string.status_shell_not_answering
             AttentionKind.SHIZUKU_ROOT_FAILED -> R.string.status_shizuku_root_failed
@@ -921,7 +920,6 @@ private fun statusActionLabel(attention: AttentionKind, shizuku: ShizukuUiState,
 
     AttentionKind.SHIZUKU_PERMISSION -> R.string.action_allow
     AttentionKind.NOTIFY_ACCESS -> R.string.action_allow
-    AttentionKind.PAIR_NOTIFY -> R.string.action_allow
     AttentionKind.VERSION -> 0
     AttentionKind.SHELL_NOT_ANSWERING -> R.string.action_try_again
     AttentionKind.SHIZUKU_ROOT_FAILED -> R.string.action_open_shizuku

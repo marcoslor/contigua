@@ -64,15 +64,7 @@ fun DeckApp(deck: DeckViewModel) {
                 onOpenBatterySettings = deck::openBatterySettings,
                 onToggleAllowPairings = deck::setAllowPairings,
                 onToggleAllowPageRead = deck::setAllowPageRead,
-                onStatusAction = { kind ->
-                    // The pairing prompt's notification needs the runtime
-                    // permission; an Activity owns the launcher (PAIR-6).
-                    if (kind == AttentionKind.PAIR_NOTIFY) {
-                        askNotifications()
-                    } else {
-                        deck.runStatusAction(kind)
-                    }
-                },
+                onStatusAction = deck::runStatusAction,
                 onForget = deck::forget,
                 onUndoForget = deck::undoForget,
                 onForgetAll = deck::forgetAllMacs,

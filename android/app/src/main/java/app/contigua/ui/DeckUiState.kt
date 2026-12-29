@@ -17,8 +17,6 @@ enum class AttentionKind {
     SHIZUKU_PERMISSION,
     /** The Mac asked for notifications but this phone's listener grant is missing. */
     NOTIFY_ACCESS,
-    /** A pairing prompt is waiting and this phone's notification permission is denied. */
-    PAIR_NOTIFY,
     /** R-8/D-4: the Mac app is another protocol version; update that side. */
     VERSION,
     /** ISS-100: the shell binding keeps timing out while Shizuku itself answers. */
@@ -50,8 +48,6 @@ data class StatusInput(
     val allowConnections: Boolean = true,
     /** The Mac asked for notifications and the phone's listener grant is missing. */
     val notifyNoAccess: Boolean = false,
-    /** A pairing prompt is pending and POST_NOTIFICATIONS is denied: its notification cannot show. */
-    val pairNotifyMissing: Boolean = false,
     /** R-8/D-4: the sentence naming the other app to update; null until refused. */
     val versionSentence: String? = null,
     /** ISS-100: the binder pings but every bind round times out. */
@@ -87,9 +83,6 @@ fun mapStatus(input: StatusInput): DeckStatus = when {
     input.shellRootFailed ->
         DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.SHIZUKU_ROOT_FAILED)
     input.notifyNoAccess -> DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.NOTIFY_ACCESS)
-    // A prompt the person cannot see anywhere but the foreground: the home
-    // names the permission that would show it (PAIR-6, M8).
-    input.pairNotifyMissing -> DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.PAIR_NOTIFY)
     // R-8/D-4: a refused Mac version stays on the card until a session succeeds.
     // RR-13: a connected Mac wins: another Mac's old app must not overwrite the
     // card of the one serving right now.

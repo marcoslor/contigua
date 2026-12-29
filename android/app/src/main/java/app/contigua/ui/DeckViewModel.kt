@@ -221,7 +221,6 @@ class DeckViewModel(
                     connectedMac = connected,
                     allowConnections = allowConnections,
                     notifyNoAccess = DeckState.notifyNoAccess,
-                    pairNotifyMissing = DeckState.pending != null && !notificationsGranted,
                     versionSentence = DeckState.versionSentence,
                     shellNotAnswering =
                         running && DeckState.shellFailure?.token == ShellFailure.BIND_TIMEOUT,
@@ -411,10 +410,6 @@ class DeckViewModel(
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
-
-            // The runtime permission is requested by the screen (an Activity
-            // owns the launcher); this branch is the screen's fallback.
-            AttentionKind.PAIR_NOTIFY -> refresh()
 
             // R-8/D-4: the card names the other app to update; nothing to do here.
             AttentionKind.VERSION -> refresh()
