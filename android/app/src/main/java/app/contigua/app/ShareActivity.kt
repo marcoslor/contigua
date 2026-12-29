@@ -46,7 +46,7 @@ class ShareActivity : Activity() {
         val target = if (item is ShareItem.Unsupported) {
             SendTarget.Nobody
         } else {
-            SendTarget.decide(DeckState.connected, named) { id ->
+            SendTarget.decide(DeckState.shareTargets, named) { id ->
                 distinctNames(Prefs.paired(this).map { it.clientId to it.name })[id]
             }
         }

@@ -175,17 +175,17 @@ paired_row_section() { # paired_row_section <port> <state> <log>
   emu shell cmd statusbar collapse >/dev/null 2>&1 || true
   emu shell am start -n app.contigua/.app.MainActivity >/dev/null 2>&1 || true
   sleep 3
-  if ! wait_for_text "$dump" 'Your Macs' 15; then
+  if ! wait_for_text "$dump" 'Your Computers' 15; then
     echo "paired-row: the home screen is not on top"
     ui_text "$dump" > "$log.ui" 2>/dev/null || true
     return 1
   fi
 
-  # The rows are on the Your Macs page, one tap on the home's chip away.
+  # The rows are on the Your Computers page, one tap on the home's chip away.
   ui_text "$dump" > "$log.ui" 2>/dev/null || true
   local chip
-  chip="$("$PYTHON" tools/emulator/uirows.py tap "$log.ui" 'Your Macs' 2>/dev/null || true)"
-  [ -n "$chip" ] || { echo "paired-row: the home has no Your Macs chip"; return 1; }
+  chip="$("$PYTHON" tools/emulator/uirows.py tap "$log.ui" 'Your Computers' 2>/dev/null || true)"
+  [ -n "$chip" ] || { echo "paired-row: the home has no Your Computers chip"; return 1; }
   emu shell input tap $chip >/dev/null 2>&1 || true
   sleep 1
 

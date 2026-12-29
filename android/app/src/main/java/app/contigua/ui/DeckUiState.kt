@@ -174,6 +174,8 @@ fun keepRunningState(enabled: Boolean, exempt: Boolean): KeepRunningState = when
 }
 
 data class DeckUiState(
+    /** What became of a browser's QR (WEB-2, WEB-7); null with nothing to say. */
+    val web: app.contigua.web.WebNotice? = null,
     val onboardingDone: Boolean = false,
     val enabled: Boolean = false,
     /** The pref plus the battery exemption: what the keep-running row says. */

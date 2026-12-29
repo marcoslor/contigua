@@ -35,8 +35,8 @@ object ShareShortcuts {
      */
     fun update(ctx: Context) {
         val app = ctx.applicationContext ?: ctx
-        val paired = if (DeckState.serviceRunning) DeckState.paired.size else Prefs.paired(app).size
-        val plan = ShareShortcutPolicy.plan(paired, Prefs.isAllowConnections(app), DeckState.connected)
+        val paired = if (DeckState.serviceRunning) DeckState.paired.count { !it.isBrowser } else Prefs.paired(app).count { !it.isBrowser }
+        val plan = ShareShortcutPolicy.plan(paired, Prefs.isAllowConnections(app), DeckState.shareTargets)
         if (plan == published) return
         worker.execute { apply(app, plan) }
     }

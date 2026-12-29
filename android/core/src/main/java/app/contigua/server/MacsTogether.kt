@@ -89,6 +89,8 @@ interface MacMember {
     /** Authenticated and open. */
     val isReady: Boolean
 
+    val takesShares: Boolean get() = true
+
     /** Its app and link windows open now. */
     fun appWindows(): List<MacWindow<MacMember>>
 

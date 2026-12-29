@@ -174,7 +174,7 @@ final class WaitingTests: XCTestCase {
             (.offline(phone, .connectionsOff), "On a break", .paused, .apart),
             (.offline(phone, .localNetworkDenied), "Allow Local Network", .needsYou, .apart),
             (.offline(phone, .versionMismatch), "Update Contigua", .needsYou, .apart),
-            (.offline(phone, .pairingsOff), "New Macs are off", .needsYou, .apart),
+            (.offline(phone, .pairingsOff), "New computers are off", .needsYou, .apart),
         ]
         for (link, words, look, mark) in table {
             XCTAssertEqual(link.headline, words)

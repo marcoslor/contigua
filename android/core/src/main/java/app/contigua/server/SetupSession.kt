@@ -87,7 +87,11 @@ internal class SetupSession(
         send = ::send,
         refuse = ::finish,
         post = { work.addLast(Work.Pair(it)) },
-        paired = { if (claimSlot(this)) enterSetup() else finishFull() },
+        paired = {
+            // WEB-14: the session proper forgets it at its end; the app remembers until then that it has to.
+            if (Json.bool(hello["temporary"]) == true) runCatching { callback.onForget(it.macFpHex, true) }
+            if (claimSlot(this)) enterSetup() else finishFull()
+        },
     )
 
     override val isClosed: Boolean get() = teardown.get() != SessionTeardown.State.LIVE

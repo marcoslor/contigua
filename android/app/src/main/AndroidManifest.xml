@@ -51,6 +51,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A browser's QR (WEB-2): a verified link to the page this build
+                 is for, so the camera opens it here and asks nothing. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${pageHost}" android:path="/p" />
+            </intent-filter>
             <!-- Direct Share (SHARE-22): the share target the one dynamic
                  "Send to <Mac>" shortcut (ShareShortcuts) points at. -->
             <meta-data

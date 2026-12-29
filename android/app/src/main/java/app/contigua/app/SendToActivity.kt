@@ -29,7 +29,7 @@ class SendToActivity : ComponentActivity() {
     private var connected by mutableStateOf(emptyList<ConnectedMac>())
     /** Client ids, the one used last first; null until the shell has said, or was too slow. */
     private var byLastUse by mutableStateOf<List<String>?>(null)
-    private val follower: () -> Unit = { runOnUiThread { connected = DeckState.connected } }
+    private val follower: () -> Unit = { runOnUiThread { connected = DeckState.shareTargets } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,7 +40,7 @@ class SendToActivity : ComponentActivity() {
         overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
         enableEdgeToEdge()
-        connected = DeckState.connected
+        connected = DeckState.shareTargets
         DeckState.addListener(follower)
         setContent {
             LaunchedEffect(Unit) { byLastUse = lastUse() }

@@ -131,6 +131,12 @@ jobs:
       - name: Install Android SDK Platform 37
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" > /dev/null'
 
+      # The WebRTC library in a release is built here from its pinned sources, never taken from a cache.
+      - name: Install the NDK and ninja
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" > /dev/null
+          command -v ninja > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ninja-build; }
+
       - name: Build, lint and test
         working-directory: android
         run: |

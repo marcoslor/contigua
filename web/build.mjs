@@ -22,6 +22,13 @@ for (const f of FILES) await cp(from(f), out + f);
 await cp(from("index.html"), `${out}home/index.html`);
 await cp(from("phone.html"), `${out}p/index.html`);
 
+// The phone app whose links these are: Android asks for this before the camera opens the QR in the app. The release certificate.
+const APP = { namespace: "android_app", package_name: "app.contigua", sha256_cert_fingerprints: [
+  "CE:B7:0E:13:1D:E4:37:3D:2B:74:A1:41:93:E1:2F:23:91:51:78:32:D5:82:0C:93:4F:13:DC:0F:B5:77:D0:23",
+] };
+await mkdir(`${out}.well-known`);
+await writeFile(`${out}.well-known/assetlinks.json`, JSON.stringify([{ relation: ["delegate_permission/common.handle_all_urls"], target: APP }], null, 2) + "\n");
+
 // The same headers as meet's own page server (meet/main.go).
 const policy = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src blob:; " +
   `manifest-src 'self' blob:; connect-src ${meet === "" ? "'self'" : `'self' ${meet}`}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;

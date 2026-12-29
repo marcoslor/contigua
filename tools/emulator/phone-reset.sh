@@ -12,7 +12,7 @@
 # B  pm clear -> the live session closes within 5 s (PAIR-20)
 # C  with the app dead, a reconnect is refused (no stale identity served)
 # D  the relaunched app lists no Macs
-# E  pair again, then Your Macs > Forget all with its confirmation:
+# E  pair again, then Your Computers > Forget all with its confirmation:
 #    the session closes, the app does not ANR, and the Mac must pair again
 #    (PAIR-18/PAIR-20)
 set -euo pipefail
@@ -155,13 +155,13 @@ dc --pair --code-file "$CODE" --name "Studio Mac" apps > "$CACHE_DIR/phone-reset
   { cat "$CACHE_DIR/phone-reset-pair.log" >&2; die "deckctl could not pair"; }
 step "paired"
 
-wait_for_text /data/local/tmp/pd-reset.xml 'Your Macs' 20 ||
+wait_for_text /data/local/tmp/pd-reset.xml 'Your Computers' 20 ||
   die "the home screen is not on top after pairing"
 open_macs() { # the home's chip leads to the list
   local at
   ui_text /data/local/tmp/pd-reset.xml > "$CACHE_DIR/phone-reset-chip.xml"
-  at="$("$PYTHON" tools/emulator/uirows.py tap "$CACHE_DIR/phone-reset-chip.xml" 'Your Macs')" ||
-    die "the home has no Your Macs chip"
+  at="$("$PYTHON" tools/emulator/uirows.py tap "$CACHE_DIR/phone-reset-chip.xml" 'Your Computers')" ||
+    die "the home has no Your Computers chip"
   emu shell input tap $at >/dev/null
   sleep 1
 }
@@ -219,7 +219,7 @@ start_app
 wait_app_push 45 || die "the app never pushed after the relaunch"
 wait_server_port 60 >/dev/null || die "no listening port after the relaunch"
 ensure_forward >/dev/null || die "adb forward failed after the relaunch"
-wait_for_text /data/local/tmp/pd-reset.xml 'Your Macs' 20 || die "the home never came back"
+wait_for_text /data/local/tmp/pd-reset.xml 'Your Computers' 20 || die "the home never came back"
 open_macs
 if wait_for_text /data/local/tmp/pd-reset.xml 'None yet' 20; then
   if ui_text /data/local/tmp/pd-reset.xml | grep -q 'Studio Mac'; then
@@ -250,8 +250,8 @@ for _ in $(seq 1 20); do
 done
 [ "$LIVE" = 1 ] || { cat "$WATCH" >&2; die "the second live session never reported a state"; }
 
-# The real control: Your Macs > Forget all, then its confirmation. A live
-# session names the chip after its Mac, whose description stays "Your Macs".
+# The real control: Your Computers > Forget all, then its confirmation. A live
+# session names the chip after its Mac, whose description stays "Your Computers".
 open_macs
 wait_for_text /data/local/tmp/pd-reset.xml 'Forget all' 20 ||
   die "the home has no Forget all action"
@@ -270,7 +270,7 @@ for tag in re.findall(r"<node\b[^>]*>", sys.stdin.read()):
 ' "Forget all")"
 [ -n "$TAP" ] || die "could not find the Forget all button's bounds"
 emu shell input tap $TAP >/dev/null
-wait_for_text /data/local/tmp/pd-reset.xml 'Forget all Macs?' 10 ||
+wait_for_text /data/local/tmp/pd-reset.xml 'Forget all computers?' 10 ||
   die "the confirmation did not appear"
 shot phone-reset-3-confirm >/dev/null
 TAP="$(ui_text /data/local/tmp/pd-reset.xml | "$PYTHON" -c '

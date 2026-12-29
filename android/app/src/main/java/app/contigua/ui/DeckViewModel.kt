@@ -31,6 +31,7 @@ import app.contigua.app.Prefs
 import app.contigua.app.ShareShortcuts
 import app.contigua.app.ShellFailure
 import app.contigua.app.ShizukuClient
+import app.contigua.web.WebInvites
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -202,6 +203,7 @@ class DeckViewModel(
                     expiresAtMs = it.receivedAtMs + PairingCountdown.PROMPT_TTL_MS,
                 )
             },
+            web = DeckState.web,
             versionSentence = DeckState.versionSentence,
             notificationsGranted = notificationsGranted,
             batteryRequested = Prefs.isBatteryRequested(ctx),
@@ -229,6 +231,11 @@ class DeckViewModel(
             ),
         )
     }
+
+    // ---- a browser's QR ------------------------------------------------
+
+    fun turnOnForBrowser() = WebInvites.turnOn(getApplication())
+    fun dismissBrowser() = WebInvites.dismiss(getApplication())
 
     // ---- onboarding actions -------------------------------------------
 
@@ -439,6 +446,8 @@ class DeckViewModel(
             refresh()
             DeckState.notifyChanged()
             ShareShortcuts.update(ctx)
+            // WEB-10: without the last browser, the meeting server is let go.
+            DeckForegroundService.gatesChanged(ctx)
         }
         pendingForgets[mac.clientId] = delete
         handler.postDelayed(delete, FORGET_UNDO_MS)
@@ -452,7 +461,7 @@ class DeckViewModel(
     }
 
     /**
-     * Your Macs ▸ Forget all: rotate the phone's identity and drop every
+     * Your Computers ▸ Forget all: rotate the phone's identity and drop every
      * pairing. The shell service sees a different fingerprint on the next push,
      * so it closes the live session and forgets what it cached; every Mac's pin
      * then reads Pair again (docs/specs/pairing.md PAIR-20).
@@ -479,6 +488,8 @@ class DeckViewModel(
             Prefs.forgetAll(ctx)
             ShareShortcuts.update(ctx)
             pushNow(ctx)
+            // WEB-10: with no browser left, the meeting server is let go.
+            DeckForegroundService.gatesChanged(ctx)
             handler.post {
                 forgettingAll = false
                 refresh()

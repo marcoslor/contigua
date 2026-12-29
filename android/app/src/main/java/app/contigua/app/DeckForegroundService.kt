@@ -16,6 +16,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import app.contigua.IDeckCallback
 import app.contigua.IDeckService
+import app.contigua.BuildConfig
 import app.contigua.R
 import app.contigua.e2ee.AndroidTlsExporter
 import app.contigua.e2ee.IdentityPin
@@ -24,11 +25,15 @@ import app.contigua.proto.PathVersion
 import app.contigua.server.DebugFlags
 import app.contigua.server.DeckCallback
 import app.contigua.server.GateSettings
+import app.contigua.server.PathSocket
 import app.contigua.server.SetupDevice
 import app.contigua.server.SetupNeeds
 import app.contigua.server.SetupServer
 import app.contigua.server.TcpKeepalive
 import app.contigua.server.failureClasses
+import app.contigua.web.FdIo
+import app.contigua.web.WebDesk
+import app.contigua.web.WebInvites
 import java.util.concurrent.Executors
 
 /**
@@ -149,6 +154,10 @@ class DeckForegroundService : Service() {
             NoFrameStore.record(this@DeckForegroundService, episode, json ?: return)
         }
 
+        override fun onForget(macFp: String?, whenOver: Boolean) {
+            handleForget(macFp ?: return, whenOver)
+        }
+
         /** SHARE-25, PHONE-31: the Mac's Browser switch moved; the home switch follows. */
         override fun onPageReadingChanged(on: Boolean) {
             PageReadingSync.fromMac(this@DeckForegroundService, on)
@@ -175,6 +184,8 @@ class DeckForegroundService : Service() {
                 override fun onPaired(clientId: String, name: String, keyHex: String) =
                     handlePaired(clientId, name, keyHex)
 
+                override fun onForget(macFp: String, whenOver: Boolean) = handleForget(macFp, whenOver)
+
                 // A Mac that waits for setup is not a connected Mac.
                 override fun onSessionChanged(
                     connected: Boolean,
@@ -195,6 +206,30 @@ class DeckForegroundService : Service() {
             autoApprove = DebugFlags::autoApprovePairing,
             applyKeepalive = TcpKeepalive::apply,
         )
+    }
+
+    /** Browsers (docs/specs/web.md). */
+    private val web by lazy {
+        WebDesk(
+            this, BuildConfig.MEET_ORIGIN, ::serveBrowser, ::serving,
+            notice = {
+                DeckState.web = it
+                DeckState.notifyChanged()
+            },
+            log = { Log.i(TAG, it) }, // log-ok: states, counts and codes only
+        )
+    }
+
+    private fun serving(): Boolean = (shell != null && serviceReady && DeckState.port > 0) || setup.running
+
+    private fun serveBrowser(end: ParcelFileDescriptor, fingerprint: ByteArray, exporter: ByteArray?): Boolean {
+        val svc = shell
+        if (svc != null && serviceReady && DeckState.port > 0) {
+            svc.handOver(end, fingerprint, exporter)
+            end.close() // the service has its own copy
+            return true
+        }
+        return setup.handOver(PathSocket(FdIo(end), fingerprint, exporter))
     }
 
     /** Two Macs' session changes can arrive on two binder threads. */
@@ -240,6 +275,8 @@ class DeckForegroundService : Service() {
         DiagnosticsLog.record("service", "stopped", "create", "running")
         createChannels()
         DeckState.enabled = Prefs.isEnabled(this)
+        // WEB-14: a session that was to end with its browser's pairing did not get to it.
+        Prefs.paired(this).filter { it.temporary }.forEach { Prefs.forget(this, it.clientId) }
         DeckState.paired = Prefs.paired(this)
         // PHONE-29: a pause that ended while nothing ran ends now, and a live
         // one gets its alarm back, before the gates are first pushed.
@@ -268,8 +305,10 @@ class DeckForegroundService : Service() {
                 respondPairing(it, false)
             }
             ACTION_FORGET -> intent.getStringExtra(EXTRA_CLIENT_ID)?.let { forget(it) }
+            ACTION_INVITE -> WebInvites.take()?.let(web::invited) ?: web.cancelled()
             ACTION_GATES -> {
                 ConnectionsControl.pushGates(this)
+                web.changed()
                 listen(connectionsEvent())
                 // PHONE-6: a gate toggled from the home changes what the
                 // notification may claim, so it is reposted now.
@@ -289,6 +328,7 @@ class DeckForegroundService : Service() {
                 // a pause ends and its alarm goes with it (PHONE-29).
                 ConnectionsControl.send(this, ConnectionsEvent.TurnOn)
                 ConnectionsControl.pushGates(this)
+                web.changed()
                 listen(connectionsEvent())
                 updateOngoing()
                 // An open HomeScreen observes DeckState to flip its switch and card.
@@ -326,6 +366,7 @@ class DeckForegroundService : Service() {
         // the deck off, nothing may be bound (PHONE-7).
         ShizukuClient.detach()
         clipWriter.shutdownNow()
+        web.stop()
         listen(ListenerEvent.Stopped)
         SetupListener.detach()
         DeckState.pairingOnApp = false
@@ -402,6 +443,7 @@ class DeckForegroundService : Service() {
             ensureIdentity()
             SetupListener.vouch(Prefs.serviceStateJson(this))
             advertise(setup.start())
+            web.changed()
         } catch (e: Throwable) {
             Log.i(TAG, "setup listener failed: ${failureClasses(e)}")  // log-ok: class names only
         }
@@ -441,6 +483,7 @@ class DeckForegroundService : Service() {
             val port = svc.startServer()
             DeckState.port = port
             serviceReady = true
+            web.changed()
             updateShizukuState()
             updateOngoing()
             // The shell process cannot read the battery itself: hand it the last
@@ -503,7 +546,12 @@ class DeckForegroundService : Service() {
     }
 
     fun forget(clientId: String) {
+        val gone = Prefs.paired(this).firstOrNull { it.clientId == clientId }
         Prefs.forget(this, clientId)
+        if (gone?.isBrowser == true) {
+            web.forgotten(gone.macFp)
+            web.changed()
+        }
         DeckState.paired = Prefs.paired(this)
         runCatching { Prefs.pushState(this) { checkNotNull(ShizukuClient.current()).setPairedClients(it) } }
         DeckState.notifyChanged()
@@ -545,9 +593,20 @@ class DeckForegroundService : Service() {
         DeckState.notifyChanged()
     }
 
+    private fun handleForget(macFp: String, whenOver: Boolean) {
+        val browser = Prefs.paired(this).firstOrNull { it.macFp == macFp && it.isBrowser } ?: return
+        if (whenOver) {
+            Prefs.setTemporary(this, macFp)
+            DeckState.paired = Prefs.paired(this)
+        } else {
+            forget(browser.clientId)
+        }
+    }
+
     private fun handlePaired(clientId: String, name: String, macFp: String) {
         val now = System.currentTimeMillis()
-        Prefs.addPaired(this, Prefs.PairedMac(clientId, name, macFp, now))
+        Prefs.addPaired(this, Prefs.PairedMac(clientId, name, macFp, now, web.paired(macFp)))
+        web.changed()
         // PAIR-38: the home says "Paired with <Mac>." once.
         DeckState.lastPaired = DeckState.PairedEvent(clientId, name, now)
         DeckState.paired = Prefs.paired(this)
@@ -723,12 +782,18 @@ class DeckForegroundService : Service() {
         const val ACTION_DENY = "app.contigua.action.DENY"
         const val ACTION_FORGET = "app.contigua.action.FORGET"
         const val ACTION_GATES = "app.contigua.action.GATES"
+        /** WEB-2: a browser's QR was opened here; [WebInvites] holds it, or nothing once the person cancelled. */
+        const val ACTION_INVITE = "app.contigua.action.INVITE"
         /** PHONE-26: register the advertisement again now (app resumed, Try again). */
         const val ACTION_READVERTISE = "app.contigua.action.READVERTISE"
         /** The ongoing notification's one action: the same write as the card's Turn on. */
         const val ACTION_ALLOW_CONNECTIONS = "app.contigua.action.ALLOW_CONNECTIONS"
         const val EXTRA_REQUEST_ID = "request_id"
         const val EXTRA_CLIENT_ID = "client_id"
+
+        fun invited(context: android.content.Context) {
+            context.startForegroundService(Intent(context, DeckForegroundService::class.java).setAction(ACTION_INVITE))
+        }
 
         fun start(context: android.content.Context) {
             val intent = Intent(context, DeckForegroundService::class.java)

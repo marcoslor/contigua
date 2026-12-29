@@ -45,6 +45,16 @@ jobs:
       # compileSdk 37 (AGP 9.1): the runner image may not carry the platform yet.
       - name: Install Android SDK Platform 37
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" > /dev/null'
+      # android/webrtc/build.sh keeps what it built; it is built again when anything it is made from changes.
+      - name: Install the NDK and ninja
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" > /dev/null
+          command -v ninja > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ninja-build; }
+      - name: Cache the WebRTC library
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/contigua/webrtc
+          key: webrtc-${{ hashFiles('android/webrtc/**') }}
       - name: Cache Robolectric runtime jars
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

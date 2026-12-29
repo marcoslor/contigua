@@ -467,7 +467,7 @@ internal fun headlineStyle(text: String, weight: FontWeight): TextStyle {
     )
 }
 
-/** The Mac in touch, or "Your Macs": the way to the list. */
+/** The Mac in touch, or "Your Computers": the way to the list. */
 @Composable
 private fun MacsChip(connected: String?, look: CoLook, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val page = stringResource(R.string.home_paired_title)

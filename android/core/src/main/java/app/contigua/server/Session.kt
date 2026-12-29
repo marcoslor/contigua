@@ -429,6 +429,12 @@ class Session(
 
     // The reader's; the other Macs' threads read who this is.
     @Volatile private var clientId = ""
+
+    /** "Forget when I close this" (WEB-14). */
+    @Volatile private var temporary = false
+
+    @Volatile override var takesShares = true
+        private set
     @Volatile private var clientName = "Mac"
 
     // ---- paths (docs/design/paths.md §3) ------------------------------
@@ -1302,7 +1308,10 @@ class Session(
         for (t in pathReaders) runCatching { t.join(200) }
         pathReaders.clear()
         closeTransport()
-        if (phase == Phase.READY) runCatching { callback.onSessionChanged(false, clientId.ifEmpty { null }, null, 0) }
+        if (phase == Phase.READY) {
+            runCatching { callback.onSessionChanged(false, clientId.ifEmpty { null }, null, 0) }
+            if (temporary) forgetPeer(whenOver = false)
+        }
     }
 
     private fun writerLoop() {
@@ -1473,6 +1482,8 @@ class Session(
         }
         clientId = Json.str(obj["clientId"]) ?: ""
         clientName = Json.str(obj["name"]) ?: "Mac"
+        temporary = Json.bool(obj["temporary"]) == true
+        takesShares = obj["client"] != "web"
         // WIN-59: the Mac names the codecs it decodes in hardware. Absent means
         // an older Mac and AVC only; a join repeats the list, so read it here.
         display.setMacCodecs(CodecChoice.macCodecs(obj["codecs"]))
@@ -1576,7 +1587,14 @@ class Session(
         apply(SessionTeardown.Event.Stop)
     }
 
+    private fun forgetPeer(whenOver: Boolean) {
+        val fp = runCatching { tlsFacts.peerFingerprint() }.getOrNull()?.takeIf { it.size == 32 } ?: return
+        runCatching { callback.onForget(app.contigua.proto.Crypto.toHex(fp), whenOver) }
+    }
+
     private fun welcome() {
+        // WEB-14: told first, so an app that dies meanwhile still forgets it.
+        if (temporary) forgetPeer(whenOver = true)
         if (sessionId.isEmpty()) sessionId = PathIds.sessionId()
         liveSessionId = sessionId
         // The first path is live before `welcome` is queued: after a pairing the
@@ -1651,6 +1669,7 @@ class Session(
                     ),
                 )
                 "stream.stats" -> onStreamStats(obj)
+                "web.forget" -> forgetPeer(whenOver = false)
                 "apps.list" -> onAppsList()
                 "apps.icon" -> onAppsIcon(obj)
                 "window.open" -> onWindowOpen(obj, frame)

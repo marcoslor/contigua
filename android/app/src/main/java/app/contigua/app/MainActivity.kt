@@ -1,5 +1,6 @@
 package app.contigua.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,6 +9,7 @@ import app.contigua.ui.DeckApp
 import app.contigua.ui.DeckViewModel
 import app.contigua.ui.theme.ContiguaTheme
 import app.contigua.ui.theme.warmGrain
+import app.contigua.web.WebInvites
 
 /** Compose host for onboarding and home. */
 class MainActivity : ComponentActivity() {
@@ -19,11 +21,18 @@ class MainActivity : ComponentActivity() {
         warmGrain()
         enableEdgeToEdge()
         deck = DeckViewModel(application)
+        // A restored screen has the same intent, and its invitation was used.
+        if (savedInstanceState == null) WebInvites.open(this, intent)
         setContent {
             ContiguaTheme {
                 DeckApp(deck)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        WebInvites.open(this, intent)
     }
 
     override fun onStart() {

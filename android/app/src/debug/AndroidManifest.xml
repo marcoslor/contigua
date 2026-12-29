@@ -6,7 +6,7 @@
      Contigua post a notification or send it a stage. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <application>
+    <application android:networkSecurityConfig="@xml/debug_network">
         <!-- ISS-51: a share target's picker started from an application
              context. Debug builds only; the emulator check drives them.
              Disabled by default: the person's phone runs debug builds, and an

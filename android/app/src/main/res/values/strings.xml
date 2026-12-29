@@ -8,7 +8,7 @@
     <string name="channel_ongoing">Connection status</string>
     <string name="channel_pairing">Pairing requests</string>
     <string name="notif_starting">Starting…</string>
-    <string name="notif_listening">Ready for your Mac</string>
+    <string name="notif_listening">Ready for your computer</string>
     <string name="notif_connections_off">Connections are off</string>
     <string name="notif_root">Shizuku is running as root</string>
     <string name="notif_not_installed">Shizuku isn\'t installed</string>
@@ -20,10 +20,10 @@
         <item quantity="other">Connected to %1$s · %2$d windows</item>
     </plurals>
     <plurals name="notif_connected_macs">
-        <item quantity="one">Connected to %1$d Macs · %2$d window</item>
-        <item quantity="other">Connected to %1$d Macs · %2$d windows</item>
+        <item quantity="one">Connected to %1$d computers · %2$d window</item>
+        <item quantity="other">Connected to %1$d computers · %2$d windows</item>
     </plurals>
-    <string name="macs_connected">%1$d Macs</string>
+    <string name="macs_connected">%1$d computers</string>
     <string name="send_to_title">Send to</string>
     <string name="pairing_title">Pair with %1$s?</string>
     <string name="pairing_text">Code %1$s</string>
@@ -104,14 +104,14 @@
     <!-- PHONE-31, SHARE-25: the Display-0 webpage switch, mirrored with the Mac's Browser setting. -->
     <string name="home_allow_page_read">Share open webpage</string>
     <string name="home_allow_page_read_hint">Lets your Mac offer the page open on this phone while it is unlocked.</string>
-    <string name="home_paired_title">Your Macs</string>
+    <string name="home_paired_title">Your Computers</string>
     <string name="home_last_connected">%1$s</string>
     <string name="home_forget">Forget</string>
     <string name="home_more_options">More options for %1$s</string>
     <string name="home_no_paired">None yet</string>
     <string name="home_forget_all">Forget all</string>
-    <string name="home_forget_all_title">Forget all Macs?</string>
-    <string name="home_forget_all_body">Contigua will create a new identity for this phone and remove the companion device it uses for app windows. Every Mac must pair again.</string>
+    <string name="home_forget_all_title">Forget all computers?</string>
+    <string name="home_forget_all_body">Contigua will create a new identity for this phone and remove the companion device it uses for app windows. Every computer must pair again.</string>
     <string name="home_forget_all_confirm">Forget all</string>
     <string name="home_more_actions">More options</string>
     <string name="diagnostics_export">Export diagnostics</string>
@@ -131,8 +131,23 @@
     <!-- phone.ring (a Mac asks this phone to ring) -->
     <string name="ring_title">Ringing</string>
     <string name="ring_stop">Stop</string>
-    <string name="ring_body">Asked for by your Mac</string>
+    <string name="ring_body">Asked for by your computer</string>
     <string name="ring_asked_by">%1$s asked</string>
+
+    <!-- a browser's QR (docs/specs/web.md WEB-2, WEB-7) -->
+    <string name="web_connecting">Reaching your computer</string>
+    <string name="web_connections_off">Connections are turned off</string>
+    <string name="web_pairings_off">New pairings are turned off</string>
+    <string name="web_off_line">Turn them on to pair with the browser you scanned.</string>
+    <string name="web_not_local">Join the same Wi-Fi</string>
+    <string name="web_not_local_line">Your phone and the computer have to be on one network to pair.</string>
+    <string name="web_no_server">Can\'t reach %1$s</string>
+    <string name="web_no_server_line">Check your internet connection, then scan again.</string>
+    <string name="web_failed">That didn\'t work</string>
+    <string name="web_failed_line">Scan the code on your computer again.</string>
+    <string name="web_not_now">Not now</string>
+    <string name="web_cancel">Cancel</string>
+    <string name="web_ok">OK</string>
 
     <!-- Pairing feedback -->
     <string name="paired_with">Paired with %1$s.</string>
@@ -145,7 +160,7 @@
     <string name="home_back">Back</string>
     <string name="home_battery_limits">Fix battery limits</string>
     <string name="tile_keep_running">Keep running</string>
-    <string name="tile_new_macs">New Macs</string>
+    <string name="tile_new_macs">New computers</string>
     <string name="tile_web_page">Web page</string>
     <string name="switch_on">On</string>
     <string name="switch_off">Off</string>

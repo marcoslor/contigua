@@ -246,11 +246,16 @@ android/                 Gradle project: :core (pure Kotlin/JVM) and :app
     app/                 pure app rules the session shares (PairingCode,
                          MediaArt, NotifyEvents, ShellBinding,
                          DeckStartup)
+    web/                 a browser's connection up to the server: sealed notes, the
+                         proof, the gate and listen machines, WebGates, MeetClient
   core/src/test/         pure JVM unit tests (:core:test) + the C4 harness
   core/src/testFixtures/ SessionFixture, FakePlatform (shared with app tests)
   app/src/main/java/app/contigua/
     app/                 MainActivity, PairingPrompt, NsdAdvertiser,
                          ShizukuClient, PdNotificationListener, prefs, share
+    web/                 browsers (specs/web.md): WebDesk (the meeting server, the
+                         gates, whose serves), WebInvites (the QR's link), FdIo
+                         (the socket pair to the shell's server)
     server/              (runs in the shell process) DeckService (AIDL),
                          WindowStream (VD + MediaCodec encoder), AudioCapture,
                          AndroidInjector, AndroidLauncher, Power/PanelPower,
@@ -260,8 +265,9 @@ android/                 Gradle project: :core (pure Kotlin/JVM) and :app
                          (AndroidScreenState, AndroidEncoderReport,
                          AndroidTlsExporter, TcpKeepalive, TcpNotSentLowat)
   app/src/test/          Robolectric/device-state unit tests + screenshot tests
-web/                     the web client (design/web-client.md); the phone's half is
-                         not built (#563), so nothing answers it yet
+  webrtc/                rtc.cpp and build.sh: libdatachannel and Mbed TLS at pinned
+                         commits as one library, loaded in the app's process only
+web/                     the web client (design/web-client.md)
   core/                  pure TypeScript: frames, the reliable stream each way, video
                          fragments, sealed notes, web.auth, the handshake and pairing
                          code, the session over changing connections, which window
@@ -346,9 +352,9 @@ docs/                    ARCHITECTURE, PROTOCOL, ROADMAP, TRY-IT, UX, design/
   the session. Neither exists in the public build, and the settings name the
   battery cost in one sentence (docs/design/direct-link.md §4.3, `DIRECT-1`,
   `DIRECT-7`, `DIRECT-16`).
-- **A third, planned** (design/web-client-spec.md WEB-10, not built): while a browser is paired and
-  connections are on, the app holds one idle connection to the server that introduces the
-  two. With no browser paired there is none.
+- **A third** (specs/web.md WEB-10): while a browser is paired and connections are on, the app
+  holds one idle connection to the server that introduces the two. With no browser paired
+  there is none, and the WebRTC library is not loaded. Its battery cost is not measured yet.
 - A session outlives its connection: from protocol 4 one session has one to
   three **paths** (each one TLS connection), and a path that dies is replaced
   without a new session — up to the 30 s grace, then the session ends as above

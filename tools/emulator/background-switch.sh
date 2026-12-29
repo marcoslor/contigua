@@ -174,7 +174,7 @@ sleep 3
 # declining): the list asks for notifications next, or, with those granted, has
 # given way to the home.
 for _ in 1 2 3; do
-  if ui_text /data/local/tmp/pd-bg.xml | grep -qE 'Allow notifications|New Macs'; then break; fi
+  if ui_text /data/local/tmp/pd-bg.xml | grep -qE 'Allow notifications|New computers'; then break; fi
   emu shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
   sleep 2
 done

@@ -95,4 +95,10 @@ oneway interface IDeckCallback {
      * and moves the home switch.
      */
     void onPageReadingChanged(boolean on);
+
+    /**
+     * WEB-13, WEB-14: the browser with this pin asks to be forgotten, now or,
+     * `whenOver`, once its session has ended (which comes as a second call).
+     */
+    void onForget(String macFp, boolean whenOver);
 }

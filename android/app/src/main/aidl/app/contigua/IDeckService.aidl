@@ -156,4 +156,12 @@ interface IDeckService {
 
     /** The connected Macs' client ids, the one used last first (SHARE-39). */
     String[] connectedMacs() = 22;
+
+    /**
+     * PATH-56: one browser's connection, which the app made and proved. `end` is
+     * this service's end of a socket pair that carries the session's plain bytes;
+     * `fingerprint` is the browser's pin and `exporter` the 32 bytes its pairing
+     * code is made from, null when it is not here to pair.
+     */
+    void handOver(in ParcelFileDescriptor end, in byte[] fingerprint, in byte[] exporter) = 23;
 }

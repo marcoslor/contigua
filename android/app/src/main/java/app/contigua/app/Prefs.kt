@@ -24,6 +24,8 @@ object Prefs {
      * association (PHONE-24) until a push carried it to a bound shell service.
      */
     private const val KEY_FORGET_ASSOCIATION = "forget_association"
+    /** The phone's secret at the meeting server (docs/MEET.md); made when the first browser is met. */
+    private const val KEY_MEET_SECRET = "meet_secret"
     private const val KEY_ONBOARDING_DONE = "onboarding_done"
     private const val KEY_NOTIFY_HELD = "notify_held"
     private const val KEY_BATTERY_REQUESTED = "battery_requested"
@@ -36,7 +38,13 @@ object Prefs {
         val macFp: String,
         /** Local epoch millis of the last successful pairing, 0 if unknown. */
         val lastConnected: Long = 0,
-    )
+        /** What a browser seals its notes to this phone with, 64 hex (WEB-9); null for a Mac. */
+        val noteKey: String? = null,
+        /** A browser to forget once its session is over (WEB-14). */
+        val temporary: Boolean = false,
+    ) {
+        val isBrowser: Boolean get() = noteKey != null
+    }
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -141,7 +149,8 @@ object Prefs {
             // entry without a well-formed one is not a record and is ignored.
             val pin = Json.str(m["macFp"]) ?: return@mapNotNull null
             if (pin.length != 64) return@mapNotNull null
-            PairedMac(id, Json.str(m["name"]) ?: "Mac", pin.lowercase(), Json.long(m["lastConnected"]) ?: 0)
+            PairedMac(id, Json.str(m["name"]) ?: "Mac", pin.lowercase(), Json.long(m["lastConnected"]) ?: 0,
+                Json.str(m["noteKey"])?.takeIf { it.length == 64 }, Json.bool(m["temporary"]) == true)
         }
     }
 
@@ -164,6 +173,18 @@ object Prefs {
         save(ctx, next)
     }
 
+    /** WEB-14: [macFp] goes when its session does. */
+    fun setTemporary(ctx: Context, macFp: String) =
+        save(ctx, paired(ctx).map { if (it.macFp == macFp) it.copy(temporary = true) else it })
+
+    /** 32 random bytes that only the meeting server is told. */
+    @Synchronized
+    fun meetSecret(ctx: Context): ByteArray {
+        val sp = sp(ctx)
+        sp.getString(KEY_MEET_SECRET, null)?.let { return java.util.Base64.getDecoder().decode(it) }
+        return Crypto.randomBytes(32).also { sp.edit().putString(KEY_MEET_SECRET, java.util.Base64.getEncoder().encodeToString(it)).apply() }
+    }
+
     fun forget(ctx: Context, clientId: String) {
         save(ctx, paired(ctx).filterNot { it.clientId == clientId })
     }
@@ -176,6 +197,8 @@ object Prefs {
                     "name" to it.name,
                     "macFp" to it.macFp,
                     "lastConnected" to it.lastConnected,
+                    "noteKey" to it.noteKey,
+                    "temporary" to it.temporary,
                 )
             },
         )
@@ -228,14 +251,14 @@ object Prefs {
     fun associationRemovalOwed(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_FORGET_ASSOCIATION, false)
 
     /**
-     * Your Macs ▸ Forget all: a fresh identity and no pairings, so no
+     * Your Computers ▸ Forget all: a fresh identity and no pairings, so no
      * Mac's pin matches this phone again and every live session is dropped
      * (docs/specs/pairing.md PAIR-20). Contigua's companion association goes
      * too, on the next push that reaches the shell (PHONE-24).
      */
     fun forgetAll(ctx: Context) {
         app.contigua.e2ee.PhoneIdentity.rotate(ctx)
-        sp(ctx).edit().remove(KEY_PAIRED)
+        sp(ctx).edit().remove(KEY_PAIRED).remove(KEY_MEET_SECRET)
             .putBoolean(KEY_FORGET_ASSOCIATION, true).apply()
     }
 }

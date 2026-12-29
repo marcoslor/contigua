@@ -67,7 +67,7 @@ Glass only where something floats over content that moves or changes.
 | Menu bar panel, call card, the Your turn strip, short pills, the Immersive pill | System glass, tinted with the state's colour at about 88 % |
 | An app's floating name in the Mac window | System glass, clear |
 | Short connection drop, a file dragged over a window | The last picture blurred and darkened |
-| Phone home behind a sheet, Your Macs or the pairing card | Smaller and blurred, following the back gesture; what is in front is solid |
+| Phone home behind a sheet, Your Computers or the pairing card | Smaller and blurred, following the back gesture; what is in front is solid |
 | Everything else, Out of reach included | Flat |
 
 - On tinted glass, text is white (or the ink on yellow) and the ink colour is for shapes: over a white

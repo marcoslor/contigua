@@ -483,7 +483,7 @@ extension Link {
         case .offline(_, .connectionsOff): return "On a break"
         case .offline(_, .localNetworkDenied): return "Allow Local Network"
         case .offline(_, .versionMismatch): return "Update Contigua"
-        case .offline(_, .pairingsOff): return "New Macs are off"
+        case .offline(_, .pairingsOff): return "New computers are off"
         case .offline: return "Out of reach"
         }
     }
