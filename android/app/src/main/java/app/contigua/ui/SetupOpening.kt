@@ -3,6 +3,7 @@ package app.contigua.ui
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -41,6 +43,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -76,21 +79,21 @@ private const val STICKERS_GONE = 0.22f
 
 /**
  * The first two pages (PHONE-35, docs/DESIGN.md §"The first run"): the opening,
- * then the Mac it asks for. [Film] draws both from a time, and [Toys] moves what
- * a finger can play with; this keeps the time, the touch, and the words and
- * buttons over it.
+ * then how to add a computer ([AddComputer]), which its blue screen shrinks into.
+ * [Film] draws both from a time, and [Toys] moves what a finger can play with;
+ * this keeps the time, the touch, and the words and button over the opening.
  */
 @Composable
-internal fun SetupOpening(pairing: Boolean, onStart: () -> Unit, onLater: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SetupOpening(pairing: Boolean, onStart: () -> Unit, onLater: () -> Unit, onOpenCamera: () -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize().testTag("opening")) {
         val unit = minOf(maxWidth / FILM_WIDTH, maxHeight / FILM_LEAST_HEIGHT)
-        OpeningAndMac(OpeningPlan(maxWidth / unit, maxHeight / unit), unit, pairing, onStart, onLater)
+        OpeningAndMac(OpeningPlan(maxWidth / unit, maxHeight / unit), unit, pairing, onStart, onLater, onOpenCamera)
     }
 }
 
 @Composable
 private fun BoxWithConstraintsScope.OpeningAndMac(
-    plan: OpeningPlan, unit: Dp, pairing: Boolean, onStart: () -> Unit, onLater: () -> Unit,
+    plan: OpeningPlan, unit: Dp, pairing: Boolean, onStart: () -> Unit, onLater: () -> Unit, onOpenCamera: () -> Unit,
 ) {
     val still = remember { !ValueAnimator.areAnimatorsEnabled() }
     var seen by rememberSaveable { mutableStateOf(false) }
@@ -116,7 +119,7 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
     fun goes(seconds: Float) {
         val next = go + seconds
         MacFilm.SCORE.between(go, next).forEach(hand::feels)
-        go = MacFilm.wrap(next)
+        go = next.coerceAtMost(MacFilm.SETTLED)
     }
 
     LaunchedEffect(toys, pairing, if (still) touches else 0) {
@@ -134,7 +137,7 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
         if (!pairing) return@LaunchedEffect
         t = OpeningFilm.DONE
         if (still) {
-            go = MacFilm.STILL
+            go = MacFilm.SETTLED
             return@LaunchedEffect
         }
         go = maxOf(go, 0f)
@@ -144,12 +147,6 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
             goes(((now - last) / 1e9f).coerceAtMost(LONGEST_FRAME))
             last = now
         }
-        while (true) {
-            withInfiniteAnimationFrameNanos { now ->
-                goes(((now - last) / 1e9f).coerceAtMost(LONGEST_FRAME))
-                last = now
-            }
-        }
     }
 
     val lightGround by remember { derivedStateOf { if (go >= 0) true else OpeningFilm.groundIsLight(t) } }
@@ -157,7 +154,7 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
 
     val measurer = rememberTextMeasurer()
     val carries = Carries.entries.map { stringResource(it.word) }.joinToString()
-    val words = FilmWords(stringResource(R.string.setup_mac_find), stringResource(R.string.setup_mac_found))
+    val words = FilmWords("", "")
     // Get started keeps its touches, whatever floats over it.
     var button by remember { mutableStateOf(Rect.Zero) }
     val plays = Modifier.pointerInput(toys, pairing) {
@@ -204,10 +201,11 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
             },
         ) {
             frame
-            film(this) { if (go < 0) opening(t, toys) else mac(go) }
+            if (go < 0) film(this) { opening(t, toys) }
         }
         // The film paints its own ground, so the grain lies over it.
-        Box(Modifier.matchParentSize().coGrain(moves = true))
+        val leaves by remember { derivedStateOf { go >= 0 } }
+        if (!leaves) Box(Modifier.matchParentSize().coGrain(moves = true))
         // Poster type: it is big enough already for a person who asks for larger.
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
@@ -236,20 +234,22 @@ private fun BoxWithConstraintsScope.OpeningAndMac(
                     }
                 }
             }
-            if (pairing) {
-                Box(Modifier.matchParentSize().safeDrawingPadding().padding(horizontal = screenInset()).padding(bottom = 16.dp)) {
-                    Box(
-                        Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = prog(go, 1f, 1.3f) },
-                    ) {
-                        CoButton(stringResource(R.string.setup_later), CoLook.LOOKING, outlined = true, onClick = onLater)
-                    }
-                }
-                Box(Modifier.padding(top = unit * MacFilm.WORDS_TOP).padding(horizontal = screenInset())) {
-                    RisingWords(
-                        stringResource(R.string.setup_pair), CoLook.LOOKING.ink, CoLook.LOOKING.headline, 38f,
-                        Modifier.semantics { heading() },
-                    ) { line ->
-                        prog(go, 0.6f + line * 0.08f, 0.95f + line * 0.08f)
+            if (leaves) {
+                val arrived by remember { derivedStateOf { go >= MacFilm.SETTLED } }
+                var here by remember { mutableStateOf(Offset.Zero) }
+                var dock by remember { mutableStateOf<Pair<Offset, Float>?>(null) }
+                Box(Modifier.matchParentSize().background(CoLook.LOOKING.ground).onGloballyPositioned { here = it.positionInRoot() }) {
+                    CompositionLocalProvider(LocalContentColor provides CoLook.LOOKING.ink) {
+                        AddComputer(
+                            plays = arrived, onOpenCamera, onLater = onLater, go = { go },
+                            onDock = { at, size -> dock = at to size },
+                        ) {
+                            if (!arrived) Canvas(Modifier.matchParentSize()) {
+                                val px = unit.toPx()
+                                val (at, size) = dock ?: return@Canvas
+                                film(this) { arrives(go, (at - here) / px, size / px) }
+                            }
+                        }
                     }
                 }
             }
@@ -285,7 +285,7 @@ private fun risingStyle(weight: FontWeight, size: Float) = TextStyle(
 
 /** Words whose lines rise into place, each out of its own foot. */
 @Composable
-private fun RisingWords(
+internal fun RisingWords(
     text: String, ink: Color, weight: FontWeight, size: Float, modifier: Modifier = Modifier, risen: (line: Int) -> Float,
 ) {
     var laid by remember { mutableStateOf<TextLayoutResult?>(null) }

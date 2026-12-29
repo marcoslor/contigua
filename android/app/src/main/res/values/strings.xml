@@ -49,7 +49,6 @@
     <string name="setup_mac_find">Find my phone</string>
     <string name="setup_mac_found">Found it</string>
     <string name="setup_get_started">Get started</string>
-    <string name="setup_pair">Open Contigua on\u00A0your\u00A0Mac</string>
     <string name="setup_later">Later</string>
     <!-- by how many are left, one to five -->
     <string-array name="setup_to_go">
@@ -111,8 +110,10 @@
     <string name="home_no_paired">None yet</string>
     <!-- PHONE-37: how a computer is added; a pairing always starts on the computer. -->
     <string name="home_add">Add a computer</string>
-    <string name="home_add_mac">With Contigua for Mac, open it and choose this phone.</string>
-    <string name="home_add_browser">In a browser, open %1$s and scan its code with your camera.</string>
+    <string name="home_add_mac">On a Mac</string>
+    <string name="home_add_mac_how">Open Contigua and choose this phone.</string>
+    <string name="home_add_browser">In any browser</string>
+    <string name="home_add_browser_how">Open %1$s and scan its code.</string>
     <string name="home_add_camera">Open camera</string>
     <string name="home_add_no_camera">Couldn\'t open the camera. Open it yourself and scan the code.</string>
     <string name="home_forget_all">Forget all</string>

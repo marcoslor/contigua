@@ -97,6 +97,7 @@ fun DeckApp(deck: DeckViewModel) {
                     }
                 },
                 onFinished = deck::finishOnboarding,
+                onOpenCamera = deck::openCamera,
                 snackbarHostState = snackbarHostState,
                 behind = { depth.value },
             )

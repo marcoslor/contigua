@@ -76,7 +76,7 @@ private const val LAST_TICK_MS = 900L
 
 /**
  * The first run (PHONE-35, docs/design/one-look.md "Setup order"): the opening,
- * the Mac to pair, then what this phone still needs. What the phone reports
+ * the computer to pair, then what this phone still needs. What the phone reports
  * decides which page is up, and every page but the first can be left for later
  * (PHONE-11).
  */
@@ -85,6 +85,8 @@ fun SetupScreen(
     state: DeckUiState,
     onFix: (SetupItem) -> Unit,
     onFinished: () -> Unit,
+    /** PHONE-37: the phone's own camera, for a browser's code. */
+    onOpenCamera: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     /** How far the pairing card pushes this screen back. */
     behind: () -> Float = { 0f },
@@ -141,6 +143,7 @@ fun SetupScreen(
                     pairing = shown != SetupPage.WELCOME,
                     onStart = { started = true },
                     onLater = { pairLater = true },
+                    onOpenCamera = onOpenCamera,
                 )
             } else {
                 SetupList(state, look, left, items, current, onFix, onFinished)
