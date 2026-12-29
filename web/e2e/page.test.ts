@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Page } from "playwright";
+import { digitShape, shape } from "../app/shapes.ts";
 import { BROWSER, readQr, rig, tearDown, type Rig } from "./rig.ts";
 
 after(tearDown);
@@ -81,6 +82,14 @@ test("WEB-1, WEB-8: scan, the same six digits on both, then home", T, async () =
   const shown = (await page.locator(".digits").textContent())!.trim();
   assert.match(shown, /^\d{6}$/);
   assert.equal(shown, await r.phone.evaluate(() => phone.digits));
+  // A digit's shape follows its value, not its place (PAIR-4).
+  const [worn, own] = await page.locator(".digits").evaluate((row, shapes) => {
+    const probe = row.appendChild(document.createElement("i"));
+    const own = shapes.map((s) => { probe.style.clipPath = s; return probe.style.clipPath; });
+    probe.remove();
+    return [[...row.querySelectorAll("span")].map((e) => e.style.clipPath), own];
+  }, [...shown].map((d) => shape(digitShape(d))));
+  assert.deepEqual(worn, own);
   await r.phone.evaluate(() => (globalThis as any).allow());
   await inTouch(page);
   await page.getByText("82 %").waitFor();

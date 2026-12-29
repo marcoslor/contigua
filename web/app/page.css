@@ -48,8 +48,10 @@ p { margin: 0; max-width: 34rem }
 .check { display: flex; gap: 9px; align-items: center; font-weight: 600; cursor: pointer }
 .check input { width: 18px; height: 18px; accent-color: var(--ink) }
 .digits { display: flex; gap: 6px }
-.digits span { display: grid; place-items: center; width: 56px; height: 56px; font-size: 1.7rem; font-weight: 800; background: var(--ink); color: var(--bg); animation: pop .4s var(--spring) backwards }
-@keyframes pop { from { transform: scale(0) } }
+.digits span { display: grid; place-items: center; width: 56px; height: 56px; font-size: 1.7rem; font-weight: 800; background: var(--ink); color: var(--bg); animation: open .5s var(--spring) backwards }
+.digits span:nth-child(4) { margin-inline-start: 10px }
+/* As on the phone: each circle opens into its digit's shape, one after the other. */
+@keyframes open { from { clip-path: var(--rest) } }
 .phones { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center }
 
 .rail { width: 64px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 0; overflow: auto }

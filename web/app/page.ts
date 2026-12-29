@@ -9,13 +9,12 @@ import { el, fill, svg } from "./dom.ts";
 import type { Answer, Ask, Can, Do, FromWindow, ToWindow, View, WindowKind } from "./messages.ts";
 import { Pane, host, sizeFor } from "./pane.ts";
 import { Rtc } from "./rtc.ts";
-import { mark, shape, type ShapeName } from "./shapes.ts";
+import { digitShape, mark, shape } from "./shapes.ts";
 import { Sound } from "./sound.ts";
 import { store, type Installed } from "./store.ts";
 import { vault } from "./vault.ts";
 
 const ME = crypto.randomUUID();
-const DIGITS: readonly ShapeName[] = ["flower", "cookie", "clover", "burst", "puff", "circle"];
 const SAY_MS = 5_000;
 const MIRROR = "Phone Mirror";
 
@@ -381,10 +380,11 @@ class Page {
         const digits = el("div", { class: "digits", "aria-label": [...at.digits].join(" "), role: "text" },
           ...[...at.digits].map((d, i) => {
             const e = el("span", { "aria-hidden": "true" }, d);
-            e.style.clipPath = shape(DIGITS[i]!);
-            e.style.animationDelay = `${i * 40}ms`;
+            e.style.clipPath = shape(digitShape(d));
+            e.style.animationDelay = `${i * 60}ms`;
             return e;
           }));
+        digits.style.setProperty("--rest", shape("circle"));
         return this.middle(headline("Same code on your phone?"), digits, el("p", {}, "Then tap Allow there."), button("Cancel", () => this.act({ do: "stopScan" }), { class: "b o" }));
       }
       case "setup": return this.said(setup(at.needs));
