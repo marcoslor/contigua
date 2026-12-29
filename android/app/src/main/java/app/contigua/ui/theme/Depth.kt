@@ -36,15 +36,12 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -130,13 +127,13 @@ class Rise(open: Float = 0f) {
         lift.animateTo(target, spec, velocity)
     }
 
-    internal fun drag(px: Float, density: Density, haptics: HapticFeedback) {
+    internal fun drag(px: Float, density: Density, hand: Hand) {
         if (height == 0f) return
         val before = open
         val after = pulled(before, -px / height, with(density) { STRETCH.toPx() } / height)
         held = after
         // The click is the promise: past here, letting go closes it.
-        if ((before < LETS_GO) != (after < LETS_GO)) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+        if ((before < LETS_GO) != (after < LETS_GO)) hand.feels(Feel.THRESHOLD)
     }
 
     internal val isDragged: Boolean get() = !held.isNaN()
@@ -204,21 +201,21 @@ fun Drawer(
     val leave by rememberUpdatedState(onLeave)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val haptics = LocalHapticFeedback.current
+    val hand = LocalHand.current
     RiseBackHandler(rise, visible, spring) { leave() }
 
-    val pull = remember(rise, density, haptics, spring, visible) {
+    val pull = remember(rise, density, hand, spring, visible) {
         object : NestedScrollConnection {
             // Off its place the drawer takes the drag first; at its place the content does.
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (!visible || source != NestedScrollSource.UserInput || !rise.isDragged || rise.depth == 1f) return Offset.Zero
-                rise.drag(available.y, density, haptics)
+                rise.drag(available.y, density, hand)
                 return Offset(0f, available.y)
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (!visible || source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
-                rise.drag(available.y, density, haptics)
+                rise.drag(available.y, density, hand)
                 return Offset(0f, available.y)
             }
 
@@ -267,7 +264,7 @@ fun Drawer(
                 }
                 .nestedScroll(pull)
                 .draggable(
-                    rememberDraggableState { rise.drag(it, density, haptics) },
+                    rememberDraggableState { rise.drag(it, density, hand) },
                     Orientation.Vertical,
                     enabled = visible,
                     onDragStopped = { velocity -> rise.letGo(velocity, density, scope, spring) { leave() } },

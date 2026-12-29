@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -18,15 +19,16 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.contigua.R
+import app.contigua.ui.theme.ContiguaTheme
 import com.dropbox.differ.SimpleImageComparator
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
-import app.contigua.R
-import app.contigua.ui.theme.ContiguaTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,10 +50,21 @@ class ScreenshotTest {
     // ---- the first run (PHONE-35) ---------------------------------------
 
     @Test
-    fun setupWelcomeLight() = shootSetup("setup_1_welcome_light", dark = false)
+    fun setupWelcomeLight() = shootSetup("setup_1_welcome_light", dark = false, after = 3_200)
+
+    /** A sticker in the hand becomes another shape, and the others make way. */
+    @Test
+    fun setupStickerHeldLight() = shootSetup("setup_1_sticker_held_light", dark = false, after = 3_200) {
+        compose.onNodeWithTag("opening").performTouchInput {
+            // The clipboard's place, in the film's 390 units to the width.
+            down(Offset(62f, 478f) * (width / FILM_WIDTH))
+            moveTo(Offset(150f, 560f) * (width / FILM_WIDTH))
+        }
+        compose.mainClock.advanceTimeBy(400)
+    }
 
     @Test
-    fun setupPairLight() = shootSetup("setup_2_pair_light", dark = false, tap = "Get started")
+    fun setupPairLight() = shootSetup("setup_2_pair_light", dark = false, tap = "Get started", after = 6_000)
 
     @Test
     fun setupListLight() = shootSetup("setup_3_list_light", dark = false, state = pairedState(ShizukuUiState.NOT_RUNNING))
@@ -186,8 +199,11 @@ class ScreenshotTest {
         paired = listOf(PairedMacUi("1a2b3c4d", "Studio Mac", 0L)),
     )
 
-    private fun shootSetup(name: String, dark: Boolean, state: DeckUiState = DeckUiState(), tap: String? = null) {
-        capture(name, dark, tap) { SetupScreen(state = state, onFix = {}, onFinished = {}) }
+    private fun shootSetup(
+        name: String, dark: Boolean, state: DeckUiState = DeckUiState(), tap: String? = null, after: Long = 1_200,
+        then: () -> Unit = {},
+    ) {
+        capture(name, dark, tap, after, then) { SetupScreen(state = state, onFix = {}, onFinished = {}) }
     }
 
     private fun homeState(
@@ -318,7 +334,10 @@ class ScreenshotTest {
         compose.onNodeWithTag(tag).captureRoboImage("src/test/screenshots/$name.png", roborazziOptions = VERIFY_OPTIONS)
     }
 
-    private fun capture(name: String, dark: Boolean, tap: String? = null, content: @Composable () -> Unit) {
+    private fun capture(
+        name: String, dark: Boolean, tap: String? = null, after: Long = 1_200, then: () -> Unit = {},
+        content: @Composable () -> Unit,
+    ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ContiguaTheme(darkTheme = dark, dynamicColor = false) {
@@ -331,7 +350,8 @@ class ScreenshotTest {
             compose.mainClock.advanceTimeByFrame()
             compose.onNodeWithText(tap).performSemanticsAction(SemanticsActions.OnClick)
         }
-        compose.mainClock.advanceTimeBy(1_200)
+        compose.mainClock.advanceTimeBy(after)
+        then()
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png", roborazziOptions = VERIFY_OPTIONS)
     }
 

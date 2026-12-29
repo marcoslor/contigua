@@ -45,21 +45,22 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
@@ -145,15 +146,22 @@ enum class CoShape(private val lobes: Int, private val depth: Float) {
         into: CoShape = pressed,
         spin: Float = 0f,
     ): Shape = GenericShape { size, _ ->
-        val radius = size.minDimension / 2
+        outline(size.width / 2, size.height / 2, size.minDimension / 2, life, turn, press, into, spin)
+    }
+
+    /** The outline around [x], [y], for a canvas; the rest as in [at]. */
+    fun path(x: Float, y: Float, radius: Float, life: Float, turn: Float, press: Float = 0f): Path =
+        Path().apply { outline(x, y, radius, life, turn, press, pressed, turn) }
+
+    private fun Path.outline(
+        x: Float, y: Float, radius: Float, life: Float, turn: Float, press: Float, into: CoShape, spin: Float,
+    ) {
         val swell = depth * life * (1 - press).coerceIn(0f, 1f)
         val other = into.depth * press.coerceIn(0f, 1.4f)
         for (index in 0 until SHAPE_POINTS) {
             val angle = index * 2 * PI.toFloat() / SHAPE_POINTS
             val r = radius * (1 - swell + swell * cos(lobes * (angle - turn)) - other + other * cos(into.lobes * (angle - spin)))
-            val x = size.width / 2 + r * cos(angle)
-            val y = size.height / 2 + r * sin(angle)
-            if (index == 0) moveTo(x, y) else lineTo(x, y)
+            if (index == 0) moveTo(x + r * cos(angle), y + r * sin(angle)) else lineTo(x + r * cos(angle), y + r * sin(angle))
         }
         close()
     }
@@ -293,7 +301,7 @@ fun CoMark(
         0f
     }
 
-    val haptics = LocalHapticFeedback.current
+    val feeling = LocalHand.current
     val scope = rememberCoroutineScope()
     val springs = MaterialTheme.motionScheme.fastSpatialSpec<Offset>()
     val hand = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
@@ -315,24 +323,32 @@ fun CoMark(
             var way = Offset.Zero
             var done = false
             finger = Offset.Zero
-            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            feeling.feels(Feel.PRESS)
+            val ribs = Ribs(3f)
             try {
                 drag(down.id) { change ->
-                    way += change.positionChange() / unit
+                    val by = change.positionChange() / unit
+                    way += by
                     change.consume()
                     if (done) return@drag
                     val joined = current == CoMarkState.JOINED
                     finger = if (joined) way * HOLD else way
+                    // Held in the C it strains, more the further it is pulled.
+                    if (ribs.passes(by.getDistance())) {
+                        feeling.feels(Feel.RIB, if (joined) (way.getDistance() * HOLD / SNAP).coerceIn(0.4f, 1f) else 0.6f)
+                    }
                     if (joined && pulledOff != null && way.getDistance() * HOLD > SNAP) {
                         done = true
-                        haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                        feeling.feels(Feel.FREED)
                         pulledOff?.invoke()
                     }
                 }
                 val home = Offset(APART_X, APART_Y)
                 if (!done && current == CoMarkState.APART && putBack != null && (home + way).getDistance() < SNAP) {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    feeling.feels(Feel.SNAP)
                     putBack?.invoke()
+                } else if (!done) {
+                    feeling.feels(Feel.RELEASE)
                 }
             } finally {
                 val from = finger ?: Offset.Zero
@@ -366,6 +382,29 @@ fun CoMark(
 }
 
 private val O_CENTRE = Offset(69f, 57f)
+
+private val macLength by lazy { PathMeasure().run { setPath(macLine, false); length } }
+
+/**
+ * The mark in its own units, from its top left: as much of the C as is [drawn],
+ * and the O [away] from its place, [grown], turned [turn] degrees and squeezed.
+ */
+internal fun DrawScope.drawCo(ink: Color, drawn: Float, away: Offset, grown: Float, turn: Float, squeeze: Float) {
+    translate(-MARK_LEFT, -MARK_TOP) {
+        if (drawn > 0) {
+            val dash = if (drawn < 1) PathEffect.dashPathEffect(floatArrayOf(macLength * drawn, macLength * 2)) else null
+            drawPath(macLine, ink, style = Stroke(MARK_STROKE, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = dash))
+        }
+        translate(away.x, away.y) {
+            rotate(turn, O_CENTRE) {
+                scale(grown, O_CENTRE) {
+                    val line = if (squeeze < 0.01f) phoneLine else phoneLine(squeeze, 0f)
+                    drawPath(line, ink, style = Stroke(MARK_STROKE, join = StrokeJoin.Round))
+                }
+            }
+        }
+    }
+}
 
 /**
  * Nearly as wide as a phone and a prime: a small tile repeats often enough
@@ -405,6 +444,12 @@ fun warmGrain() {
 @Composable
 fun Modifier.coGround(look: CoLook, moves: Boolean): Modifier {
     val ground by animateColorAsState(look.ground, MaterialTheme.motionScheme.slowEffectsSpec(), label = "ground")
+    return background(ground).coGrain(moves)
+}
+
+/** The grain alone, over what is before it and what it is put on. */
+@Composable
+fun Modifier.coGrain(moves: Boolean): Modifier {
     var frame by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     if (moves) {
@@ -418,7 +463,7 @@ fun Modifier.coGround(look: CoLook, moves: Boolean): Modifier {
         }
     }
     val specks = remember { ShaderBrush(ImageShader(grainTile, TileMode.Repeated, TileMode.Repeated)) }
-    return background(ground).drawBehind {
+    return drawBehind {
         // Long strides, so it jumps and never seems to scroll.
         val x = (frame * 617L % GRAIN_SIDE).toFloat()
         val y = (frame * 383L % GRAIN_SIDE).toFloat()

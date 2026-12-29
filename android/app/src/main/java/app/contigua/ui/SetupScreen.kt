@@ -1,6 +1,6 @@
 package app.contigua.ui
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -9,8 +9,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,8 +49,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -66,7 +62,10 @@ import app.contigua.ui.theme.CoLook
 import app.contigua.ui.theme.CoMark
 import app.contigua.ui.theme.CoMarkState
 import app.contigua.ui.theme.CoShape
+import app.contigua.ui.theme.Feel
+import app.contigua.ui.theme.LocalHand
 import app.contigua.ui.theme.coGround
+import app.contigua.ui.theme.feels
 import app.contigua.ui.theme.flicksAway
 import app.contigua.ui.theme.recedes
 import app.contigua.ui.theme.rememberSpin
@@ -76,10 +75,10 @@ import kotlinx.coroutines.delay
 private const val LAST_TICK_MS = 900L
 
 /**
- * The first run (PHONE-35, docs/design/one-look.md "Setup order"): hello, pair,
- * then what this phone still needs. One screen whose colour, mark and headline
- * change; what the phone reports decides which page is up, and every page but
- * the first can be left for later (PHONE-11).
+ * The first run (PHONE-35, docs/design/one-look.md "Setup order"): the opening,
+ * the Mac to pair, then what this phone still needs. What the phone reports
+ * decides which page is up, and every page but the first can be left for later
+ * (PHONE-11).
  */
 @Composable
 fun SetupScreen(
@@ -104,18 +103,13 @@ fun SetupScreen(
     val items = setupItems(state.setup)
     val left = items.count { !it.second }
     val current = items.firstOrNull { !it.second }?.first
-    val look = when (shown) {
-        SetupPage.WELCOME -> CoLook.PAUSED
-        SetupPage.PAIR -> CoLook.LOOKING
-        SetupPage.CHECKLIST -> if (left == 0) CoLook.LOOKING else CoLook.NEEDS_YOU
+    val opening = shown != SetupPage.CHECKLIST
+    val look = when {
+        opening || left == 0 -> CoLook.LOOKING
+        else -> CoLook.NEEDS_YOU
     }
-    val title = when (shown) {
-        SetupPage.WELCOME -> stringResource(R.string.setup_welcome)
-        SetupPage.PAIR -> stringResource(R.string.setup_pair)
-        SetupPage.CHECKLIST ->
-            if (left == 0) stringResource(R.string.status_ready) else stringArrayResource(R.array.setup_to_go)[left - 1]
-    }
-    SystemBarIcons(dark = look.groundIsLight)
+    // The opening's ground changes as it plays; it sees to the bars itself.
+    if (!opening) SystemBarIcons(dark = look.groundIsLight)
 
     Scaffold(
         modifier = Modifier.coGround(look, moves = true),
@@ -136,52 +130,72 @@ fun SetupScreen(
             }
         },
     ) { padding ->
-        BoxWithConstraints(
-            Modifier.fillMaxSize().padding(padding).recedes(behind).safeDrawingPadding().testTag("setup"),
+        Crossfade(
+            opening,
+            Modifier.fillMaxSize().padding(padding).recedes(behind).testTag("setup"),
+            animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(),
+            label = "opening",
+        ) { opens ->
+            if (opens) {
+                SetupOpening(
+                    pairing = shown != SetupPage.WELCOME,
+                    onStart = { started = true },
+                    onLater = { pairLater = true },
+                )
+            } else {
+                SetupList(state, look, left, items, current, onFix, onFinished)
+            }
+        }
+    }
+}
+
+/** What this phone still needs: the mark, how many are left, each of them, and the next one's button. */
+@Composable
+private fun SetupList(
+    state: DeckUiState,
+    look: CoLook,
+    left: Int,
+    items: List<Pair<SetupItem, Boolean>>,
+    current: SetupItem?,
+    onFix: (SetupItem) -> Unit,
+    onFinished: () -> Unit,
+) {
+    // Pairing is what puts the O in the C, and it is seen to go in.
+    var arrived by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { arrived = true }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = screenInset())
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = maxHeight)
-                    .padding(horizontal = screenInset())
-                    .padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Spacer(Modifier.height(88.dp))
-                    CoMark(
-                        // Pairing is what puts the O in the C.
-                        if (state.paired.isEmpty()) CoMarkState.APART else CoMarkState.JOINED,
-                        look.ink,
-                        height = 104.dp,
-                        looking = shown == SetupPage.PAIR,
-                    )
-                    Spacer(Modifier.height(28.dp))
-                    StatusWords(title, line = null, look)
-                    AnimatedVisibility(
-                        shown == SetupPage.CHECKLIST,
-                        enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
-                            expandVertically(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                    ) {
-                        Column(Modifier.padding(top = 24.dp)) {
-                            items.forEach { (item, done) -> StepRow(item, done, current = item == current, look) }
-                        }
-                    }
-                    Spacer(Modifier.height(32.dp))
+            Column {
+                Spacer(Modifier.height(88.dp))
+                CoMark(
+                    if (state.paired.isEmpty() || !arrived) CoMarkState.APART else CoMarkState.JOINED,
+                    look.ink,
+                    height = 104.dp,
+                    looking = false,
+                )
+                Spacer(Modifier.height(28.dp))
+                StatusWords(
+                    if (left == 0) stringResource(R.string.status_ready) else stringArrayResource(R.array.setup_to_go)[left - 1],
+                    line = null,
+                    look,
+                )
+                Column(Modifier.padding(top = 24.dp)) {
+                    items.forEach { (item, done) -> StepRow(item, done, current = item == current, look) }
                 }
+                Spacer(Modifier.height(32.dp))
+            }
+            if (current != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    when (shown) {
-                        SetupPage.WELCOME -> CoButton(stringResource(R.string.setup_get_started), look) { started = true }
-
-                        SetupPage.PAIR ->
-                            CoButton(stringResource(R.string.setup_later), look, outlined = true) { pairLater = true }
-
-                        SetupPage.CHECKLIST -> if (current != null) {
-                            CoButton(stringResource(setupAction(current)), look) { onFix(current) }
-                            CoButton(stringResource(R.string.setup_later), look, outlined = true, onClick = onFinished)
-                        }
-                    }
+                    CoButton(stringResource(setupAction(current)), look) { onFix(current) }
+                    CoButton(stringResource(R.string.setup_later), look, outlined = true, onClick = onFinished)
                 }
             }
         }
@@ -222,7 +236,7 @@ private fun StepRow(item: SetupItem, done: Boolean, current: Boolean, look: CoLo
 /** A tick in a cookie when done, a shape that will not sit still when it is next, a faint circle before that. */
 @Composable
 private fun StepShape(done: Boolean, current: Boolean, look: CoLook) {
-    val haptics = LocalHapticFeedback.current
+    val hand = LocalHand.current
     val motion = MaterialTheme.motionScheme
     val life by animateFloatAsState(if (done || current) 1f else 0f, motion.defaultSpatialSpec(), label = "stepLife")
     val tick by animateFloatAsState(if (done) 1f else 0f, motion.fastSpatialSpec(), label = "stepTick")
@@ -232,7 +246,7 @@ private fun StepShape(done: Boolean, current: Boolean, look: CoLook) {
         val news = done && !was
         was = done
         if (!news) return@LaunchedEffect
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        hand.feels(Feel.DONE)
         pop.snapTo(1f)
         pop.animateTo(0f, motion.defaultSpatialSpec())
     }

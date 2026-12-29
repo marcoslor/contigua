@@ -246,9 +246,14 @@ without a connection. Errors are one line, inline, never modal.
 
 Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
 
-1. **The first run** (PHONE-35), one screen that changes colour, mark and headline:
-   1. *Leave it in your pocket* — **Get started**.
-   2. *Open Contigua on your Mac* — the mark's O looks for the C until a Mac is
+1. **The first run** (PHONE-35):
+   1. The opening, about two seconds: a blue drop floods the pink screen, the O
+      pops out of it and drops into the C with a click, and stickers burst out,
+      one for each thing Contigua carries. Then *Contigua*, *Continuity for Mac
+      and Android* — **Get started**. The stickers can be thrown about, the O
+      pulls out of the C and snaps back, and all of it is felt. A tap skips ahead.
+   2. *Open Contigua on your Mac* — the blue screen shrinks into Contigua's icon
+      in a Mac's Dock, and a pointer opens it and finds the phone, until a Mac is
       paired. **Later** moves on without one.
    3. *Three to go* — what this phone still needs, ticked as the phone reports it:
       Get Shizuku, Start Shizuku, Allow Contigua in Shizuku, Keep running in the
