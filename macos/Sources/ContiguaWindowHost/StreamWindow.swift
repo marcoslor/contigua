@@ -128,10 +128,18 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     open var openingName: String { "" }
     open var openingIcon: NSImage? { nil }
     open var openingIsPhone: Bool { false }
+    /// A window that was parked wears the cover whatever its kind (WIN-93).
+    private var wasParked = false
+    var wearsCover: Bool { showsOpeningCover || wasParked }
+    /// The window lost its app to another Mac once: a link or handoff window
+    /// asks for that app from then on, never for the link again (WIN-93).
+    @ObservationIgnored public private(set) var lostItsApp = false
+    /// What VoiceOver hears when the window is parked; a test reads it here.
+    @ObservationIgnored var announceParked: (String) -> Void = { BannerAnnouncer.postToVoiceOver($0) }
 
     /// The cover is over the window: no input to the phone, and no live
     /// picture for the watchdog to call stale yet.
-    public var isOpening: Bool { showsOpeningCover && opening.isUp }
+    public var isOpening: Bool { wearsCover && opening.isUp }
 
     /// MCP-21: whether the stream has had its first frame, cover or not.
     private(set) var firstFrameNoted = false
@@ -368,6 +376,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
         // trackpad all stop at the mapper (Esc leaves the mode instead).
         mapper.inputSuspended = { [weak self] in self?.frozen ?? false }
         mapper.onLiveTextEscape = { [weak self] in self?.exitLiveText(.escape) }
+        mapper.onFrozenReturn = { [weak self] in self?.askAgain() }
         mapper.onStyleToggle = { [weak self] in self?.toggleStyle() }
         // Contigua's own menu items take their chords before the phone does
         // (MENU-15); an unclaimed ⌘ or ⌃ chord is the phone's (WIN-15).
@@ -643,7 +652,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// state to the slow one at 5 s and to the failure at 20 s; the first
     /// frame, the phone's refusal and Cancel are the other events.
     private func startOpeningCover() {
-        guard showsOpeningCover else { return }
+        guard wearsCover else { return }
         chrome.openingCover.onCancel = { [weak self] in self?.cancelOpening() }
         chrome.openingCover.onClose = { [weak self] in self?.window?.close() }
         openingPhase = opening.phase(at: now())
@@ -651,6 +660,11 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
         // The cover is a frozen mode from the open (WIN-11): the bar's
         // phone-side controls (an app window's Back and "+") start dimmed.
         chrome.setFrozen(frozen)
+        startOpeningTimer()
+    }
+
+    private func startOpeningTimer() {
+        openingTimer?.invalidate()
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tickOpeningCover() }
         }
@@ -677,7 +691,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// The app's label or the phone's name arrived while the cover is up: the
     /// title says it now instead of at the next phase change.
     public func refreshOpeningCover() {
-        guard showsOpeningCover, opening.isUp else { return }
+        guard wearsCover, opening.isUp else { return }
         openingPhase = opening.phase(at: now())
         showOpeningPhase()
     }
@@ -687,7 +701,8 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
                                            phone: openingPhone, phoneMode: openingIsPhone)
         // No frame is held before the first one, so the shared cover uses its
         // last picture's colours (none yet) or black (WIN-65).
-        chrome.openingCover.show(display, icon: openingIcon, heldFrame: videoView.copyDisplayedFrame())
+        chrome.openingCover.show(display, icon: openingIcon, heldFrame: videoView.copyDisplayedFrame(),
+                                 offline: parkedOffline)
         // The cover is a frozen mode: the bar's phone-side controls dim with
         // it, from the first moment to a refusal (WIN-22, item M9).
         updateFrozen()
@@ -704,7 +719,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
         // a window without a cover never passes through `updateFrozen` here.
         if window?.isKeyWindow ?? false { refreshMenuState() }
         let at = now()
-        guard showsOpeningCover, let actions = opening.handle(.firstFrame, at: at) else { return }
+        guard wearsCover, let actions = opening.handle(.firstFrame, at: at) else { return }
         openingTimer?.invalidate()
         openingTimer = nil
         openingPhase = nil
@@ -722,7 +737,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// Cancel on the slow cover: closing the window cancels the open on the
     /// phone too (its `window.close`), so the phone does not keep launching.
     func cancelOpening() {
-        guard showsOpeningCover, let actions = opening.handle(.cancel, at: now()) else { return }
+        guard wearsCover, let actions = opening.handle(.cancel, at: now()) else { return }
         Log.video.notice("stream \(self.stream, privacy: .public): opening cancelled by the person")
         run(actions)
     }
@@ -731,7 +746,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// why once and offers Close alone. A code the cover cannot explain has no
     /// reason line; nothing is resent.
     public func refuseOpening(_ code: String) {
-        guard showsOpeningCover, let actions = opening.handle(.refused(code), at: now()) else { return }
+        guard wearsCover, let actions = opening.handle(.refused(code), at: now()) else { return }
         openingTimer?.invalidate()
         openingTimer = nil
         openingPhase = opening.phase(at: now())
@@ -740,6 +755,62 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
         updateFrozen()
         Log.video.notice("stream \(self.stream, privacy: .public): opening refused")
         run(actions)
+    }
+
+    /// The window has no stream any more, or never got one, and stays under the
+    /// cover for the person (StreamWindow+Parked.swift). What a dropped link
+    /// ends, this ends too: Live Text, a page request, a release.
+    func park(_ event: OpeningCover.Event) {
+        guard !hasClosed, let actions = opening.handle(event, at: now()) else { return }
+        wasParked = true
+        if opening.movedTo != nil { lostItsApp = true }
+        chrome.openingCover.onAskAgain = { [weak self] in self?.askAgain() }
+        openingTimer?.invalidate()
+        openingTimer = nil
+        liveText.exit(.disconnect)
+        stepPage(.disconnected)
+        runContinueOnPhone(.linkDown)
+        openingPhase = opening.phase(at: now())
+        showOpeningPhase()
+        tickFrameWatchdog()
+        let state = OpeningCover.label(opening.state)
+        Log.video.notice("stream \(self.stream, privacy: .public): parked \(state, privacy: .public)")  // log-ok: a closed state token
+        if let words = OpeningCover.announcement(openingPhase, name: openingName) { announceParked(words) }
+        run(actions)
+        host.refreshNewWindowActions()
+    }
+
+    /// The parked window asks the phone again: the opening cover from its
+    /// first second, on the same stream id (`askAgain`).
+    func reopenParked() -> Bool {
+        guard let actions = opening.handle(.askAgain, at: now()) else { return false }
+        Log.video.notice("stream \(self.stream, privacy: .public): asked for again")
+        firstFrameNoted = false
+        host.streamReopens(stream)
+        chrome.openingCover.onCancel = { [weak self] in self?.cancelOpening() }
+        chrome.openingCover.onClose = { [weak self] in self?.window?.close() }
+        openingPhase = opening.phase(at: now())
+        showOpeningPhase()
+        startOpeningTimer()
+        run(actions)
+        host.refreshNewWindowActions()
+        return true
+    }
+
+    /// One `window.open` for a stream the phone does not have: nothing of the
+    /// ended one is owed an answer, and the new one starts unpaused.
+    private func reopenStream() {
+        resizes = ResizeCoalescer()
+        resizeSentAt = nil
+        settleTimer?.invalidate()
+        settleTimer = nil
+        if isPaused {
+            isPaused = false
+            videoView.isPaused = false
+            stats.notePaused(false, now: ProcessInfo.processInfo.systemUptime)
+        }
+        sendOpen(take: true)
+        reevaluatePause()
     }
 
     /// A VIDEO_CONFIG named a codec this Mac cannot decode (WIN-60). The
@@ -761,6 +832,8 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
             switch action {
             case .closeWindow:
                 window?.close()
+            case .reopen:
+                reopenStream()
             }
         }
     }
@@ -769,32 +842,39 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// gave up or the phone refused, 0 once the frame is in (or for a window
     /// with no cover).
     private var openingState: String {
-        guard showsOpeningCover else { return "0" }
+        guard wearsCover else { return "0" }
         switch opening.phase(at: now()) {
         case .opening?, .slow?: return "1"
         case .failed?: return "failed"
+        case .noRoom?: return "no_room"
+        case .moved?: return "moved"
         case nil: return "0"
         }
     }
 
-    /// The cover's buttons, as the view shows them: `none`, `cancel` or
-    /// `close`. The e2e's proof that a failure cannot be asked again.
+    /// The cover's buttons, as the view shows them: `none`, `cancel`, `close`,
+    /// `try_again` or `bring_here`. The e2e's proof that a failure cannot be asked again.
     private var openingButtons: String {
-        guard showsOpeningCover, let phase = opening.phase(at: now()) else { return "none" }
+        guard wearsCover, let phase = opening.phase(at: now()) else { return "none" }
         switch phase {
         case .opening: return "none"
         case .slow: return "cancel"
         case .failed: return "close"
+        case .noRoom: return "try_again"
+        case .moved: return "bring_here"
         }
     }
 
-    /// The cover's phase on screen: opening, slow, failed, 0 for no cover.
+    /// The cover's phase on screen: opening, slow, failed, no_room, moved, 0
+    /// for no cover.
     private var openingCoverPhase: String {
-        guard showsOpeningCover, let phase = opening.phase(at: now()) else { return "0" }
+        guard wearsCover, let phase = opening.phase(at: now()) else { return "0" }
         switch phase {
         case .opening: return "opening"
         case .slow: return "slow"
         case .failed: return "failed"
+        case .noRoom: return "no_room"
+        case .moved: return "moved"
         }
     }
 
@@ -1174,7 +1254,9 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Sizing
 
-    public var session: any StreamSessionSink { host.session }
+    /// Where this window's sends go: nowhere while it is parked, because the
+    /// phone has no such stream (WIN-93: nothing is sent, a close included).
+    public var session: any StreamSessionSink { isParked ? SilentSessionSink.shared : host.session }
 
     /// The stream in points: the window minus the style's bar, whether the bar
     /// shows or not. This is what the virtual display is sized from.
@@ -1216,7 +1298,10 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
         return VideoSize.dpi(pixels: displayPixels(), bounds: videoBounds(), density: density)
     }
 
-    open func sendOpen() {}
+    /// Asks the phone for this window's stream. `take`: a person wants the app
+    /// here, so the phone may move it from another Mac's window (WIN-92, WIN-94).
+    open func sendOpen(take: Bool) {}
+    public final func sendOpen() { sendOpen(take: true) }
     /// The window closed: what the phone is told, before it is forgotten.
     func sendClose() { session.closeWindow(stream: stream) }
     /// Reapply the window's title after the phone's display name changed.
@@ -1815,6 +1900,7 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     /// own token, and a live window that is stalled or paused still says so.
     public var mcpLifecycle: MCPWindowState.Lifecycle {
         if hasClosed { return .closed }
+        if movedTo != nil { return .moved }
         if isLinkDown { return .offline }
         if isOpening || !firstFrameNoted { return .opening }
         if isStalled { return .stalled }
@@ -2301,6 +2387,8 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
     private func run(_ action: PictureState.Action) {
         switch action {
         case .present(let kind):
+            // A parked window has no picture to be out of reach (WIN-93).
+            guard !isParked else { return }
             let display = StallOverlayDisplay(kind: kind, phone: host.phoneName)
             // The shared cover blurs the picture held at the moment it comes up.
             chrome.stallOverlay.show(display, heldFrame: videoView.copyDisplayedFrame())
@@ -2340,6 +2428,8 @@ open class StreamWindowController: NSWindowController, NSWindowDelegate {
         // A drop is not sent to a phone that is away (SHARE-11): the target
         // goes with the link.
         refreshDropTarget()
+        // A parked window's button needs the phone.
+        if isParked { refreshOpeningCover() }
         writeChromeState()
     }
 

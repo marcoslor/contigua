@@ -92,6 +92,7 @@ final class InProcessWindowHost: StreamWindowHosting {
     func closeFocusDidClose(_ stream: UInt32) { manager.closeFocusDidClose(stream) }
     func recordClose(_ stream: UInt32, cause: MCPWindowLedger.Cause) { manager.recordClose(stream, cause: cause) }
     func macClosed(_ stream: UInt32, by client: MCPClientID?) { manager.onMacClosed?(stream, client) }
+    func streamReopens(_ stream: UInt32) { manager.streamReopens(stream) }
     func remove(stream: UInt32) { manager.remove(stream: stream) }
 
     // MARK: Person and agent

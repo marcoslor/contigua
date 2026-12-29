@@ -485,6 +485,12 @@ interface Launcher {
 
     /** Starts `ACTION_VIEW` for an already validated URL; false means `launch_failed`. */
     fun view(displayId: Int, url: String): Boolean
+
+    /** [view] in another task of the app, so the one another Mac shows stays where it is (WIN-92). */
+    fun viewAnew(displayId: Int, url: String): Boolean = view(displayId, url)
+
+    /** The app [view] would open [url] in; null when the phone cannot say before it does. */
+    fun viewTarget(url: String): String? = null
 }
 
 /**
@@ -755,7 +761,8 @@ interface DeckCallback {
  * lock screen and play the alarm.
  */
 interface Ringer {
-    fun start(seconds: Int)
+    /** [mac] is the name of the Mac that asked (PHONE-14). */
+    fun start(seconds: Int, mac: String)
     fun stop()
 }
 

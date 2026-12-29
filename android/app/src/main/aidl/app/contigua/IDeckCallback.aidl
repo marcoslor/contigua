@@ -11,7 +11,7 @@ oneway interface IDeckCallback {
     /** A Mac was paired; the app must persist {clientId,name,macFp} (v2 pins). */
     void onPaired(String clientId, String name, String macFp);
 
-    /** Session state changed: connected, which Mac (paired client id and name), how many windows are open. */
+    /** One Mac's session changed: connected, which Mac (paired client id and name), how many windows it has open. */
     void onSessionChanged(boolean connected, String clientId, String macName, int windows);
 
     /** The pairing request ended unanswered; the app should dismiss its prompt. */
@@ -27,9 +27,11 @@ oneway interface IDeckCallback {
     /**
      * The notification gate's answer (docs/design/notify.md): `forwarding` is
      * live, and `reason` is "no_access" when the Mac asked but the phone's
-     * listener grant is missing (null otherwise).
+     * listener grant is missing (null otherwise). Several Macs answer together
+     * (NOTIFY-32); `asker` is the client id of the one that wants the active
+     * set now, null when none does.
      */
-    void onNotifyState(boolean forwarding, String reason);
+    void onNotifyState(boolean forwarding, String reason, String asker);
 
     /**
      * The Mac drove Now Playing (`media.command`): `json` is the validated
@@ -43,9 +45,10 @@ oneway interface IDeckCallback {
 
     /**
      * The Mac asked this phone to ring (docs/PROTOCOL.md "Ring"): the app shows
-     * the alarm over the lock screen for at most `seconds` (1..30).
+     * the alarm over the lock screen for at most `seconds` (1..30) and names
+     * `macName`, the Mac that asked (PHONE-14).
      */
-    void onRing(int seconds);
+    void onRing(int seconds, String macName);
 
     /** The Mac stopped the ring (or it timed out on the Mac's side). */
     void onRingStop();
@@ -84,7 +87,7 @@ oneway interface IDeckCallback {
     void onNoFrameEpisode(int episode, String json);
 
     /**
-     * SHARE-25, PHONE-31: the connected Mac flipped its Browser switch
+     * SHARE-25, PHONE-31: a connected Mac flipped its Browser switch
      * (`page.enable`). The app stores `on` as its "Share open webpage" value
      * and moves the home switch.
      */

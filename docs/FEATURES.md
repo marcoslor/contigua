@@ -202,7 +202,7 @@ Known limits from [docs/TRY-IT.md](TRY-IT.md):
   Chrome Dev from the app list.
 - After about 20 minutes with no stream, a dozing phone can stop answering mDNS;
   wake its screen once and the Mac finds it again.
-- One Mac at a time; a second session gets "busy".
+- At most three Macs at a time, and four app windows between them.
 - Windows larger than 2560 px of virtual display are scaled down, which lowers
   the density.
 - The mouse's Forward button does nothing yet.

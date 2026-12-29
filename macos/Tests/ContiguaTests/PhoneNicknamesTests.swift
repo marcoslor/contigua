@@ -102,8 +102,8 @@ final class PhoneNicknamesTests: XCTestCase {
         let naming: (PhoneRef) -> String = { [store] phone in store.displayName(for: phone) }
         XCTAssertEqual(Link.offline(phone, .unreachable).banner(naming: naming)?.text,
                        "Can't reach Nicky. Check that it's on the same Wi-Fi.")
-        XCTAssertEqual(Link.offline(phone, .busy).banner(naming: naming)?.text,
-                       "Another Mac is connected to Nicky.")
+        XCTAssertEqual(Link.offline(phone, .full(3)).banner(naming: naming)?.text,
+                       "Nicky is already connected to 3 Macs.")
         XCTAssertEqual(Link.needsPairing(phone).banner(naming: naming)?.text,
                        "Nicky no longer trusts this Mac.")
     }

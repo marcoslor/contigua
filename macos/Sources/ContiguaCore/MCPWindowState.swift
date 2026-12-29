@@ -6,6 +6,8 @@
 public enum MCPWindowState {
     public enum Lifecycle: Equatable, Sendable {
         case opening, live, paused, stalled, linkDown, reconnecting, offline, closed
+        /// The app went to another Mac; the window stays for the person (MCP-139).
+        case moved
     }
 
     public static func token(_ state: Lifecycle) -> String {
@@ -16,6 +18,7 @@ public enum MCPWindowState {
         case .stalled: return "stalled"
         case .linkDown, .reconnecting, .offline: return "offline"
         case .closed: return "closed"
+        case .moved: return "moved"
         }
     }
 }

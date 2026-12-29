@@ -56,13 +56,14 @@ class DeckForegroundService : Service() {
 
         override fun onVersionRefused(macV: Int) = handleVersionRefused(if (macV < 0) null else macV)
 
-        override fun onNotifyState(forwarding: Boolean, reason: String?) {
+        override fun onNotifyState(forwarding: Boolean, reason: String?, asker: String?) {
             DeckState.notifyForward = forwarding
             DeckState.notifyNoAccess = reason == "no_access"
             DeckState.notifyChanged()
             // Every answered enable while forwarding is an active-set request
-            // (NOTIFY-1/PATH-6): one resend, even when the gate did not move.
-            if (forwarding) PdNotificationBridge.resyncSink?.invoke()
+            // (NOTIFY-1/PATH-6): one resend, even when the gate did not move,
+            // to the Mac that asked alone (NOTIFY-32).
+            if (forwarding && asker != null) PdNotificationBridge.resyncSink?.invoke(asker)
         }
 
         override fun onMediaCommand(json: String?) {
@@ -74,9 +75,9 @@ class DeckForegroundService : Service() {
             PdNotificationBridge.chooseSink?.invoke(key ?: return)
         }
 
-        override fun onRing(seconds: Int) {
-            // PHONE-14: the face names the Mac when the live session knows it.
-            RingController.start(this@DeckForegroundService, seconds, DeckState.connectedMac)
+        override fun onRing(seconds: Int, macName: String?) {
+            // PHONE-14: the face names the Mac that asked.
+            RingController.start(this@DeckForegroundService, seconds, macName?.ifEmpty { null })
         }
 
         override fun onRingStop() {
@@ -191,6 +192,9 @@ class DeckForegroundService : Service() {
             applyKeepalive = TcpKeepalive::apply,
         )
     }
+
+    /** Two Macs' session changes can arrive on two binder threads. */
+    private val sessionsLock = Any()
 
     private val main = Handler(Looper.getMainLooper())
     private var listener: ListenerState = ListenerState.Off(shell = false)
@@ -472,8 +476,7 @@ class DeckForegroundService : Service() {
         shell = null
         serviceReady = false
         DeckState.port = -1
-        DeckState.connectedMac = null
-        DeckState.connectedClientId = null
+        DeckState.connected = emptyList()
         DeckState.versionSentence = null
         updateShizukuState()
         listen(ListenerEvent.ShellLost(shellExpected()))
@@ -558,13 +561,15 @@ class DeckForegroundService : Service() {
             DeckState.paired = Prefs.paired(this)
         }
         // Counts and states only: never the Mac's name or id (PHONE-25).
-        DiagnosticsLog.record("session", if (DeckState.connectedMac != null) "live" else "idle", "changed",
-            if (connected) "live" else "idle", "windows:$windows")
-        DeckState.connectedMac = if (connected) macName else null
-        DeckState.connectedClientId = if (connected) clientId else null
+        val before = DeckState.connected
+        val macs = synchronized(sessionsLock) {
+            ConnectedMacs.changed(DeckState.connected, connected, clientId, macName, windows)
+                .also { DeckState.connected = it }
+        }
+        DiagnosticsLog.record("session", if (before.isNotEmpty()) "live" else "idle", "changed",
+            if (macs.isNotEmpty()) "live" else "idle", "windows:${macs.sumOf { it.windows }}")
         // A live session is the way out of the version card (R-8/D-4).
         if (connected) DeckState.versionSentence = null
-        DeckState.windows = windows
         updateOngoing()
         DeckState.notifyChanged()
     }
@@ -608,12 +613,11 @@ class DeckForegroundService : Service() {
 
     /** PHONE-2/PHONE-6: the same words as the card, and never a port number. */
     private fun ongoingText(ui: OngoingUi): String = when (ui.kind) {
-        OngoingKind.CONNECTED -> resources.getQuantityString(
-            R.plurals.notif_connected,
-            ui.windows,
-            ui.macName,
-            ui.windows,
-        )
+        OngoingKind.CONNECTED -> if (ui.macs > 1) {
+            resources.getQuantityString(R.plurals.notif_connected_macs, ui.windows, ui.macs, ui.windows)
+        } else {
+            resources.getQuantityString(R.plurals.notif_connected, ui.windows, ui.macName, ui.windows)
+        }
         OngoingKind.CONNECTIONS_OFF -> getString(R.string.notif_connections_off)
         OngoingKind.ROOT -> getString(R.string.notif_root)
         OngoingKind.NOT_INSTALLED -> getString(R.string.notif_not_installed)
@@ -626,8 +630,7 @@ class DeckForegroundService : Service() {
 
     /** Every fact PHONE-6's precedence reads, from the one place each lives. */
     private fun ongoingInput(): OngoingInput = OngoingInput(
-        connectedMac = DeckState.connectedMac,
-        windows = DeckState.windows,
+        connected = DeckState.connected,
         allowConnections = Prefs.isAllowConnections(this),
         serviceReady = serviceReady,
         port = DeckState.port,

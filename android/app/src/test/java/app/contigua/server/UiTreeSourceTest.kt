@@ -39,6 +39,12 @@ class UiTreeSourceTest {
         assertTrue(first.disconnected)
     }
 
+    /** MCP-140: agents on several Macs read and act one at a time, in the order they asked. */
+    @Test
+    fun MCP140_theOneSourceServesInOrder() {
+        assertTrue(UiTreeSourceOwner {}.get().readLock.isFair)
+    }
+
     /** MCP-107: only a debug build with `debug.contigua.ui_cache=keep` skips the cache clear. */
     @Test
     fun MCP107_theCacheClearIsSkippedOnlyByTheDebugKnob() {

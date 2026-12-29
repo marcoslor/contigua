@@ -215,16 +215,49 @@ final class LinkMachineTests: XCTestCase {
         XCTAssertNotEqual(retried.link, .needsPairing(phone))
     }
 
-    func testBusyShowsTheBannerAtOnceAndRetriesSlowly() {
+    /// [PAIR-13, PAIR-43] Three Macs are connected: said at once, retried on
+    /// the normal backoff, so a place that comes free is taken in seconds.
+    func testAFullPhoneSaysSoAtOnceAndRetriesOnTheBackoff() {
         var machine = LinkMachine()
         machine.handle(.launch(phone), at: t0)
-        let actions = machine.handle(.attemptFailed(reason: "busy"), at: at(2))
-        XCTAssertEqual(actions, [.attempt(after: 15)])
-        XCTAssertEqual(machine.link, .offline(phone, .busy))
-        XCTAssertEqual(machine.link.banner?.text, "Another Mac is connected to Pixel 9.")
-        // The other Mac goes away: any other failure reads as unreachable again.
+        XCTAssertEqual(machine.handle(.attemptFailed(reason: "full:3"), at: at(2)), [.attempt(after: 1)])
+        XCTAssertEqual(machine.link, .offline(phone, .full(3)))
+        XCTAssertEqual(machine.link.banner?.text, "Pixel 9 is already connected to 3 Macs.")
+        XCTAssertEqual(machine.handle(.attemptFailed(reason: "full:3"), at: at(4)), [.attempt(after: 2)])
+        // A Mac leaves: any other failure reads as unreachable again.
         machine.handle(.attemptFailed(reason: "timeout"), at: at(20))
         XCTAssertEqual(machine.link, .offline(phone, .unreachable))
+    }
+
+    /// [PAIR-13, PAIR-21] `busy` to a paired Mac is its own older session still
+    /// ending: no banner, the normal backoff.
+    func testBusyToAPairedMacIsAPlainRetry() {
+        var machine = LinkMachine()
+        machine.handle(.launch(phone), at: t0)
+        XCTAssertEqual(machine.handle(.attemptFailed(reason: "busy"), at: at(2)), [.attempt(after: 1)])
+        XCTAssertEqual(machine.link, .connecting(phone))
+        XCTAssertNil(machine.link.banner)
+        var dropped = online()
+        XCTAssertEqual(dropped.handle(.attemptFailed(reason: "busy"), at: at(5)), [.attempt(after: 1)])
+        XCTAssertEqual(dropped.link, .reconnecting(phone))
+    }
+
+    /// [PAIR-13, PAIR-45] While pairing, `busy` and `full` are the phone's
+    /// answer to this Mac: the sheet says them, and nothing retries.
+    func testAPairingHearsThatAnotherMacIsPairingOrThatThePhoneIsFull() {
+        for reason in ["busy", "full:3"] {
+            var machine = LinkMachine()
+            machine.handle(.beginPairing(phone), at: t0)
+            XCTAssertEqual(machine.handle(.attemptFailed(reason: reason), at: at(1)), [])
+            XCTAssertEqual(machine.link, .pairing(phone, .refused(reason)))
+        }
+        // The places filled while the prompt waited: the Allow counted, and
+        // the sheet still says why there is no connection.
+        var late = LinkMachine()
+        late.handle(.beginPairing(phone), at: t0)
+        late.handle(.pairApproved, at: at(9))
+        XCTAssertEqual(late.handle(.attemptFailed(reason: "full:3"), at: at(10)), [])
+        XCTAssertEqual(late.link, .pairing(phone, .refused("full:3")))
     }
 
     func testConnectionsOffRetriesEveryThirtySeconds() {
@@ -354,7 +387,7 @@ final class LinkMachineTests: XCTestCase {
     func testPairingNeverRetriesOnItsOwn() {
         var machine = LinkMachine()
         machine.handle(.beginPairing(phone), at: t0)
-        for reason in ["closed-by-peer", "timeout", "pair_denied", "pair_timeout", "busy"] {
+        for reason in ["closed-by-peer", "timeout", "pair_denied", "pair_timeout", "busy", "full:3"] {
             XCTAssertEqual(machine.handle(.attemptFailed(reason: reason), at: at(3)), [], reason)
         }
         XCTAssertEqual(machine.handle(.reachabilityHint, at: at(4)), [])
@@ -612,7 +645,7 @@ final class LinkMachineTests: XCTestCase {
     }
 
     func testBannersNeverMentionReasonCodes() {
-        let links: [Link] = [.offline(phone, .unreachable), .offline(phone, .busy), .offline(phone, .versionMismatch),
+        let links: [Link] = [.offline(phone, .unreachable), .offline(phone, .full(3)), .offline(phone, .versionMismatch),
                              .offline(phone, .localNetworkDenied), .needsPairing(phone)]
         for link in links {
             let text = link.banner?.text ?? ""
@@ -718,7 +751,7 @@ final class LinkMachineTests: XCTestCase {
     }
 
     func testTheOtherLinkStatesKeepTheLaunchsPairing_PAIR36() {
-        let keeping: [Link] = [.idle, .connecting(phone), .reconnecting(phone), .offline(phone, .busy)]
+        let keeping: [Link] = [.idle, .connecting(phone), .reconnecting(phone), .offline(phone, .full(3))]
         for link in keeping {
             for state in both {
                 XCTAssertEqual(state.handle(.tick, reaching: link), state, "\(link) from \(state)")

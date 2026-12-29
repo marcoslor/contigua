@@ -12,10 +12,10 @@ import java.util.concurrent.Executors
 
 /**
  * Direct Share (docs/specs/share-clipboard.md SHARE-22): the platform side of
- * [ShareShortcutPolicy]. It publishes or removes this app's one dynamic sharing
- * shortcut with the platform `ShortcutManager` (no new dependency), off the
- * caller's thread, and only when the plan changes. It touches only this app's
- * own shortcut.
+ * [ShareShortcutPolicy]. It publishes this app's dynamic sharing shortcuts, one
+ * for each connected Mac, with the platform `ShortcutManager` (no new
+ * dependency), off the caller's thread, and only when the plan changes. It
+ * touches only this app's own shortcuts.
  */
 object ShareShortcuts {
 
@@ -26,7 +26,7 @@ object ShareShortcuts {
     }
 
     /** The last plan the system accepted; null until the first one this process. */
-    @Volatile private var published: ShareShortcutPlan? = null
+    @Volatile private var published: List<ShareShortcut>? = null
 
     /**
      * Re-reads the inputs and applies the plan. The paired list is the live
@@ -36,36 +36,36 @@ object ShareShortcuts {
     fun update(ctx: Context) {
         val app = ctx.applicationContext ?: ctx
         val paired = if (DeckState.serviceRunning) DeckState.paired.size else Prefs.paired(app).size
-        val plan = ShareShortcutPolicy.plan(paired, Prefs.isAllowConnections(app), DeckState.connectedMac)
+        val plan = ShareShortcutPolicy.plan(paired, Prefs.isAllowConnections(app), DeckState.connected)
         if (plan == published) return
         worker.execute { apply(app, plan) }
     }
 
-    private fun apply(ctx: Context, plan: ShareShortcutPlan) {
+    private fun apply(ctx: Context, plan: List<ShareShortcut>) {
         if (plan == published) return
         val manager = ctx.getSystemService(ShortcutManager::class.java) ?: return
         runCatching {
-            when (plan) {
-                ShareShortcutPlan.Remove -> {
-                    val ids = listOf(ShareShortcutPolicy.SHORTCUT_ID)
-                    manager.removeDynamicShortcuts(ids)
-                    manager.removeLongLivedShortcuts(ids)
-                }
-                is ShareShortcutPlan.Publish -> manager.pushDynamicShortcut(shortcut(ctx, plan.label))
+            // What an earlier process published counts too: a Mac may have left since.
+            val old = manager.getShortcuts(ShortcutManager.FLAG_MATCH_DYNAMIC or ShortcutManager.FLAG_MATCH_CACHED)
+                .map { it.id } - plan.map { it.id }.toSet()
+            if (old.isNotEmpty()) {
+                manager.removeDynamicShortcuts(old)
+                manager.removeLongLivedShortcuts(old)
             }
+            plan.forEachIndexed { rank, one -> manager.pushDynamicShortcut(shortcut(ctx, one, rank)) }
         }.onSuccess {
             published = plan
             // Closed tokens only: never the Mac's name (R-PRIV-1).
-            Log.i(TAG, "share shortcut: ${if (plan is ShareShortcutPlan.Publish) "published" else "removed"}") // log-ok: closed tokens
+            Log.i(TAG, "share shortcuts: ${plan.size}") // log-ok: a count
         }.onFailure {
             Log.i(TAG, "share shortcut: failed: ${failureClasses(it)}") // log-ok: class names only
         }
     }
 
-    private fun shortcut(ctx: Context, label: String): ShortcutInfo =
-        ShortcutInfo.Builder(ctx, ShareShortcutPolicy.SHORTCUT_ID)
-            .setShortLabel(label)
-            .setLongLabel(label)
+    private fun shortcut(ctx: Context, one: ShareShortcut, rank: Int): ShortcutInfo =
+        ShortcutInfo.Builder(ctx, one.id)
+            .setShortLabel(one.label)
+            .setLongLabel(one.label)
             .setIcon(Icon.createWithResource(ctx, R.mipmap.ic_launcher))
             // Picked from the share sheet, the system delivers the share to
             // ShareActivity (res/xml/shortcuts.xml); from a launcher's
@@ -73,6 +73,6 @@ object ShareShortcuts {
             .setIntent(Intent(Intent.ACTION_MAIN).setClass(ctx, MainActivity::class.java))
             .setCategories(setOf(ShareShortcutPolicy.CATEGORY))
             .setLongLived(true)
-            .setRank(0)
+            .setRank(rank)
             .build()
 }

@@ -255,7 +255,7 @@ class DeckServiceRootShimTest {
         for (uid in listOf(0, 10123)) assertShimRefuses(service(uid), SHARE_FRONT_PAGE_CODE)
         // [PHONE-30] the app reads the shim's refusal as "no shell" (SHARE-15);
         // a serving service with no server reads nothing and says no session.
-        assertEquals(PageShareStatus.NO_SESSION, service(SHELL_UID).shareFrontPage())
+        assertEquals(PageShareStatus.NO_SESSION, service(SHELL_UID).shareFrontPage(arrayOfNulls(1)))
     }
 
     @Test

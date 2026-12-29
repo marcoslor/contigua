@@ -10,8 +10,9 @@ package app.contigua.server
  * One state machine, one pure transition function. States are "the app has not
  * vouched" (nothing may be served) and "the app vouched for exactly this".
  * A push that matches the current identity and paired set keeps everything; a
- * push that differs, a push with no identity, or the app's binder dying drops
- * the live session and replaces the cached pairing state.
+ * different identity, a push with no identity, or the app's binder dying drops
+ * every live session and replaces the cached pairing state; a Mac that left the
+ * paired set loses its own session, and one that joined it changes nothing.
  */
 object AppLink {
 
@@ -36,13 +37,16 @@ object AppLink {
     /** What the host does after a transition; the machine performs no side effects. */
     sealed interface Action {
         /**
-         * Tell the live Mac it was forgotten, on its still-authenticated
-         * session, before [DROP_SESSIONS] (PAIR-30). Set of client ids, or null
+         * Tell the Macs they were forgotten, on their still-authenticated
+         * sessions, before the drop (PAIR-30). Set of client ids, or null
          * when the identity rotated and every Mac is gone.
          */
         data class NOTIFY_FORGOTTEN(val macClientIds: Set<String>?) : Action
 
-        /** Close the live session at once (a new one needs a fresh app push). */
+        /** Close the sessions of these Macs only, by the fingerprints they were pinned with (PAIR-30). */
+        data class DROP_MACS(val macFps: Set<String>) : Action
+
+        /** Close every live session at once (a new one needs a fresh app push). */
         data object DROP_SESSIONS : Action
 
         /** Drop the cached TLS material built from the old identity. */
@@ -82,20 +86,22 @@ object AppLink {
                 is State.Linked -> if (state.sameVouch(event)) {
                     Transition(linked(event), emptyList())
                 } else {
-                    val actions = mutableListOf<Action>()
-                    // PAIR-30: the person's forget reaches the live session
+                    // PAIR-30: the person's forget reaches a live session
                     // before the push's drop. A rotated identity forgets every
-                    // Mac; otherwise only the pins this push took away.
-                    if (state.identityFp != event.identityFp.lowercase()) {
-                        actions.add(Action.NOTIFY_FORGOTTEN(null))
-                    } else {
-                        val gone = state.pairs.filter { old ->
-                            event.pairs.none { it.clientId == old.clientId && it.macFpHex == old.macFpHex }
-                        }.map { it.clientId }.toSet()
-                        if (gone.isNotEmpty()) actions.add(Action.NOTIFY_FORGOTTEN(gone))
+                    // Mac; otherwise only the pins this push took away, and the
+                    // other Macs' sessions notice nothing.
+                    val gone = state.pairs.filter { old ->
+                        event.pairs.none { it.clientId == old.clientId && it.macFpHex == old.macFpHex }
                     }
-                    actions.add(Action.DROP_SESSIONS)
-                    actions.add(Action.FORGET_CACHE)
+                    val actions = when {
+                        state.identityFp != event.identityFp.lowercase() ->
+                            listOf(Action.NOTIFY_FORGOTTEN(null), Action.DROP_SESSIONS, Action.FORGET_CACHE)
+                        gone.isNotEmpty() -> listOf(
+                            Action.NOTIFY_FORGOTTEN(gone.map { it.clientId }.toSet()),
+                            Action.DROP_MACS(gone.map { it.macFpHex.lowercase() }.toSet()),
+                        )
+                        else -> emptyList()
+                    }
                     Transition(linked(event), actions)
                 }
             }

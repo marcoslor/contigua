@@ -67,30 +67,44 @@ internal class AndroidLauncher(
         return startViaAm(displayId, component, flags)
     }
 
-    override fun view(displayId: Int, url: String): Boolean {
-        if (displayId < 0) return false
-        // Never let the system resolve this: if Contigua is the default
-        // browser ("Open on Mac") the link would bounce back to the Mac.
-        val probe = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+    override fun viewTarget(url: String): String? = viewHandler(viewIntent(url))?.packageName
+
+    private fun viewIntent(url: String) = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+
+    /**
+     * The app that opens a link. Never let the system resolve this: if Contigua
+     * is the default browser ("Open on Mac") the link would bounce back to the Mac.
+     */
+    private fun viewHandler(probe: Intent): ActivityInfo? {
         // MATCH_ALL: without it a default browser hides every other handler (even when it is us).
         val handlers = runCatching { pm.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_ALL) }
             .getOrDefault(emptyList()).mapNotNull { it.activityInfo }
         val preferred = runCatching { pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY) }
             .getOrNull()?.activityInfo?.packageName
-        val pkg = LoopGuard.pick(preferred, handlers.map { it.packageName })
-        if (pkg == null) {
+        val pkg = LoopGuard.pick(preferred, handlers.map { it.packageName }) ?: return null
+        return handlers.first { it.packageName == pkg }
+    }
+
+    override fun view(displayId: Int, url: String): Boolean = view(displayId, url, newInstance = false)
+
+    override fun viewAnew(displayId: Int, url: String): Boolean = view(displayId, url, newInstance = true)
+
+    private fun view(displayId: Int, url: String, newInstance: Boolean): Boolean {
+        if (displayId < 0) return false
+        val probe = viewIntent(url)
+        val target = viewHandler(probe) ?: run {
             log("view: no handler other than us")
             return false
         }
-        val target = handlers.first { it.packageName == pkg }
         val component = ComponentName(target.packageName, target.name)
         val intent = Intent(probe).apply {
             setComponent(component)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(LaunchFlags.of(newInstance))
         }
         if (startViaBinder(intent, displayId)) return true
         // An argv array, not `sh -c`: the URL must never be parsed by a shell.
         return runAm(arrayOf("am", "start", "--display", displayId.toString(),
+            "-f", LaunchFlags.of(newInstance).toString(),
             "-a", Intent.ACTION_VIEW, "-c", Intent.CATEGORY_BROWSABLE, "-d", url,
             "-n", component.flattenToShortString()), displayId)
     }

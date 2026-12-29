@@ -1531,6 +1531,77 @@ final class MCPToolHostTests: XCTestCase {
                        "The phone allows 3 app windows at once. Close one with close_window, then try again.")
     }
 
+    /// [MCP-139] An agent's open never takes the app from another Mac: it
+    /// says so to the phone, answers `in_use` with where the app is, and
+    /// leaves no window behind.
+    @MainActor
+    func testAnOpenOfAnAppAnotherMacHasFailsInUse_MCP139() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        _ = try await fixture.liveWindow()
+        await fixture.sendApps([["pkg": "com.android.settings", "label": "Settings"],
+                                ["pkg": "com.example.chat", "label": "Chat"]])
+        let windows = fixture.controller.windows
+        let before = Set(windows.openStreams)
+        fixture.clearSent()  // the first window's own open
+        let opening = Task {
+            await fixture.call("open_app", ["app": "Chat", "wait": "none", "observe": "none"], clearSent: false)
+        }
+        let asked = await fixture.wait { !fixture.sent("window.open").isEmpty }
+        XCTAssertTrue(asked, "the open never reached the phone: \(fixture.sentTypes())")
+        let open = try XCTUnwrap(fixture.sent("window.open").first)
+        XCTAssertEqual(open.bool("take"), false)
+        let stream = try XCTUnwrap(open.int("stream"))
+        fixture.phoneSends(["t": "error", "code": "in_use", "stream": stream, "name": "Studio"])
+        let (answer, _) = await opening.value
+        let failure = try XCTUnwrap(error(answer), "in_use did not fail the call: \(answer)")
+        XCTAssertEqual(failure["code"] as? String, "in_use")
+        XCTAssertEqual(failure["name"] as? String, "Studio")
+        XCTAssertEqual(failure["message"] as? String,
+                       "Chat is open on Studio. Ask the person to bring it here.")
+        let closed = await fixture.wait { Set(windows.openStreams) == before }
+        XCTAssertTrue(closed, "a window was left behind")
+    }
+
+    /// [MCP-139] The person's window whose app went to another Mac is listed
+    /// as `moved`; a tool that names it, and `open_app` for its app, fail
+    /// `in_use`, and the app is not brought back. It can be closed.
+    @MainActor
+    func testAMovedWindowIsListedAndRefusesEveryTool_MCP139() async throws {
+        let fixture = try TypeTextFixture()
+        defer { fixture.close() }
+        let window = try await fixture.liveWindow()
+        let id = Int(window.stream)
+        await fixture.sendApps([Self.settingsMulti])
+        fixture.phoneSends(["t": "window.closed", "stream": id, "reason": "moved_to_computer", "name": "Studio"])
+        let moved = await fixture.wait { window.movedTo == "Studio" }
+        XCTAssertTrue(moved)
+
+        let (listed, _) = await fixture.call("list_windows", [:])
+        let structured = try XCTUnwrap(listed["structuredContent"] as? [String: Any])
+        let row = try XCTUnwrap((structured["windows"] as? [[String: Any]])?.first { $0["id"] as? Int == id })
+        XCTAssertEqual(row["state"] as? String, "moved")
+        XCTAssertEqual((structured["recentlyClosed"] as? [Any])?.count, 0, "it is still open")
+
+        let calls: [(String, [String: Any])] = [
+            ("ui_tree", ["window": id]), ("tap", ["window": id, "x": 0.5, "y": 0.5]),
+            ("screenshot", ["window": id]), ("wait", ["window": id, "ms": 1]),
+        ]
+        for (tool, arguments) in calls {
+            let (answer, _) = await fixture.call(tool, arguments)
+            let failure = try XCTUnwrap(error(answer), "\(tool) did not fail: \(answer)")
+            XCTAssertEqual(failure["code"] as? String, "in_use", tool)
+            XCTAssertEqual(failure["window"] as? Int, id, tool)
+        }
+        let (opened, _) = await fixture.call("open_app", ["app": "Settings", "wait": "none", "observe": "none"])
+        XCTAssertEqual(error(opened)?["code"] as? String, "in_use")
+        XCTAssertEqual(fixture.sent("window.open").count, 0, "an agent brought the app back")
+        XCTAssertEqual(window.movedTo, "Studio")
+        let (closed, _) = await fixture.call("close_window", ["window": id, "force": true])
+        XCTAssertNil(error(closed))
+        XCTAssertEqual(fixture.sent("window.close").count, 0, "the phone has no such window")
+    }
+
     /// [MCP-42] `newWindow: true` while a window of the app is still opening
     /// fails `not_ready` naming that window, and opens nothing.
     @MainActor

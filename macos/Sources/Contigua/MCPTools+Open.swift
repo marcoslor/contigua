@@ -60,6 +60,7 @@ extension MCPToolHost {
             await controller.refreshApps(timeout: min(MCPToolHost.appsRefreshBound, openRemaining))
             app = try Self.chooseApp(query, in: IntentsBridge.apps(for: phone, in: controller))
         }
+        if let parked = parkedRefusal(app, phone: phone.id) { throw parked }
         let addWindow = try newWindow && addsWindow(app, phone: phone.id)
         let before = Set(controller.windows.openStreams)
         // MCP-51: a window this call creates is this connection's. The answer
@@ -82,6 +83,16 @@ extension MCPToolHost {
                                 wait: wait, observe: observe)
     }
 
+    /// MCP-139: every window of the app here lost it to another Mac, or never
+    /// got it (WIN-32). A raise would ask the phone again, which only the
+    /// person does.
+    private func parkedRefusal(_ app: AppInfo, phone: String) -> MCPToolError? {
+        let windows = controller.windows.appWindows(pkg: app.pkg, deviceId: phone)
+        guard !windows.isEmpty, windows.allSatisfy(\.isParked) else { return nil }
+        return windows.lazy.compactMap { self.movedError($0) }.first
+            ?? MCPOpenAnswer.atCap(controller.windows.maxWindows)
+    }
+
     /// MCP-42: `newWindow: true` when the Mac itself cannot add the window.
     /// True adds one; false raises the app's window, for an app that opens
     /// one window at a time (the answer says `raised` because it was). At
@@ -98,7 +109,7 @@ extension MCPToolHost {
         case .atCap:
             throw MCPOpenAnswer.atCap(windows.maxWindows)
         case .opening:
-            let opening = existing.first(where: \.isOpening) ?? existing[0]
+            let opening = existing.first(where: { $0.isOpening && !$0.isParked }) ?? existing[0]
             throw MCPOpenAnswer.stillOpening(window: Int(opening.stream))
         case .link:
             throw IntentFailure.phoneNotConnected
@@ -184,6 +195,9 @@ extension MCPToolHost {
                         wait: MCPWait, observe: MCPObserve) async throws -> [String: Any] {
         let id = Int(stream)
         let start = ContinuousClock.now
+        // An app window is named before the open can fail; the phone names a
+        // link's app only in its answer.
+        let opening = kind == .app ? names(of: stream).label : nil
         let env = MCPOpenEnvironment(host: self, stream: stream)
         let outcome = await MCPActRunner.run(MCPActMachine(opening: wait, observe: observe), window: stream,
                                              queue: nil, deadline: openRemaining, env: env, client: client)
@@ -192,6 +206,9 @@ extension MCPToolHost {
             switch code {
             case "no_window": throw noWindow(id)
             case "phone_offline": throw MCPToolError.phoneOffline(phoneName)
+            case "in_use":
+                // The window is already gone, so its name was read before.
+                throw MCPToolError.inUse(app: opening ?? "The link's app", mac: controller.windows.inUseMacs[stream] ?? "")
             default: throw MCPOpenAnswer.failure(code: code, window: id, maxWindows: controller.windows.maxWindows)
             }
         case .answer(let result):

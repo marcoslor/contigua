@@ -43,6 +43,8 @@ internal class SetupSession(
     /** A pairing began (true) or is over, its last frame written (false). */
     private val pairingChanged: (Boolean) -> Unit,
     private val log: (String) -> Unit,
+    /** PAIR-45: takes a slot for this session once its pairing is allowed; false when none is left. */
+    private val claimSlot: (SetupSession) -> Boolean = { true },
     private val handshakeTimeoutMs: Int = Server.ACCEPT_TIMEOUT_MS,
     decisionTimeoutMs: Long = PAIR_DECISION_MS,
 ) : ServedSession {
@@ -85,7 +87,7 @@ internal class SetupSession(
         send = ::send,
         refuse = ::finish,
         post = { work.addLast(Work.Pair(it)) },
-        paired = { enterSetup() },
+        paired = { if (claimSlot(this)) enterSetup() else finishFull() },
     )
 
     override val isClosed: Boolean get() = teardown.get() != SessionTeardown.State.LIVE
@@ -141,7 +143,7 @@ internal class SetupSession(
                 apply(SessionTeardown.Event.Stop)
             }
             HelloVerdict.Pair -> phase = Phase.PAIR
-            is HelloVerdict.Known -> enterSetup()
+            is HelloVerdict.Known -> if (claimSlot(this)) enterSetup() else finishFull()
         }
     }
 
@@ -259,6 +261,14 @@ internal class SetupSession(
         send(mapOf("t" to "error", "code" to code, "message" to message, "stream" to 0))
         apply(SessionTeardown.Event.Stop)
         if (phase == Phase.SETUP) closeTransport()
+    }
+
+    /** `full` (PAIR-43), right after `pair.ok`: the pin stays, and the Mac comes back by itself. */
+    private fun finishFull() {
+        log("refused: paired, but ${Admission.MAX_MACS} Macs are connected mac=${macIdHash(clientId)}")
+        send(mapOf("t" to "error", "code" to "full", "max" to Admission.MAX_MACS,
+            "message" to "already connected to ${Admission.MAX_MACS} Macs"))
+        apply(SessionTeardown.Event.Stop)
     }
 
     private fun send(message: Map<String, Any?>) {

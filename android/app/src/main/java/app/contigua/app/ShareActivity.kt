@@ -2,30 +2,20 @@ package app.contigua.app
 
 import android.app.Activity
 import android.content.ContentResolver
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Log
-import android.widget.Toast
-import app.contigua.IDeckService
-import app.contigua.server.ShareStatus
 import app.contigua.server.failureClasses
-import java.io.InputStream
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Share → "Send to Mac" (docs/design/sharein.md). No UI: it reads the intent,
  * opens the shared files (any type, SHARE-22) while it still holds their URI
- * grant, finishes, and sends from a background thread through the shell
- * service's session.
+ * grant, and finishes; [ShareSending] sends from a background thread through the
+ * shell service's session, after [SendToActivity] asked which Mac when several
+ * are connected (SHARE-39).
  */
 class ShareActivity : Activity() {
 
@@ -50,28 +40,23 @@ class ShareActivity : Activity() {
             )
         }
         val files = (item as? ShareItem.Files<Uri>)?.let { open(it) }.orEmpty()
-        val app = applicationContext
-        // SHARE-15: a large file takes a while; say so before the activity goes.
-        ShareIntent.sendingToast(item, files.map { it.size })?.let { toast(app, it) }
-        finish()
-        val service = AtomicReference<IDeckService?>()
-        val bound = CountDownLatch(1)
-        ShizukuClient.ensureBound(app) {
-            service.set(it)
-            bound.countDown()
+        val share = PendingShare(item, files)
+        // SHARE-39: the shell's sessions end with this process, so what it knows now is who is connected.
+        val named = ShareShortcutPolicy.macOf(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID))
+        val target = if (item is ShareItem.Unsupported) {
+            SendTarget.Nobody
+        } else {
+            SendTarget.decide(DeckState.connected, named) { id ->
+                distinctNames(Prefs.paired(this).map { it.clientId to it.name })[id]
+            }
         }
-        Thread({
-            bound.await(BIND_TIMEOUT_S, TimeUnit.SECONDS)
-            val status = runCatching { ShareDispatch.send(item, files, service.get()?.let(::ServiceTarget)) }
-                .onFailure { Log.i(TAG, "share failed: ${failureClasses(it)}") }  // log-ok: exception classes only
-                .getOrDefault(ShareStatus.NO_SESSION)
-            Log.i(TAG, "share ${item::class.simpleName}: status $status")
-            val message = ShareIntent.message(status, item)
-            toast(app, message)
-            // SHARE-15: the toast is gone in seconds; a failure also stays in
-            // the shade until the next share reaches the Mac.
-            if (ShareIntent.notifiesFailure(status)) ShareNotice.failed(app, message) else ShareNotice.succeeded(app)
-        }, "contigua-share").start()
+        when (target) {
+            SendTarget.Nobody -> ShareSending.send(this, share, null)
+            is SendTarget.To -> ShareSending.send(this, share, target)
+            is SendTarget.Gone -> ShareSending.gone(this, share, target.name)
+            is SendTarget.Ask -> startActivity(SendToActivity.intent(this, share))
+        }
+        finish()
     }
 
     @Suppress("DEPRECATION")
@@ -119,36 +104,9 @@ class ShareActivity : Activity() {
         providers.flatMap { it.authority?.split(';').orEmpty() }.toSet()
     }
 
-    /** Files go through a pipe: the shell process reads it, needing no URI grant. */
-    private class ServiceTarget(private val service: IDeckService) : ShareTarget {
-        override fun text(text: String): Int = service.shareText(text)
-
-        override fun file(name: String, mime: String, input: InputStream): Int {
-            val (read, write) = ParcelFileDescriptor.createPipe()
-            val pump = Thread({
-                runCatching {
-                    ParcelFileDescriptor.AutoCloseOutputStream(write).use { out -> input.copyTo(out) }
-                }
-            }, "contigua-share-pump")
-            pump.start()
-            return try {
-                service.shareFile(name, mime, read)
-            } finally {
-                runCatching { read.close() }
-                pump.join(PUMP_JOIN_MS)
-            }
-        }
-    }
-
     private companion object {
         const val TAG = "ContiguaApp"
-        const val BIND_TIMEOUT_S = 5L
         const val PROCESS_TEXT_ALIAS = "app.contigua.app.OpenOnMacText"
         const val VIEW_ALIAS = "app.contigua.app.OpenOnMacLink"
-        const val PUMP_JOIN_MS = 2_000L
-
-        fun toast(context: Context, text: String) {
-            Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
-        }
     }
 }

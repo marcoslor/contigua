@@ -11,15 +11,36 @@ public enum ConnectionFailure {
     /// A cached address now answers as a different phone.
     public static let identityMismatch = "identity-mismatch"
 
+    /// `full` with the phone's own `max` (PAIR-43): the reason a session ends
+    /// with, a closed token such as `full:3`.
+    public static func fullReason(max: Int?) -> String {
+        "full:\(Swift.max(1, max ?? defaultMaxMacs))"
+    }
+
+    /// The `max` inside a `full` reason; nil for every other one.
+    public static func fullMax(_ reason: String) -> Int? {
+        if reason == "full" { return defaultMaxMacs }
+        guard reason.hasPrefix("full:") else { return nil }
+        return Int(reason.dropFirst("full:".count))
+    }
+
+    /// What a phone serves today, for one that sends no `max`.
+    public static let defaultMaxMacs = 3
+
+    static func full(_ max: Int, phoneName: String) -> String {
+        "\(phoneName) is already connected to \(max) \(max == 1 ? "Mac" : "Macs")."
+    }
+
     /// The sentence shown for a failure; nil for transient failures.
     /// `phoneName` is what the person calls the phone (its nickname or its own
     /// name); the two gate refusals name it because the phone never got as far
     /// as a `welcome`.
     public static func message(for reason: String, phoneName: String = "your phone") -> String? {
+        if let max = fullMax(reason) { return full(max, phoneName: phoneName) }
         switch reason {
         case "connections_off": return "Connections are turned off on \(phoneName)."
         case "pairing_off": return "\(phoneName) isn't accepting new pairings."
-        case "busy": return "Another Mac is connected"
+        case "busy": return "\(phoneName) is pairing with another Mac."
         case "pin-mismatch", "bad_pin":
             return "This phone's identity changed. \(PairAgainCopy.banner)."
         case "no-pin":

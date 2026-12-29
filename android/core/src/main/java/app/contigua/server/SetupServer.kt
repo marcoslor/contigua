@@ -5,7 +5,7 @@ import javax.net.ssl.SSLSocket
 
 /**
  * The app's own listener while the shell service is not there (PAIR-39): the
- * same [Server], so the same TLS, handshake pool, gate and single session, with
+ * same [Server], so the same TLS, handshake pool, gate and slots, with
  * [SetupSession] in place of [Session]. What the app vouches for goes through
  * the same [AppLink] machine as in the shell service, so forgetting a Mac or
  * every Mac ends a setup session the same way (PAIR-20, PAIR-30).
@@ -63,22 +63,26 @@ class SetupServer(
         plain: Socket,
         hello: Map<String, Any?>,
         owner: () -> Server,
-    ) = SetupSession(
-        socket = socket,
-        plainSocket = plain,
-        hello = hello,
-        device = device,
-        needs = needs,
-        store = this,
-        callback = callback,
-        gates = gates,
-        tls = Session.TlsView.from(socket, exporter),
-        selfCert = { linked?.certPem.orEmpty() },
-        cooldown = cooldown,
-        autoApprove = autoApprove(),
-        pairingChanged = { open -> if (server === owner()) pairingChanged(open) },
-        log = log,
-    )
+    ): SetupSession {
+        val tls = Session.TlsView.from(socket, exporter)
+        return SetupSession(
+            socket = socket,
+            plainSocket = plain,
+            hello = hello,
+            device = device,
+            needs = needs,
+            store = this,
+            callback = callback,
+            gates = gates,
+            tls = tls,
+            selfCert = { linked?.certPem.orEmpty() },
+            cooldown = cooldown,
+            autoApprove = autoApprove(),
+            pairingChanged = { open -> if (server === owner()) pairingChanged(open) },
+            log = log,
+            claimSlot = { session -> owner().claimSlot(session, tls.peerFingerprint()) },
+        )
+    }
 
     /** The app's identity and paired Macs, on every change ([AppPush]). */
     fun push(event: AppLink.Event.AppPushed) = apply(event)
@@ -88,7 +92,7 @@ class SetupServer(
     }
 
     fun needsChanged() {
-        (server?.liveSession() as? SetupSession)?.needsChanged()
+        for (session in server?.liveSessions().orEmpty()) (session as? SetupSession)?.needsChanged()
     }
 
     fun respondPairing(requestId: String, allow: Boolean) {
@@ -106,6 +110,7 @@ class SetupServer(
         for (action in transition.actions) {
             when (action) {
                 is AppLink.Action.NOTIFY_FORGOTTEN -> server?.notifyForgotten(action.macClientIds)
+                is AppLink.Action.DROP_MACS -> server?.dropMacs(action.macFps)
                 AppLink.Action.DROP_SESSIONS -> server?.dropSessions()
                 AppLink.Action.FORGET_CACHE -> server?.forgetCachedIdentity()
             }

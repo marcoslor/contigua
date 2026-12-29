@@ -12,7 +12,7 @@ final class MCPWindowStateTests: XCTestCase {
         let cases: [(MCPWindowState.Lifecycle, String)] = [
             (.opening, "opening"), (.live, "live"), (.paused, "paused"), (.stalled, "stalled"),
             (.linkDown, "offline"), (.reconnecting, "offline"), (.offline, "offline"),
-            (.closed, "closed"),
+            (.closed, "closed"), (.moved, "moved"),
         ]
         for (state, token) in cases {
             XCTAssertEqual(MCPWindowState.token(state), token, "\(state)")

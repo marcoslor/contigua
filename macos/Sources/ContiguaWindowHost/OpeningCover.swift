@@ -5,6 +5,10 @@
 // yellow with "Can't open <app>" and a reason line, with Close alone. The phone
 // window wears the same cover with its own wording.
 //
+// Two states park the window under the same cover (WIN-32, WIN-93): the phone
+// has no room for one more app window, or its app went to another Mac. A parked
+// window has no stream; one button asks the phone again, and nothing else does.
+//
 // One explicit machine: a closed set of states, the events it accepts and a
 // pure transition that returns actions (AGENTS.md). The controller runs the
 // actions, logs each transition and drives the view.
@@ -18,6 +22,8 @@ public struct OpeningCover: Equatable, Sendable {
         case opening
         case slow
         case failed(reason: String?)
+        case noRoom(line: String)
+        case moved(mac: String)
     }
 
     /// The machine's closed states. `live` and `closed` both mean the cover is
@@ -26,6 +32,10 @@ public struct OpeningCover: Equatable, Sendable {
         case opening
         case slow
         case failed(reason: String?)
+        /// The phone runs all the app windows it can; `line` says where (WIN-32).
+        case noRoom(line: String)
+        /// The app went to the Mac called `mac` (WIN-93).
+        case moved(mac: String)
         case live
         case closed
     }
@@ -39,17 +49,26 @@ public struct OpeningCover: Equatable, Sendable {
         case refused(String)
         /// The person pressed Cancel.
         case cancel
+        /// The phone has no room for this window.
+        case noRoom(line: String)
+        /// The phone gave this window's app to another Mac, or kept it there.
+        case moved(mac: String)
+        /// Try Again, Bring It Here, Return, or the person asked for the app.
+        case askAgain
     }
 
     /// Side effects the caller runs; the transition performs none.
     enum Action: Equatable {
         case closeWindow
+        /// One `window.open` that takes the app, at the window's own size.
+        case reopen
     }
 
     static let slowAfter: TimeInterval = 5
     static let failAfter: TimeInterval = 20
 
-    let startedAt: TimeInterval
+    /// When the opening on screen began: a parked window's starts again.
+    private(set) var startedAt: TimeInterval
     private(set) var state: State = .opening
 
     init(startedAt: TimeInterval) {
@@ -58,9 +77,23 @@ public struct OpeningCover: Equatable, Sendable {
 
     public var isUp: Bool {
         switch state {
-        case .opening, .slow, .failed: return true
+        case .opening, .slow, .failed, .noRoom, .moved: return true
         case .live, .closed: return false
         }
+    }
+
+    /// The window has no stream and waits for the person (WIN-32, WIN-93).
+    public var isParked: Bool {
+        switch state {
+        case .noRoom, .moved: return true
+        case .opening, .slow, .failed, .live, .closed: return false
+        }
+    }
+
+    /// The Mac that has this window's app now, nil unless it moved.
+    public var movedTo: String? {
+        if case .moved(let mac) = state { return mac }
+        return nil
     }
 
     /// The phase on screen, or nil once the cover is over. The clock-driven
@@ -75,6 +108,10 @@ public struct OpeningCover: Equatable, Sendable {
             return .opening
         case .failed(let reason):
             return .failed(reason: reason)
+        case .noRoom(let line):
+            return .noRoom(line: line)
+        case .moved(let mac):
+            return .moved(mac: mac)
         case .live, .closed:
             return nil
         }
@@ -87,17 +124,44 @@ public struct OpeningCover: Equatable, Sendable {
         let (next, actions) = Self.transition(state, event, startedAt: startedAt, now: now)
         guard next != state else { return nil }
         state = next
+        if actions.contains(.reopen) { startedAt = now }
         return actions
     }
 
     static func transition(_ state: State, _ event: Event,
                            startedAt: TimeInterval, now: TimeInterval) -> (State, [Action]) {
         switch state {
-        case .live, .closed:
+        case .closed:
             // A finished window has no cover to move.
             return (state, [])
+        case .live:
+            switch event {
+            case .moved(let mac):
+                return (.moved(mac: mac), [])
+            case .noRoom(let line):
+                // A window opening again after a dropped link (WIN-34) found
+                // the other Macs' windows in its place.
+                return (.noRoom(line: line), [])
+            case .tick, .firstFrame, .refused, .cancel, .askAgain:
+                return (state, [])
+            }
+        case .noRoom, .moved:
+            // No stream: a late frame, a second refusal or the clock changes
+            // nothing. Only the person moves it.
+            switch event {
+            case .askAgain:
+                return (.opening, [.reopen])
+            case .tick, .firstFrame, .refused, .cancel, .noRoom, .moved:
+                return (state, [])
+            }
         case .failed:
             switch event {
+            case .moved(let mac):
+                return (.moved(mac: mac), [])
+            case .noRoom(let line):
+                return (.noRoom(line: line), [])
+            case .askAgain:
+                return (state, [])
             case .firstFrame:
                 // The picture came after all: the cover goes.
                 return (.live, [])
@@ -120,6 +184,12 @@ public struct OpeningCover: Equatable, Sendable {
                 return (.failed(reason: reason(for: code)), [])
             case .cancel:
                 return (.closed, [.closeWindow])
+            case .noRoom(let line):
+                return (.noRoom(line: line), [])
+            case .moved(let mac):
+                return (.moved(mac: mac), [])
+            case .askAgain:
+                return (state, [])
             }
         case .slow:
             switch event {
@@ -132,6 +202,12 @@ public struct OpeningCover: Equatable, Sendable {
                 return (.failed(reason: reason(for: code)), [])
             case .cancel:
                 return (.closed, [.closeWindow])
+            case .noRoom(let line):
+                return (.noRoom(line: line), [])
+            case .moved(let mac):
+                return (.moved(mac: mac), [])
+            case .askAgain:
+                return (state, [])
             }
         }
     }
@@ -179,6 +255,25 @@ public struct OpeningCover: Equatable, Sendable {
         var reason: String?
         var showsCancel: Bool
         var showsClose: Bool
+        /// The parked window's one button, nil elsewhere.
+        var askAgain: String?
+    }
+
+    static let tryAgain = "Try Again"
+    static let bringHere = "Bring It Here"
+    /// Why a parked window's button cannot act now (CONV-PD-09).
+    static let offlineHelp = "Connect your phone to use this."
+
+    /// The other Mac by name, as a sentence needs it.
+    static func macName(_ mac: String) -> String { mac.isEmpty ? "another Mac" : mac }
+
+    /// What VoiceOver hears when the window is parked, once.
+    static func announcement(_ phase: Phase?, name: String) -> String? {
+        switch phase {
+        case .noRoom(let line): return "No room for \(name) yet. \(line)"
+        case .moved(let mac): return "\(name) moved to \(macName(mac))."
+        case .opening, .slow, .failed, nil: return nil
+        }
     }
 
     static func display(_ phase: Phase?, name: String, phone: String, phoneMode: Bool) -> Display? {
@@ -199,6 +294,14 @@ public struct OpeningCover: Equatable, Sendable {
                            secondary: nil,
                            lead: lead(name: name, phoneMode: phoneMode),
                            reason: reason, showsCancel: false, showsClose: true)
+        case .noRoom(let line):
+            let words = "No room for \(name) yet"
+            return Display(phase: phase, title: words, spokenTitle: words, secondary: line, lead: nil,
+                           reason: nil, showsCancel: false, showsClose: false, askAgain: tryAgain)
+        case .moved(let mac):
+            return Display(phase: phase, title: "Moved to \(macName(mac))",
+                           spokenTitle: "\(name) moved to \(macName(mac))", secondary: nil, lead: nil,
+                           reason: nil, showsCancel: false, showsClose: false, askAgain: bringHere)
         }
     }
 
@@ -208,6 +311,8 @@ public struct OpeningCover: Equatable, Sendable {
         case .opening: return "opening"
         case .slow: return "slow"
         case .failed: return "failed"
+        case .noRoom: return "no_room"
+        case .moved: return "moved"
         case .live: return "live"
         case .closed: return "closed"
         }
@@ -219,6 +324,7 @@ public struct OpeningCover: Equatable, Sendable {
 public final class OpeningCoverView: FrostedCoverView {
     var onCancel: (() -> Void)?
     var onClose: (() -> Void)?
+    var onAskAgain: (() -> Void)?
 
     private var display: OpeningCover.Display?
     private var failureLead = ""
@@ -233,11 +339,31 @@ public final class OpeningCoverView: FrostedCoverView {
     /// Shows what the machine says, or takes the cover away (nil: the picture
     /// is in or the person closed it). `heldFrame` is the picture displayed
     /// when the cover arrives; the shared view blurs it.
-    func show(_ display: OpeningCover.Display?, icon: NSImage?, heldFrame: CVPixelBuffer? = nil) {
+    /// A parked window's button is dimmed while the phone is `offline`.
+    func show(_ display: OpeningCover.Display?, icon: NSImage?, heldFrame: CVPixelBuffer? = nil,
+              offline: Bool = false) {
         self.display = display
         guard let display else {
             failureLead = ""
             super.show(nil)
+            return
+        }
+        if let askAgain = display.askAgain {
+            failureLead = ""
+            var moved = false
+            if case .moved = display.phase { moved = true }
+            // What moved is told over the last picture, like a stall; no room
+            // is this window's own news, in the colour of what needs you.
+            super.show(FrostedCoverContent(title: display.title,
+                                           line: display.secondary,
+                                           button: askAgain,
+                                           buttonHelp: offline ? OpeningCover.offlineHelp : nil,
+                                           icon: icon ?? NSImage(systemSymbolName: "app.dashed",
+                                                                 accessibilityDescription: nil),
+                                           showsIcon: true,
+                                           look: moved ? nil : .needsYou,
+                                           spokenTitle: display.spokenTitle), heldFrame: heldFrame)
+            onPrimary = { [weak self] in self?.onAskAgain?() }
             return
         }
         var failed = false

@@ -77,8 +77,8 @@ fetches and local changes. That is exactly the feature we were asked for.
 
 ### How the extension gets bytes: it does not own a session
 
-The phone serves **one session at a time**; a second client gets `busy`
-(`docs/PROTOCOL.md` "Error codes", `android/.../Server.kt`). So the extension must never dial
+The phone serves **one session for each Mac**: a second connection from the same Mac replaces the
+first (`docs/PROTOCOL.md` "Session handshake", `android/.../Server.kt`). So the extension must never dial
 the phone: the app owns the session (TLS keys, pins, `Session`), and the extension reaches it
 over a UNIX domain socket in the App Group container (`files.sock`; ~55 characters, well
 under the 104-byte `sun_path`). The app runs a `FilesBridge` listener on the session thread's

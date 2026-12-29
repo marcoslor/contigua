@@ -8,7 +8,7 @@
 # `deckstart` launches its own app (it seeds pins and open windows), and it
 # restores the shared-app state `deck` leaves for the checks after it.
 ALL_CHECKS=(tls pair setup gates forgot pairflow direct mirror spotlight clip sharein links share apk dock shortcuts nickname settings notify notify-actions notify-media low-battery media notify-vm menubar-vm handoff
-            deck deckstart windows multiwin phones zoom render resize dragbar crisp stats chain netvideo input hover mouseback pinch chrome livetext menus density trackpad pause nav audio audiogap drop drop-sources paste files files-bridge files-write files-watch intents mcp mcp-hidden focus controls
+            deck deckstart windows multiwin two-macs phones zoom render resize dragbar crisp stats chain netvideo input hover mouseback pinch chrome livetext menus density trackpad pause nav audio audiogap drop drop-sources paste files files-bridge files-write files-watch intents mcp mcp-hidden focus controls
             pathkill pathmirror pathswitch pathgrace pathstart pathversion pathrejoin pathrestart pathbulk pathblip
             switchpath switchlink
             dnd-edge panel-edge

@@ -62,6 +62,7 @@ Keyboard Lock in Chromium only.
 | Mouse, wheel, touch, pinch, keyboard, input methods | whole; the browser keeps some shortcuts, such as Ctrl+W | 1 | exists |
 | Sound | whole | 1 | exists |
 | Paste into an app; Copy from Phone | on the person's key or click | 1 | exists (`text`, `clip.image.*`, `clip.pull`) |
+| Clipboard pane, and copies from the phone arriving by themselves | below | 1 | exists (`clip.set`, `clip.image.*`) |
 | Drop a file on an app | whole, 200 MiB as today | 1 | exists |
 | Send a link; open the phone's page in a tab | whole | 1 | exists |
 | Send from the phone's share sheet | a download | 2 | exists |
@@ -74,11 +75,26 @@ Keyboard Lock in Chromium only.
 | Calls | when the Mac has them (#495) | later | – |
 
 **Not in the browser:** Dock apps, Spotlight, Shortcuts, Focus sync, the Finder location, Live Text,
-joining the hotspot, silent clipboard sync, and AI agents (MCP). A page has no such power, or the
+joining the hotspot, clipboard sync while the page is in the background, and AI agents (MCP). A page has no such power, or the
 feature belongs to the Mac.
 
 Whatever reads personal data starts off in each browser, with one switch on that browser's Settings page and
 none on the phone, as on the Mac.
+
+**Clipboard (decided 2026-12-29).** One switch, off at first, turns on two things:
+
+- **A Clipboard pane** in the rail: the last 20 texts and images copied on the phone, or sent from this computer,
+  newest first. A click copies one again. It lives in the page's memory, is gone when the tab closes or the switch goes off,
+  and is never stored. This is what works in every browser.
+- **Copies from the phone arrive by themselves** while the page is in front, where the browser lets a page write without
+  a click (Chromium). A copy made while the page was behind is written when it comes back to the front. Elsewhere the
+  new item appears in the pane with **Copy**.
+
+**From the computer it takes one act**: pasting into an app, or **Send Clipboard** in the pane. A page cannot see the
+mark password managers put on a secret, which is how the Mac app keeps one from travelling (SHARE-3), so a page that sent
+every copy would send passwords too. The phone already holds back what its own apps mark as sensitive (SHARE-14). To
+the phone a page with the switch on is one more computer: a copy from a Mac reaches it, and the other way round (SHARE-38).
+The spike checks which browsers write without a click, and what each asks the person first.
 
 **Windows (decided 2026-12-29).** One tab with a rail, two apps side by side, and **Pop out** for a real
 window. No window is special: closing any of them leaves the rest working (§6).

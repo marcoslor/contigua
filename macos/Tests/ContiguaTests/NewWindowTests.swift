@@ -42,6 +42,62 @@ final class NewWindowTests: XCTestCase {
         XCTAssertNil(item.help, "there is no sentence: the item is off because nothing is key")
     }
 
+    // MARK: The other Macs' windows (WIN-32)
+
+    private func others(_ list: (String, Int)...) -> [OtherMac] { list.map { OtherMac(name: $0.0, windows: $0.1) } }
+
+    /// [WIN-32] The sentence names the one other Mac there is to name.
+    func testTheCapsLineNamesTheOtherMac() {
+        func line(_ macs: [OtherMac]) -> String { WindowCap.line(phone: "Pixel 9", cap: 4, others: macs) }
+        XCTAssertEqual(line([]), "Pixel 9 runs 4 app windows at once. Close one here.")
+        XCTAssertEqual(line(others(("Studio", 0))), "Pixel 9 runs 4 app windows at once. Close one here.")
+        XCTAssertEqual(line(others(("Studio", 1), ("Air", 0))),
+                       "Pixel 9 runs 4 app windows at once. Close one here or on Studio.")
+        XCTAssertEqual(line(others(("Studio", 1), ("Air", 2))),
+                       "Pixel 9 runs 4 app windows at once. Close one here or on another Mac.")
+    }
+
+    /// [PAIR-46] The wire's list, and what is not one.
+    func testTheOtherMacsAreReadFromTheState() {
+        XCTAssertEqual(OtherMac.list([["name": "Studio", "windows": 2], ["name": "Air"], ["windows": 1]]),
+                       others(("Studio", 2)))
+        XCTAssertEqual(OtherMac.list(nil), [])
+        XCTAssertEqual(OtherMac.list("Studio"), [])
+    }
+
+    /// [WIN-32] Their windows fill the same cap, and the New item says where.
+    func testAnotherMacsWindowsFillTheCap() {
+        fixture.open(taskLabel: "Docs")
+        fixture.manager.handle(.otherMacs(others(("Studio", 2))))
+        XCTAssertTrue(fixture.manager.newWindowItem(for: MultiWindowFixture.chrome.pkg).enabled, "3 of 4")
+        fixture.manager.handle(.otherMacs(others(("Studio", 3))))
+        let item = fixture.manager.newWindowItem(for: MultiWindowFixture.chrome.pkg)
+        XCTAssertEqual(item.blocker, .atCap)
+        XCTAssertEqual(item.help, "Pixel 9 runs 4 app windows at once. Close one here or on Studio.")
+        fixture.manager.handle(.otherMacs([]))
+        XCTAssertTrue(fixture.manager.newWindowItem(for: MultiWindowFixture.chrome.pkg).enabled)
+    }
+
+    /// [WIN-32] Every window is this Mac's: one past the cap is refused here,
+    /// in its own window, and the phone is asked only by Try Again. WHILE
+    /// another Mac has some the phone is asked at once.
+    func testAFirstWindowPastTheCapIsRefusedInItsOwnWindow() throws {
+        fixture.manager.setMaxWindows(1)
+        fixture.open(taskLabel: "Docs")
+        let opens = fixture.openRequests.count
+        let refused = try XCTUnwrap(fixture.manager.openOrRaise(pkg: MultiWindowFixture.settings.pkg))
+        XCTAssertTrue(refused.isParked)
+        XCTAssertEqual(fixture.openRequests.count, opens, "the phone was asked for a window it cannot have")
+        XCTAssertTrue(refused.askAgain())
+        XCTAssertEqual(fixture.openRequests.count, opens + 1)
+        refused.window?.close()
+
+        fixture.manager.handle(.otherMacs(others(("Studio", 1))))
+        let asked = try XCTUnwrap(fixture.manager.openOrRaise(pkg: MultiWindowFixture.settings.pkg))
+        XCTAssertFalse(asked.isParked, "only the phone knows whether the app would merely move here")
+        XCTAssertEqual(fixture.openRequests.count, opens + 2)
+    }
+
     // MARK: The enabled matrix
 
     func testAnAppThatOpensSeveralWindowsMayAddOne() {

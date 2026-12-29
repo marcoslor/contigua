@@ -123,8 +123,7 @@ match UIDs, not windows).
 
 ### Several Macs
 
-The server still serves one Mac at a time (PAIR-21), and one Mac hears what it always did. The parts below are
-in place for more (#558). Each session has its own capture, and `AudioSeats` cuts what that capture follows to its share
+The phone serves up to three Macs (PAIR-43); one Mac alone hears what it always did. Each session has its own capture, and `AudioSeats` cuts what that capture follows to its share
 before it sees it (`SoundShare`, a pure rule):
 
 - Each Mac hears the apps in its own windows, through an audio policy of its own.
@@ -133,7 +132,7 @@ before it sees it (`SoundShare`, a pure rule):
 - A phone that refuses a second policy gives the Mac used last all the sound its windows call for, and the others none.
 
 The Mac that loses something lets go before the one that gains it starts. "Used" is a click, a key, a scroll or an opened window.
-Two policies at once have not been tried on a phone yet.
+The Android 16 emulator runs two policies side by side (`tools/emulator/twomacs.sh`); a real phone has not been tried yet (#585).
 
 ## Protocol changes (docs/PROTOCOL.md v1 + audio)
 

@@ -15,8 +15,9 @@ class PdNotificationBridge {
     /** The Mac's opt-in plus the listener grant, answered by the shell session. */
     fun gate(): Boolean = DeckState.notifyForward
 
-    fun post(event: Map<String, Any?>) {
-        push(event, "notify")
+    /** [to] is the client id of the one Mac that asked for this; null is news for every Mac (NOTIFY-32). */
+    fun post(event: Map<String, Any?>, to: String? = null) {
+        push(event, "notify", to)
     }
 
     fun media(event: Map<String, Any?>) {
@@ -32,14 +33,14 @@ class PdNotificationBridge {
         push(event, "media.art")
     }
 
-    private fun push(event: Map<String, Any?>, kind: String) {
+    private fun push(event: Map<String, Any?>, kind: String, to: String? = null) {
         if (!gate()) {
             if (event["t"] == "media.state" && event["playing"] == true) Log.i(TAG, "gated, media.state held")
             return
         }
         // After the gate, so a JVM test records exactly what the Mac would get.
-        recordForTest?.invoke(event)
-        runCatching { ShizukuClient.current()?.pushDeviceEvent(Json.encode(event)) }
+        recordForTest?.invoke(event, to)
+        runCatching { ShizukuClient.current()?.pushDeviceEvent(Json.encode(event), to) }
             .onFailure {
                 when (it) {
                     is JsonException -> Log.w(TAG, "bad $kind event dropped: ${it.message}")
@@ -67,17 +68,18 @@ class PdNotificationBridge {
 
         /**
          * The shell answered `notify.enable on` while forwarding: the listener
-         * resends its active set (NOTIFY-1/PATH-6). One call per enable.
+         * resends its active set (NOTIFY-1/PATH-6) to the Mac that asked, by
+         * client id. One call per enable.
          */
         @Volatile
-        var resyncSink: (() -> Unit)? = null
+        var resyncSink: ((String?) -> Unit)? = null
 
         /**
          * A JVM test records what would cross the wire here (after both gates);
          * the app leaves it null. Nothing else reads or writes it.
          */
         @Volatile
-        var recordForTest: ((Map<String, Any?>) -> Unit)? = null
+        var recordForTest: ((event: Map<String, Any?>, to: String?) -> Unit)? = null
 
         private const val TAG = "ContiguaApp"
     }

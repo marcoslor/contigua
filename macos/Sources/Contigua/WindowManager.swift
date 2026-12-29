@@ -59,6 +59,8 @@ final class WindowManager {
     /// Streams the phone answered `window.opened` for, with the display's
     /// `w`×`h` it made (MCP-41, MCP-100).
     private var phoneOpened: [UInt32: (width: Int, height: Int)] = [:]
+    /// The Mac each refused `take: false` open named (MCP-139).
+    private(set) var inUseMacs: [UInt32: String] = [:]
     /// An MCP open waiting on its window (MCP-41): one per call, by stream.
     private var openWatches: [UInt32: [(id: Int, client: MCPClientID?, feed: (MCPActMachine.Event) -> Void)]] = [:]
     private var nextOpenWatch = 0
@@ -71,6 +73,9 @@ final class WindowManager {
     /// phone that reports none counts as 4. It counts every app stream on the
     /// phone — the Phone Mirror is a separate encoder and is not counted.
     private(set) var maxWindows = 4
+    /// The other Macs on this phone (`state.others`, PAIR-46): their windows
+    /// count toward the same cap (WIN-32).
+    private(set) var otherMacs: [OtherMac] = []
     static let defaultMaxWindows = 4
 
     /// The windows front to back, as the person sees them: maintained here
@@ -273,6 +278,63 @@ final class WindowManager {
         refreshNewWindowActions()
         remoteHost?.syncSessionState()
         onChange?()
+    }
+
+    /// `state.others`: who else is on the phone, and with how many windows.
+    func setOtherMacs(_ macs: [OtherMac]) {
+        guard macs != otherMacs else { return }
+        otherMacs = macs
+        refreshNewWindowActions()
+        remoteHost?.syncSessionState()
+        onChange?()
+    }
+
+    /// The cap's sentence WHILE another Mac has app windows, else nil: then
+    /// each place says its own (WIN-32).
+    private var sharedCapLine: String? {
+        WindowCap.elsewhere(otherMacs) > 0
+            ? WindowCap.line(phone: phoneName, cap: maxWindows, others: otherMacs) : nil
+    }
+
+    /// The app windows this Mac has on the phone, the shims' too. A parked
+    /// window is not one of them (WIN-32, WIN-93).
+    private func appWindowsOnPhone(deviceId: String? = nil) -> Int {
+        appWindows(deviceId: deviceId).filter { !$0.isParked }.count
+            + remoteStreams(deviceId: deviceId ?? activeDeviceId).count
+    }
+
+    /// Whether the Mac knows by itself that the phone has no room (WIN-32):
+    /// every window is this Mac's. WHILE another Mac has some only the phone
+    /// can tell, because the app might merely move here (WIN-92).
+    private func hasNoRoom(for controller: StreamWindowController) -> Bool {
+        guard let app = controller as? AppWindowController, frontAsker == .person, linkPhase == .up,
+              WindowCap.elsewhere(otherMacs) == 0 else { return false }
+        return appWindowsOnPhone(deviceId: app.deviceId) > maxWindows
+    }
+
+    /// WIN-93: a window whose app moved stays; one an agent owns closes.
+    func staysWhenMoved(_ stream: UInt32) -> Bool {
+        controller(for: stream) != nil && !ledger.canKeep(stream)
+    }
+
+    /// WIN-32: a window the phone has no room for stays for the person who
+    /// asked. An agent's closes, and so does one the Mac opened by itself for
+    /// a task the phone reported (WIN-45).
+    private func staysWithoutRoom(_ stream: UInt32) -> Bool {
+        controller(for: stream) != nil && ledger.openedBy(stream, asker: nil) == "person"
+    }
+
+    /// The windows that show, or are about to show, the phone's picture.
+    var hasLiveStream: Bool {
+        openStreams.contains { controller(for: $0)?.isParked != true }
+    }
+
+    /// A parked window asked for its stream again.
+    func streamReopens(_ stream: UInt32) {
+        lock.lock()
+        firstFrameNoted.remove(stream)
+        lock.unlock()
+        phoneOpened[stream] = nil
     }
 
     /// `power.locked`: the phone's own power press with app streams up. Every
@@ -728,7 +790,12 @@ final class WindowManager {
         markLinkDown(controller)
         controller.setDropFailure(dropFailure)
         controller.present()
-        controller.sendOpen()
+        if hasNoRoom(for: controller) {
+            controller.refuseForRoom(line: WindowCap.line(phone: phoneName, cap: maxWindows, others: otherMacs))
+        } else {
+            // WIN-94: an agent never takes an app from another Mac.
+            controller.sendOpen(take: frontAsker == .person)
+        }
         noteOpened(controller)
         refreshTitles()
         syncStatsSubscription()
@@ -759,10 +826,14 @@ final class WindowManager {
     /// (the window host, PR 3): the shim raises or opens it.
     @discardableResult
     func openOrRaise(pkg: String, activity: String? = nil, deviceId: String? = nil) -> AppWindowController? {
-        if let existing = appWindows(pkg: pkg, deviceId: deviceId).first {
+        let windows = appWindows(pkg: pkg, deviceId: deviceId)
+        if let existing = windows.first(where: { !$0.isParked }) ?? windows.first {
             // MCP-101: a raise keeps the shape and size the window has.
             existing.agentShapeEvent(.raise)
             raise(existing)
+            // WIN-93: the person asked for the app, so it comes here; an agent
+            // never takes it (MCP-139).
+            if frontAsker == .person { existing.askAgain() }
             return existing
         }
         let phone = deviceId ?? activeDeviceId
@@ -809,6 +880,7 @@ final class WindowManager {
         }
         guard let window = showing ?? opening else { return false }
         raise(window)
+        window.askAgain()
         return true
     }
 
@@ -822,7 +894,7 @@ final class WindowManager {
     @discardableResult
     func openAdditional(pkg: String, activity: String? = nil, deviceId: String? = nil) -> AppWindowController? {
         let phone = deviceId ?? activeDeviceId
-        let existing = appWindows(pkg: pkg, deviceId: phone)
+        let existing = appWindows(pkg: pkg, deviceId: phone).filter { !$0.isParked }
         let remote = remoteStreams(pkg: pkg, deviceId: phone)
         // No window yet: the explicit ask opens the first one, as if it were
         // absent, even for an app that opens one window at a time (MCP-40, WIN-36, #183).
@@ -858,7 +930,7 @@ final class WindowManager {
         controller.setDropPill(dropPill)
         markLinkDown(controller)
         controller.present()
-        controller.sendOpen(newInstance: true)
+        controller.sendOpen(newInstance: true, take: frontAsker == .person)
         noteOpened(controller)
         refreshTitles()
         onChange?()
@@ -886,13 +958,14 @@ final class WindowManager {
             ?? (source as? LinkWindowController)?.pkg
             ?? (source as? HandoffWindowController)?.pkg
         let target = targetStream.flatMap { controller(for: $0) as? AppWindowController }
-        let existing = appWindows(pkg: pkg)
+        let existing = appWindows(pkg: pkg).filter { !$0.isParked }
         let app = appLabel(for: pkg)
         let decision = TaskArrivalPolicy.decide(
             taskId: taskId, sourcePkg: sourcePkg, pkg: pkg, app: app,
             targetOpen: targetStream.map { _ in target != nil },
             appWindowCount: existing.count, newWindow: newWindowItem(for: pkg),
-            windowCount: appWindows().count, cap: maxWindows, link: linkPhase)
+            windowCount: appWindowsOnPhone() + WindowCap.elsewhere(otherMacs), cap: maxWindows,
+            link: linkPhase, capLine: sharedCapLine)
         // WIN-89: if the person already switched to another Mac app during a
         // slow redirect, order the window forward inside Contigua without
         // stealing focus from that other Mac app.
@@ -1101,16 +1174,17 @@ final class WindowManager {
         }
         let phone = deviceId ?? activeDeviceId
         let windows = appWindows(pkg: pkg, deviceId: phone)
-        // WIN-32 counts every app window on the phone, the shims' too; WIN-27
-        // holds the item while any window of this app has no first frame yet.
-        let remote = remoteStreams(deviceId: phone).count
-        let opening = windows.contains { $0.isOpening } || hasOpeningRemote(pkg: pkg, deviceId: phone)
+        // WIN-32 counts every app window on the phone, the shims' and the other
+        // Macs' too; WIN-27 holds the item while any window of this app has no
+        // first frame yet. A parked window is neither.
+        let opening = windows.contains { $0.isOpening && !$0.isParked } || hasOpeningRemote(pkg: pkg, deviceId: phone)
         return NewWindowItem.make(app: appLabel(for: pkg),
-                                  windowCount: appWindows(deviceId: phone).count + remote,
+                                  windowCount: appWindowsOnPhone(deviceId: phone) + WindowCap.elsewhere(otherMacs),
                                   multi: info.multi,
                                   opening: opening,
                                   cap: maxWindows,
-                                  link: linkPhase)
+                                  link: linkPhase,
+                                  capLine: sharedCapLine)
     }
 
     /// The key app's New item, for the File menu's snapshot.
@@ -1265,6 +1339,8 @@ final class WindowManager {
     func raiseByPerson(stream: UInt32) {
         guard let controller = controller(for: stream) else { return }
         runVisibility(controller, .personRaise)
+        // WIN-93: a click on the app's Dock icon asks for the app.
+        controller.askAgain()
     }
 
     /// MCP-127: one window's visibility event, and its steps: a hidden window
@@ -1653,6 +1729,7 @@ final class WindowManager {
             controller.window?.close()
         }
         nextStream = 1
+        inUseMacs = [:]
         cascadePoint = .zero
         floatWindows = false
         chromeStateFile = nil
@@ -1662,6 +1739,7 @@ final class WindowManager {
         linkClock = LinkPhaseClock()
         linkPhase = .up
         maxWindows = Self.defaultMaxWindows
+        otherMacs = []
         guard forgetPrefs else { return }
         frames.removeObject(forKey: Self.framesKey)
         frames.removeObject(forKey: Self.showTouchesKey)
@@ -1682,6 +1760,8 @@ final class WindowManager {
     /// Re-issue window.open for every open window (used after a reconnect):
     /// per app front to back, with `newInstance` on every window of that app
     /// but its first, so the phone gives each its own task again (WIN-34).
+    /// Nobody asked just now, so none takes an app another Mac has (WIN-94),
+    /// and a parked window stays as it is (WIN-32, WIN-93).
     func reopenAll() {
         var seen = Set<String>()
         lock.lock()
@@ -1700,18 +1780,18 @@ final class WindowManager {
                 let first = seen.insert("\(info.deviceId)/\(info.pkg)").inserted
                 let size = remoteOpenGeometry(pkg: info.pkg)
                 session.openApp(stream: stream, pkg: info.pkg, activity: info.activity, width: size.width,
-                                height: size.height, dpi: size.dpi, newInstance: !first)
+                                height: size.height, dpi: size.dpi, newInstance: !first, take: false)
                 session.requestKeyframe(stream: stream)
                 continue
             }
-            guard let controller = local[stream] else { continue }
+            guard let controller = local[stream], !controller.isParked else { continue }
             guard let app = controller as? AppWindowController else {
-                controller.sendOpen()
+                controller.sendOpen(take: false)
                 continue
             }
             let key = "\(app.deviceId)/\(app.pkg)"
             let first = seen.insert(key).inserted
-            app.sendOpen(newInstance: !first)
+            app.sendOpen(newInstance: !first, take: false)
         }
     }
 
@@ -2084,6 +2164,19 @@ final class WindowManager {
         }
     }
 
+    /// `window.closed`'s reason for an app that went to another Mac (WIN-92).
+    static let movedToComputer = "moved_to_computer"
+
+    /// WIN-93: the window stays, under "Moved to <Mac name>". Calls waiting on
+    /// it hear that it has no app any more.
+    private func parkMoved(_ stream: UInt32, mac: String?) {
+        guard let window = controller(for: stream) else { return }
+        window.appMoved(to: mac ?? "")
+        handOverWindowClosed(stream)  // MCP-126
+        feedOpenWatches(stream) { _ in .windowClosed(reason: Self.movedToComputer, by: "phone") }
+        onChange?()
+    }
+
     /// What the phone's `error no_stream` meant for the windows (WIN-38).
     enum NoStreamOutcome: Equatable {
         /// Nothing is open on that stream: the expected case after a close,
@@ -2146,11 +2239,13 @@ final class WindowManager {
                 remoteHost?.retitle(stream: stream, title: title ?? "",
                                     label: label.isEmpty ? (title ?? "") : label)
             }
-        case .windowClosed(let stream, let reason):
+        case .windowClosed(let stream, let reason, let mac):
             Log.app.info("phone closed stream \(stream, privacy: .public) (\(reason, privacy: .public))")
             if isRemote(stream) {
                 recordClose(stream, cause: .phone(reason))  // MCP-52: the phone's close
                 endRemoteWindow(stream: stream, notifyShim: true)
+            } else if reason == Self.movedToComputer, staysWhenMoved(stream) {
+                parkMoved(stream, mac: mac)
             } else {
                 controller(for: stream)?.closeFromRemote()
             }
@@ -2195,7 +2290,9 @@ final class WindowManager {
             noteTaskArrival(stream: stream, taskId: taskId, pkg: pkg, label: label, targetStream: targetStream)
         case .maxWindows(let cap):
             setMaxWindows(cap)
-        case .phoneError(let code, _, let stream):
+        case .otherMacs(let macs):
+            setOtherMacs(macs)
+        case .phoneError(let code, _, let stream, let mac):
             if code == "cannot_return" {
                 // WIN-83: the phone kept the app. The window stays open and
                 // says so; nothing else changes (and no open watch hears it:
@@ -2208,6 +2305,8 @@ final class WindowManager {
                 }
                 return
             }
+            // MCP-139: the refusal's answer names the Mac that has the app.
+            if code == "in_use" { inUseMacs[stream] = mac ?? "" }
             // MCP-41/43: an MCP open hears the phone's refusal of its window.
             if stream != 0, code != "no_stream" { feedOpenWatches(stream) { _ in .openFailed(code) } }
             if code == "cannot_adopt" {
@@ -2219,20 +2318,43 @@ final class WindowManager {
                 return
             }
             if code == "too_many_windows" {
-                // The phone refused the extra window (WIN-32): it closes, no
-                // window.close is sent for a window that never opened, and the
-                // Deck carries the cap's sentence.
+                // The phone has no room (WIN-32). The person's window stays
+                // where it opened and says so, with Try Again. One in a shim,
+                // or one nobody asked for, closes: no window.close is sent for
+                // a window that never opened, and the Deck carries the cap's
+                // sentence. An agent's closes too, and its call answers.
                 if let app = remoteAppLabel(for: stream) {
                     recordClose(stream, cause: .openFailed)  // MCP-52
                     endRemoteWindow(stream: stream, notifyShim: true)
                     onTooManyWindows?(NewWindowBlocker.atCap.sentence(app: app) ?? "")
                     return
                 }
+                if staysWithoutRoom(stream), let window = controller(for: stream) {
+                    Log.app.info("no room on the phone for stream \(stream, privacy: .public)")
+                    window.refuseForRoom(line: WindowCap.line(phone: phoneName, cap: maxWindows, others: otherMacs))
+                    onChange?()
+                    return
+                }
+                let asked = ledger.canKeep(stream)
                 let app = (controller(for: stream) as? AppWindowController)
                     .map { appsByPkg[$0.pkg]?.displayLabel ?? $0.appLabel } ?? ""
                 recordClose(stream, cause: .openFailed)  // MCP-52
                 controller(for: stream)?.closeFromRemote()
-                onTooManyWindows?(NewWindowBlocker.atCap.sentence(app: app) ?? "")
+                if !asked { onTooManyWindows?(sharedCapLine ?? NewWindowBlocker.atCap.sentence(app: app) ?? "") }
+                return
+            }
+            if code == "in_use" {
+                // WIN-94: another Mac has the app, and nobody asked for it here
+                // just now. The person's window says where it is.
+                if isRemote(stream) {
+                    recordClose(stream, cause: .phone(Self.movedToComputer))
+                    endRemoteWindow(stream: stream, notifyShim: true)
+                } else if staysWhenMoved(stream) {
+                    parkMoved(stream, mac: mac)
+                } else {
+                    recordClose(stream, cause: .openFailed)  // MCP-52
+                    controller(for: stream)?.closeFromRemote()
+                }
                 return
             }
             if code == "no_stream" {

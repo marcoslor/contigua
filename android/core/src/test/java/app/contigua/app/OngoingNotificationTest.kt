@@ -33,8 +33,7 @@ class OngoingNotificationTest {
         // windows; a gate or a bind failure must not hide a live session.
         val ui = ongoingUi(
             ready.copy(
-                connectedMac = "Studio Mac",
-                windows = 2,
+                connected = listOf(ConnectedMac("c1", "Studio Mac", 2)),
                 shellFailure = ShellFailure(ShellFailure.BIND_TIMEOUT),
             ),
         )
@@ -42,6 +41,15 @@ class OngoingNotificationTest {
         assertEquals("Studio Mac", ui.macName)
         assertEquals(2, ui.windows)
         assertFalse(ui.showTurnOn)
+    }
+
+    /** [PHONE-6] several Macs are counted, their windows together, and none is named. */
+    @Test
+    fun `PHONE-6 several Macs are counted with all their windows`() {
+        val ui = ongoingUi(
+            ready.copy(connected = listOf(ConnectedMac("c1", "Studio Mac", 2), ConnectedMac("c2", "MacBook", 1))),
+        )
+        assertEquals(OngoingUi(OngoingKind.CONNECTED, macName = null, windows = 3, macs = 2), ui)
     }
 
     /**
@@ -69,7 +77,7 @@ class OngoingNotificationTest {
         // An action that cannot fix the state it sits on is worse than none.
         for (input in listOf(
             ready,
-            ready.copy(connectedMac = "Studio Mac"),
+            ready.copy(connected = listOf(ConnectedMac("c1", "Studio Mac"))),
             ready.copy(serviceReady = false, port = -1),
             ready.copy(shizukuRunning = false),
             ready.copy(permissionGranted = false),

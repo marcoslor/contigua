@@ -190,6 +190,7 @@ data class DeckUiState(
     val shizukuRunning: Boolean = false,
     val shizukuGranted: Boolean = false,
     val port: Int = -1,
+    /** What names who is connected: the Mac, or "2 Macs" (PHONE-9); null when none is. */
     val connectedMac: String? = null,
     val windows: Int = 0,
     val paired: List<PairedMacUi> = emptyList(),

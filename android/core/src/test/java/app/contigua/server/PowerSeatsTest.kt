@@ -5,7 +5,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Two Macs' sessions on the phone's one power policy (#558), with the hold's real machine below. */
+/**
+ * Two Macs' sessions on the phone's one power policy (#558), with the hold's
+ * real machine below: the windows of both together ([CTRL-35]), and the one
+ * hold of the screen both may ask for ([MIRROR-28]).
+ */
 class PowerSeatsTest {
 
     /** [AndroidPower]'s own order of things over the real [PanelHoldMachine], without the platform. */

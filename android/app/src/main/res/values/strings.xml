@@ -19,6 +19,12 @@
         <item quantity="one">Connected to %1$s · %2$d window</item>
         <item quantity="other">Connected to %1$s · %2$d windows</item>
     </plurals>
+    <plurals name="notif_connected_macs">
+        <item quantity="one">Connected to %1$d Macs · %2$d window</item>
+        <item quantity="other">Connected to %1$d Macs · %2$d windows</item>
+    </plurals>
+    <string name="macs_connected">%1$d Macs</string>
+    <string name="send_to_title">Send to</string>
     <string name="pairing_title">Pair with %1$s?</string>
     <string name="pairing_text">Code %1$s</string>
     <string name="pairing_hint">Same code? Tap Allow.</string>
