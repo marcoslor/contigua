@@ -1,6 +1,6 @@
 package app.contigua.ui
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -9,10 +9,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,14 +73,11 @@ import kotlinx.coroutines.delay
 /** How long the last tick is seen before the home takes over. */
 private const val LAST_TICK_MS = 900L
 
-/** Between one line of the first page and the next. */
-private const val GIVEN_STEP_MS = 70L
-
 /**
- * The first run (PHONE-35, docs/design/one-look.md "Setup order"): hello, pair,
- * then what this phone still needs. One screen whose colour, mark and headline
- * change; what the phone reports decides which page is up, and every page but
- * the first can be left for later (PHONE-11).
+ * The first run (PHONE-35, docs/design/one-look.md "Setup order"): the opening,
+ * the Mac to pair, then what this phone still needs. What the phone reports
+ * decides which page is up, and every page but the first can be left for later
+ * (PHONE-11).
  */
 @Composable
 fun SetupScreen(
@@ -109,18 +102,13 @@ fun SetupScreen(
     val items = setupItems(state.setup)
     val left = items.count { !it.second }
     val current = items.firstOrNull { !it.second }?.first
-    val look = when (shown) {
-        SetupPage.WELCOME -> CoLook.PAUSED
-        SetupPage.PAIR -> CoLook.LOOKING
-        SetupPage.CHECKLIST -> if (left == 0) CoLook.LOOKING else CoLook.NEEDS_YOU
+    val opening = shown != SetupPage.CHECKLIST
+    val look = when {
+        opening || left == 0 -> CoLook.LOOKING
+        else -> CoLook.NEEDS_YOU
     }
-    val title = when (shown) {
-        SetupPage.WELCOME -> stringResource(R.string.setup_welcome)
-        SetupPage.PAIR -> stringResource(R.string.setup_pair)
-        SetupPage.CHECKLIST ->
-            if (left == 0) stringResource(R.string.status_ready) else stringArrayResource(R.array.setup_to_go)[left - 1]
-    }
-    SystemBarIcons(dark = look.groundIsLight)
+    // The opening's ground changes as it plays; it sees to the bars itself.
+    if (!opening) SystemBarIcons(dark = look.groundIsLight)
 
     Scaffold(
         modifier = Modifier.coGround(look, moves = true),
@@ -141,104 +129,75 @@ fun SetupScreen(
             }
         },
     ) { padding ->
-        BoxWithConstraints(
-            Modifier.fillMaxSize().padding(padding).recedes(behind).safeDrawingPadding().testTag("setup"),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = maxHeight)
-                    .padding(horizontal = screenInset())
-                    .padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Spacer(Modifier.height(88.dp))
-                    CoMark(
-                        // Pairing is what puts the O in the C.
-                        if (state.paired.isEmpty()) CoMarkState.APART else CoMarkState.JOINED,
-                        look.ink,
-                        height = 104.dp,
-                        looking = shown == SetupPage.PAIR,
-                    )
-                    Spacer(Modifier.height(28.dp))
-                    StatusWords(title, line = null, look)
-                    AnimatedVisibility(
-                        shown == SetupPage.WELCOME,
-                        enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                            shrinkVertically(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                    ) {
-                        Column(Modifier.padding(top = 24.dp)) {
-                            Given.entries.forEach { GivenRow(it, look) }
-                        }
-                    }
-                    AnimatedVisibility(
-                        shown == SetupPage.CHECKLIST,
-                        enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
-                            expandVertically(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                    ) {
-                        Column(Modifier.padding(top = 24.dp)) {
-                            items.forEach { (item, done) -> StepRow(item, done, current = item == current, look) }
-                        }
-                    }
-                    Spacer(Modifier.height(32.dp))
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    when (shown) {
-                        SetupPage.WELCOME -> CoButton(stringResource(R.string.setup_get_started), look) { started = true }
-
-                        SetupPage.PAIR ->
-                            CoButton(stringResource(R.string.setup_later), look, outlined = true) { pairLater = true }
-
-                        SetupPage.CHECKLIST -> if (current != null) {
-                            CoButton(stringResource(setupAction(current)), look) { onFix(current) }
-                            CoButton(stringResource(R.string.setup_later), look, outlined = true, onClick = onFinished)
-                        }
-                    }
-                }
+        Crossfade(
+            opening,
+            Modifier.fillMaxSize().padding(padding).recedes(behind).testTag("setup"),
+            animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(),
+            label = "opening",
+        ) { opens ->
+            if (opens) {
+                SetupOpening(
+                    pairing = shown != SetupPage.WELCOME,
+                    onStart = { started = true },
+                    onLater = { pairLater = true },
+                )
+            } else {
+                SetupList(state, look, left, items, current, onFix, onFinished)
             }
         }
     }
 }
 
-/** What the two get from each other, on the first page: the headline says it is one thing, these say which. */
-private enum class Given(val title: Int, val icon: Int, val shape: CoShape) {
-    APPS(R.string.setup_gives_apps, R.drawable.ic_window, CoShape.COOKIE),
-    NOTIFICATIONS(R.string.setup_gives_notifications, R.drawable.ic_bell, CoShape.CLOVER),
-    PHOTOS(R.string.setup_gives_photos, R.drawable.ic_photo, CoShape.PUFF),
-    CLIPBOARD(R.string.setup_gives_clipboard, R.drawable.ic_copy, CoShape.FLOWER),
-}
-
-/** Each grows out of a circle, one after the other. */
+/** What this phone still needs: the mark, how many are left, each of them, and the next one's button. */
 @Composable
-private fun GivenRow(given: Given, look: CoLook) {
-    val motion = MaterialTheme.motionScheme
-    val life = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(GIVEN_STEP_MS * (given.ordinal + 1))
-        life.animateTo(1f, motion.slowSpatialSpec())
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Box(
+private fun SetupList(
+    state: DeckUiState,
+    look: CoLook,
+    left: Int,
+    items: List<Pair<SetupItem, Boolean>>,
+    current: SetupItem?,
+    onFix: (SetupItem) -> Unit,
+    onFinished: () -> Unit,
+) {
+    // Pairing is what puts the O in the C, and it is seen to go in.
+    var arrived by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { arrived = true }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(
             modifier = Modifier
-                .size(44.dp)
-                .graphicsLayer {
-                    scaleX = 0.7f + 0.3f * life.value
-                    scaleY = scaleX
-                }
-                .clip(given.shape.at(life.value.coerceIn(0f, 1.5f)))
-                .background(look.ink),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = screenInset())
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Icon(painterResource(given.icon), contentDescription = null, tint = look.ground, modifier = Modifier.size(22.dp))
+            Column {
+                Spacer(Modifier.height(88.dp))
+                CoMark(
+                    if (state.paired.isEmpty() || !arrived) CoMarkState.APART else CoMarkState.JOINED,
+                    look.ink,
+                    height = 104.dp,
+                    looking = false,
+                )
+                Spacer(Modifier.height(28.dp))
+                StatusWords(
+                    if (left == 0) stringResource(R.string.status_ready) else stringArrayResource(R.array.setup_to_go)[left - 1],
+                    line = null,
+                    look,
+                )
+                Column(Modifier.padding(top = 24.dp)) {
+                    items.forEach { (item, done) -> StepRow(item, done, current = item == current, look) }
+                }
+                Spacer(Modifier.height(32.dp))
+            }
+            if (current != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CoButton(stringResource(setupAction(current)), look) { onFix(current) }
+                    CoButton(stringResource(R.string.setup_later), look, outlined = true, onClick = onFinished)
+                }
+            }
         }
-        Text(stringResource(given.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
     }
 }
 
