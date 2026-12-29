@@ -72,7 +72,6 @@ internal object OpeningFilm {
         MARK to Feel.POPS,
         MARK + 0.34f to Feel.DRAWS,
         JOIN to Feel.JOINS,
-        BUTTON + 0.1f to Feel.ARRIVES,
     )
 
     /** Pink until the blue has most of the screen. */

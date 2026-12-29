@@ -67,14 +67,15 @@ enum class Feel(val manner: Manner, val holds: Long, val plain: Int, vararg val 
     BUMP(Manner.GIVES_WAY, 30, VibrationEffect.EFFECT_TICK, Beat(PRIMITIVE_CLICK, 1f)),
     WOBBLE(Manner.GIVES_WAY, 24, VibrationEffect.EFFECT_TICK, Beat(PRIMITIVE_LOW_TICK, 1f)),
 
-    /** The O out of the C, and back in: the best click there is, and the weight behind it. */
+    /** The O out of the C, and back in: the best click there is, the weight behind it, and its echo. */
     FREED(
         Manner.CUTS_IN, 140, VibrationEffect.EFFECT_HEAVY_CLICK,
         Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_QUICK_FALL, 1f),
     ),
     SNAP(
-        Manner.CUTS_IN, 240, VibrationEffect.EFFECT_HEAVY_CLICK,
+        Manner.CUTS_IN, 480, VibrationEffect.EFFECT_HEAVY_CLICK,
         Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_THUD, 1f),
+        Beat(PRIMITIVE_QUICK_FALL, 0.6f), Beat(PRIMITIVE_LOW_TICK, 0.4f, 40), Beat(PRIMITIVE_LOW_TICK, 0.2f, 70),
     ),
 
     // The first run's film, as it plays (PHONE-35).
@@ -94,13 +95,17 @@ enum class Feel(val manner: Manner, val holds: Long, val plain: Int, vararg val 
         *Array(10) { Beat(PRIMITIVE_TICK, 0.46f + 0.06f * it, 34 - 2 * it) },
     ),
 
-    /** The O drops in, and the stickers fly out of it, one tick each. */
+    /**
+     * The O drops in and the stickers fly out: a blast, then the room it went
+     * off in. Each echo is about half the one before, and further from it.
+     */
     JOINS(
-        Manner.CUTS_IN, 330, VibrationEffect.EFFECT_HEAVY_CLICK,
-        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 1f),
-        *Array(8) { Beat(PRIMITIVE_TICK, 1f - 0.05f * it, 8 + 2 * it) },
+        Manner.CUTS_IN, 1_000, VibrationEffect.EFFECT_HEAVY_CLICK,
+        Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 1f), Beat(PRIMITIVE_CLICK, 1f),
+        Beat(PRIMITIVE_THUD, 1f), Beat(PRIMITIVE_QUICK_FALL, 0.9f),
+        Beat(PRIMITIVE_THUD, 0.55f), Beat(PRIMITIVE_QUICK_FALL, 0.45f),
+        Beat(PRIMITIVE_LOW_TICK, 0.4f, 40), Beat(PRIMITIVE_LOW_TICK, 0.25f, 70), Beat(PRIMITIVE_LOW_TICK, 0.12f, 100),
     ),
-    ARRIVES(Manner.GIVES_WAY, 40, VibrationEffect.EFFECT_TICK, Beat(PRIMITIVE_LOW_TICK, 1f)),
 
     /** They go back into the O, faster and faster. */
     SWALLOWS(
