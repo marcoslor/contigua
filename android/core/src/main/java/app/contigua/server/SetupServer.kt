@@ -58,6 +58,15 @@ class SetupServer(
         old.stop()
     }
 
+    val running: Boolean get() = server != null
+
+    /** PATH-56, while this listener serves; false when it does not. */
+    fun handOver(socket: PathSocket): Boolean {
+        val now = server ?: return false
+        now.handOver(socket)
+        return true
+    }
+
     private fun session(
         socket: Socket,
         plain: Socket,

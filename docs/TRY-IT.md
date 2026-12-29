@@ -682,7 +682,7 @@ the VM, with the reason.
   root and Contigua could not switch to the shell user through `su` (no `su`,
   or the root manager refused UID 2000). Start Shizuku with Wireless debugging
   or adb instead (step 4).
-- **The phone never asks to pair.** Turn Contigua on, and **New Macs**,
+- **The phone never asks to pair.** Turn Contigua on, and **New computers**,
   on the phone's Home, and allow notifications: the pairing
   prompt is a notification ("Can't show pairing requests" on the Home means
   it cannot show).
@@ -706,7 +706,7 @@ the VM, with the reason.
   Settings, General, Login Items & Extensions.
 - **Keys seem ignored in a window.** Click the window first.
 - **"… is already connected to 3 Macs."** Close Contigua on one of them, or
-  forget it under **Your Macs** on the phone.
+  forget it under **Your Computers** on the phone.
 - **"This phone's identity changed. Pair again." or "This Mac's certificate
   changed; pair again".** Pair once more (step 6).
 - **`install.sh` says a check-e2e run is in progress.** Wait for it to finish,
@@ -718,7 +718,7 @@ the VM, with the reason.
   them a display group of their own: the phone's own screen sleeps on its own
   timeout while windows keep streaming and taking input. The first window
   creates one companion device association for it (shell user, address
-  `02:c0:4e:00:00:01`); **Forget all Macs** removes it, and so does
+  `02:c0:4e:00:00:01`); **Forget all** removes it, and so does
   `adb shell cmd companiondevice disassociate 0 com.android.shell 02:c0:4e:00:00:01`.
   A phone that still puts a window display in the screen's own group cannot open
   app windows; the Mac says so, and the Phone Mirror still works. Whether one

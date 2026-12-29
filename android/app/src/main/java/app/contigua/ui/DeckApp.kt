@@ -52,7 +52,7 @@ fun DeckApp(deck: DeckViewModel) {
 
     // The pairing card rises over either screen, and either one steps back.
     val depth = animateFloatAsState(
-        if (state.pending == null) 0f else 1f,
+        if (state.pending == null && state.web == null) 0f else 1f,
         MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "pairingDepth",
     )
@@ -100,6 +100,10 @@ fun DeckApp(deck: DeckViewModel) {
                 behind = { depth.value },
             )
         }
+    }
+
+    if (state.pending == null) {
+        state.web?.let { WebCard(it, onTurnOn = deck::turnOnForBrowser, onDismiss = deck::dismissBrowser) }
     }
 
     state.pending?.let { pending ->

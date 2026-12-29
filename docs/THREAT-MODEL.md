@@ -148,7 +148,7 @@ URLs, file names or pixels (mcp, "Gate and visibility").
 Every process running as the same user can connect while the setting is on.
 The docs describe no per-client authentication. See Open question 6.
 
-### Around a browser (planned, not in the current build)
+### Around a browser
 
 design/web-client-spec.md is the source; its "Security review of the exchange" goes attack by
 attack. In short:

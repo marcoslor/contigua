@@ -25,6 +25,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.contigua.R
 import app.contigua.app.ConnectedMac
 import app.contigua.ui.theme.ContiguaTheme
+import app.contigua.web.WebNotice
 import com.dropbox.differ.SimpleImageComparator
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -208,6 +209,17 @@ class ScreenshotTest {
     @Test
     fun pairingDialogDark() = shootPairingDialog("pairing_dialog_dark", dark = true)
 
+    // ---- a browser's QR (WEB-2, WEB-7) ---------------------------------
+
+    @Test
+    fun webConnectingLight() = shootWebCard("web_connecting_light", dark = false, WebNotice.CONNECTING)
+
+    @Test
+    fun webPairingsOffDark() = shootWebCard("web_pairings_off_dark", dark = true, WebNotice.PAIRINGS_OFF)
+
+    @Test
+    fun webNotLocalLight() = shootWebCard("web_not_local_light", dark = false, WebNotice.NOT_LOCAL)
+
     // ---- app icon (docs/DESIGN.md §3) ----------------------------------
 
     @Test
@@ -316,6 +328,20 @@ class ScreenshotTest {
                         ),
                         onAnswer = {},
                     )
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_200)
+        captureScreenRoboImage("src/test/screenshots/$name.png", roborazziOptions = VERIFY_OPTIONS)
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun shootWebCard(name: String, dark: Boolean, notice: WebNotice) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ContiguaTheme(darkTheme = dark, dynamicColor = false) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    WebCard(notice, onTurnOn = {}, onDismiss = {})
                 }
             }
         }

@@ -59,6 +59,7 @@ class DeckViewModelTest {
     fun tearDown() {
         fakeShizuku(running = false, granted = false)
         DeckState.port = -1
+        DeckState.serviceRunning = false
         DeckState.notifyNoAccess = false
         DeckState.advertising = NsdState.Idle
         DeckState.lastPaired = null
@@ -101,6 +102,8 @@ class DeckViewModelTest {
         Prefs.addPaired(ctx, Prefs.PairedMac("1a2b3c4d", "Studio Mac", "aa".repeat(32)))
         Prefs.addPaired(ctx, Prefs.PairedMac("5e6f7a8b", "Pixel 9", "bb".repeat(32)))
         val before = identityOf(Prefs.serviceStateJson(ctx))
+        DeckState.serviceRunning = true
+        started()
 
         val queued = ArrayDeque<Runnable>()
         val pushes = mutableListOf<String>()
@@ -122,6 +125,8 @@ class DeckViewModelTest {
         assertNotEquals("the identity did not rotate", before, identityOf(pushes.single()))
         assertTrue(Prefs.paired(ctx).isEmpty())
         assertTrue(vm.state.value.paired.isEmpty())
+        assertTrue("WEB-10: the deck lets the meeting server go", DeckForegroundService.ACTION_GATES in started())
+        DeckState.serviceRunning = false
     }
 
     /** The same rule for one Mac's Undo window: the delayed delete pushes too. */
@@ -134,8 +139,12 @@ class DeckViewModelTest {
         val pushes = mutableListOf<String>()
         val vm = DeckViewModel(ctx, Executor { queued.addLast(it) }, { pushes.add(it) })
 
+        DeckState.serviceRunning = true
+        started()
         vm.forget(vm.state.value.paired.single())
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        assertTrue("WEB-10: the deck looks again at who needs the meeting server", DeckForegroundService.ACTION_GATES in started())
+        DeckState.serviceRunning = false
 
         assertTrue("the push ran on the main thread", pushes.isEmpty())
         assertTrue("the Mac is still stored after the Undo window", Prefs.paired(ctx).isEmpty())
@@ -187,7 +196,7 @@ class DeckViewModelTest {
     fun `allow asks the phone's own check and keeps the card`() {
         DeckState.pending = DeckState.PendingPairing("req-1", "Studio Mac", "482913")
         val vm = DeckViewModel(ctx, Executor { }, { })
-        while (shadowOf(ctx).nextStartedService != null) Unit
+        started()
 
         vm.answerPairing(allow = true)
 
@@ -201,6 +210,8 @@ class DeckViewModelTest {
     private fun identityOf(json: String): String = Json.str(Json.parseObject(json)["identityFp"]).orEmpty()
 
     /** The store and the identity file, as Clear data would leave them. */
+    private fun started(): List<String?> = generateSequence { shadowOf(ctx).nextStartedService }.map { it.action }.toList()
+
     private fun clearStore() {
         ctx.filesDir.deleteRecursively()
         ctx.filesDir.mkdirs()

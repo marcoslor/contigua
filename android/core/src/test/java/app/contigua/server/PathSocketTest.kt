@@ -74,9 +74,9 @@ class PathSocketTest {
 
         fun send(obj: Map<String, Any?>) = socket.getOutputStream().write(Frames.encodeJson(0, Json.encode(obj)))
 
-        fun hello(path: String = "a1b2c3d4", join: String? = null) = send(
+        fun hello(path: String = "a1b2c3d4", join: String? = null, more: Map<String, Any?> = emptyMap()) = send(
             linkedMapOf<String, Any?>("t" to "hello", "v" to 4, "path" to path, "clientId" to "c1", "name" to "Chrome")
-                .apply { if (join != null) put("join", join) },
+                .apply { if (join != null) put("join", join) } + more,
         )
 
         /** The next JSON message, or null once the phone closed. */
@@ -202,5 +202,37 @@ class PathSocketTest {
         val view = Session.TlsView.from(PathSocket(End(Pipe(), Pipe()), ByteArray(32) { 9 }, shared)) { null }
         assertArrayEquals(ByteArray(32) { 9 }, view.peerFingerprint())
         assertArrayEquals(shared, view.exporter())
+    }
+
+    @Test
+    fun `WEB-13 a browser that forgets the phone is forgotten by its pin`() {
+        val browser = connect()
+        browser.hello()
+        assertEquals("welcome", browser.next()?.get("t"))
+        browser.send(mapOf("t" to "web.forget"))
+        browser.send(mapOf("t" to "ping", "ts" to 7))
+        browser.until("pong")
+        assertEquals(listOf(TlsV2Fixture.MAC_FP_HEX to false), platform.forgets.toList())
+    }
+
+    @Test
+    fun `WEB-14 a temporary browser is marked at once and forgotten when its session ends`() {
+        val browser = connect()
+        browser.hello(more = mapOf("client" to "web", "temporary" to true))
+        assertEquals("welcome", browser.next()?.get("t"))
+        assertEquals(TlsV2Fixture.MAC_FP_HEX to true, platform.forgets.poll(5, TimeUnit.SECONDS))
+        assertTrue(platform.forgets.isEmpty())
+        server.dropSessions()
+        assertEquals(TlsV2Fixture.MAC_FP_HEX to false, platform.forgets.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `WEB-14 a browser that stays is not forgotten`() {
+        val browser = connect()
+        browser.hello(more = mapOf("client" to "web"))
+        assertEquals("welcome", browser.next()?.get("t"))
+        server.dropSessions()
+        assertTrue(platform.sessionEnded.await(5, TimeUnit.SECONDS))
+        assertTrue(platform.forgets.isEmpty())
     }
 }

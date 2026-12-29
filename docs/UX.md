@@ -33,7 +33,7 @@ the whole 120 s; Cancel hangs up and the phone dismisses its prompt. The code is
 certificate fingerprints, so it is only ever displayed, never typed.
 
 **Pairing manager:** Mac → Settings → Phones (paired phones: name, nickname, model, last seen,
-**Rename…**, **Use**, **Forget**). Phone → home ▸ Your Macs (name, last connected, Forget). Forgetting
+**Rename…**, **Use**, **Forget**). Phone → home ▸ Your Computers (name, last connected, Forget). Forgetting
 on either side removes the key; the other side gets `auth_failed` next time and shows
 "Pair again".
 
@@ -273,7 +273,7 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      side to update, **Macs can't see this phone** (**Try again**), **Couldn't
      start** (**Retry**). Only these three states print a second line.
    - Three switches, a shape when on and a plain circle when off: **Keep
-     running**, **New Macs** and **Web page**. A screen reader hears their full
+     running**, **New computers** and **Web page**. A screen reader hears their full
      names (Keep running in the background, Allow new pairings, Share open
      webpage), On or Off, and what that means. The last two are greyed out while
      connections are off. Without the battery exemption **Fix battery limits**
@@ -281,7 +281,7 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
    - Keep running on: the service survives the app being swiped away from
      Recents and starts at boot. Off (the default): it runs only while Contigua's
      task is open, then stops and closes its listening socket.
-   - New Macs off refuses unknown Macs before any code; paired Macs still
+   - New computers off refuses unknown Macs before any code; paired Macs still
      connect. Default on.
    - Web page is the same switch as the Mac's Settings ▸ the phone ▸ **Browser**,
      mirrored both ways (`page.enable` / `page.state`). Default off; private tabs
@@ -298,7 +298,7 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      waits in the overflow.
      Pulling the logo's O off the C asks the same; putting it back ends a pause
      (PHONE-34).
-   - The chip at the top, the connected Mac's name or **Your Macs**, opens the
+   - The chip at the top, the connected Mac's name or **Your Computers**, opens the
      list: each Mac, **In touch** or when it last was, **Forget** by swipe or
      overflow, and **Forget all**.
    - **Quick Settings tile** (PHONE-27): **Contigua**, on with "Connections on",
@@ -310,7 +310,7 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      redacted text report (versions, health, counts and recent state
      transitions; never names, Wi-Fi names, codes, paths or keys) handed to
      the share sheet (PHONE-25).
-   - Ongoing notification (channel **Connection status**): "Ready for your Mac"
+   - Ongoing notification (channel **Connection status**): "Ready for your computer"
      while listening, "Connected to *Mac name* · *N* windows" when a Mac is
      connected (singular for one window), "Connections are off" with a **Turn on**
      action while the master switch is off, and the Shizuku state by name when it

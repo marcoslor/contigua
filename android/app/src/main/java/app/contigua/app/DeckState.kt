@@ -36,6 +36,13 @@ object DeckState {
     /** The connected Macs, in the order they connected (PAIR-43). */
     @Volatile var connected: List<ConnectedMac> = emptyList()
     @Volatile var paired: List<Prefs.PairedMac> = emptyList()
+
+    /** The connected ones a share can go to: browsers take none yet. */
+    val shareTargets: List<ConnectedMac>
+        get() = paired.filter { it.isBrowser }.map { it.clientId }.toSet().let { web -> connected.filterNot { it.clientId in web } }
+
+    /** What there is to say about a browser's QR (WEB-2). */
+    @Volatile var web: app.contigua.web.WebNotice? = null
     @Volatile var pending: PendingPairing? = null
 
     /** The last finished pairing; the UI shows it once (PAIR-38). */

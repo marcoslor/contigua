@@ -129,5 +129,6 @@ class ServiceStartIdentityTest {
         override fun shareFrontPage(page: Array<out String?>?): Int = 1
         override fun connectedMacs(): Array<String> = emptyArray()
         override fun setPageReading(on: Boolean) = Unit
+        override fun handOver(end: android.os.ParcelFileDescriptor?, fingerprint: ByteArray?, exporter: ByteArray?) = Unit
     }
 }

@@ -453,7 +453,7 @@ final class Session {
         "version", "bad_pin", "connections_off", "pairing_off", "not_paired",
         "no_session", "busy", "full", "too_many_paths", "protocol", "forgotten",
         "pair_denied", "pair_timeout", "pair_cooldown", "pair_exporter",
-        "pair_commit",
+        "pair_commit", "pair_not_local",
     ]
 
     private let connectTimeout: TimeInterval

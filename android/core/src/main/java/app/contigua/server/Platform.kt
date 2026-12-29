@@ -752,6 +752,12 @@ interface DeckCallback {
     fun onSessionChanged(connected: Boolean, clientId: String?, macName: String?, windows: Int)
 
     /**
+     * The browser with this pin asks to be forgotten (docs/PROTOCOL.md "Browsers"): now, or, [whenOver], once its
+     * session has ended, which comes as a second call. By its pin: the same browser may have paired again since.
+     */
+    fun onForget(macFp: String, whenOver: Boolean) {}
+
+    /**
      * R-8/D-4: a Mac's `hello` named another protocol version; `macV` is that
      * version (null when absent). The app shows the sentence naming which side
      * to update until a session succeeds.

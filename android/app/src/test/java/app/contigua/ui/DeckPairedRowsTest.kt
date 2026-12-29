@@ -62,7 +62,7 @@ class DeckPairedRowsTest {
         assertEquals(listOf("a", "c", "b"), state.paired.map { it.clientId })
         assertEquals(listOf(true, true, false), state.paired.map { it.connected })
         assertEquals(listOf("MacBook", "Studio", "MacBook 2"), state.paired.map { it.name })
-        assertEquals("the chip counts them", "2 Macs", state.connectedMac)
+        assertEquals("the chip counts them", "2 computers", state.connectedMac)
         assertEquals(3, state.windows)
     }
 

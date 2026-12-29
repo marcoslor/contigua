@@ -1,0 +1,4 @@
+# What the phone's WebRTC library is built from: a commit is its content. Newer security releases go here.
+# name          repository                                             commit                                    release
+libdatachannel  https://github.com/paullouisageneau/libdatachannel     af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc  v0.25.0
+mbedtls         https://github.com/Mbed-TLS/mbedtls                    82e69999f91126589a28b70dd75b69fbcabe2711  v3.6.8

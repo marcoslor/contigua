@@ -35,6 +35,9 @@ interface LiveSession {
     /** PAIR-30: send `forgotten` on this still-authenticated session and end it. */
     fun forgotten()
 
+    /** A browser takes no shares yet (docs/specs/web.md, Non-goals), so the phone never offers it one. */
+    val takesShares: Boolean get() = true
+
     fun shareText(text: String): Int
 
     fun shareFile(name: String, mime: String, input: InputStream): Int

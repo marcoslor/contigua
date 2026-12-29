@@ -217,7 +217,7 @@ class OngoingNotificationServiceTest {
         ready()
         service.handleSessionChanged(true, "1a2b3c4d", "Studio Mac", 1)
         service.handleSessionChanged(true, "5e6f7a8b", "MacBook", 2)
-        assertEquals("Connected to 2 Macs · 3 windows", text())
+        assertEquals("Connected to 2 computers · 3 windows", text())
 
         service.handleSessionChanged(false, "5e6f7a8b", null, 0)
         assertEquals("Connected to Studio Mac · 1 window", text())
@@ -257,5 +257,6 @@ class OngoingNotificationServiceTest {
         override fun shareFrontPage(page: Array<out String?>?): Int = 1
         override fun connectedMacs(): Array<String> = emptyArray()
         override fun setPageReading(on: Boolean) = Unit
+        override fun handOver(end: android.os.ParcelFileDescriptor?, fingerprint: ByteArray?, exporter: ByteArray?) = Unit
     }
 }

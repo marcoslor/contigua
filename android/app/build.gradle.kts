@@ -1,3 +1,5 @@
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -16,6 +18,10 @@ android {
         // running instead of being replaced.
         versionCode = 182
         versionName = rootProject.file("../VERSION").readText().trim()
+        // Where browsers are met (docs/MEET.md). Whoever hosts it themselves builds the app for their own addresses:
+        // -Pcontigua.page=web.example.org -Pcontigua.meet=https://meet.example.org
+        manifestPlaceholders["pageHost"] = providers.gradleProperty("contigua.page").getOrElse("web.contigua.app")
+        buildConfigField("String", "MEET_ORIGIN", "\"${providers.gradleProperty("contigua.meet").getOrElse("https://meet.contigua.app")}\"")
     }
 
     buildFeatures {
@@ -107,6 +113,30 @@ dependencies {
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.32.2")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// The phone's end of a browser's connection (docs/ARCHITECTURE.md): one native library, built from pinned sources by
+// android/webrtc/build.sh, which keeps what it built in ~/.cache/contigua/webrtc. -Pcontigua.abis=arm64-v8a builds one ABI.
+abstract class BuildWebRtc @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: DirectoryProperty
+    @get:Input abstract val abis: ListProperty<String>
+    @get:Input abstract val sdk: Property<String>
+    @get:OutputDirectory abstract val out: DirectoryProperty
+
+    @TaskAction fun build() {
+        out.get().asFile.deleteRecursively()
+        exec.exec {
+            environment("ANDROID_HOME", sdk.get())
+            commandLine(listOf("bash", sources.file("build.sh").get().asFile.path, out.get().asFile.path) + abis.get())
+        }
+    }
+}
+
+val buildWebRtc = tasks.register<BuildWebRtc>("buildWebRtc") {
+    sources = rootProject.layout.projectDirectory.dir("webrtc")
+    abis = providers.gradleProperty("contigua.abis").getOrElse("arm64-v8a,armeabi-v7a,x86_64").split(",")
+    sdk = androidComponents.sdkComponents.sdkDirectory.map { it.asFile.path }
+}
+androidComponents.onVariants { it.sources.jniLibs?.addGeneratedSourceDirectory(buildWebRtc, BuildWebRtc::out) }
 
 // Screenshot tests verify against the PNGs in app/src/test/screenshots: a changed
 // pixel fails the test (the diff lands in build/outputs/roborazzi).

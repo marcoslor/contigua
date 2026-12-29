@@ -229,11 +229,11 @@ class DepthTest {
     }
 
     @Test
-    fun `PHONE-33 Your Macs goes down with a finger, clicks where letting go closes it, and closes`() {
+    fun `PHONE-33 Your Computers goes down with a finger, clicks where letting go closes it, and closes`() {
         home()
         val near = width()
         openMacs()
-        val title = compose.onNodeWithText("Your Macs")
+        val title = compose.onNodeWithText("Your Computers")
         compose.onRoot().pullDown(0.2f)
         compose.waitForIdle()
         assertTrue("the home shows behind", width() < near - 1)
@@ -299,7 +299,7 @@ class DepthTest {
     @Test
     fun `PHONE-33 a drawer glides into its place, with no jump at the end`() {
         home()
-        val page = frames("Your Macs") {
+        val page = frames("Your Computers") {
             compose.onNodeWithTag("homeMacs").performSemanticsAction(SemanticsActions.OnClick)
         }.steps().filter { it != 0f }
         assertTrue("the last step is ${page.last()} px", page.last() < 3f)
@@ -315,7 +315,7 @@ class DepthTest {
     fun `PHONE-33 a drawer pulled through its top slows down, with no knock`() {
         home()
         openMacs()
-        val title = compose.onNodeWithText("Your Macs")
+        val title = compose.onNodeWithText("Your Computers")
         compose.onRoot().pullDown(0.1f)
         compose.waitForIdle()
         val tops = (1..60).map {
@@ -334,7 +334,7 @@ class DepthTest {
     fun `PHONE-33 a drawer let go of on its way up goes on at the finger's speed and stops at its place`() {
         home()
         openMacs()
-        val rest = compose.onNodeWithText("Your Macs").fetchSemanticsNode().positionInRoot.y
+        val rest = compose.onNodeWithText("Your Computers").fetchSemanticsNode().positionInRoot.y
         compose.onRoot().pullDown(0.3f)
         compose.waitForIdle()
         compose.onRoot().performTouchInput {
@@ -344,7 +344,7 @@ class DepthTest {
             }
         }
         compose.waitForIdle()
-        val tops = frames("Your Macs") { compose.onRoot().performTouchInput { up() } }
+        val tops = frames("Your Computers") { compose.onRoot().performTouchInput { up() } }
         val steps = tops.steps().filter { it != 0f }
         assertTrue("from 30 px a frame to ${steps.take(3)}", steps.first() > 20f)
         assertTrue("never past its place", tops.min() >= rest - 1f)
@@ -493,7 +493,7 @@ class DepthTest {
     @Test
     fun `PHONE-34 a switch that is on becomes another shape under a finger, in a picture`() {
         home()
-        pictureOf(compose.onNodeWithText("New Macs", useUnmergedTree = true), "home_tile_on_pressed")
+        pictureOf(compose.onNodeWithText("New computers", useUnmergedTree = true), "home_tile_on_pressed")
     }
 
     @Test

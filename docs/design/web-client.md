@@ -1,6 +1,6 @@
 # Web client
 
-> **Status: accepted; the page and the server are built, the phone's half is not** (2026-12-29, #41): [specs/web.md](../specs/web.md). The spike (§11) kept it; what a real Windows or Linux computer must
+> **Status: accepted; release 1 is built, the page is not hosted yet** (2026-12-29, #41): [specs/web.md](../specs/web.md). The spike (§11) kept it; what a real Windows or Linux computer must
 > still show is listed there. Several computers at once (§5) is built (#558). Written against `origin/main` at `be67cadfd`. The living contracts stay [docs/specs/](../specs/README.md) and
 > [PROTOCOL.md](../PROTOCOL.md); the commits that build this rewrite their rows.
 

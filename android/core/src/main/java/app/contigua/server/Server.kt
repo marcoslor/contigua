@@ -200,7 +200,7 @@ class Server(
      * Null means nobody chose, which is only right while one Mac is connected.
      */
     private fun shareTarget(mac: String?): LiveSession? =
-        ready().let { all -> if (mac == null) all.singleOrNull() else all.firstOrNull { it.macClientId == mac } }
+        ready().filter { it.takesShares }.let { all -> if (mac == null) all.singleOrNull() else all.firstOrNull { it.macClientId == mac } }
 
     /** With no such session ready the share is refused, never queued. */
     fun shareText(text: String, mac: String? = null): Int =

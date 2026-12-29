@@ -117,21 +117,21 @@ class HomeScreenTest {
         // PHONE-24: the association app windows need is the phone's one lasting
         // change, and the action that removes it says so.
         shoot(state(enabled = true).copy(paired = listOf(PairedMacUi("c1", "Studio", 0L))))
-        open("Your Macs")
+        open("Your Computers")
         open("Forget all")
-        compose.onNodeWithText("Forget all Macs?").fetchSemanticsNode()
+        compose.onNodeWithText("Forget all computers?").fetchSemanticsNode()
         compose.onNodeWithText(
             "Contigua will create a new identity for this phone and remove the companion device it uses " +
-                "for app windows. Every Mac must pair again.",
+                "for app windows. Every computer must pair again.",
         ).fetchSemanticsNode()
         open("Keep")
-        compose.onNodeWithText("Forget all Macs?").assertDoesNotExist()
+        compose.onNodeWithText("Forget all computers?").assertDoesNotExist()
     }
 
     @Test
     fun `PHONE-18 an empty list has nothing to forget`() {
         shoot(state(enabled = true))
-        open("Your Macs")
+        open("Your Computers")
         compose.onNodeWithText("None yet").fetchSemanticsNode()
         compose.onNodeWithText("Forget all").assertDoesNotExist()
     }
@@ -176,7 +176,7 @@ class HomeScreenTest {
                 paired = listOf(PairedMacUi("client-1", "Studio Mac", 5)),
             ),
         )
-        open("Your Macs")
+        open("Your Computers")
         compose.onNodeWithContentDescription("More options for Studio Mac")
             .fetchSemanticsNode()
     }

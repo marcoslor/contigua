@@ -334,3 +334,9 @@ func TestThePagesAddresses(t *testing.T) { // WEB-2, WEB-26
 		}
 	}
 }
+
+func TestThePhonesID(t *testing.T) { // the phone derives the same one (MeetClientTest.kt)
+	if id := boxID(bytes.Repeat([]byte{5}, 32)); id != "P8Xmt0tWLg_GBK4HlXEOVw" {
+		t.Fatal(id)
+	}
+}

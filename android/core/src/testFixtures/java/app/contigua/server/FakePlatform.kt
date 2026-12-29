@@ -457,8 +457,17 @@ class FakePlatform : DisplayLayer, AppCatalog, Launcher, Injector, Power, Device
         paired.add(PairedClient(clientId, name, macFp))
     }
 
+    /** Pins a browser asked to have forgotten, and whether only once its session is over. */
+    val forgets = java.util.concurrent.LinkedBlockingQueue<Pair<String, Boolean>>()
+    /** Opens when the first session has ended. */
+    val sessionEnded = java.util.concurrent.CountDownLatch(1)
+    override fun onForget(macFp: String, whenOver: Boolean) {
+        forgets.add(macFp to whenOver)
+    }
+
     override fun onSessionChanged(connected: Boolean, clientId: String?, macName: String?, windows: Int) {
         sessionChanges.add(SessionChange(connected, clientId, macName, windows))
+        if (!connected) sessionEnded.countDown()
     }
 
     override fun onVersionRefused(macV: Int?) {

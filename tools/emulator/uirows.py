@@ -58,7 +58,7 @@ def centre(xml, want):
 
 DUMP = (
     '<hierarchy rotation="0"><node index="0" text="" bounds="[0,0][1080,2400]">'
-    '<node text="Your Macs" bounds="[42,1651][285,1714]" />'
+    '<node text="Your Computers" bounds="[42,1651][285,1714]" />'
     '<node text="%(a)s" bounds="[189,%(ya)s][776,%(y1)s]" />'
     '<node text="%(b)s" bounds="[189,%(yb)s][776,%(y2)s]" />'
     '<node text="%(c)s" bounds="[189,%(yc)s][776,%(y3)s]" />'
@@ -88,7 +88,7 @@ def self_test():
     assert [r[2] for r in rows(shuffled)] == [
         "23 hours ago", "Yesterday", "In touch",
     ]
-    assert centre(stacked, "Your Macs") == (163, 1682)
+    assert centre(stacked, "Your Computers") == (163, 1682)
     assert centre(stacked, "Forget all") is None
     # A screen without the paired list has no rows, and that is not a crash.
     assert rows('<hierarchy><node text="Contigua" bounds="[0,0][10,10]" /></hierarchy>') == []

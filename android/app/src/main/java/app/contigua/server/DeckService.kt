@@ -594,7 +594,7 @@ class DeckService internal constructor(
         server?.shareText(text ?: "", mac) ?: ShareStatus.NO_SESSION
 
     override fun connectedMacs(): Array<String> =
-        macs?.byLastUse().orEmpty().mapNotNull { it.macClientId }.toTypedArray()
+        macs?.byLastUse().orEmpty().filter { it.takesShares }.mapNotNull { it.macClientId }.toTypedArray()
 
     /**
      * SHARE-24: the tile's send. The root shim never reaches here (its
@@ -807,6 +807,18 @@ class DeckService internal constructor(
 
     override fun onPaired(clientId: String, name: String, macFpHex: String) =
         sendToApp { it.onPaired(clientId, name, macFpHex) }
+
+    override fun onForget(macFp: String, whenOver: Boolean) = sendToApp { it.onForget(macFp, whenOver) }
+
+    override fun handOver(end: ParcelFileDescriptor?, fingerprint: ByteArray?, exporter: ByteArray?) {
+        if (end == null) return
+        val running = server
+        if (running == null || fingerprint?.size != 32) {
+            runCatching { end.close() }
+            return
+        }
+        running.handOver(PathSocket(app.contigua.web.FdIo(end), fingerprint, exporter?.takeIf { it.size == 32 }))
+    }
 
     override fun onSessionChanged(connected: Boolean, clientId: String?, macName: String?, windows: Int) =
         sendToApp { it.onSessionChanged(connected, clientId, macName, windows) }

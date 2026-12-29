@@ -683,12 +683,10 @@ same way, ranked like any other. The phone publishes the Wi-Fi Aware service
 
 ## Browsers
 
-> The browser's half exists (`web/core`); the phone's is #563.
-
 A browser is one more paired computer: from `hello` on it speaks this protocol to the same server, and every rule here for a
 Mac is a rule for it. It cannot open a TLS socket or listen, so it meets the phone through a server ([MEET.md](MEET.md)) and
 carries the session over WebRTC data channels, straight to the phone. The reasons and the review are in
-[design/web-client-spec.md](design/web-client-spec.md); `protocol/vectors/web.json` holds exact bytes for all of this section.
+[design/web-client-spec.md](design/web-client-spec.md), the rules in [specs/web.md](specs/web.md); `protocol/vectors/web.json` holds exact bytes for all of this section.
 
 ### Notes
 
