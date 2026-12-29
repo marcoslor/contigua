@@ -226,6 +226,13 @@ def steps_and_changes():
     if not clock:
         return
     window = call("open_app", {"app": clock[0]})[0].get("window")
+    # The rig's first reads after pairing can fail (#254), and its first launch
+    # draws a few frames a second: the steps start on a screen that reads.
+    opened, tree = time.time(), {}
+    while time.time() - opened < 60 and not tree.get("text"):
+        tree = call("ui_tree", {"window": window, "wait": "settle"})[0]
+        time.sleep(0 if tree.get("text") else 1)
+    report(bool(tree.get("text")), "the Clock's screen reads, %.1f s after it opened" % (time.time() - opened))
 
     started = time.time()
     answer, error = call("run_steps", {"window": window, "steps": [
