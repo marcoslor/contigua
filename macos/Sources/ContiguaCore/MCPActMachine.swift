@@ -650,8 +650,9 @@ public struct MCPActMachine: Equatable {
             return [.sendTree(req: req)]
         }
         switch observe {
-        case .tree, .text:
-            // `text` reads the same tree; the answer shows its text view (MCP-82).
+        case .tree, .text, .changes:
+            // `text` and `changes` read the same tree; the answer shows its
+            // text view (MCP-82) or that view's lines that differ (MCP-136).
             let req = takeReq()
             state = .observing(req)
             return [.sendTree(req: req)]
