@@ -434,7 +434,9 @@ Mac is "active": what you do on a Mac happens there.
 - **Nothing moves by itself.** A Mac that reconnects, or an AI agent, never takes an app you are using
   on another Mac.
 - **Four app windows for the phone, not for each Mac.** At the limit the New items say where the others are:
-  "Pixel 9 runs 4 app windows at once. Close one here or on Studio Mac."
+  "Pixel 9 runs 4 app windows at once. Close one here or on Studio Mac." Opening one more anyway is
+  refused in its own window, not in a banner somewhere else: **No room for Chat yet**, that sentence,
+  and **Try Again**. Nothing is closed for you.
 - **The phone asks which Mac** when you send something and more than one is connected: a sheet, "Send to",
   the Mac you used last on top. With one Mac nothing asks.
 - **A fourth Mac** says "Pixel 9 is already connected to 3 Macs." and connects when one leaves.

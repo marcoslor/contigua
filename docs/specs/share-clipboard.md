@@ -274,7 +274,7 @@ The handoff window is a third, small machine (`HandoffWindowController`): Openin
 
 ## Open questions
 
-- [NEEDS CLARIFICATION] With clipboard sharing on at two Macs, does a copy on one reach the other through the phone? Recommended, and what SHARE-38 says now: yes, since each has it switched on. The other way: only what is copied on the phone itself goes to both.
+(Decided, 2026-12-29: with sharing on at two Macs, a copy on one reaches the other through the phone: SHARE-38.)
 
 (Tracked follow-up work in #325: real-phone verification of pasted-image key handling and targeted `SEND` fallback.)
 
