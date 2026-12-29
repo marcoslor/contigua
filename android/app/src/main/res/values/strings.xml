@@ -78,7 +78,6 @@
     <string name="status_connections_off">Turned off</string>
     <string name="status_connections_paused_body">Back at %1$s</string>
     <string name="status_notify_access">Can\'t read notifications</string>
-    <string name="status_pair_notify">Can\'t show pairing requests</string>
     <string name="status_version">Versions don\'t match</string>
     <string name="status_version_body">Update Contigua on the other device.</string>
     <string name="status_error">Couldn\'t start</string>

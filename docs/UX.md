@@ -270,10 +270,9 @@ Material 3 Expressive, edge-to-edge, dynamic color, light/dark.
      fixing it: **Shizuku stopped** (**Open Shizuku**), **Shizuku isn't
      installed** (**Get Shizuku**), **Allow Shizuku** (**Allow**), **Shizuku isn't
      answering** (**Try again**), **Shizuku runs as root** · "Start it with
-     Wireless debugging." (**Open Shizuku**), **Can't read notifications** and
-     **Can't show pairing requests** (**Allow**), **Versions don't match** · which
-     side to update, **Macs can't see this phone** (**Try again**), **Couldn't
-     start** (**Retry**). Only these three states print a second line.
+     Wireless debugging." (**Open Shizuku**), **Can't read notifications**
+     (**Allow**), **Versions don't match** · which side to update, **Macs can't
+     see this phone** (**Try again**), **Couldn't start** (**Retry**). Only these three states print a second line.
    - Three switches, a shape when on and a plain circle when off: **Keep
      running**, **New computers** and **Web page**. A screen reader hears their full
      names (Keep running in the background, Allow new pairings, Share open

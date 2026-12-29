@@ -58,19 +58,6 @@ class UiStateTest {
         assertEquals(DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.CONNECTIONS_OFF), status)
     }
 
-    /// PAIR-6/M8: a prompt waiting while POST_NOTIFICATIONS is denied cannot
-    /// show its notification; the home names the permission as the fix.
-    @Test
-    fun `a pairing prompt with notifications denied needs attention with allow`() {
-        val status = mapStatus(readyInput.copy(pairNotifyMissing = true))
-        assertEquals(DeckStatus(StatusState.NEEDS_ATTENTION, AttentionKind.PAIR_NOTIFY), status)
-    }
-
-    @Test
-    fun `a granted notification permission leaves the pairing prompt alone`() {
-        assertEquals(DeckStatus(StatusState.READY, AttentionKind.NONE), mapStatus(readyInput))
-    }
-
     @Test
     fun `background off is ready and informational, not a warning`() {
         // Off only means "stops when the task is swiped away"; it is not a
@@ -176,9 +163,9 @@ class UiStateTest {
     }
 
     @Test
-    fun `a root shizuku failure outranks a notification grant and a pairing prompt`() {
+    fun `a root shizuku failure outranks a notification grant`() {
         val status = mapStatus(
-            readyInput.copy(port = 0, shellRootFailed = true, notifyNoAccess = true, pairNotifyMissing = true),
+            readyInput.copy(port = 0, shellRootFailed = true, notifyNoAccess = true),
         )
         assertEquals(AttentionKind.SHIZUKU_ROOT_FAILED, status.attention)
         assertEquals(
@@ -341,14 +328,10 @@ class UiStateTest {
 
     /** [PHONE-1] not visible outranks the background-off Ready, which would claim nothing is wrong. */
     @Test
-    fun `not visible outranks background off and ranks below a pairing prompt`() {
+    fun `not visible outranks background off and ranks below connections off`() {
         assertEquals(
             AttentionKind.NOT_VISIBLE,
             mapStatus(readyInput.copy(enabled = false, notVisible = true)).attention,
-        )
-        assertEquals(
-            AttentionKind.PAIR_NOTIFY,
-            mapStatus(readyInput.copy(pairNotifyMissing = true, notVisible = true)).attention,
         )
         assertEquals(
             AttentionKind.CONNECTIONS_OFF,

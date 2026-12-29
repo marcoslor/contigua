@@ -683,9 +683,8 @@ the VM, with the reason.
   or the root manager refused UID 2000). Start Shizuku with Wireless debugging
   or adb instead (step 4).
 - **The phone never asks to pair.** Turn Contigua on, and **New computers**,
-  on the phone's Home, and allow notifications: the pairing
-  prompt is a notification ("Can't show pairing requests" on the Home means
-  it cannot show).
+  on the phone's Home. The pairing prompt is a notification, so with
+  Contigua's notifications off it only shows while Contigua is open.
 - **"Contigua needs Local Network access" on the Mac.** System Settings,
   Privacy & Security, Local Network, switch Contigua on.
 - **macOS will not open a downloaded Contigua ("Apple could not verify" or
