@@ -35,6 +35,9 @@ import deckctl  # noqa: E402
 from othermac import OtherMac  # noqa: E402
 
 RESULTS = []
+# Names of this run's own: the rig keeps its pairings, and the phone numbers a
+# second Mac of the same name (PAIR-46).
+STUDIO, MACBOOK, MINI, LATE = ("%s %d" % (name, time.time()) for name in ("Studio", "MacBook", "Mini", "Late"))
 
 
 def check(ok, tag, message):
@@ -119,9 +122,9 @@ def opened(mac, stream, seconds=30):
 
 
 def run(rig):
-    if not check(rig.pair("Studio"), "PAIR-45", "the first Mac paired"):
+    if not check(rig.pair(STUDIO), "PAIR-45", "the first Mac paired"):
         return
-    a = rig.mac("Studio")
+    a = rig.mac(STUDIO)
     a.send(t="apps.list")
     until(lambda: a.got("apps"), 30)
     apps = {app["pkg"]: bool(app.get("multi")) for app in (a.got("apps") or [{}])[-1].get("apps", [])}
@@ -137,16 +140,16 @@ def run(rig):
     check(opened(a, 1) and draws(a, 1), "PAIR-44", "the first Mac's window draws")
 
     # --- a second and a third Mac pair while it plays
-    for name in ("MacBook", "Mini"):
+    for name in (MACBOOK, MINI):
         check(rig.pair(name), "PAIR-45", "%s paired while another Mac is connected" % name)
     check(draws(a, 1) and not a.gone.is_set() and not a.got("window.closed"), "PAIR-45",
           "the first Mac's session and window went on through both pairings")
-    b = rig.mac("MacBook")
-    check(until(lambda: b.others() and ("Studio", 1) in b.others()), "PAIR-46",
+    b = rig.mac(MACBOOK)
+    check(until(lambda: b.others() and (STUDIO, 1) in b.others()), "PAIR-46",
           "the second Mac is told of the first and its one window")
-    c = rig.mac("Mini")
+    c = rig.mac(MINI)
     check(until(lambda: a.others() is not None and len(a.others()) == 2), "PAIR-43", "three Macs are served together")
-    late = OtherMac(rig.args.port, rig.state("Late"), "Late")
+    late = OtherMac(rig.args.port, rig.state(LATE), LATE)
     try:
         late.connect()
         check(False, "PAIR-43", "a fourth Mac got in")
@@ -156,15 +159,15 @@ def run(rig):
 
     # --- an app that runs once
     b.open(7, once, take=False)
-    check(until(lambda: b.got("error", code="in_use", stream=7, name="Studio")) and not a.got("window.closed"),
+    check(until(lambda: b.got("error", code="in_use", stream=7, name=STUDIO)) and not a.got("window.closed"),
           "WIN-94", "with take: false the app stays and the answer names its Mac")
     b.open(8, once)
     check(opened(b, 8) and draws(b, 8), "WIN-92", "the app opens and draws on the Mac that asked")
-    check(until(lambda: a.got("window.closed", stream=1, reason="moved_to_computer", name="MacBook"))
+    check(until(lambda: a.got("window.closed", stream=1, reason="moved_to_computer", name=MACBOOK))
           and len(a.got("window.closed")) == 1, "WIN-92", "the other's window says once where it went")
     check(rig.task_of(once) == 1, "WIN-92", "the phone has one task of it (%d)" % rig.task_of(once))
     a.open(2, once)
-    check(opened(a, 2) and draws(a, 2) and until(lambda: b.got("window.closed", stream=8, name="Studio")),
+    check(opened(a, 2) and draws(a, 2) and until(lambda: b.got("window.closed", stream=8, name=STUDIO)),
           "WIN-92", "and it comes back the same way")
 
     # --- an app that runs twice, on stream 1 of both
@@ -194,7 +197,7 @@ def run(rig):
         check(until(lambda: c.got("error", code="too_many_windows", stream=20)), "WIN-32",
               "the fifth window is refused though no Mac has four")
         c.open(21, once)
-        check(opened(c, 21) and until(lambda: a.got("window.closed", stream=2, name="Mini")), "WIN-32",
+        check(opened(c, 21) and until(lambda: a.got("window.closed", stream=2, name=MINI)), "WIN-32",
               "an app that only moves still opens at the limit")
     else:
         check(False, "WIN-32", "the rig could not fill the limit (%d apps to spare)" % len(spare))

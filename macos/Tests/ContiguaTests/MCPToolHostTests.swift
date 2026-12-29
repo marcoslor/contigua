@@ -1543,8 +1543,9 @@ final class MCPToolHostTests: XCTestCase {
                                 ["pkg": "com.example.chat", "label": "Chat"]])
         let windows = fixture.controller.windows
         let before = Set(windows.openStreams)
+        fixture.clearSent()  // the first window's own open
         let opening = Task {
-            await fixture.call("open_app", ["app": "Chat", "wait": "none", "observe": "none"])
+            await fixture.call("open_app", ["app": "Chat", "wait": "none", "observe": "none"], clearSent: false)
         }
         let asked = await fixture.wait { !fixture.sent("window.open").isEmpty }
         XCTAssertTrue(asked, "the open never reached the phone: \(fixture.sentTypes())")
@@ -1582,8 +1583,11 @@ final class MCPToolHostTests: XCTestCase {
         XCTAssertEqual(row["state"] as? String, "moved")
         XCTAssertEqual((structured["recentlyClosed"] as? [Any])?.count, 0, "it is still open")
 
-        for (tool, arguments) in [("ui_tree", ["window": id]), ("tap", ["window": id, "x": 5, "y": 5]),
-                                  ("screenshot", ["window": id]), ("wait", ["window": id])] {
+        let calls: [(String, [String: Any])] = [
+            ("ui_tree", ["window": id]), ("tap", ["window": id, "x": 0.5, "y": 0.5]),
+            ("screenshot", ["window": id]), ("wait", ["window": id, "ms": 1]),
+        ]
+        for (tool, arguments) in calls {
             let (answer, _) = await fixture.call(tool, arguments)
             let failure = try XCTUnwrap(error(answer), "\(tool) did not fail: \(answer)")
             XCTAssertEqual(failure["code"] as? String, "in_use", tool)

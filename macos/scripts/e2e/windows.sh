@@ -711,9 +711,9 @@ PY
     wait_until 15 refused_has "No room for Chrome yet" \
         && ok "[WIN-32] the refused window's cover says \"No room for Chrome yet\"" \
         || bad "[WIN-32] no refusal cover ($(window_titles "$APP_PID" | tr '\n' '|'))"
-    refused_has "Close a Chrome window to open another." \
-        && ok "[WIN-32] the cover's line is the cap's sentence" \
-        || bad "[WIN-32] the cap's sentence is not on the cover"
+    refused_has "FakePhone runs 4 app windows at once. Close one here." \
+        && ok "[WIN-32] the cover's line says how many run and where to close one" \
+        || bad "[WIN-32] the cover's line: $(ax_tree | grep -F "at once" | head -1)"
     ! grep -qF "Close a Chrome window" "$banner" 2>/dev/null \
         && ok "[WIN-32] the Deck shows no banner for it" \
         || bad "[WIN-32] the banner reads '$(tail -1 "$banner")'"

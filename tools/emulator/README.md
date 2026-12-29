@@ -48,6 +48,16 @@ PIN), `start.sh --window` (visible emulator window), `start.sh --no-build`
 `CONTIGUA_DEVICE_ID` (the rig's stable device id, default
 `e0e0e0e0e0e0e0e0`), `CONTIGUA_SERIAL` / `CONTIGUA_PORT` (address).
 
+### Several Macs
+
+```sh
+bash tools/emulator/twomacs.sh --check            # no device: syntax, APK, emulator
+timeout 1800 bash tools/emulator/twomacs.sh       # one boot, three Macs (#558)
+```
+
+It boots the rig, pairs three clients through the real prompt, and proves the
+rows its header names. It kills its own emulator at the end.
+
 ### One boot, all the checks
 
 ```sh
