@@ -222,12 +222,16 @@ extension ConnectionController {
             // Already open: no `window.opened` will follow.
             Task { @MainActor [weak self] in self?.appDropWindowOpened() }
         case .share(let pkg, let pick):
+            if let photo = appDropPhoto {
+                appDropPhoto = nil
+                return newPhotos.send(photo, to: pkg, pick: pick) { [weak self] in self?.settleSheet($0) }
+            }
             let files = appDropFiles
             appDropFiles = []
             // A drop into a window may have begun while this one opened.
             let free = link.isOnline && !dropSender.isBusy
             shareAppDrop(files, target: pkg, pick: pick)
-            settleSheet(free)
+            settleSheet(free ? nil : .notOpened)
         case .wait(let seconds):
             appDropWait?.cancel()
             appDropWait = Task { @MainActor [weak self] in
@@ -244,8 +248,9 @@ extension ConnectionController {
             dropSender.busy()
         case .discard:
             appDropFiles = []
+            appDropPhoto = nil
             discardResolvedDrop()
-            settleSheet(false)
+            settleSheet(.notOpened)
         }
     }
 

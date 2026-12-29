@@ -97,7 +97,7 @@ FAKE_PULL_PNG = bytes.fromhex(
 WRITE_TYPES = frozenset([
     "clip.set", "link.open", "link.navigate", "apk.install", "apk.cancel",
     "drop.start", "drop.cancel", "clip.image.start", "clip.image.end",
-    "clip.image.abort", "fs.write", "fs.move", "fs.delete", "fs.mkdir",
+    "clip.image.abort", "fs.share", "fs.write", "fs.move", "fs.delete", "fs.mkdir",
     "fs.setAttrs", "media.command", "media.choose", "notify.action",
     "notify.dismiss", "notify.enable", "notify.open", "phone.dnd",
     "phone.ringer", "phone.hotspot", "phone.volume", "phone.ring", "phone.ring.stop", "window.launch",
@@ -3670,6 +3670,7 @@ class Session(object):
             "fs.delete": self._on_fs_delete,
             "fs.mkdir": self._on_fs_mkdir,
             "fs.setAttrs": self._on_fs_set_attrs,
+            "fs.share": self._on_fs_share,
             "fs.watch": self._on_fs_watch,
             "fs.unwatch": self._on_fs_unwatch,
             "fs.cancel": self._on_fs_cancel,
@@ -4485,6 +4486,26 @@ class Session(object):
         self.phone.events.fs("move", id=read_id, ok=True, **{
             "from": msg.get("from"), "to": msg.get("to")})
         self._fs_result(read_id, item=item)
+
+    def _on_fs_share(self, msg):
+        """SHARE-37: the phone shares its own file. No app is behind this one."""
+        read_id = _fs_id(msg)
+        if read_id is None:
+            return
+        fs = self.phone.fs
+        if fs is None:
+            return self._fs_result(read_id, code="fs_denied", message="files are not served")
+        try:
+            meta = fs.stat(msg.get("path"))
+            if meta["dir"]:
+                raise FsError("fs_denied", "a folder is not shared")
+            if isinstance(msg.get("etag"), str) and msg["etag"] != meta["etag"]:
+                raise FsError("fs_stale", "the file changed")
+        except FsError as exc:
+            self.phone.events.fs("share", id=read_id, ok=False, code=exc.code)
+            return self._fs_result(read_id, code=exc.code, message=exc.message)
+        self.phone.events.fs("share", id=read_id, ok=True, target=msg.get("target"))
+        self._fs_result(read_id)
 
     def _on_fs_delete(self, msg):
         read_id = _fs_id(msg)

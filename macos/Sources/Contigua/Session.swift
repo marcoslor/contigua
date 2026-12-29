@@ -2707,6 +2707,13 @@ final class Session {
     func fsSetAttrs(id: UInt32, path: String, mtime: Int) {
         sendJSON(["t": "fs.setAttrs", "id": Int(id), "path": path, "mtime": mtime])
     }
+    func fsShare(id: UInt32, _ share: FsShare) {
+        var message: [String: Any] = ["t": "fs.share", "id": Int(id), "path": share.path, "mime": share.mime,
+                                      "target": share.target, "way": share.way]
+        if let etag = share.etag { message["etag"] = etag }
+        if let chat = share.chat { message["chat"] = chat }
+        sendJSON(message)
+    }
     func fsWatch(id: UInt32, paths: [String], on: Bool) {
         sendJSON(["t": on ? "fs.watch" : "fs.unwatch", "id": Int(id), "paths": paths])
     }

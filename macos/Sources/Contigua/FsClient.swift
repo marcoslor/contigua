@@ -28,12 +28,24 @@ protocol FsChannel: AnyObject {
     func fsDelete(id: UInt32, path: String, recursive: Bool, etag: String?)
     func fsMkdir(id: UInt32, path: String)
     func fsSetAttrs(id: UInt32, path: String, mtime: Int)
+    /// `fs.share` (SHARE-37): the phone shares its own file.
+    func fsShare(id: UInt32, _ share: FsShare)
     /// `fs.watch` / `fs.unwatch` (docs/PROTOCOL.md "Watching").
     func fsWatch(id: UInt32, paths: [String], on: Bool)
     func fsCancel(id: UInt32)
 }
 
 extension Session: FsChannel {}
+
+/// One file of the phone for one screen of an app there, and perhaps one chat of it (SHARE-37).
+struct FsShare: Equatable, Sendable {
+    let path: String
+    let etag: String?
+    let mime: String
+    let target: String
+    let way: String
+    var chat: String?
+}
 
 /// One `fs.write` in flight. The bridge feeds it the extension's chunks; it
 /// paces them onto the session, so the socket never holds more than 1 MiB and
@@ -408,13 +420,27 @@ final class FsClient {
         }
     }
 
+    /// The phone shares its own file. The id is what `cancel(id:)` takes; nil when nothing was asked.
+    @discardableResult
+    func share(_ share: FsShare, completion: @escaping (Result<FsItem?, FsError>) -> Void) -> UInt32? {
+        mutate(completion) { channel, id in channel.fsShare(id: id, share) }
+    }
+
     /// A mutation answers `fs.result` with the item (or no item for a delete).
+    @discardableResult
     private func mutate(_ completion: @escaping (Result<FsItem?, FsError>) -> Void,
-                        _ send: (any FsChannel, UInt32) -> Void) {
-        guard let channel else { return completion(.failure(FsError(code: "offline"))) }
-        guard let id = freshID() else { return completion(.failure(FsError(code: "busy"))) }
+                        _ send: (any FsChannel, UInt32) -> Void) -> UInt32? {
+        guard let channel else {
+            completion(.failure(FsError(code: "offline")))
+            return nil
+        }
+        guard let id = freshID() else {
+            completion(.failure(FsError(code: "busy")))
+            return nil
+        }
         pending[id] = .mutation(completion)
         send(channel, id)
+        return id
     }
 
     /// Abandons request `id`: no frames for it are accepted afterwards. A read

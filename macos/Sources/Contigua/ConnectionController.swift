@@ -758,6 +758,7 @@ final class ConnectionController {
             guard let self, let session = self.session else { return nil }
             return FsClient(channel: session, watches: self.fsWatchLedger(for: session))
         }
+        newPhotos.onSendFromPhone = { [weak self] in self?.sendFromPhone($0, at: NSEvent.mouseLocation) }
         newPhotos.onSaved = { [weak self] in self?.sayInPill("Saved to Downloads") }
         newPhotos.onFailedOriginal = { [weak self] in
             self?.showTransient("Couldn't get that photo from the phone.")
@@ -3319,7 +3320,9 @@ final class ConnectionController {
     @ObservationIgnored var shareSheet: ShareSheetHost?
     /// Files dropped on the icon before that server was up (IconDrop.swift).
     @ObservationIgnored var iconDropsWaiting: (files: [URL], point: CGPoint)?
-    @ObservationIgnored var sheetSettled: ((Bool) -> Void)?
+    @ObservationIgnored var sheetSettled: ((ShareSheetFailure?) -> Void)?
+    /// The phone's own photo, in place of files from here (SHARE-37).
+    @ObservationIgnored var appDropPhoto: NewPhoto?
     @ObservationIgnored var sheetFolder: URL?
     /// The pictures of the chats the picker shows, and only while it does (SHARE-29).
     var chatPictures: [String: NSImage] = [:]

@@ -26,6 +26,8 @@ final class ShareSheetModel {
     let zips: Bool
     /// Where they go: "your phone", or the app whose icon they were dropped on.
     let place: String
+    /// A picture the phone has already, and sends itself (SHARE-37).
+    let onPhone: Bool
 
     @ObservationIgnored var perform: (ShareSheetMachine.Action) -> Void = { _ in }
     @ObservationIgnored var askPicture: (String) async -> Picture? = { _ in nil }
@@ -38,6 +40,16 @@ final class ShareSheetModel {
         icon = NSWorkspace.shared.icon(forFile: files.first?.path ?? "/")
         zips = files.contains(where: ShareSheetFile.isFolder)
         place = "your phone"
+        onPhone = false
+    }
+
+    init(onPhone name: String, picture: NSImage?) {
+        machine = ShareSheetMachine()
+        names = [name]
+        icon = picture ?? NSWorkspace.shared.icon(for: .image)
+        zips = false
+        place = "your phone"
+        onPhone = true
     }
 
     /// Files that came open from an app's Dock icon, a folder already as its zip.
@@ -48,6 +60,7 @@ final class ShareSheetModel {
         icon = NSWorkspace.shared.icon(for: UTType(filenameExtension: ending) ?? .data)
         zips = false
         place = app
+        onPhone = false
     }
 
     func handle(_ event: ShareSheetMachine.Event) {
@@ -109,11 +122,12 @@ struct ShareSheetView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(nsImage: model.icon).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
+            Image(nsImage: model.icon).resizable().scaledToFill().frame(width: 32, height: 32)
+                .clipShape(.rect(cornerRadius: model.onPhone ? 8 : 0)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.names.count == 1 ? model.names[0] : "\(model.names.count) files")
                     .font(.headline).lineLimit(1).truncationMode(.middle)
-                Text(model.zips ? "to \(model.place), as a zip" : "to \(model.place)")
+                Text(model.onPhone ? "from \(model.place)" : model.zips ? "to \(model.place), as a zip" : "to \(model.place)")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()

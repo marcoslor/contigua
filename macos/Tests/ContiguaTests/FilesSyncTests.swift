@@ -72,6 +72,7 @@ private final class ReplicaChannel: FsChannel {
         mkdirs.append((id, path))
     }
 
+    func fsShare(id: UInt32, _ share: FsShare) {}
     func fsSetAttrs(id: UInt32, path: String, mtime: Int) {
         lock.lock(); defer { lock.unlock() }
         setAttrs.append((id, path, mtime))
