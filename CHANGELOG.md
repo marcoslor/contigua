@@ -3,7 +3,7 @@
 All notable changes are listed here, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The version follows [SemVer](https://semver.org/), 0.x, and lives in `VERSION`.
 
-## 0.3.1 (unreleased)
+## 0.3.1 (2026-12-29)
 
 A new first run on the phone, haptics throughout, and a Waiting for you list you can open and clear. Update the phone and the Mac together.
 
