@@ -58,10 +58,39 @@ final class UITreeTargetTests: XCTestCase {
         ]), ["e2", "e4"])
     }
 
+    /// [MCP-133] A title does not stand in the way of the control of its name.
+    func testALabelYieldsToAControl_MCP133() throws {
+        XCTAssertEqual(try refs(.text("Timer"), [
+            ["ref": "e1", "text": "Timer"],
+            ["ref": "e2", "click": true, "desc": "Timer"], ["ref": "e3", "p": 1, "text": "Timer"],
+        ]), ["e2"])
+        XCTAssertEqual(try refs(.text("Name"), [
+            ["ref": "e1", "text": "Name"], ["ref": "e2", "edit": true, "hintText": "Name", "hint": true],
+        ]), ["e2"])
+        // Two labels and no control: still not guessed.
+        XCTAssertEqual(try refs(.text("Name"), [["ref": "e1", "text": "Name"], ["ref": "e2", "text": "Name"]]), ["e1", "e2"])
+    }
+
+    /// [MCP-133] The chosen tab of a bottom bar is selected and not clickable,
+    /// and so is every row in it: one control, by its outermost selected row.
+    func testASelectedTabIsOneControl_MCP133() throws {
+        let tab: [[String: Any]] = [
+            ["ref": "e1", "text": "Timer"],
+            ["ref": "e2", "sel": true, "desc": "Timer"], ["ref": "e3", "p": 1, "sel": true],
+            ["ref": "e4", "p": 2, "sel": true, "text": "Timer"],
+        ]
+        XCTAssertEqual(try refs(.text("Timer"), tab), ["e2"])
+        // A card of that name acts too: two controls are never guessed between.
+        XCTAssertEqual(try refs(.text("Timer"), tab + [["ref": "e5", "click": true, "desc": "Timer"]]), ["e2", "e5"])
+    }
+
     /// [MCP-133] A malformed parent loop ends.
     func testAParentLoopEnds_MCP133() throws {
         XCTAssertEqual(try refs(.text("Buy"), [
             ["ref": "e1", "p": 1, "text": "Buy"], ["ref": "e2", "p": 0],
+        ]), ["e1"])
+        XCTAssertEqual(try refs(.text("Buy"), [
+            ["ref": "e1", "p": 1, "sel": true, "text": "Buy"], ["ref": "e2", "p": 0, "sel": true],
         ]), ["e1"])
     }
 
