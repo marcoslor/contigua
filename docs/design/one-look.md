@@ -55,7 +55,7 @@ An expressive shape means alive, new or on. A plain circle means at rest.
 | Waiting | | one shape that keeps changing |
 | Call | circle when missed | burst |
 | Progress | | wavy line |
-| Pairing digits | | one shape per digit; the digits are still the check |
+| Pairing digits | | one shape per digit, each with its own small move, in turn; the digits stay upright and are still the check |
 
 No shapes in Settings content, text lists or the frame of an app window.
 

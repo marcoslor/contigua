@@ -9,7 +9,7 @@ import { el, fill, svg } from "./dom.ts";
 import type { Answer, Ask, Can, Do, FromWindow, ToWindow, View, WindowKind } from "./messages.ts";
 import { Pane, host, sizeFor } from "./pane.ts";
 import { Rtc } from "./rtc.ts";
-import { digitShape, mark, shape } from "./shapes.ts";
+import { CODE, digitShape, mark, playDigit, shape } from "./shapes.ts";
 import { Sound } from "./sound.ts";
 import { store, type Installed } from "./store.ts";
 import { vault } from "./vault.ts";
@@ -416,14 +416,18 @@ class Page {
         return this.middle(mark(90, "spin"));
       case "scan": return at.problem ? this.said(refusal(at.problem, ""), button("Try Again", scan), this.goBack()) : this.scan(at.url);
       case "compare": {
+        const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
         const digits = el("div", { class: "digits", "aria-label": [...at.digits].join(" "), role: "text" },
           ...[...at.digits].map((d, i) => {
-            const e = el("span", { "aria-hidden": "true" }, d);
-            e.style.clipPath = shape(digitShape(d));
-            e.style.animationDelay = `${i * 60}ms`;
-            return e;
+            const face = el("span");
+            face.style.clipPath = shape(digitShape(d));
+            const tile = el("div", { "aria-hidden": "true" }, face, el("b", {}, d));
+            tile.style.animationDelay = face.style.animationDelay = `${i * CODE.arriveStepMs}ms`;
+            if (!still) playDigit(tile, face, digitShape(d), i);
+            return tile;
           }));
         digits.style.setProperty("--rest", shape("circle"));
+        digits.style.setProperty("--small", String(CODE.arriveScale));
         return this.middle(headline("Same code on your phone?"), digits, el("p", {}, "Then tap Allow there."), button("Cancel", () => this.act({ do: "stopScan" }), { class: "b o" }));
       }
       case "setup": return this.said(setup(at.needs));
