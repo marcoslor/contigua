@@ -49,9 +49,13 @@ main.same > * { animation: none }
 .check { display: flex; gap: 9px; align-items: center; font-weight: 600; cursor: pointer }
 .check input { width: 18px; height: 18px; accent-color: var(--ink) }
 .digits { display: flex; gap: 6px }
-.digits span { display: grid; place-items: center; width: 56px; height: 56px; font-size: 1.7rem; font-weight: 800; background: var(--ink); color: var(--bg); animation: open .5s var(--spring) backwards }
-.digits span:nth-child(4) { margin-inline-start: 10px }
-/* As on the phone: each circle opens into its digit's shape, one after the other. */
+.digits div { position: relative; display: grid; place-items: center; width: 56px; height: 56px; font-size: 1.7rem; color: var(--bg); animation: pop .5s var(--spring) backwards }
+.digits b { position: relative; font-weight: 800 }
+.digits span { position: absolute; inset: 0; background: var(--ink); animation: open .5s var(--spring) backwards }
+.digits div:nth-child(4) { margin-inline-start: 10px }
+/* As on the phone and the Mac: each small circle grows into its digit's shape, one after the other.
+   `scale` and not `transform`, which is the moves' own (playDigit). */
+@keyframes pop { from { scale: var(--small) } }
 @keyframes open { from { clip-path: var(--rest) } }
 .phones { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center }
 
@@ -137,7 +141,7 @@ progress { width: 120px; accent-color: #2A2BEB }
 @media (max-width: 560px) {
   .rail { width: 54px }
   .home, .sheet { padding: 16px }
-  .digits span { width: 44px; height: 44px; font-size: 1.3rem }
+  .digits div { width: 44px; height: 44px; font-size: 1.3rem }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important } }
 @media (forced-colors: active) {

@@ -341,7 +341,8 @@ class ScreenshotTest {
                 }
             }
         }
-        compose.mainClock.advanceTimeBy(1_200)
+        // The digits have all moved once and stand still (PAIR-4).
+        compose.mainClock.advanceTimeBy(2_700)
         captureScreenRoboImage("src/test/screenshots/$name.png", roborazziOptions = VERIFY_OPTIONS)
     }
 

@@ -146,6 +146,38 @@ final class PairingCodeShapeTests: XCTestCase {
                        [.circle, .cookie, .clover, .burst, .flower, .puff, .circle, .cookie, .clover, .burst])
     }
 
+    /// The phone's `PairingMovesTest` and the page's `shapes.test.ts` read the same file.
+    func testTheDigitsMoveAsOnThePhoneAndThePage_PAIR4() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("protocol/vectors/pairing_code.json"))
+        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let shapes = try XCTUnwrap(all["shapes"] as? [String])
+        XCTAssertEqual("0123456789".map { "\(CoShape.of($0))" }, shapes)
+
+        let times = try ["arriveStepMs", "firstMs", "stepMs", "moveMs", "cycleMs"].map { try XCTUnwrap(all[$0] as? Double) }
+        let ours = [PairingMoves.arriveStep, PairingMoves.first, PairingMoves.step, PairingMoves.move, PairingMoves.cycle]
+        for (want, got) in zip(times, ours) { XCTAssertEqual(want, got * 1000, accuracy: 0.001) }
+        XCTAssertEqual(all["arriveScale"] as? Double, PairingMoves.arriveScale)
+
+        let moves = try XCTUnwrap(all["moves"] as? [String: [[Double]]])
+        XCTAssertEqual(moves.count, CoShape.allCases.count)
+        for shape in CoShape.allCases {
+            XCTAssertEqual(moves["\(shape)"],
+                           PairingMoves.moves[shape]?.map { [$0.at, $0.x, $0.y, $0.scaleX, $0.scaleY, $0.turn] })
+        }
+
+        for sample in try XCTUnwrap(all["samples"] as? [[String: Any]]) {
+            let digit = try XCTUnwrap((sample["digit"] as? String)?.first)
+            let pose = PairingMoves.pose(.of(digit), index: try XCTUnwrap(sample["index"] as? Int),
+                                         time: try XCTUnwrap(sample["ms"] as? Double) / 1000)
+            let want = try XCTUnwrap(sample["pose"] as? [Double])
+            for (want, got) in zip(want, [pose.x, pose.y, pose.scaleX, pose.scaleY, pose.turn]) {
+                XCTAssertEqual(want, got, accuracy: abs(want) > 2 ? 0.1 : 0.002, "\(sample)")
+            }
+        }
+    }
+
     func testTheSheetAsksForTheSameCode_PAIR4() {
         XCTAssertEqual(PairingCopy.compare, "Same code? Tap Allow on your phone.")
     }

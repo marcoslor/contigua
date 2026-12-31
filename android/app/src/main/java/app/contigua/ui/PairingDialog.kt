@@ -1,7 +1,11 @@
 package app.contigua.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,13 +28,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -161,10 +167,18 @@ fun PairingDialog(
 /**
  * The code, three and three, each digit in the shape that is its own on both
  * screens: the digits are the check, and the shapes make a wrong one stand out.
+ * They move in turn, the same on every screen ([PairingMoves]).
  */
 @Composable
 private fun PairingCode(code: String, look: CoLook) {
     val spoken = stringResource(R.string.pairing_code_a11y, PairingCountdown.spokenDigits(code))
+    // Held at its end, where every digit stands still, when animations are off.
+    val clock = rememberInfiniteTransition(label = "pairingCode").animateFloat(
+        initialValue = 0f,
+        targetValue = PairingMoves.CYCLE_MS.toFloat(),
+        animationSpec = infiniteRepeatable(tween(PairingMoves.CYCLE_MS, easing = LinearEasing)),
+        label = "pairingCode",
+    )
     Row(
         // PAIR-6: TalkBack reads "Pairing code 4 8 2 9 1 3", digit by digit,
         // and announces it when the card appears.
@@ -177,29 +191,41 @@ private fun PairingCode(code: String, look: CoLook) {
     ) {
         code.forEachIndexed { index, digit ->
             if (index == code.length / 2) Spacer(Modifier.width(8.dp))
-            PairingDigit(digit, index, look, Modifier.weight(1f))
+            PairingDigit(digit, index, look, clock, Modifier.weight(1f))
         }
     }
 }
 
-/** A digit whose circle opens into its shape, one after the other as the card arrives. */
+/** A digit whose small circle grows into its shape as the card arrives, and then moves in that shape's way. */
 @Composable
-private fun PairingDigit(digit: Char, index: Int, look: CoLook, modifier: Modifier) {
+private fun PairingDigit(digit: Char, index: Int, look: CoLook, clock: State<Float>, modifier: Modifier) {
+    val shape = CoShape.of(digit)
     val life = remember { Animatable(0f) }
     val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(Unit) {
-        delay(60L * index)
+        delay(PairingMoves.ARRIVE_STEP_MS * index)
         life.animateTo(1f, spring)
     }
     // Sized with its shape, not with the font scale: large print must not spill over.
-    val size = with(LocalDensity.current) { 26.dp.toSp() }
+    val print = with(LocalDensity.current) { 26.dp.toSp() }
     Box(
-        modifier.aspectRatio(1f).clip(CoShape.of(digit).at(life.value.coerceIn(0f, 1.5f))).background(look.ground),
+        // Read while drawing: a move never recomposes the card.
+        modifier.aspectRatio(1f).graphicsLayer {
+            val pose = PairingMoves.pose(shape, index, clock.value)
+            val grown = PairingMoves.ARRIVE_SCALE + (1 - PairingMoves.ARRIVE_SCALE) * life.value
+            translationX = pose.x * size.width
+            translationY = pose.y * size.height
+            scaleX = pose.scaleX * grown
+            scaleY = pose.scaleY * grown
+        }.drawBehind {
+            val turn = Math.toRadians(PairingMoves.pose(shape, index, clock.value).turn.toDouble()).toFloat()
+            drawPath(shape.path(center.x, center.y, size.minDimension / 2, life.value.coerceIn(0f, 1.5f), turn), look.ground)
+        },
         contentAlignment = Alignment.Center,
     ) {
         Text(
             digit.toString(),
-            style = TextStyle(fontFamily = WideFamily, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size),
+            style = TextStyle(fontFamily = WideFamily, fontWeight = FontWeight.Bold, fontSize = print, lineHeight = print),
             color = look.ink,
         )
     }

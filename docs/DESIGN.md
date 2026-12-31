@@ -110,7 +110,7 @@ Spec of every state, copy and transitions: [design/mac-redesign.md](design/mac-r
 ### Pairing-code sheet (numeric comparison)
 - `.sheet`, frame width 400, padding 32, VStack spacing 24: title "Pair with *phone name*" `.title3.weight(.semibold)` · the code · one line `.callout`
   (state text, see docs/UX.md) · **Cancel** `.glass` (Esc), or **Try again** `.glassProminent` after denial/timeout.
-- Code: the six digits, 3+3, `.system(size: 26, weight: .bold).width(.expanded)` in "in touch"'s ink on its blue, each in a 48 pt shape of its own (`CoShape.of`, the same as on the phone), 5 pt apart and 10 more in the middle. Nothing is typed: no field, no boxes, no submit.
+- Code: the six digits, 3+3, `.system(size: 26, weight: .bold).width(.expanded)` in "in touch"'s ink on its blue, each in a 48 pt shape of its own (`CoShape.of`, the same as on the phone), 5 pt apart and 10 more in the middle; they arrive and move as on the phone (`PairingMoves`, PAIR-4), and stand still under Reduce Motion. Nothing is typed: no field, no boxes, no submit.
 - Line while comparing: "Same code? Tap Allow on your phone." `.headline`. Before the code arrives: spinner + "Contacting *phone name*…".
 - Success: `checkmark.circle.fill` 64 pt `.green` `.symbolEffect(.bounce)`, sheet closes after 0.6 s.
 
@@ -296,7 +296,7 @@ using the phone with fingers.
 
 ### Pairing prompt
 - Notification channel "pairing", `IMPORTANCE_HIGH`, `NotificationCompat.CATEGORY_STATUS`, title "Pair with *Mac name*?", text "Code 482 913", actions **Allow** / **Deny**, `setTimeoutAfter(120_000)`, `setOnlyAlertOnce(true)`.
-- Foreground: a card in "in touch"'s ink with its blue for words and shapes, 32 dp corners, 24 dp inside: "Pair with *Mac name*?" 28 sp wide bold; the six digits three and three, each opening from a circle into its shape 60 ms after the last; "Same code? Tap Allow." `titleMedium`; **Deny** outlined and **Allow** filled, side by side (`CoButton`).
+- Foreground: a card in "in touch"'s ink with its blue for words and shapes, 32 dp corners, 24 dp inside: "Pair with *Mac name*?" 28 sp wide bold; the six digits three and three, each growing from a small circle into its shape 60 ms after the last, then moving in turn in the way of its shape (`PairingMoves`, PAIR-4: the same numbers on the Mac and the page); "Same code? Tap Allow." `titleMedium`; **Deny** outlined and **Allow** filled, side by side (`CoButton`).
 - Under the hint: "Expires in *m:ss*" `bodyMedium` with tabular figures, ticking at 1 Hz (PHONE-8). The code carries `contentDescription = "Pairing code 4 8 2 9 1 3"` and `liveRegion = Polite`.
 
 ## 3. The mark and the app icon

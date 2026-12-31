@@ -7,7 +7,22 @@ import { KEPT, MAX_FILE, MAX_IMAGE, MAX_TEXT, Transfers, plainName, type Clip } 
 import { appRefused, browserName, fileRefused, link, pullRefused, refusal, setup } from "../core/words.ts";
 
 const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex");
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
+
+/** Hashes run on another thread and take as long as they take: settled is when none is under way. */
+const hashing = new Set<Promise<unknown>>();
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = (...of) => {
+  const hash = digest(...of);
+  hashing.add(hash);
+  void hash.finally(() => hashing.delete(hash));
+  return hash;
+};
+const settle = async (): Promise<void> => {
+  do {
+    await Promise.all(hashing);
+    await new Promise((r) => setTimeout(r, 5));
+  } while (hashing.size);
+};
 
 function rig(on = true) {
   const sent: Message[] = [], frames: Frame[] = [], bulk: Frame[] = [], arrived: Clip[] = [];

@@ -10,13 +10,53 @@ import SwiftUI
 /// check; the shapes make a wrong one stand out.
 private struct PairingDigit: View {
     let digit: Character
+    let index: Int
+    let pose: PairingPose
+    let arrived: Bool
 
     var body: some View {
         Text(String(digit))
             .font(.system(size: 26, weight: .bold).width(.expanded))
             .foregroundStyle(CoLook.connected.inkColor)
             .frame(width: 48, height: 48)
-            .background(CoLook.connected.groundColor, in: LookShape(shape: .of(digit)))
+            .background(CoLook.connected.groundColor,
+                        in: LookShape(shape: .of(digit), swell: arrived ? 1 : 0, turn: pose.turn * .pi / 180))
+            .scaleEffect(arrived ? 1 : PairingMoves.arriveScale)
+            .animation(PairingMoves.arrive.delay(PairingMoves.arriveStep * Double(index)), value: arrived)
+            .scaleEffect(x: pose.scaleX, y: pose.scaleY)
+            .offset(x: pose.x * 48, y: pose.y * 48)
+    }
+}
+
+/// The code, three and three. Its digits arrive and then move in turn, the same
+/// on every screen (PAIR-4); under Reduce Motion they only stand there.
+private struct PairingCodeView: View {
+    let code: String
+
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var start = Date()
+    @State private var arrived = false
+
+    var body: some View {
+        let still = Motion.reduce(system: systemReduceMotion)
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: still)) { context in
+            let time = max(0, context.date.timeIntervalSince(start))
+            HStack(spacing: 5) {
+                ForEach(Array(code.enumerated()), id: \.offset) { index, digit in
+                    PairingDigit(digit: digit, index: index,
+                                 pose: still ? PairingPose() : PairingMoves.pose(.of(digit), index: index, time: time),
+                                 arrived: arrived || still)
+                        .padding(.leading, index == code.count / 2 ? 10 : 0)
+                }
+            }
+        }
+        .onAppear {
+            start = Date()
+            arrived = true
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Pairing code \(code.map(String.init).joined(separator: " "))")
+        .frame(height: 60)
     }
 }
 
@@ -50,7 +90,7 @@ struct CodeSheet: View {
                     .modifier(MotionBounce(value: controller.pairingSucceeded))
                     .frame(height: 60)
             } else if case .comparing(let code) = state {
-                codeView(code)
+                PairingCodeView(code: code)
             }
             line
             actions
@@ -74,18 +114,6 @@ struct CodeSheet: View {
                 }
             }
         }
-    }
-
-    private func codeView(_ code: String) -> some View {
-        HStack(spacing: 5) {
-            ForEach(Array(code.enumerated()), id: \.offset) { index, digit in
-                PairingDigit(digit: digit)
-                    .padding(.leading, index == code.count / 2 ? 10 : 0)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Pairing code \(code.map(String.init).joined(separator: " "))")
-        .frame(height: 60)
     }
 
     @ViewBuilder

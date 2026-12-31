@@ -90,12 +90,27 @@ test("WEB-1, WEB-8: scan, the same six digits on both, then home", T, async () =
     return [[...row.querySelectorAll("span")].map((e) => e.style.clipPath), own];
   }, [...shown].map((d) => shape(digitShape(d))));
   assert.deepEqual(worn, own);
+  // Each digit's tile and shape move, a step after the one before (PAIR-4).
+  assert.deepEqual(await page.locator(".digits").evaluate((row) => row.getAnimations({ subtree: true })
+    .map((a) => a.effect!.getTiming()).filter((t) => t.iterations === Infinity).map((t) => t.delay).sort((a, b) => a! - b!)),
+  [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5].map((i) => 900 + i * 120));
   await r.phone.evaluate(() => (globalThis as any).allow());
   await inTouch(page);
   await page.getByText("82 %").waitFor();
   const hello = await r.phone.evaluate(() => phone.hello);
   assert.deepEqual([hello.client, hello.videoChunks, hello.pair, hello.codecs.includes("avc")], ["web", true, true, true]);
   assert.match(hello.name, / on /);
+  await r.close();
+});
+
+test("PAIR-4: the digits stand still for someone who asked for less motion", T, async () => {
+  const r = await rig();
+  const page = await r.page();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await r.phone.evaluate(() => { phone.answer = new Promise(() => {}); });
+  await r.phone.evaluate((u) => phone.scan(u), await readQr(page));
+  await page.locator(".digits").waitFor({ timeout: 15_000 });
+  assert.equal(await page.locator(".digits").evaluate((row) => row.getAnimations({ subtree: true }).length), 0);
   await r.close();
 });
 
